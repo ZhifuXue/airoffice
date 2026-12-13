@@ -1,0 +1,713 @@
+/* ==========================================================================
+   Plume Studio (轻羽) — 羽演 Stage: Architectural Presentation Studio (ppt.js)
+   Magnetic Snap Guides · 1-Click Auto-Tidy Grid · Global Designer Theme Swap
+   Fullscreen Theatre + Laser Pointer · PPTX / ODP / Markdown Slides / PDF
+   ========================================================================== */
+
+import { exportPptx, importPptxBuffer, buildPdfBinary, triggerDownload, escapeXml } from "../core/codecs.js";
+import { importOdpBuffer, markdownSlidesToDeck, deckToMarkdownSlides } from "../core/formats.js";
+import { showToast } from "../core/vault.js";
+
+export const STAGE_THEMES = {
+  obsidianGold: { name: "曜石黑金", bg: "#151412", cardBg: "#1f1d1a", fg: "#f5f1e8", sub: "#a8a29e", accent: "#d4a86a" },
+  nordicLinen:  { name: "北欧亚麻", bg: "#f5f1e9", cardBg: "#ffffff", fg: "#1c1a17", sub: "#57534e", accent: "#9a5b3c" },
+  executiveNavy:{ name: "麦肯锡深蓝", bg: "#ffffff", cardBg: "#f8fafc", fg: "#0f2942", sub: "#475569", accent: "#0f2942" },
+  carbonIce:    { name: "科技冰青", bg: "#0b0f17", cardBg: "#111827", fg: "#f8fafc", sub: "#94a3b8", accent: "#38bdf8" },
+  kyotoStone:   { name: "京都暖石", bg: "#eae6df", cardBg: "#f6f4ef", fg: "#23211e", sub: "#6b6358", accent: "#575046" },
+  emeraldForest:{ name: "松石翠影", bg: "#10261e", cardBg: "#17352a", fg: "#f1f7f4", sub: "#a7f3d0", accent: "#6ee7b7" }
+};
+
+export const PptStudio = {
+  state: {
+    title: "未命名羽演文稿",
+    themeKey: "obsidianGold",
+    activeSlideIdx: 0,
+    selectedElId: null,
+    laserActive: false,
+    presenting: false,
+    slides: []
+  },
+
+  dragCtx: null,
+  artboardScale: 1,
+  timerInterval: null,
+  onChangeCallback: null,
+
+  init(onChange) {
+    this.onChangeCallback = onChange;
+    this.thumbListEl = document.getElementById("ppt-thumb-list");
+    this.artboardEl = document.getElementById("ppt-artboard");
+    this.notesInput = document.getElementById("ppt-notes-input");
+    this.guideV = document.getElementById("ppt-guide-v");
+    this.guideH = document.getElementById("ppt-guide-h");
+    this.inspectorEl = document.getElementById("ppt-inspector-content");
+    this.presenterOverlay = document.getElementById("ppt-presenter-overlay");
+    this.presenterStage = document.getElementById("ppt-presenter-stage");
+    this.laserDot = document.getElementById("ppt-laser-dot");
+
+    this.bindToolbar();
+    this.bindCanvasDragAndPresent();
+
+    const vp = this.artboardEl?.parentElement;
+    if (vp && typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(() => this.fitArtboardToViewport());
+      ro.observe(vp);
+    }
+  },
+
+  fitArtboardToViewport() {
+    const vp = this.artboardEl?.parentElement;
+    if (!vp || !this.artboardEl || vp.clientWidth < 100) return;
+    const s = Math.min(1, (vp.clientWidth - 36) / 960, (vp.clientHeight - 36) / 540);
+    this.artboardScale = Math.max(0.35, s);
+    this.artboardEl.style.transform = `scale(${this.artboardScale.toFixed(3)})`;
+  },
+
+  currentSlide() {
+    return this.state.slides[this.state.activeSlideIdx] || this.state.slides[0];
+  },
+
+  currentTheme() {
+    return STAGE_THEMES[this.state.themeKey] || STAGE_THEMES.obsidianGold;
+  },
+
+  bindToolbar() {
+    // New Slide with Smart Layout selector
+    document.getElementById("ppt-btn-add-slide")?.addEventListener("click", () => {
+      const layoutSel = document.getElementById("ppt-layout-select");
+      const layout = layoutSel ? layoutSel.value : "cards";
+      this.addSlideWithLayout(layout);
+    });
+
+    document.getElementById("ppt-btn-dup-slide")?.addEventListener("click", () => {
+      const cur = this.currentSlide();
+      if (!cur) return;
+      const copy = JSON.parse(JSON.stringify(cur));
+      copy.id = `s_${Date.now()}`;
+      copy.elements.forEach((e, i) => { e.id = `el_${Date.now()}_${i}`; });
+      this.state.slides.splice(this.state.activeSlideIdx + 1, 0, copy);
+      this.state.activeSlideIdx++;
+      this.renderAll();
+      showToast("已复制当前幻灯片");
+      this.notifyChanged();
+    });
+
+    document.getElementById("ppt-btn-del-slide")?.addEventListener("click", () => {
+      if (this.state.slides.length <= 1) {
+        showToast("至少保留 1 页幻灯片", "i");
+        return;
+      }
+      this.state.slides.splice(this.state.activeSlideIdx, 1);
+      this.state.activeSlideIdx = Math.max(0, this.state.activeSlideIdx - 1);
+      this.state.selectedElId = null;
+      this.renderAll();
+      showToast("已删除该页幻灯片");
+      this.notifyChanged();
+    });
+
+    // Add Elements (Text, Card, Metric KPI, Native Chart, Divider Shape)
+    document.querySelectorAll("[data-ppt-insert]").forEach(btn => {
+      btn.onclick = () => this.insertElement(btn.getAttribute("data-ppt-insert"));
+    });
+
+    // Pain-Point Killer #1: Alignment & 1-Click Auto-Tidy Swiss Grid
+    document.querySelectorAll("[data-ppt-align]").forEach(btn => {
+      btn.onclick = () => this.alignElement(btn.getAttribute("data-ppt-align"));
+    });
+    document.getElementById("ppt-btn-autotidy")?.addEventListener("click", () => this.autoTidyCurrentSlide());
+
+    // Pain-Point Killer #2: 1-Click Global Designer Theme Switcher
+    const themeSel = document.getElementById("ppt-theme-select");
+    if (themeSel) {
+      themeSel.onchange = () => this.applyGlobalTheme(themeSel.value);
+    }
+
+    // Speaker notes sync
+    if (this.notesInput) {
+      this.notesInput.oninput = () => {
+        const s = this.currentSlide();
+        if (s) {
+          s.notes = this.notesInput.value;
+          this.notifyChanged();
+        }
+      };
+    }
+
+    // Start Fullscreen Presentation
+    document.getElementById("ppt-btn-present")?.addEventListener("click", () => this.startPresentation());
+    document.getElementById("ppt-present-prev")?.addEventListener("click", () => this.stepPresentation(-1));
+    document.getElementById("ppt-present-next")?.addEventListener("click", () => this.stepPresentation(1));
+    document.getElementById("ppt-present-laser")?.addEventListener("click", () => this.toggleLaser());
+    document.getElementById("ppt-present-exit")?.addEventListener("click", () => this.stopPresentation());
+
+    // Exports
+    document.getElementById("ppt-export-pptx")?.addEventListener("click", () => this.exportAsPptx());
+    document.getElementById("ppt-export-md")?.addEventListener("click", () => this.exportAsMarkdownSlides());
+    document.getElementById("ppt-export-pdf")?.addEventListener("click", () => this.exportAsPdf());
+    document.getElementById("ppt-export-html")?.addEventListener("click", () => this.exportStandaloneHtmlDeck());
+  },
+
+  bindCanvasDragAndPresent() {
+    document.addEventListener("mousemove", (e) => {
+      if (this.state.presenting && this.state.laserActive && this.laserDot) {
+        this.laserDot.style.left = `${e.clientX}px`;
+        this.laserDot.style.top = `${e.clientY}px`;
+      }
+      if (!this.dragCtx) return;
+      const sc = this.artboardScale || 1;
+      const dx = (e.clientX - this.dragCtx.startX) / sc;
+      const dy = (e.clientY - this.dragCtx.startY) / sc;
+      const el = this.dragCtx.elObj;
+
+      if (this.dragCtx.mode === "resize") {
+        el.w = Math.max(80, Math.round(this.dragCtx.origW + dx));
+        el.h = Math.max(28, Math.round(this.dragCtx.origH + dy));
+      } else {
+        let nx = Math.round(this.dragCtx.origX + dx);
+        let ny = Math.round(this.dragCtx.origY + dy);
+
+        // Magnetic Center & 72px Margin Snap Guides!
+        let showV = null, showH = null;
+        if (Math.abs((nx + el.w / 2) - 480) < 8) { nx = Math.round(480 - el.w / 2); showV = 480; }
+        else if (Math.abs(nx - 72) < 8) { nx = 72; showV = 72; }
+
+        if (Math.abs((ny + el.h / 2) - 270) < 8) { ny = Math.round(270 - el.h / 2); showH = 270; }
+        else if (Math.abs(ny - 64) < 8) { ny = 64; showH = 64; }
+
+        if (this.guideV) {
+          this.guideV.style.display = showV !== null ? "block" : "none";
+          if (showV !== null) this.guideV.style.left = `${showV}px`;
+        }
+        if (this.guideH) {
+          this.guideH.style.display = showH !== null ? "block" : "none";
+          if (showH !== null) this.guideH.style.top = `${showH}px`;
+        }
+
+        el.x = nx;
+        el.y = ny;
+      }
+      this.renderArtboard();
+      this.renderInspector();
+    });
+
+    document.addEventListener("mouseup", () => {
+      if (this.dragCtx) {
+        this.dragCtx = null;
+        if (this.guideV) this.guideV.style.display = "none";
+        if (this.guideH) this.guideH.style.display = "none";
+        this.renderThumbnails();
+        this.notifyChanged();
+      }
+    });
+
+    // Click empty artboard clears selection
+    this.artboardEl?.addEventListener("mousedown", (e) => {
+      if (e.target === this.artboardEl) {
+        this.state.selectedElId = null;
+        this.renderArtboard();
+        this.renderInspector();
+      }
+    });
+
+    // Keyboard slide show controls & delete element
+    document.addEventListener("keydown", (e) => {
+      if (this.state.presenting) {
+        if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") { e.preventDefault(); this.stepPresentation(1); }
+        else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); this.stepPresentation(-1); }
+        else if (e.key === "Escape") { e.preventDefault(); this.stopPresentation(); }
+        return;
+      }
+      if (!document.getElementById("studio-ppt")?.classList.contains("active")) return;
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
+      if ((e.key === "Delete" || e.key === "Backspace") && this.state.selectedElId) {
+        e.preventDefault();
+        this.deleteSelectedElement();
+      }
+    });
+  },
+
+  addSlideWithLayout(layout) {
+    const t = this.currentTheme();
+    const idBase = Date.now();
+    let elements = [];
+    if (layout === "cover") {
+      elements = [
+        { id: `e_${idBase}_1`, type: "badge", x: 76, y: 112, w: 200, h: 28, text: "PLUME STAGE · 2027", bg: "rgba(212,168,106,0.16)", color: t.accent, fontSize: 11 },
+        { id: `e_${idBase}_2`, type: "heading", x: 76, y: 164, w: 800, h: 116, text: "输入极具穿透力的核心观点标题", color: t.fg, fontSize: 44, fontWeight: 700 },
+        { id: `e_${idBase}_3`, type: "text", x: 76, y: 304, w: 620, h: 52, text: "副标题或演讲者信息 · 以极简秩序传递高密度思想", color: t.sub, fontSize: 18 }
+      ];
+    } else if (layout === "metrics") {
+      elements = [
+        { id: `e_${idBase}_1`, type: "heading", x: 72, y: 64, w: 816, h: 52, text: "核心经营与增长北极星指标", color: t.fg, fontSize: 32, fontWeight: 700 },
+        { id: `e_${idBase}_2`, type: "metric", x: 72, y: 164, w: 256, h: 180, value: "98.6%", label: "客户年度留存率", bg: t.cardBg, color: t.accent, subColor: t.sub },
+        { id: `e_${idBase}_3`, type: "metric", x: 352, y: 164, w: 256, h: 180, value: "4.2×", label: "交付效率提升倍数", bg: t.cardBg, color: t.fg, subColor: t.sub },
+        { id: `e_${idBase}_4`, type: "metric", x: 632, y: 164, w: 256, h: 180, value: "58 ms", label: "端到端响应延迟", bg: t.cardBg, color: t.accent, subColor: t.sub }
+      ];
+    } else if (layout === "chart") {
+      elements = [
+        { id: `e_${idBase}_1`, type: "heading", x: 72, y: 56, w: 816, h: 52, text: "季度核心指标持续强劲增长", color: t.fg, fontSize: 30, fontWeight: 700 },
+        { id: `e_${idBase}_2`, type: "chart", x: 72, y: 138, w: 520, h: 326, chartTitle: "各季度营收增长趋势", labels: ["Q1", "Q2", "Q3", "Q4"], values: [42, 64, 89, 128], accent: t.accent, bg: t.cardBg, fg: t.fg },
+        { id: `e_${idBase}_3`, type: "card", x: 614, y: 138, w: 274, h: 326, title: "关键数据洞察", text: "• Q4 环比增速突破 43.8%\n• 核心增长来自企业口碑自然裂变\n• 边际交付成本持续下降", bg: t.cardBg, color: t.fg, accent: t.accent }
+      ];
+    } else {
+      elements = [
+        { id: `e_${idBase}_1`, type: "heading", x: 72, y: 58, w: 816, h: 52, text: "三大核心战略支柱（结论先行）", color: t.fg, fontSize: 30, fontWeight: 700 },
+        { id: `e_${idBase}_2`, type: "card", x: 72, y: 148, w: 256, h: 300, title: "01 · 极致轻量化", text: "剥离一切历史冗余与后台驻留，让每一次点击都如羽毛般轻盈瞬发。", bg: t.cardBg, color: t.fg, accent: t.accent },
+        { id: `e_${idBase}_3`, type: "card", x: 352, y: 148, w: 256, h: 300, title: "02 · 建筑级排版", text: "遵循瑞士现代网格系统与黄金字号阶梯，告别杂乱堆砌。", bg: t.cardBg, color: t.fg, accent: t.accent },
+        { id: `e_${idBase}_4`, type: "card", x: 632, y: 148, w: 256, h: 300, title: "03 · 全格式自由", text: "原生兼容主流文档、表格、演示、PDF 与 Markdown，无任何付费围墙。", bg: t.cardBg, color: t.fg, accent: t.accent }
+      ];
+    }
+
+    this.state.slides.splice(this.state.activeSlideIdx + 1, 0, {
+      id: `slide_${idBase}`,
+      bg: t.bg,
+      notes: "",
+      elements
+    });
+    this.state.activeSlideIdx++;
+    this.renderAll();
+    showToast("已新建高定版式幻灯片");
+    this.notifyChanged();
+  },
+
+  insertElement(kind) {
+    const slide = this.currentSlide();
+    if (!slide) return;
+    const t = this.currentTheme();
+    const id = `el_${Date.now()}`;
+    let el;
+    if (kind === "heading") {
+      el = { id, type: "heading", x: 96, y: 96, w: 560, h: 60, text: "双击编辑大标题内容", color: t.fg, fontSize: 32, fontWeight: 700 };
+    } else if (kind === "card") {
+      el = { id, type: "card", x: 120, y: 170, w: 280, h: 210, title: "洞察卡片标题", text: "双击此处直接编辑要点描述，支持自由拖拽磁吸对齐。", bg: t.cardBg, color: t.fg, accent: t.accent };
+    } else if (kind === "metric") {
+      el = { id, type: "metric", x: 160, y: 180, w: 250, h: 160, value: "+128%", label: "关键增长指标", bg: t.cardBg, color: t.accent, subColor: t.sub };
+    } else if (kind === "chart") {
+      el = { id, type: "chart", x: 140, y: 140, w: 460, h: 280, chartTitle: "新增数据对比图", labels: ["A组", "B组", "C组", "D组"], values: [35, 58, 74, 96], accent: t.accent, bg: t.cardBg, fg: t.fg };
+    } else {
+      el = { id, type: "text", x: 110, y: 150, w: 460, h: 48, text: "双击编辑正文段落说明", color: t.sub, fontSize: 18 };
+    }
+    slide.elements.push(el);
+    this.state.selectedElId = id;
+    this.renderAll();
+    showToast("已插入画布元素（可拖拽磁吸对齐或右侧微调参数）");
+    this.notifyChanged();
+  },
+
+  alignElement(dir) {
+    const slide = this.currentSlide();
+    const el = slide?.elements.find(x => x.id === this.state.selectedElId) || slide?.elements[0];
+    if (!el) return;
+    if (dir === "left") el.x = 72;
+    else if (dir === "center") el.x = Math.round((960 - el.w) / 2);
+    else if (dir === "right") el.x = 960 - 72 - el.w;
+    else if (dir === "top") el.y = 56;
+    else if (dir === "middle") el.y = Math.round((540 - el.h) / 2);
+    this.renderAll();
+    showToast("已完成像素级精准对齐");
+    this.notifyChanged();
+  },
+
+  /* Pain-Point Killer: 1-Click Auto-Tidy Grid Layout */
+  autoTidyCurrentSlide() {
+    const slide = this.currentSlide();
+    if (!slide || !slide.elements.length) return;
+    const eyebrows = slide.elements.filter(e => e.type === "badge" || (e.type === "text" && e.y < 80 && (e.fontSize || 18) <= 14));
+    const headings = slide.elements.filter(e => e.type === "heading");
+    const blocks = slide.elements.filter(e => e.type === "card" || e.type === "metric" || e.type === "chart");
+    const texts = slide.elements.filter(e => e.type === "text" && !eyebrows.includes(e));
+
+    let curY = 48;
+    eyebrows.forEach(eb => {
+      eb.x = 72;
+      eb.y = curY;
+      curY += (eb.h || 26) + 10;
+    });
+    headings.forEach(h => {
+      h.x = 72;
+      h.y = curY;
+      h.w = 816;
+      curY += (h.h || 54) + 18;
+    });
+
+    if (blocks.length > 0) {
+      const gap = 24;
+      const totalW = 816;
+      const colW = Math.floor((totalW - gap * (blocks.length - 1)) / blocks.length);
+      const blockY = Math.max(154, curY + 6);
+      blocks.forEach((b, i) => {
+        b.x = 72 + i * (colW + gap);
+        b.y = blockY;
+        b.w = colW;
+        b.h = Math.min(300, 476 - blockY);
+      });
+      curY = blockY + blocks[0].h + 18;
+    }
+
+    texts.forEach(t => {
+      t.x = 72;
+      t.y = Math.min(482, curY);
+      t.w = 816;
+      curY += (t.h || 40) + 10;
+    });
+
+    this.renderAll();
+    showToast("已完成「一键瑞士网格智能排版」：所有元素间距与边距已自动规整！");
+    this.notifyChanged();
+  },
+
+  /* Pain-Point Killer: 1-Click Global Designer Palette Switch */
+  applyGlobalTheme(themeKey) {
+    const t = STAGE_THEMES[themeKey];
+    if (!t) return;
+    this.state.themeKey = themeKey;
+    for (const slide of this.state.slides) {
+      slide.bg = t.bg;
+      for (const el of slide.elements) {
+        if (el.type === "heading") el.color = t.fg;
+        else if (el.type === "text") el.color = t.sub;
+        else if (el.type === "badge") { el.color = t.accent; el.bg = `${t.accent}22`; }
+        else if (el.type === "card") { el.bg = t.cardBg; el.color = t.fg; el.accent = t.accent; }
+        else if (el.type === "metric") { el.bg = t.cardBg; el.color = t.accent; el.subColor = t.sub; }
+        else if (el.type === "chart") { el.bg = t.cardBg; el.fg = t.fg; el.accent = t.accent; }
+        else if (el.type === "shape") { el.bg = t.accent; }
+      }
+    }
+    this.renderAll();
+    showToast(`已一键全局换肤为「${t.name}」高定配色（全套幻灯片自动适配对比度）`);
+    this.notifyChanged();
+  },
+
+  deleteSelectedElement() {
+    const slide = this.currentSlide();
+    if (!slide || !this.state.selectedElId) return;
+    slide.elements = slide.elements.filter(e => e.id !== this.state.selectedElId);
+    this.state.selectedElId = null;
+    this.renderAll();
+    showToast("已移除选中元素");
+    this.notifyChanged();
+  },
+
+  renderElementInnerHtml(el, editable = true) {
+    if (el.type === "badge") {
+      return `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border-radius:99px;background:${el.bg || "rgba(212,168,106,0.16)"};color:${el.color || "#d4a86a"};font-size:${el.fontSize || 11}px;font-weight:700;letter-spacing:0.12em;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text)}</div>`;
+    }
+    if (el.type === "shape") {
+      return `<div style="width:100%;height:100%;background:${el.bg || "#d4a86a"};border-radius:4px;"></div>`;
+    }
+    if (el.type === "card") {
+      return `<div style="width:100%;height:100%;background:${el.bg || "#1f1d1a"};color:${el.color || "#f5f1e8"};border-radius:12px;padding:22px;border-top:3px solid ${el.accent || "#d4a86a"};display:flex;flex-direction:column;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,0.08);">
+        <div style="font-size:18px;font-weight:700;line-height:1.3;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="title">${escapeXml(el.title || "")}</div>
+        <div style="font-size:13.5px;line-height:1.65;opacity:0.84;white-space:pre-line;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text || "")}</div>
+      </div>`;
+    }
+    if (el.type === "metric") {
+      return `<div style="width:100%;height:100%;background:${el.bg || "#1f1d1a"};border-radius:12px;padding:22px;display:flex;flex-direction:column;justify-content:center;gap:8px;border:1px solid rgba(128,128,128,0.15);">
+        <div style="font-size:46px;font-weight:800;letter-spacing:-0.03em;color:${el.color || "#d4a86a"};line-height:1.05;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="value">${escapeXml(el.value || "")}</div>
+        <div style="font-size:13.5px;font-weight:500;color:${el.subColor || "#a8a29e"};" ${editable ? 'contenteditable="true"' : ""} data-edit-field="label">${escapeXml(el.label || "")}</div>
+      </div>`;
+    }
+    if (el.type === "chart") {
+      const vals = el.values || [30, 50, 80];
+      const labels = el.labels || ["A", "B", "C"];
+      const maxV = Math.max(...vals, 1);
+      const W = 440, H = 210;
+      const step = (W - 40) / vals.length;
+      const bw = Math.min(44, step - 16);
+      const bars = vals.map((v, i) => {
+        const h = Math.max(6, (v / maxV) * 145);
+        const x = 24 + i * step + (step - bw) / 2;
+        const y = 176 - h;
+        return `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="4" fill="${el.accent || "#d4a86a"}"/>
+                <text x="${x + bw / 2}" y="${y - 6}" text-anchor="middle" fill="${el.fg || "#f5f1e8"}" font-size="11" font-weight="700">${v}</text>
+                <text x="${x + bw / 2}" y="196" text-anchor="middle" fill="${el.fg || "#f5f1e8"}" fill-opacity="0.72" font-size="11">${escapeXml(labels[i] || "")}</text>`;
+      }).join("");
+      return `<div style="width:100%;height:100%;background:${el.bg || "#1f1d1a"};color:${el.fg || "#f5f1e8"};border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;justify-content:space-between;border:1px solid rgba(128,128,128,0.14);">
+        <div style="font-size:14px;font-weight:650;">${escapeXml(el.chartTitle || "数据图表")}</div>
+        <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:84%;"><line x1="18" y1="176" x2="${W - 14}" y2="176" stroke="${el.fg || "#fff"}" stroke-opacity="0.2"/>${bars}</svg>
+      </div>`;
+    }
+    // Heading or plain text
+    const align = el.align || "left";
+    return `<div style="width:100%;height:100%;color:${el.color || "#f5f1e8"};font-size:${el.fontSize || 20}px;font-weight:${el.fontWeight || 400};line-height:1.28;text-align:${align};white-space:pre-line;outline:none;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text || "")}</div>`;
+  },
+
+  renderArtboard() {
+    if (!this.artboardEl) return;
+    const slide = this.currentSlide();
+    if (!slide) return;
+    this.artboardEl.style.background = slide.bg || "#151412";
+
+    // Preserve magnetic guide elements
+    const elementsHtml = (slide.elements || []).map(el => `
+      <div class="ppt-el ${el.id === this.state.selectedElId ? "selected" : ""}" data-el-id="${el.id}" style="left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;">
+        ${this.renderElementInnerHtml(el, true)}
+        <div class="ppt-resize-handle" data-resize-id="${el.id}"></div>
+      </div>
+    `).join("");
+
+    this.artboardEl.innerHTML = `
+      <div class="ppt-guide-line vertical" id="ppt-guide-v"></div>
+      <div class="ppt-guide-line horizontal" id="ppt-guide-h"></div>
+      ${elementsHtml}
+    `;
+    this.guideV = document.getElementById("ppt-guide-v");
+    this.guideH = document.getElementById("ppt-guide-h");
+
+    this.artboardEl.querySelectorAll(".ppt-el").forEach(domEl => {
+      const id = domEl.getAttribute("data-el-id");
+      const elObj = slide.elements.find(x => x.id === id);
+      if (!elObj) return;
+
+      domEl.addEventListener("mousedown", (e) => {
+        e.stopPropagation();
+        const isResize = e.target.hasAttribute("data-resize-id");
+        if (this.state.selectedElId !== id) {
+          this.state.selectedElId = id;
+          this.artboardEl.querySelectorAll(".ppt-el").forEach(n => n.classList.toggle("selected", n.getAttribute("data-el-id") === id));
+          this.renderInspector();
+        }
+        // Allow inline text editing if user double-clicked or is already editing text
+        if (!isResize && document.activeElement && domEl.contains(document.activeElement) && document.activeElement.isContentEditable) {
+          return;
+        }
+        this.dragCtx = {
+          mode: isResize ? "resize" : "move",
+          elObj,
+          startX: e.clientX,
+          startY: e.clientY,
+          origX: elObj.x,
+          origY: elObj.y,
+          origW: elObj.w,
+          origH: elObj.h
+        };
+      });
+
+      domEl.querySelectorAll("[data-edit-field]").forEach(editableNode => {
+        editableNode.addEventListener("input", () => {
+          const field = editableNode.getAttribute("data-edit-field");
+          elObj[field] = editableNode.innerText;
+          this.renderThumbnails();
+          this.notifyChanged();
+        });
+      });
+    });
+
+    if (this.notesInput) this.notesInput.value = slide.notes || "";
+  },
+
+  renderThumbnails() {
+    if (!this.thumbListEl) return;
+    this.thumbListEl.innerHTML = this.state.slides.map((s, idx) => {
+      const miniEls = (s.elements || []).map(el => {
+        const sx = (el.x / 960) * 100;
+        const sy = (el.y / 540) * 100;
+        const sw = (el.w / 960) * 100;
+        const sh = (el.h / 540) * 100;
+        const label = el.text || el.title || el.value || el.chartTitle || "";
+        const bg = el.type === "card" || el.type === "metric" || el.type === "chart" ? (el.bg || "rgba(128,128,128,0.15)") : "transparent";
+        return `<div style="position:absolute;left:${sx}%;top:${sy}%;width:${sw}%;height:${sh}%;background:${bg};color:${el.color || el.fg || "#fff"};font-size:5px;overflow:hidden;border-radius:2px;padding:1px;">${escapeXml(label.slice(0, 26))}</div>`;
+      }).join("");
+      return `<div class="slide-thumb-card ${idx === this.state.activeSlideIdx ? "active" : ""}" data-slide-idx="${idx}">
+        <span class="slide-thumb-num">${String(idx + 1).padStart(2, "0")}</span>
+        <div class="slide-thumb-preview" style="background:${s.bg || "#151412"};">${miniEls}</div>
+      </div>`;
+    }).join("");
+
+    this.thumbListEl.querySelectorAll("[data-slide-idx]").forEach(card => {
+      card.onclick = () => {
+        this.state.activeSlideIdx = Number(card.getAttribute("data-slide-idx"));
+        this.state.selectedElId = null;
+        this.renderAll();
+      };
+    });
+
+    const statEl = document.getElementById("status-metric-primary");
+    if (statEl && document.getElementById("studio-ppt")?.classList.contains("active")) {
+      statEl.textContent = `幻灯片 ${this.state.activeSlideIdx + 1} / ${this.state.slides.length}  ·  16:9 高定画幅  ·  磁吸智能对齐已开启`;
+    }
+  },
+
+  renderInspector() {
+    if (!this.inspectorEl) return;
+    const slide = this.currentSlide();
+    const el = slide?.elements.find(x => x.id === this.state.selectedElId);
+    if (!el) {
+      this.inspectorEl.innerHTML = `
+        <div class="inspector-group">
+          <h4>当前画布背景</h4>
+          <div class="inspector-row"><span>背景色</span><input type="color" id="ppt-insp-slidebg" value="${slide?.bg || "#151412"}" class="color-swatch-input"/></div>
+        </div>
+        <div style="font-size:12px;color:var(--ink-tertiary);line-height:1.5;">点击画布任意元素即可调整精确坐标、字号、色彩或层级；也可点击顶部「一键智能排版」自动规整。</div>
+      `;
+      document.getElementById("ppt-insp-slidebg")?.addEventListener("input", (e) => {
+        if (slide) { slide.bg = e.target.value; this.renderAll(); this.notifyChanged(); }
+      });
+      return;
+    }
+
+    this.inspectorEl.innerHTML = `
+      <div class="inspector-group">
+        <h4>几何坐标与尺寸 (px)</h4>
+        <div class="inspector-row"><span>X 坐标</span><input type="number" id="ppt-insp-x" class="inspector-input" value="${el.x}"/></div>
+        <div class="inspector-row"><span>Y 坐标</span><input type="number" id="ppt-insp-y" class="inspector-input" value="${el.y}"/></div>
+        <div class="inspector-row"><span>宽 W</span><input type="number" id="ppt-insp-w" class="inspector-input" value="${el.w}"/></div>
+        <div class="inspector-row"><span>高 H</span><input type="number" id="ppt-insp-h" class="inspector-input" value="${el.h}"/></div>
+      </div>
+      <div class="inspector-group">
+        <h4>视觉与排版</h4>
+        <div class="inspector-row"><span>字号</span><input type="number" id="ppt-insp-fs" class="inspector-input" value="${el.fontSize || 20}"/></div>
+        <div class="inspector-row"><span>主色</span><input type="color" id="ppt-insp-color" class="color-swatch-input" value="${(el.color && el.color.startsWith("#")) ? el.color : "#d4a86a"}"/></div>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button type="button" class="btn btn-sm" id="ppt-insp-front" style="flex:1;">置顶层</button>
+        <button type="button" class="btn btn-sm" id="ppt-insp-del" style="flex:1;color:var(--status-danger);">删除</button>
+      </div>
+    `;
+
+    const bindNum = (id, prop) => {
+      document.getElementById(id)?.addEventListener("change", (e) => {
+        el[prop] = Number(e.target.value) || 0;
+        this.renderAll();
+        this.notifyChanged();
+      });
+    };
+    bindNum("ppt-insp-x", "x");
+    bindNum("ppt-insp-y", "y");
+    bindNum("ppt-insp-w", "w");
+    bindNum("ppt-insp-h", "h");
+    bindNum("ppt-insp-fs", "fontSize");
+
+    document.getElementById("ppt-insp-color")?.addEventListener("input", (e) => {
+      el.color = e.target.value;
+      if (el.type === "chart") el.accent = e.target.value;
+      this.renderAll();
+      this.notifyChanged();
+    });
+    document.getElementById("ppt-insp-front")?.addEventListener("click", () => {
+      slide.elements = slide.elements.filter(x => x.id !== el.id).concat([el]);
+      this.renderAll();
+    });
+    document.getElementById("ppt-insp-del")?.addEventListener("click", () => this.deleteSelectedElement());
+  },
+
+  renderAll() {
+    this.renderThumbnails();
+    this.renderArtboard();
+    this.renderInspector();
+  },
+
+  /* ---------- Fullscreen Audience Theatre & Laser Pointer ---------- */
+  startPresentation() {
+    this.state.presenting = true;
+    this.presenterOverlay?.classList.add("active");
+    this.renderPresenterSlide();
+  },
+
+  stopPresentation() {
+    this.state.presenting = false;
+    this.state.laserActive = false;
+    if (this.laserDot) this.laserDot.style.display = "none";
+    this.presenterOverlay?.classList.remove("active");
+  },
+
+  toggleLaser() {
+    this.state.laserActive = !this.state.laserActive;
+    if (this.laserDot) this.laserDot.style.display = this.state.laserActive ? "block" : "none";
+    document.getElementById("ppt-present-laser")?.classList.toggle("active", this.state.laserActive);
+  },
+
+  stepPresentation(delta) {
+    const next = Math.max(0, Math.min(this.state.slides.length - 1, this.state.activeSlideIdx + delta));
+    this.state.activeSlideIdx = next;
+    this.renderPresenterSlide();
+    this.renderAll();
+  },
+
+  renderPresenterSlide() {
+    const slide = this.currentSlide();
+    if (!slide || !this.presenterStage) return;
+    const scale = Math.min((window.innerWidth - 60) / 960, (window.innerHeight - 100) / 540);
+    const elsHtml = (slide.elements || []).map(el => `
+      <div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;">
+        ${this.renderElementInnerHtml(el, false)}
+      </div>
+    `).join("");
+
+    this.presenterStage.innerHTML = `<div style="width:960px;height:540px;position:relative;background:${slide.bg};border-radius:8px;overflow:hidden;transform:scale(${scale.toFixed(3)});transform-origin:center center;box-shadow:0 30px 90px rgba(0,0,0,0.8);">${elsHtml}</div>`;
+    const counter = document.getElementById("ppt-present-counter");
+    if (counter) counter.textContent = `${this.state.activeSlideIdx + 1} / ${this.state.slides.length}`;
+  },
+
+  loadTemplatePayload(payload) {
+    this.state.title = payload.title || "未命名演示";
+    this.state.themeKey = payload.themeKey || "obsidianGold";
+    this.state.activeSlideIdx = 0;
+    this.state.selectedElId = null;
+    this.state.slides = JSON.parse(JSON.stringify(payload.slides || []));
+    const sel = document.getElementById("ppt-theme-select");
+    if (sel && STAGE_THEMES[this.state.themeKey]) sel.value = this.state.themeKey;
+    this.renderAll();
+  },
+
+  exportAsPptx() {
+    const bytes = exportPptx(this.state.slides);
+    triggerDownload(`${this.state.title}.pptx`, bytes, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+    showToast(`已导出标准演示文稿 (${this.state.title}.pptx)`);
+  },
+
+  exportAsMarkdownSlides() {
+    const md = deckToMarkdownSlides(this.state.slides);
+    triggerDownload(`${this.state.title}.slides.md`, md, "text/markdown;charset=utf-8");
+    showToast(`已导出 Markdown 幻灯片源码 (${this.state.title}.slides.md)`);
+  },
+
+  exportAsPdf() {
+    const pages = this.state.slides.map((s, idx) => ({
+      title: `Slide ${idx + 1}`,
+      textLines: (s.elements || []).map(e => e.text || e.title || (e.value ? `${e.value} - ${e.label}` : e.chartTitle || "")).filter(Boolean)
+    }));
+    const bytes = buildPdfBinary(pages, this.state.title);
+    triggerDownload(`${this.state.title}.pdf`, bytes, "application/pdf");
+    showToast(`已导出多页讲义 PDF (${this.state.title}.pdf)`);
+  },
+
+  exportStandaloneHtmlDeck() {
+    const slidesHtml = this.state.slides.map((s, i) => `
+      <section style="width:960px;height:540px;margin:32px auto;position:relative;background:${s.bg};border-radius:10px;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.22);font-family:system-ui,sans-serif;">
+        ${(s.elements || []).map(el => `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;">${this.renderElementInnerHtml(el, false)}</div>`).join("")}
+      </section>
+    `).join("\n");
+    const doc = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"/><title>${escapeXml(this.state.title)}</title></head><body style="background:#1c1b19;margin:0;padding:24px;">${slidesHtml}</body></html>`;
+    triggerDownload(`${this.state.title}.deck.html`, doc, "text/html;charset=utf-8");
+    showToast(`已导出免软件独立网页演示包 (${this.state.title}.deck.html)`);
+  },
+
+  async importFile(file) {
+    const name = file.name.toLowerCase();
+    if (name.endsWith(".pptx")) {
+      this.state.slides = await importPptxBuffer(await file.arrayBuffer());
+    } else if (name.endsWith(".odp")) {
+      this.state.slides = await importOdpBuffer(await file.arrayBuffer());
+    } else if (name.endsWith(".md") || name.endsWith(".markdown")) {
+      const slides = markdownSlidesToDeck(await file.text());
+      if (slides.length) this.state.slides = slides;
+    } else if (name.endsWith(".json")) {
+      const parsed = JSON.parse(await file.text());
+      if (Array.isArray(parsed.slides)) this.state.slides = parsed.slides;
+    }
+    this.state.activeSlideIdx = 0;
+    this.state.selectedElId = null;
+    this.state.title = file.name.replace(/\.[^.]+$/, "");
+    this.renderAll();
+    showToast(`已载入演示文稿：${file.name}`);
+  },
+
+  getSerializableState() {
+    return JSON.parse(JSON.stringify(this.state));
+  },
+
+  notifyChanged() {
+    if (this.onChangeCallback) this.onChangeCallback(this.getSerializableState());
+  }
+};

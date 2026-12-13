@@ -1,0 +1,984 @@
+/* ==========================================================================
+   Atelier Office — Dedicated Studio Styles (studios.css)
+   Word A4 Studio · Excel Precision Grid · PPT 16:9 Artboard · PDF Toolkit
+   ========================================================================== */
+
+/* Shared 3-Column Studio Body */
+.studio-body {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  position: relative;
+}
+
+.side-pane {
+  width: 236px;
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.side-pane.right {
+  border-right: none;
+  border-left: 1px solid var(--border-hairline);
+  width: 256px;
+}
+
+.side-pane.collapsed {
+  display: none;
+}
+
+.pane-header {
+  padding: 10px 14px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--ink-tertiary);
+  border-bottom: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pane-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+}
+
+/* ==========================================================================
+   1. WORD STUDIO — Architectural Editorial Document Canvas
+   ========================================================================== */
+.word-outline-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background var(--transition-fast);
+}
+
+.word-outline-item:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.word-outline-item.lvl-1 { font-weight: 600; color: var(--ink-primary); }
+.word-outline-item.lvl-2 { padding-left: 18px; }
+.word-outline-item.lvl-3 { padding-left: 30px; font-size: 12px; color: var(--ink-tertiary); }
+
+.word-find-bar {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-hairline);
+  flex-shrink: 0;
+}
+
+.word-find-bar.open {
+  display: flex;
+}
+
+.word-canvas-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 32px 24px 80px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+}
+
+.word-paper {
+  width: 794px; /* Crisp A4 width at 96 DPI */
+  max-width: 100%;
+  min-height: 1123px;
+  background: var(--paper-bg);
+  color: var(--paper-ink);
+  box-shadow: var(--shadow-sheet);
+  border: 1px solid var(--border-hairline);
+  border-radius: 3px;
+  padding: 64px 76px 76px;
+  position: relative;
+  transition: width var(--transition-med), padding var(--transition-med);
+}
+
+.word-paper.fluid-mode {
+  width: 940px;
+  min-height: calc(100vh - 180px);
+  border-radius: var(--radius-md);
+}
+
+.app-shell.zen-mode .nav-rail,
+.app-shell.zen-mode .side-pane,
+.app-shell.zen-mode .precision-toolbar {
+  display: none !important;
+}
+
+.word-header-zone,
+.word-footer-zone {
+  font-size: 11.5px;
+  color: var(--ink-tertiary);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 10px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid hsla(24, 10%, 50%, 0.14);
+}
+
+.word-footer-zone {
+  border-bottom: none;
+  border-top: 1px solid hsla(24, 10%, 50%, 0.14);
+  padding-bottom: 0;
+  padding-top: 12px;
+  margin-bottom: 0;
+  margin-top: 40px;
+}
+
+.word-Watermark-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: space-around;
+  justify-content: space-around;
+  opacity: 0.08;
+  z-index: 2;
+}
+
+.word-Watermark-layer span {
+  transform: rotate(-26deg);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 48px 36px;
+  user-select: none;
+}
+
+.word-editor {
+  min-height: 920px;
+  outline: none;
+  font-size: 15px;
+  line-height: 1.72;
+  color: var(--paper-ink);
+  position: relative;
+  z-index: 3;
+}
+
+.word-editor.indent-2em p {
+  text-indent: 2em;
+}
+
+.word-editor h1 {
+  font-size: 26px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 0 0 16px;
+}
+
+.word-editor h2 {
+  font-size: 19px;
+  line-height: 1.38;
+  font-weight: 650;
+  margin: 26px 0 10px;
+  letter-spacing: -0.01em;
+}
+
+.word-editor h3 {
+  font-size: 16px;
+  line-height: 1.45;
+  font-weight: 600;
+  margin: 18px 0 8px;
+}
+
+.word-editor p {
+  margin: 0 0 12px;
+}
+
+.word-editor blockquote {
+  margin: 16px 0;
+  padding: 12px 18px;
+  border-left: 3px solid var(--accent-gold);
+  background: hsla(36, 40%, 50%, 0.06);
+  border-radius: 0 8px 8px 0;
+  color: inherit;
+}
+
+/* Smart Deterministic Image Card (Solves Word's #1 Image Jumping Pain Point!) */
+.smart-figure {
+  margin: 18px auto;
+  padding: 10px;
+  border: 1px solid hsla(24, 12%, 50%, 0.18);
+  border-radius: 10px;
+  background: hsla(38, 20%, 50%, 0.03);
+  transition: box-shadow var(--transition-fast), border-color var(--transition-fast);
+  clear: both;
+  max-width: 100%;
+}
+
+.smart-figure:hover,
+.smart-figure.selected {
+  border-color: var(--mod-word);
+  box-shadow: 0 0 0 2px var(--mod-word-soft);
+}
+
+.smart-figure[data-layout="center"] {
+  display: block;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.smart-figure[data-layout="left"] {
+  float: left;
+  margin: 6px 20px 12px 0;
+  clear: left;
+}
+
+.smart-figure[data-layout="right"] {
+  float: right;
+  margin: 6px 0 12px 20px;
+  clear: right;
+}
+
+.smart-figure[data-layout="full"] {
+  width: 100% !important;
+  margin: 20px 0;
+}
+
+.smart-figure img,
+.smart-figure svg {
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+  display: block;
+}
+
+.smart-figure-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  font-size: 11px;
+  user-select: none;
+}
+
+.smart-figure-bar button {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  font-size: 11px;
+}
+
+.smart-figure-bar button:hover {
+  background: var(--bg-hover);
+}
+
+/* Give Split-Screen Markdown + Live A4 Preview generous 50/50 breathing room */
+#studio-word.split-md-active .side-pane:first-child {
+  display: none;
+}
+#studio-word.split-md-active .word-paper {
+  padding: 40px 44px 52px;
+}
+
+@media (max-width: 1160px) {
+  .side-pane { width: 186px; }
+  .side-pane.right { width: 204px; }
+  .pdf-page-frame { width: 100%; padding: 36px 40px; min-height: auto; }
+}
+
+.smart-figure figcaption {
+  margin-top: 8px;
+  font-size: 12.5px;
+  text-align: center;
+  color: var(--ink-secondary);
+}
+
+/* Academic Three-Line Table & Modern Editorial Tables */
+.word-editor table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 18px 0;
+  font-size: 13.5px;
+}
+
+.word-editor table th,
+.word-editor table td {
+  border: 1px solid hsla(24, 12%, 50%, 0.24);
+  padding: 8px 12px;
+  text-align: left;
+}
+
+.word-editor table th {
+  background: hsla(24, 12%, 50%, 0.06);
+  font-weight: 600;
+}
+
+.word-editor table.three-line-table th,
+.word-editor table.three-line-table td {
+  border-left: none;
+  border-right: none;
+  border-top: none;
+  border-bottom: none;
+  background: transparent;
+}
+
+.word-editor table.three-line-table thead tr:first-child th {
+  border-top: 2px solid currentColor;
+  border-bottom: 1px solid currentColor;
+}
+
+.word-editor table.three-line-table tbody tr:last-child td {
+  border-bottom: 2px solid currentColor;
+}
+
+/* Red-Header Official Document Styling (现代标准红头公文) */
+.red-header-banner {
+  text-align: center;
+  color: #c81e1e;
+  font-family: var(--font-serif);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  margin-bottom: 8px;
+}
+
+.red-header-rule {
+  border: none;
+  border-top: 2.5px solid #c81e1e;
+  margin: 10px 0 24px;
+}
+
+.word-toc-box {
+  padding: 16px 20px;
+  margin: 16px 0 24px;
+  border-radius: 8px;
+  border: 1px solid hsla(24, 12%, 50%, 0.2);
+  background: hsla(24, 12%, 50%, 0.03);
+}
+
+.word-toc-title {
+  font-weight: 700;
+  font-size: 14px;
+  margin-bottom: 8px;
+  letter-spacing: 0.04em;
+}
+
+.word-comment-card {
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+/* Floating Contextual Text Selection Pill */
+.floating-selection-pill {
+  position: fixed;
+  display: none;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--ink-primary);
+  color: var(--ink-on-accent);
+  box-shadow: var(--shadow-md);
+  z-index: 90;
+}
+
+.floating-selection-pill.visible {
+  display: inline-flex;
+}
+
+.floating-selection-pill button {
+  color: inherit;
+  padding: 3px 7px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.floating-selection-pill button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* ==========================================================================
+   2. EXCEL STUDIO — High-Precision Grid, Formula Bar & Live SVG Charts
+   ========================================================================== */
+.excel-formula-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-hairline);
+  flex-shrink: 0;
+}
+
+.cell-coord-box {
+  width: 68px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fx-badge {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 700;
+  color: var(--mod-excel);
+  padding: 0 4px;
+}
+
+.formula-input {
+  flex: 1;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-elevated);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.formula-input:focus {
+  border-color: var(--mod-excel);
+  background: var(--bg-surface);
+}
+
+.excel-diagnostic-pill {
+  font-size: 11.5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--status-ok-bg);
+  color: var(--status-ok);
+  white-space: nowrap;
+}
+
+.excel-diagnostic-pill.warn {
+  background: var(--status-warn-bg);
+  color: var(--status-warn);
+}
+
+.excel-stage-wrap {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+  position: relative;
+}
+
+.excel-grid-container {
+  flex: 1;
+  overflow: auto;
+  background: var(--bg-surface);
+  position: relative;
+}
+
+.excel-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  user-select: none;
+}
+
+.excel-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-weight: 600;
+  font-size: 11.5px;
+  height: 28px;
+  border-right: 1px solid var(--border-hairline);
+  border-bottom: 1px solid var(--border-strong);
+  z-index: 5;
+  text-align: center;
+}
+
+.excel-table th.row-hdr {
+  left: 0;
+  width: 44px;
+  min-width: 44px;
+  z-index: 6;
+  border-right: 1px solid var(--border-strong);
+}
+
+.excel-table th.corner-hdr {
+  top: 0;
+  left: 0;
+  z-index: 8;
+}
+
+.excel-table td {
+  width: 118px;
+  min-width: 118px;
+  height: 29px;
+  padding: 0 8px;
+  border-right: 1px solid var(--border-hairline);
+  border-bottom: 1px solid var(--border-hairline);
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  position: relative;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  cursor: cell;
+}
+
+.excel-table td.in-selection {
+  background: hsla(156, 52%, 36%, 0.08);
+}
+
+.excel-table td.active-cell {
+  outline: 2px solid var(--mod-excel);
+  outline-offset: -2px;
+  z-index: 4;
+}
+
+.excel-cell-editor {
+  width: 100%;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: var(--bg-surface);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  padding: 0;
+  margin: 0;
+}
+
+.id-shield-tag {
+  display: inline-block;
+  font-size: 9px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  padding: 0 4px;
+  margin-right: 4px;
+  border-radius: 3px;
+  background: var(--mod-excel-soft);
+  color: var(--mod-excel);
+  vertical-align: middle;
+}
+
+.cell-databar {
+  position: absolute;
+  left: 2px;
+  top: 3px;
+  bottom: 3px;
+  background: hsla(156, 52%, 38%, 0.18);
+  border-radius: 3px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.cell-text-layer {
+  position: relative;
+  z-index: 1;
+}
+
+/* Floating / Docked Live Chart Panel in Excel */
+.excel-chart-panel {
+  width: 370px;
+  background: var(--bg-elevated);
+  border-left: 1px solid var(--border-hairline);
+  display: none;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.excel-chart-panel.open {
+  display: flex;
+}
+
+.excel-sheet-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 14px;
+  background: var(--bg-subtle);
+  border-top: 1px solid var(--border-hairline);
+  flex-shrink: 0;
+}
+
+.sheet-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sheet-tab {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.sheet-tab.active {
+  background: var(--bg-surface);
+  color: var(--mod-excel);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+
+/* ==========================================================================
+   3. PPT STUDIO — 16:9 Precision Artboard, Magnetic Guides & Presenter Mode
+   ========================================================================== */
+.ppt-filmstrip {
+  width: 216px;
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.slide-thumb-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.slide-thumb-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.slide-thumb-num {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--ink-tertiary);
+  padding-top: 4px;
+  width: 16px;
+}
+
+.slide-thumb-preview {
+  flex: 1;
+  aspect-ratio: 16 / 9;
+  border-radius: 7px;
+  border: 1.5px solid var(--border-hairline);
+  overflow: hidden;
+  position: relative;
+  box-shadow: var(--shadow-xs);
+  transition: all var(--transition-fast);
+}
+
+.slide-thumb-card.active .slide-thumb-preview {
+  border-color: var(--mod-ppt);
+  box-shadow: 0 0 0 2px var(--mod-ppt-soft);
+}
+
+.ppt-stage-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ppt-canvas-viewport {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow: auto;
+  position: relative;
+}
+
+.ppt-artboard {
+  width: 960px;
+  height: 540px;
+  position: relative;
+  border-radius: 6px;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  user-select: none;
+  transform-origin: center center;
+  flex-shrink: 0;
+}
+
+.ppt-guide-line {
+  position: absolute;
+  background: #e11d48;
+  pointer-events: none;
+  z-index: 60;
+  display: none;
+}
+
+.ppt-guide-line.vertical {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.ppt-guide-line.horizontal {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+.ppt-el {
+  position: absolute;
+  cursor: move;
+  box-sizing: border-box;
+  transition: box-shadow 100ms ease;
+}
+
+.ppt-el:hover {
+  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.45);
+}
+
+.ppt-el.selected {
+  box-shadow: 0 0 0 2px #2563eb;
+}
+
+.ppt-resize-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  right: -5px;
+  bottom: -5px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #2563eb;
+  cursor: nwse-resize;
+  display: none;
+}
+
+.ppt-el.selected .ppt-resize-handle {
+  display: block;
+}
+
+.ppt-notes-drawer {
+  height: 82px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-hairline);
+  padding: 8px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ppt-notes-drawer textarea {
+  flex: 1;
+  border: none;
+  resize: none;
+  outline: none;
+  background: transparent;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+}
+
+/* Fullscreen Presentation & Laser Pointer Overlay */
+.presenter-overlay {
+  position: fixed;
+  inset: 0;
+  background: #0a0a0a;
+  z-index: 300;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.presenter-overlay.active {
+  display: flex;
+}
+
+.presenter-hud {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  border-radius: var(--radius-pill);
+  background: rgba(24, 24, 24, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f5f5f5;
+  font-size: 12.5px;
+  z-index: 310;
+}
+
+.laser-dot {
+  position: fixed;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ff2a2a;
+  box-shadow: 0 0 14px 4px rgba(255, 42, 42, 0.85);
+  pointer-events: none;
+  z-index: 320;
+  display: none;
+  transform: translate(-50%, -50%);
+}
+
+/* ==========================================================================
+   4. PDF STUDIO — Zero-Paywall Page Manager, Annotator, Signer & Converter
+   ========================================================================== */
+.pdf-thumb-card {
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-elevated);
+  margin-bottom: 10px;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.pdf-thumb-card.active {
+  border-color: var(--mod-pdf);
+  box-shadow: 0 0 0 2px var(--mod-pdf-soft);
+}
+
+.pdf-viewport {
+  flex: 1;
+  overflow-y: auto;
+  padding: 28px 24px 72px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+}
+
+.pdf-page-frame {
+  width: 760px;
+  max-width: 100%;
+  min-height: 1040px;
+  background: #ffffff;
+  color: #181715;
+  box-shadow: var(--shadow-sheet);
+  border-radius: 3px;
+  position: relative;
+  padding: 58px 68px;
+  overflow: hidden;
+  transition: transform var(--transition-med);
+}
+
+.pdf-annotation-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.pdf-annotation-layer.interactive {
+  pointer-events: auto;
+}
+
+.pdf-annot-item {
+  position: absolute;
+  pointer-events: auto;
+  cursor: move;
+}
+
+.pdf-sticky-note {
+  background: #fef3c7;
+  color: #78350f;
+  border: 1px solid #f59e0b;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  max-width: 200px;
+  box-shadow: var(--shadow-sm);
+}
+
+.pdf-redaction-box {
+  background: #09090b;
+  color: #09090b;
+  padding: 4px 12px;
+  border-radius: 2px;
+  user-select: none;
+}
+
+.pdf-seal-stamp {
+  border: 3px solid #dc2626;
+  color: #dc2626;
+  border-radius: 50%;
+  width: 108px;
+  height: 108px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 13px;
+  text-align: center;
+  transform: rotate(-14deg);
+  opacity: 0.86;
+  font-family: var(--font-serif);
+  box-shadow: inset 0 0 0 2px rgba(220, 38, 38, 0.35);
+}
+
+.inspector-group {
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.inspector-group h4 {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.inspector-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+.inspector-input {
+  width: 96px;
+  height: 27px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  font-size: 12px;
+}

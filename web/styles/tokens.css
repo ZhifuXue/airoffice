@@ -1,0 +1,227 @@
+/* ==========================================================================
+   Atelier Office — Architectural Luxury Minimalist Design System (tokens.css)
+   Zero bloat · Curated HSL palettes · Editorial typography · 4 Craft Themes
+   ========================================================================== */
+
+:root,
+[data-theme="ivory"] {
+  /* Surfaces — Warm Gallery Alabaster & Pure Crisp Sheet */
+  --bg-app: hsl(40, 22%, 96%);
+  --bg-canvas: hsl(38, 18%, 93%);
+  --bg-surface: hsl(0, 0%, 100%);
+  --bg-elevated: hsl(40, 30%, 99%);
+  --bg-subtle: hsl(38, 16%, 94%);
+  --bg-hover: hsl(38, 18%, 90%);
+  --bg-active: hsl(36, 22%, 86%);
+  --bg-glass: hsla(40, 25%, 99%, 0.86);
+
+  /* Ink & Typography */
+  --ink-primary: hsl(24, 12%, 11%);
+  --ink-secondary: hsl(24, 7%, 34%);
+  --ink-tertiary: hsl(24, 5%, 52%);
+  --ink-muted: hsl(24, 5%, 66%);
+  --ink-on-accent: hsl(40, 33%, 98%);
+
+  /* Borders & Hairlines */
+  --border-hairline: hsla(24, 12%, 12%, 0.08);
+  --border-strong: hsla(24, 12%, 12%, 0.16);
+  --border-focus: hsl(215, 65%, 42%);
+
+  /* Brand & Module Accents (Refined, Muted Architectural Pigments) */
+  --accent-primary: hsl(24, 14%, 14%);
+  --accent-primary-hover: hsl(24, 14%, 24%);
+  --accent-gold: hsl(35, 58%, 46%);
+  --accent-gold-soft: hsla(35, 58%, 46%, 0.12);
+
+  --mod-word: hsl(215, 62%, 38%);
+  --mod-word-soft: hsla(215, 62%, 38%, 0.10);
+  --mod-excel: hsl(156, 52%, 30%);
+  --mod-excel-soft: hsla(156, 52%, 30%, 0.10);
+  --mod-ppt: hsl(22, 68%, 44%);
+  --mod-ppt-soft: hsla(22, 68%, 44%, 0.11);
+  --mod-pdf: hsl(354, 58%, 42%);
+  --mod-pdf-soft: hsla(354, 58%, 42%, 0.10);
+
+  /* Semantic Status */
+  --status-ok: hsl(154, 54%, 32%);
+  --status-ok-bg: hsla(154, 54%, 32%, 0.10);
+  --status-warn: hsl(34, 78%, 42%);
+  --status-warn-bg: hsla(34, 78%, 42%, 0.12);
+  --status-danger: hsl(356, 65%, 46%);
+  --status-danger-bg: hsla(356, 65%, 46%, 0.10);
+
+  /* Architectural Elevation Shadows */
+  --shadow-xs: 0 1px 2px rgba(20, 18, 15, 0.04);
+  --shadow-sm: 0 2px 8px -2px rgba(20, 18, 15, 0.07), 0 1px 2px rgba(20, 18, 15, 0.04);
+  --shadow-md: 0 10px 28px -6px rgba(20, 18, 15, 0.10), 0 2px 6px rgba(20, 18, 15, 0.04);
+  --shadow-lg: 0 24px 56px -12px rgba(20, 18, 15, 0.16), 0 4px 12px rgba(20, 18, 15, 0.06);
+  --shadow-sheet: 0 2px 4px rgba(20, 18, 15, 0.03), 0 18px 44px -10px rgba(20, 18, 15, 0.09);
+
+  /* Paper Always Crisp by Default */
+  --paper-bg: #ffffff;
+  --paper-ink: #181715;
+}
+
+/* Theme 2: Editorial Slate (极简银灰 — Swiss Precision) */
+[data-theme="slate"] {
+  --bg-app: hsl(210, 16%, 96%);
+  --bg-canvas: hsl(210, 14%, 92%);
+  --bg-surface: hsl(0, 0%, 100%);
+  --bg-elevated: hsl(210, 20%, 99%);
+  --bg-subtle: hsl(210, 14%, 94%);
+  --bg-hover: hsl(210, 14%, 89%);
+  --bg-active: hsl(210, 16%, 85%);
+  --bg-glass: hsla(210, 20%, 99%, 0.88);
+  --ink-primary: hsl(215, 22%, 11%);
+  --ink-secondary: hsl(215, 14%, 34%);
+  --ink-tertiary: hsl(215, 10%, 50%);
+  --ink-muted: hsl(215, 10%, 65%);
+  --accent-primary: hsl(215, 28%, 16%);
+  --accent-primary-hover: hsl(215, 28%, 25%);
+  --accent-gold: hsl(215, 65%, 42%);
+  --accent-gold-soft: hsla(215, 65%, 42%, 0.10);
+}
+
+/* Theme 3: Obsidian Studio (曜石暗夜 — Warm Charcoal & Brushed Champagne Gold, Zero Purple!) */
+[data-theme="obsidian"] {
+  --bg-app: hsl(30, 8%, 8%);
+  --bg-canvas: hsl(30, 7%, 6%);
+  --bg-surface: hsl(30, 8%, 11%);
+  --bg-elevated: hsl(30, 8%, 14%);
+  --bg-subtle: hsl(30, 7%, 15%);
+  --bg-hover: hsl(30, 7%, 19%);
+  --bg-active: hsl(30, 8%, 23%);
+  --bg-glass: hsla(30, 8%, 12%, 0.88);
+
+  --ink-primary: hsl(38, 22%, 92%);
+  --ink-secondary: hsl(35, 12%, 72%);
+  --ink-tertiary: hsl(32, 8%, 54%);
+  --ink-muted: hsl(30, 6%, 40%);
+  --ink-on-accent: hsl(30, 10%, 9%);
+
+  --border-hairline: hsla(38, 24%, 90%, 0.08);
+  --border-strong: hsla(38, 24%, 90%, 0.16);
+  --border-focus: hsl(36, 62%, 58%);
+
+  --accent-primary: hsl(36, 58%, 62%);
+  --accent-primary-hover: hsl(36, 64%, 68%);
+  --accent-gold: hsl(36, 62%, 58%);
+  --accent-gold-soft: hsla(36, 62%, 58%, 0.15);
+
+  --mod-word: hsl(210, 72%, 64%);
+  --mod-word-soft: hsla(210, 72%, 64%, 0.14);
+  --mod-excel: hsl(154, 52%, 52%);
+  --mod-excel-soft: hsla(154, 52%, 52%, 0.14);
+  --mod-ppt: hsl(28, 76%, 60%);
+  --mod-ppt-soft: hsla(28, 76%, 60%, 0.14);
+  --mod-pdf: hsl(355, 68%, 62%);
+  --mod-pdf-soft: hsla(355, 68%, 62%, 0.14);
+
+  --status-ok: hsl(154, 55%, 52%);
+  --status-ok-bg: hsla(154, 55%, 52%, 0.14);
+  --status-warn: hsl(36, 82%, 58%);
+  --status-warn-bg: hsla(36, 82%, 58%, 0.15);
+  --status-danger: hsl(356, 72%, 62%);
+  --status-danger-bg: hsla(356, 72%, 62%, 0.15);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.42);
+  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 28px 64px rgba(0, 0, 0, 0.72);
+  --shadow-sheet: 0 20px 50px rgba(0, 0, 0, 0.55);
+
+  --paper-bg: #1c1b19;
+  --paper-ink: #ede9e0;
+}
+
+/* Theme 4: Eye-Care Sage (护眼松石 — Long-form Reading & Finance Comfort) */
+[data-theme="sage"] {
+  --bg-app: hsl(142, 16%, 94%);
+  --bg-canvas: hsl(142, 14%, 90%);
+  --bg-surface: hsl(138, 22%, 97%);
+  --bg-elevated: hsl(138, 25%, 98%);
+  --bg-subtle: hsl(142, 14%, 91%);
+  --bg-hover: hsl(142, 14%, 87%);
+  --bg-active: hsl(142, 16%, 83%);
+  --bg-glass: hsla(138, 22%, 97%, 0.88);
+  --paper-bg: #f6faf6;
+  --paper-ink: #162119;
+  --accent-primary: hsl(154, 42%, 22%);
+  --accent-primary-hover: hsl(154, 42%, 30%);
+  --accent-gold: hsl(154, 48%, 32%);
+  --accent-gold-soft: hsla(154, 48%, 32%, 0.12);
+}
+
+/* Typography & Spacing Scale */
+:root {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  --font-serif: "Newsreader", "Georgia", "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif;
+  --font-mono: "JetBrains Mono", "SF Mono", "Menlo", "Consolas", monospace;
+
+  --radius-xs: 5px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-pill: 999px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-fast: 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-med: 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-primary);
+  background: var(--bg-app);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  background: transparent;
+}
+
+/* Custom Ultra-Slim Scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: hsla(24, 10%, 50%, 0.22);
+  border-radius: 99px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: hsla(24, 10%, 50%, 0.38);
+}

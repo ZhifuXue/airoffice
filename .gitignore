@@ -1,0 +1,5 @@
+node_modules/
+dist/
+desktop/embedded_web/
+.DS_Store
+*.log

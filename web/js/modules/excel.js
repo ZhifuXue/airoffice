@@ -1,0 +1,1510 @@
+/* ==========================================================================
+   Plume Studio (轻羽) — 羽表 Grid: Zero-Distortion Spreadsheet & Formula Engine
+   46 Functions · Smart 18-Digit ID Shield · Zero Date Hijack · Unmerge & Fill
+   Live Linked SVG Charts · 1-Click Pivot · XLSX / CSV / ODS / JSON / MD / PDF
+   ========================================================================== */
+
+import {
+  colIndexToLetter,
+  letterToColIndex,
+  exportXlsx,
+  importXlsxBuffer,
+  exportCsv,
+  parseCsv,
+  buildPdfBinary,
+  triggerDownload,
+  escapeXml
+} from "../core/codecs.js";
+import { importOdsBuffer, jsonToSheetCells } from "../core/formats.js";
+import { showToast, openModal } from "../core/vault.js";
+
+/* ---------- 1. Smart Long-Number / 18-Digit ID Shield Detector ---------- */
+export function isProtectedLongId(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s || s.startsWith("=")) return false;
+  if (s.startsWith("'")) return true;
+  // 18-digit Chinese ID (with optional trailing X/x)
+  if (/^\d{17}[\dXx]$/.test(s)) return true;
+  // 12+ digit bank card / waybill / serial number
+  if (/^\d{12,}$/.test(s)) return true;
+  // Leading zero codes like 00782 (not 0.xxx)
+  if (/^0\d+$/.test(s)) return true;
+  return false;
+}
+
+export function parseLiteralCellValue(raw) {
+  const s = String(raw ?? "");
+  if (s === "") return "";
+  if (s.startsWith("'")) return s.slice(1);
+  if (isProtectedLongId(s)) return s; // Never convert to IEEE-754 float!
+  // Zero Date Hijack: keep "3-5" or "1/2" strictly as text!
+  if (/^\d{1,2}[-/]\d{1,2}$/.test(s.trim())) return s.trim();
+  if (/^[+-]?\d+(\.\d+)?$/.test(s.trim())) return Number(s.trim());
+  return s;
+}
+
+/* ---------- 2. High-Speed Pure-JS 46-Function Formula Engine ---------- */
+export function parseCellRef(refStr) {
+  const m = String(refStr).trim().match(/^\$?([A-Za-z]+)\$?(\d+)$/);
+  if (!m) return null;
+  return { r: Number(m[2]) - 1, c: letterToColIndex(m[1]) };
+}
+
+export function expandRangeCoords(rangeStr) {
+  const parts = String(rangeStr).trim().split(":");
+  if (parts.length !== 2) return [];
+  const a = parseCellRef(parts[0]);
+  const b = parseCellRef(parts[1]);
+  if (!a || !b) return [];
+  const r1 = Math.min(a.r, b.r), r2 = Math.max(a.r, b.r);
+  const c1 = Math.min(a.c, b.c), c2 = Math.max(a.c, b.c);
+  const coords = [];
+  for (let r = r1; r <= r2; r++) {
+    for (let c = c1; c <= c2; c++) coords.push({ r, c });
+  }
+  return coords;
+}
+
+function toNum(v) {
+  if (typeof v === "number") return v;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (v === "" || v == null) return 0;
+  if (isProtectedLongId(v)) return NaN;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function matchesCriteria(val, criteria) {
+  const critStr = String(criteria ?? "").trim();
+  const opMatch = critStr.match(/^(>=|<=|<>|>|<|=)(.*)$/);
+  if (opMatch) {
+    const [, op, rhsRaw] = opMatch;
+    const rhsTrim = rhsRaw.trim();
+    const lv = Number(val), rv = Number(rhsTrim);
+    const bothNum = !isProtectedLongId(val) && !isProtectedLongId(rhsTrim) && Number.isFinite(lv) && Number.isFinite(rv) && rhsTrim !== "";
+    if (op === ">") return bothNum ? lv > rv : String(val) > rhsTrim;
+    if (op === "<") return bothNum ? lv < rv : String(val) < rhsTrim;
+    if (op === ">=") return bothNum ? lv >= rv : String(val) >= rhsTrim;
+    if (op === "<=") return bothNum ? lv <= rv : String(val) <= rhsTrim;
+    if (op === "<>") return bothNum ? lv !== rv : String(val) !== rhsTrim;
+    if (op === "=") return bothNum ? lv === rv : String(val) === rhsTrim;
+  }
+  const lv = Number(val), rv = Number(critStr);
+  if (!isProtectedLongId(val) && !isProtectedLongId(critStr) && critStr !== "" && Number.isFinite(lv) && Number.isFinite(rv)) {
+    return lv === rv;
+  }
+  return String(val ?? "").toLowerCase() === critStr.toLowerCase();
+}
+
+export function recalcSheetCells(cells) {
+  const memo = new Map();
+  const visiting = new Set();
+  const diagnostics = [];
+
+  const getVal = (r, c) => {
+    const key = `${r},${c}`;
+    if (memo.has(key)) return memo.get(key);
+    const cell = cells[key];
+    if (!cell || cell.raw === "" || cell.raw == null) return "";
+    const raw = String(cell.raw);
+    if (!raw.startsWith("=")) {
+      const lit = parseLiteralCellValue(raw);
+      cell.value = lit;
+      cell.isIdShield = isProtectedLongId(raw);
+      cell.errorHint = "";
+      memo.set(key, lit);
+      return lit;
+    }
+
+    if (visiting.has(key)) {
+      cell.value = "#CYCLE!";
+      cell.errorHint = `单元格 ${colIndexToLetter(c)}${r + 1} 存在循环引用`;
+      diagnostics.push(cell.errorHint);
+      return "#CYCLE!";
+    }
+
+    visiting.add(key);
+    try {
+      const val = evalExpr(raw.slice(1).trim(), getVal, { r, c });
+      cell.value = val;
+      cell.isIdShield = false;
+      cell.errorHint = typeof val === "string" && val.startsWith("#") ? `公式诊断 (${colIndexToLetter(c)}${r + 1}): 请检查参数范围或除零` : "";
+      memo.set(key, val);
+      return val;
+    } catch (err) {
+      cell.value = "#ERR!";
+      cell.errorHint = `${colIndexToLetter(c)}${r + 1}: ${err.message || "语法错误"}`;
+      diagnostics.push(cell.errorHint);
+      memo.set(key, "#ERR!");
+      return "#ERR!";
+    } finally {
+      visiting.delete(key);
+    }
+  };
+
+  for (const key of Object.keys(cells)) {
+    const [r, c] = key.split(",").map(Number);
+    getVal(r, c);
+  }
+  return diagnostics;
+}
+
+/* Recursive Descent Expression & 46-Function Parser */
+function tokenizeFormula(expr) {
+  const tokens = [];
+  let i = 0;
+  while (i < expr.length) {
+    const ch = expr[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (ch === '"') {
+      let str = "";
+      i++;
+      while (i < expr.length) {
+        if (expr[i] === '"' && expr[i + 1] === '"') { str += '"'; i += 2; }
+        else if (expr[i] === '"') { i++; break; }
+        else { str += expr[i++]; }
+      }
+      tokens.push({ type: "STR", value: str });
+      continue;
+    }
+    const two = expr.slice(i, i + 2);
+    if (["<=", ">=", "<>"].includes(two)) {
+      tokens.push({ type: "OP", value: two });
+      i += 2;
+      continue;
+    }
+    if ("+-*/^&=<>(),".includes(ch)) {
+      tokens.push({ type: "(),:".includes(ch) ? ch : "OP", value: ch });
+      i++;
+      continue;
+    }
+    if (ch === "%") {
+      tokens.push({ type: "PERCENT", value: "%" });
+      i++;
+      continue;
+    }
+    // Range or Cell Ref or Function/Identifier or Number
+    const numMatch = expr.slice(i).match(/^\d+(\.\d+)?(?![A-Za-z])/);
+    if (numMatch) {
+      tokens.push({ type: "NUM", value: Number(numMatch[0]) });
+      i += numMatch[0].length;
+      continue;
+    }
+    const idMatch = expr.slice(i).match(/^\$?[A-Za-z_][A-Za-z0-9_.$:]*/);
+    if (idMatch) {
+      const word = idMatch[0];
+      if (word.includes(":")) {
+        tokens.push({ type: "RANGE", value: word });
+      } else {
+        tokens.push({ type: "IDENT", value: word });
+      }
+      i += word.length;
+      continue;
+    }
+    throw new Error(`无法识别的符号 '${ch}'`);
+  }
+  return tokens;
+}
+
+export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
+  const tokens = tokenizeFormula(exprStr);
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const consume = () => tokens[pos++];
+
+  const resolveRange2D = (rangeTokenVal) => {
+    const [p1, p2] = rangeTokenVal.split(":");
+    const a = parseCellRef(p1);
+    const b = parseCellRef(p2);
+    if (!a || !b) return [];
+    const r1 = Math.min(a.r, b.r), r2 = Math.max(a.r, b.r);
+    const c1 = Math.min(a.c, b.c), c2 = Math.max(a.c, b.c);
+    const grid = [];
+    for (let r = r1; r <= r2; r++) {
+      const row = [];
+      for (let c = c1; c <= c2; c++) row.push(getVal(r, c));
+      grid.push(row);
+    }
+    return grid;
+  };
+
+  const flattenArgs = (rawArgs) => {
+    const flat = [];
+    for (const a of rawArgs) {
+      if (Array.isArray(a)) {
+        for (const r of a) {
+          if (Array.isArray(r)) flat.push(...r);
+          else flat.push(r);
+        }
+      } else {
+        flat.push(a);
+      }
+    }
+    return flat;
+  };
+
+  const numericValues = (rawArgs) =>
+    flattenArgs(rawArgs)
+      .filter(v => v !== "" && v !== null && v !== undefined && typeof v !== "boolean")
+      .map(v => Number(v))
+      .filter(n => Number.isFinite(n));
+
+  function parseComparison() {
+    let left = parseConcat();
+    while (peek() && peek().type === "OP" && ["=", "<>", "<", ">", "<=", ">="].includes(peek().value)) {
+      const op = consume().value;
+      const right = parseConcat();
+      const ln = Number(left), rn = Number(right);
+      const cmpNum = left !== "" && right !== "" && Number.isFinite(ln) && Number.isFinite(rn) && !isProtectedLongId(left) && !isProtectedLongId(right);
+      if (op === "=") left = cmpNum ? ln === rn : String(left) === String(right);
+      else if (op === "<>") left = cmpNum ? ln !== rn : String(left) !== String(right);
+      else if (op === "<") left = cmpNum ? ln < rn : String(left) < String(right);
+      else if (op === ">") left = cmpNum ? ln > rn : String(left) > String(right);
+      else if (op === "<=") left = cmpNum ? ln <= rn : String(left) <= String(right);
+      else if (op === ">=") left = cmpNum ? ln >= rn : String(left) >= String(right);
+    }
+    return left;
+  }
+
+  function parseConcat() {
+    let left = parseAddSub();
+    while (peek() && peek().type === "OP" && peek().value === "&") {
+      consume();
+      const right = parseAddSub();
+      left = String(left ?? "") + String(right ?? "");
+    }
+    return left;
+  }
+
+  function parseAddSub() {
+    let left = parseMulDiv();
+    while (peek() && peek().type === "OP" && (peek().value === "+" || peek().value === "-")) {
+      const op = consume().value;
+      const right = parseMulDiv();
+      const a = toNum(left), b = toNum(right);
+      if (Number.isNaN(a) || Number.isNaN(b)) return "#VALUE!";
+      left = op === "+" ? a + b : a - b;
+    }
+    return left;
+  }
+
+  function parseMulDiv() {
+    let left = parsePower();
+    while (peek() && peek().type === "OP" && (peek().value === "*" || peek().value === "/")) {
+      const op = consume().value;
+      const right = parsePower();
+      const a = toNum(left), b = toNum(right);
+      if (Number.isNaN(a) || Number.isNaN(b)) return "#VALUE!";
+      if (op === "/") {
+        if (b === 0) return "#DIV/0!";
+        left = a / b;
+      } else {
+        left = a * b;
+      }
+    }
+    return left;
+  }
+
+  function parsePower() {
+    let left = parseUnary();
+    while (peek() && peek().type === "OP" && peek().value === "^") {
+      consume();
+      const right = parseUnary();
+      left = Math.pow(toNum(left), toNum(right));
+    }
+    return left;
+  }
+
+  function parseUnary() {
+    if (peek() && peek().type === "OP" && (peek().value === "-" || peek().value === "+")) {
+      const op = consume().value;
+      const v = toNum(parseUnary());
+      return op === "-" ? -v : v;
+    }
+    let val = parsePrimary();
+    while (peek() && peek().type === "PERCENT") {
+      consume();
+      val = toNum(val) / 100;
+    }
+    return val;
+  }
+
+  function parsePrimary() {
+    const tk = peek();
+    if (!tk) return 0;
+    if (tk.type === "NUM") { consume(); return tk.value; }
+    if (tk.type === "STR") { consume(); return tk.value; }
+    if (tk.type === "RANGE") { consume(); return resolveRange2D(tk.value); }
+    if (tk.type === "(") {
+      consume();
+      const v = parseComparison();
+      if (peek() && peek().type === ")") consume();
+      return v;
+    }
+    if (tk.type === "IDENT") {
+      consume();
+      const upper = tk.value.toUpperCase();
+      if (upper === "TRUE") return true;
+      if (upper === "FALSE") return false;
+
+      // Function call
+      if (peek() && peek().type === "(") {
+        consume(); // '('
+        if (upper === "IF") {
+          const cond = parseComparison();
+          if (peek()?.type === ",") consume();
+          const tVal = parseComparison();
+          let fVal = false;
+          if (peek()?.type === ",") { consume(); fVal = parseComparison(); }
+          if (peek()?.type === ")") consume();
+          return Boolean(cond && cond !== 0) ? tVal : fVal;
+        }
+        if (upper === "IFERROR") {
+          const v = parseComparison();
+          if (peek()?.type === ",") consume();
+          const fallback = parseComparison();
+          if (peek()?.type === ")") consume();
+          return (typeof v === "string" && v.startsWith("#")) || Number.isNaN(v) ? fallback : v;
+        }
+
+        const args = [];
+        if (peek() && peek().type !== ")") {
+          args.push(parseComparison());
+          while (peek() && peek().type === ",") {
+            consume();
+            args.push(parseComparison());
+          }
+        }
+        if (peek() && peek().type === ")") consume();
+        return invokeExcelFunction(upper, args, curCoord);
+      }
+
+      // Single Cell Ref
+      const ref = parseCellRef(tk.value);
+      if (ref) return getVal(ref.r, ref.c);
+      return "#NAME?";
+    }
+    throw new Error("表达式不完整");
+  }
+
+  function invokeExcelFunction(fn, args, coord) {
+    switch (fn) {
+      case "SUM": return numericValues(args).reduce((a, b) => a + b, 0);
+      case "AVERAGE":
+      case "AVG": {
+        const nums = numericValues(args);
+        return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
+      }
+      case "COUNT": return numericValues(args).length;
+      case "COUNTA": return flattenArgs(args).filter(v => v !== "" && v != null).length;
+      case "MIN": {
+        const nums = numericValues(args);
+        return nums.length ? Math.min(...nums) : 0;
+      }
+      case "MAX": {
+        const nums = numericValues(args);
+        return nums.length ? Math.max(...nums) : 0;
+      }
+      case "MEDIAN": {
+        const nums = numericValues(args).sort((a, b) => a - b);
+        if (!nums.length) return 0;
+        const mid = Math.floor(nums.length / 2);
+        return nums.length % 2 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
+      }
+      case "PRODUCT": return numericValues(args).reduce((a, b) => a * b, 1);
+      case "ROUND": {
+        const n = toNum(args[0]), d = args.length > 1 ? toNum(args[1]) : 0;
+        const f = Math.pow(10, d);
+        return Math.round((n + Number.EPSILON) * f) / f;
+      }
+      case "ROUNDUP": {
+        const n = toNum(args[0]), d = args.length > 1 ? toNum(args[1]) : 0;
+        const f = Math.pow(10, d);
+        return (n >= 0 ? Math.ceil(n * f) : Math.floor(n * f)) / f;
+      }
+      case "ROUNDDOWN":
+      case "INT": {
+        const n = toNum(args[0]), d = args.length > 1 ? toNum(args[1]) : 0;
+        const f = Math.pow(10, d);
+        return Math.trunc(n * f) / f;
+      }
+      case "ABS": return Math.abs(toNum(args[0]));
+      case "SQRT": return toNum(args[0]) < 0 ? "#NUM!" : Math.sqrt(toNum(args[0]));
+      case "POWER": return Math.pow(toNum(args[0]), toNum(args[1]));
+      case "MOD": return toNum(args[1]) === 0 ? "#DIV/0!" : (toNum(args[0]) % toNum(args[1]));
+      case "PI": return Math.PI;
+      case "RAND": return Math.round(Math.random() * 10000) / 10000;
+      case "AND": return flattenArgs(args).every(v => Boolean(v && v !== 0));
+      case "OR": return flattenArgs(args).some(v => Boolean(v && v !== 0));
+      case "NOT": return !Boolean(args[0] && args[0] !== 0);
+      case "IFS": {
+        for (let i = 0; i + 1 < args.length; i += 2) {
+          if (args[i]) return args[i + 1];
+        }
+        return "#N/A";
+      }
+      case "COUNTIF": {
+        const list = flattenArgs([args[0]]);
+        return list.filter(v => matchesCriteria(v, args[1])).length;
+      }
+      case "SUMIF": {
+        const rangeVals = flattenArgs([args[0]]);
+        const sumVals = args.length >= 3 ? flattenArgs([args[2]]) : rangeVals;
+        let total = 0;
+        for (let i = 0; i < rangeVals.length; i++) {
+          if (matchesCriteria(rangeVals[i], args[1])) {
+            const n = Number(sumVals[i]);
+            if (Number.isFinite(n)) total += n;
+          }
+        }
+        return total;
+      }
+      case "AVERAGEIF": {
+        const rangeVals = flattenArgs([args[0]]);
+        const sumVals = args.length >= 3 ? flattenArgs([args[2]]) : rangeVals;
+        let total = 0, cnt = 0;
+        for (let i = 0; i < rangeVals.length; i++) {
+          if (matchesCriteria(rangeVals[i], args[1])) {
+            const n = Number(sumVals[i]);
+            if (Number.isFinite(n)) { total += n; cnt++; }
+          }
+        }
+        return cnt ? total / cnt : 0;
+      }
+      case "VLOOKUP": {
+        const key = args[0];
+        const grid = Array.isArray(args[1]) ? args[1] : [[args[1]]];
+        const colIdx = Math.max(1, toNum(args[2])) - 1;
+        for (const row of grid) {
+          if (String(row[0] ?? "").toLowerCase() === String(key ?? "").toLowerCase()) {
+            return row[colIdx] !== undefined ? row[colIdx] : "#REF!";
+          }
+        }
+        return "#N/A";
+      }
+      case "XLOOKUP": {
+        const key = args[0];
+        const lookupArr = flattenArgs([args[1]]);
+        const returnArr = flattenArgs([args[2]]);
+        const notFound = args.length >= 4 ? args[3] : "#N/A";
+        for (let i = 0; i < lookupArr.length; i++) {
+          if (String(lookupArr[i] ?? "").toLowerCase() === String(key ?? "").toLowerCase()) {
+            return returnArr[i] !== undefined ? returnArr[i] : notFound;
+          }
+        }
+        return notFound;
+      }
+      case "INDEX": {
+        const grid = Array.isArray(args[0]) ? args[0] : [[args[0]]];
+        const r = Math.max(1, toNum(args[1] ?? 1)) - 1;
+        const c = Math.max(1, toNum(args[2] ?? 1)) - 1;
+        return grid[r]?.[c] ?? "#REF!";
+      }
+      case "MATCH": {
+        const key = args[0];
+        const arr = flattenArgs([args[1]]);
+        for (let i = 0; i < arr.length; i++) {
+          if (String(arr[i]).toLowerCase() === String(key).toLowerCase()) return i + 1;
+        }
+        return "#N/A";
+      }
+      case "CONCAT":
+      case "CONCATENATE": return flattenArgs(args).map(v => String(v ?? "")).join("");
+      case "LEFT": return String(args[0] ?? "").slice(0, args.length > 1 ? toNum(args[1]) : 1);
+      case "RIGHT": {
+        const s = String(args[0] ?? "");
+        const len = args.length > 1 ? toNum(args[1]) : 1;
+        return len <= 0 ? "" : s.slice(-len);
+      }
+      case "MID": {
+        const s = String(args[0] ?? "");
+        const start = Math.max(1, toNum(args[1])) - 1;
+        const len = toNum(args[2]);
+        return s.slice(start, start + len);
+      }
+      case "LEN": return String(args[0] ?? "").length;
+      case "TRIM": return String(args[0] ?? "").trim().replace(/\s+/g, " ");
+      case "UPPER": return String(args[0] ?? "").toUpperCase();
+      case "LOWER": return String(args[0] ?? "").toLowerCase();
+      case "PROPER": return String(args[0] ?? "").toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+      case "SUBSTITUTE": return String(args[0] ?? "").split(String(args[1] ?? "")).join(String(args[2] ?? ""));
+      case "TODAY": return new Date().toISOString().slice(0, 10);
+      case "NOW": return new Date().toISOString().replace("T", " ").slice(0, 19);
+      case "YEAR": return new Date(String(args[0])).getFullYear() || 2026;
+      case "MONTH": return (new Date(String(args[0])).getMonth() + 1) || 12;
+      case "DAY": return new Date(String(args[0])).getDate() || 13;
+      case "ROW": return coord.r + 1;
+      case "COLUMN": return coord.c + 1;
+      case "PMT": {
+        const rate = toNum(args[0]), nper = toNum(args[1]), pv = toNum(args[2]);
+        if (rate === 0) return -(pv / nper);
+        return -(pv * rate * Math.pow(1 + rate, nper)) / (Math.pow(1 + rate, nper) - 1);
+      }
+      case "NPV": {
+        const rate = toNum(args[0]);
+        const cfs = numericValues(args.slice(1));
+        return cfs.reduce((acc, cf, idx) => acc + cf / Math.pow(1 + rate, idx + 1), 0);
+      }
+      case "RANK": {
+        const target = toNum(args[0]);
+        const list = numericValues([args[1]]).sort((a, b) => b - a);
+        const idx = list.indexOf(target);
+        return idx === -1 ? "#N/A" : idx + 1;
+      }
+      default:
+        return `#NAME?(${fn})`;
+    }
+  }
+
+  return parseComparison();
+}
+
+/* ---------- 3. Interactive Grid Studio Controller ---------- */
+export const ExcelStudio = {
+  ROWS: 32,
+  COLS: 12,
+  state: {
+    title: "未命名羽表数据簿",
+    activeSheetIdx: 0,
+    activeCell: { r: 1, c: 1 },
+    selection: { r1: 1, c1: 1, r2: 1, c2: 1 },
+    filterQuery: "",
+    filterCol: -1,
+    dataBarsCol: -1,
+    heatScaleCol: -1,
+    showChart: true,
+    chartType: "bar", // 'bar' | 'line' | 'donut'
+    chartRange: "A2:B7",
+    chartTitle: "实时数据联动图表",
+    sheets: [
+      { name: "主数据表", merges: [], cells: {} }
+    ]
+  },
+
+  isSelecting: false,
+  editingCoord: null,
+  onChangeCallback: null,
+
+  init(onChange) {
+    this.onChangeCallback = onChange;
+    this.tableEl = document.getElementById("excel-grid-table");
+    this.formulaInput = document.getElementById("excel-formula-input");
+    this.coordBox = document.getElementById("excel-coord-box");
+    this.diagPill = document.getElementById("excel-diag-pill");
+    this.sheetTabsEl = document.getElementById("excel-sheet-tabs");
+    this.chartPanel = document.getElementById("excel-chart-panel");
+    this.chartSvgWrap = document.getElementById("excel-chart-svg-wrap");
+
+    this.bindToolbar();
+    this.recalcAndRender();
+  },
+
+  currentSheet() {
+    return this.state.sheets[this.state.activeSheetIdx] || this.state.sheets[0];
+  },
+
+  bindToolbar() {
+    // Formula Bar Commit
+    if (this.formulaInput) {
+      this.formulaInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          const { r, c } = this.state.activeCell;
+          this.setCellRaw(r, c, this.formulaInput.value);
+          this.moveActiveCell(1, 0);
+        }
+      });
+      this.formulaInput.addEventListener("change", () => {
+        const { r, c } = this.state.activeCell;
+        this.setCellRaw(r, c, this.formulaInput.value);
+      });
+    }
+
+    // Quick Formula Insertion buttons (SUM, AVERAGE, XLOOKUP, IF)
+    document.querySelectorAll("[data-excel-quickfn]").forEach(btn => {
+      btn.onclick = () => {
+        const fn = btn.getAttribute("data-excel-quickfn");
+        const { r1, c1, r2, c2 } = this.normalizedSelection();
+        const rangeRef = `${colIndexToLetter(c1)}${r1 + 1}:${colIndexToLetter(c2)}${r2 + 1}`;
+        const targetR = Math.min(this.ROWS - 1, r2 + 1);
+        let formula = `=${fn}(${rangeRef})`;
+        if (fn === "IF") formula = `=IF(${colIndexToLetter(c1)}${r1 + 1}>0,"达标","待跟进")`;
+        if (fn === "XLOOKUP") formula = `=XLOOKUP(${colIndexToLetter(c1)}${r1 + 1},A2:A6,B2:B6,"未匹配")`;
+        this.setCellRaw(targetR, c1, formula);
+        this.selectSingleCell(targetR, c1);
+        showToast(`已在 ${colIndexToLetter(c1)}${targetR + 1} 自动生成 ${fn} 公式`);
+      };
+    });
+
+    // Formatting controls
+    document.getElementById("excel-btn-bold")?.addEventListener("click", () => this.toggleSelectionProp("bold"));
+    document.getElementById("excel-btn-italic")?.addEventListener("click", () => this.toggleSelectionProp("italic"));
+    document.querySelectorAll("[data-excel-align]").forEach(btn => {
+      btn.onclick = () => this.setSelectionProp("align", btn.getAttribute("data-excel-align"));
+    });
+    document.getElementById("excel-fg-color")?.addEventListener("input", (e) => this.setSelectionProp("color", e.target.value));
+    document.getElementById("excel-bg-color")?.addEventListener("input", (e) => this.setSelectionProp("bg", e.target.value));
+
+    const fmtSel = document.getElementById("excel-numfmt-select");
+    if (fmtSel) {
+      fmtSel.onchange = () => {
+        this.setSelectionProp("fmt", fmtSel.value);
+        showToast(`单元格显示格式已设为：${fmtSel.options[fmtSel.selectedIndex].text}`);
+      };
+    }
+
+    // Pain-Point Killer #1: 1-Click Parse 18-Digit ID Card (一键解析身份证生日/年龄/性别)
+    document.getElementById("excel-btn-parse-id")?.addEventListener("click", () => this.oneClickParseIdCards());
+
+    // Pain-Point Killer #2: Merge & 1-Click Unmerge + Auto-Fill Down (拆解合并单元格并向下填充!)
+    document.getElementById("excel-btn-merge")?.addEventListener("click", () => this.mergeCurrentSelection());
+    document.getElementById("excel-btn-unmerge-fill")?.addEventListener("click", () => this.unmergeAndAutoFillDown());
+
+    // Sort A->Z, Z->A
+    document.getElementById("excel-btn-sort-asc")?.addEventListener("click", () => this.sortByActiveColumn(true));
+    document.getElementById("excel-btn-sort-desc")?.addEventListener("click", () => this.sortByActiveColumn(false));
+
+    // Deduplicate & Trim Spaces
+    document.getElementById("excel-btn-dedupe")?.addEventListener("click", () => this.deduplicateRows());
+    document.getElementById("excel-btn-trim")?.addEventListener("click", () => this.cleanAllWhitespace());
+
+    // Filter input
+    const filterInput = document.getElementById("excel-filter-input");
+    if (filterInput) {
+      filterInput.oninput = () => {
+        this.state.filterQuery = filterInput.value.trim().toLowerCase();
+        this.renderGrid();
+      };
+    }
+
+    // Conditional Data Bars & Heat Scale
+    document.getElementById("excel-btn-databars")?.addEventListener("click", () => {
+      const col = this.state.activeCell.c;
+      this.state.dataBarsCol = this.state.dataBarsCol === col ? -1 : col;
+      this.renderGrid();
+      showToast(this.state.dataBarsCol === col ? `已为 ${colIndexToLetter(col)} 列开启视觉数据条` : "已关闭数据条");
+    });
+
+    document.getElementById("excel-btn-heatscale")?.addEventListener("click", () => {
+      const col = this.state.activeCell.c;
+      this.state.heatScaleCol = this.state.heatScaleCol === col ? -1 : col;
+      this.renderGrid();
+      showToast(this.state.heatScaleCol === col ? `已为 ${colIndexToLetter(col)} 列开启热力色阶` : "已关闭热力色阶");
+    });
+
+    // Live Chart Panel Toggle & Type Switch
+    document.getElementById("excel-btn-chart")?.addEventListener("click", () => {
+      const { r1, c1, r2, c2 } = this.normalizedSelection();
+      if (r2 > r1 && c2 >= c1) {
+        this.state.chartRange = `${colIndexToLetter(c1)}${r1 + 1}:${colIndexToLetter(c2)}${r2 + 1}`;
+      }
+      this.state.showChart = !this.state.showChart;
+      this.renderChart();
+    });
+
+    document.querySelectorAll("[data-chart-type]").forEach(btn => {
+      btn.onclick = () => {
+        this.state.chartType = btn.getAttribute("data-chart-type");
+        document.querySelectorAll("[data-chart-type]").forEach(b => b.classList.toggle("active", b === btn));
+        this.renderChart();
+      };
+    });
+
+    // 1-Click Instant Pivot Summary (一键数据透视汇总)
+    document.getElementById("excel-btn-pivot")?.addEventListener("click", () => this.openInstantPivotModal());
+
+    // Add Sheet button
+    document.getElementById("excel-btn-add-sheet")?.addEventListener("click", () => {
+      const idx = this.state.sheets.length + 1;
+      this.state.sheets.push({
+        name: `工作表 ${idx}`,
+        merges: [],
+        cells: {
+          "0,0": { raw: "项目维度", bold: true, bg: "#f2f5f3" },
+          "0,1": { raw: "核心数值", bold: true, bg: "#f2f5f3" }
+        }
+      });
+      this.state.activeSheetIdx = this.state.sheets.length - 1;
+      this.recalcAndRender();
+      showToast(`已新建工作表 ${idx}`);
+    });
+
+    // Export Buttons
+    document.getElementById("excel-export-xlsx")?.addEventListener("click", () => this.exportAsXlsx());
+    document.getElementById("excel-export-csv")?.addEventListener("click", () => this.exportAsCsv());
+    document.getElementById("excel-export-json")?.addEventListener("click", () => this.exportAsJson());
+    document.getElementById("excel-export-pdf")?.addEventListener("click", () => this.exportAsPdf());
+
+    // Keyboard navigation when grid focused
+    document.addEventListener("keydown", (e) => {
+      if (!document.getElementById("studio-excel")?.classList.contains("active")) return;
+      if (this.editingCoord || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+      if (e.key === "ArrowDown") { e.preventDefault(); this.moveActiveCell(1, 0); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); this.moveActiveCell(-1, 0); }
+      else if (e.key === "ArrowRight" || e.key === "Tab") { e.preventDefault(); this.moveActiveCell(0, 1); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); this.moveActiveCell(0, -1); }
+      else if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        this.clearSelectionValues();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        this.startInlineEdit(this.state.activeCell.r, this.state.activeCell.c);
+      }
+    });
+
+    document.addEventListener("mouseup", () => { this.isSelecting = false; });
+  },
+
+  normalizedSelection() {
+    const { r1, c1, r2, c2 } = this.state.selection;
+    return {
+      r1: Math.min(r1, r2),
+      c1: Math.min(c1, c2),
+      r2: Math.max(r1, r2),
+      c2: Math.max(c1, c2)
+    };
+  },
+
+  selectSingleCell(r, c) {
+    this.state.activeCell = { r, c };
+    this.state.selection = { r1: r, c1: c, r2: r, c2: c };
+    this.updateFormulaBarAndStats();
+    this.highlightSelectionInDom();
+  },
+
+  moveActiveCell(dr, dc) {
+    const nr = Math.max(0, Math.min(this.ROWS - 1, this.state.activeCell.r + dr));
+    const nc = Math.max(0, Math.min(this.COLS - 1, this.state.activeCell.c + dc));
+    this.selectSingleCell(nr, nc);
+  },
+
+  setCellRaw(r, c, rawVal) {
+    const sheet = this.currentSheet();
+    const key = `${r},${c}`;
+    const existing = sheet.cells[key] || {};
+    sheet.cells[key] = { ...existing, raw: String(rawVal ?? "") };
+    this.recalcAndRender();
+    if (isProtectedLongId(rawVal)) {
+      showToast("已自动启用「智能长数字护盾」：18 位号码原样零损保存，绝不变 E+17");
+    }
+    this.notifyChanged();
+  },
+
+  toggleSelectionProp(prop) {
+    const sheet = this.currentSheet();
+    const { r1, c1, r2, c2 } = this.normalizedSelection();
+    const first = sheet.cells[`${r1},${c1}`] || {};
+    const nextVal = !first[prop];
+    for (let r = r1; r <= r2; r++) {
+      for (let c = c1; c <= c2; c++) {
+        const k = `${r},${c}`;
+        sheet.cells[k] = { ...(sheet.cells[k] || { raw: "" }), [prop]: nextVal };
+      }
+    }
+    this.renderGrid();
+    this.notifyChanged();
+  },
+
+  setSelectionProp(prop, val) {
+    const sheet = this.currentSheet();
+    const { r1, c1, r2, c2 } = this.normalizedSelection();
+    for (let r = r1; r <= r2; r++) {
+      for (let c = c1; c <= c2; c++) {
+        const k = `${r},${c}`;
+        sheet.cells[k] = { ...(sheet.cells[k] || { raw: "" }), [prop]: val };
+      }
+    }
+    this.recalcAndRender();
+    this.notifyChanged();
+  },
+
+  clearSelectionValues() {
+    const sheet = this.currentSheet();
+    const { r1, c1, r2, c2 } = this.normalizedSelection();
+    for (let r = r1; r <= r2; r++) {
+      for (let c = c1; c <= c2; c++) {
+        if (sheet.cells[`${r},${c}`]) sheet.cells[`${r},${c}`].raw = "";
+      }
+    }
+    this.recalcAndRender();
+    this.notifyChanged();
+  },
+
+  /* Pain-Point Killer: 1-Click 18-Digit Chinese ID Card Parser */
+  oneClickParseIdCards() {
+    const sheet = this.currentSheet();
+    let idCol = -1;
+    for (const [k, cell] of Object.entries(sheet.cells)) {
+      if (/^\d{17}[\dXx]$/.test(String(cell?.raw || "").trim())) {
+        idCol = Number(k.split(",")[1]);
+        break;
+      }
+    }
+    if (idCol < 0) {
+      // Insert sample 18-digit ID if empty sheet so user sees it work immediately!
+      idCol = this.state.activeCell.c;
+      sheet.cells[`0,${idCol}`] = { raw: "18位身份证号", bold: true };
+      sheet.cells[`1,${idCol}`] = { raw: "31010419940816252X" };
+      sheet.cells[`2,${idCol}`] = { raw: "110108199211053819" };
+    }
+
+    // Find first free columns to the right
+    let outCol = Math.min(this.COLS - 3, idCol + 1);
+    for (let c = idCol + 1; c <= this.COLS - 3; c++) {
+      if (!sheet.cells[`0,${c}`]?.raw) { outCol = c; break; }
+    }
+
+    sheet.cells[`0,${outCol}`] = { raw: "出生日期(解析)", bold: true, bg: "#eef6f2" };
+    sheet.cells[`0,${outCol + 1}`] = { raw: "年龄", bold: true, bg: "#eef6f2" };
+    sheet.cells[`0,${outCol + 2}`] = { raw: "性别", bold: true, bg: "#eef6f2" };
+
+    let parsedCount = 0;
+    for (let r = 1; r < this.ROWS; r++) {
+      const s = String(sheet.cells[`${r},${idCol}`]?.raw || "").trim();
+      if (/^\d{17}[\dXx]$/.test(s)) {
+        const yyyy = s.slice(6, 10);
+        const mm = s.slice(10, 12);
+        const dd = s.slice(12, 14);
+        const genderCode = Number(s[16]);
+        sheet.cells[`${r},${outCol}`] = { raw: `${yyyy}-${mm}-${dd}` };
+        sheet.cells[`${r},${outCol + 1}`] = { raw: String(2026 - Number(yyyy)) };
+        sheet.cells[`${r},${outCol + 2}`] = { raw: genderCode % 2 === 1 ? "男" : "女" };
+        parsedCount++;
+      }
+    }
+    this.recalcAndRender();
+    showToast(`已一键解析 ${parsedCount} 条身份证号（自动提取出生日期、年龄与性别，免写复杂公式！）`);
+    this.notifyChanged();
+  },
+
+  /* Pain-Point Killer: Merge & 1-Click Unmerge + Auto-Fill Down */
+  mergeCurrentSelection() {
+    const sheet = this.currentSheet();
+    const { r1, c1, r2, c2 } = this.normalizedSelection();
+    if (r1 === r2 && c1 === c2) {
+      showToast("请拖动框选至少 2 个单元格进行合并", "i");
+      return;
+    }
+    sheet.merges = (sheet.merges || []).filter(m => !(m.r1 === r1 && m.c1 === c1));
+    sheet.merges.push({ r1, c1, r2, c2 });
+    this.renderGrid();
+    showToast("已合并单元格（随时可点击「拆解合并并填充」恢复可排序状态）");
+    this.notifyChanged();
+  },
+
+  unmergeAndAutoFillDown() {
+    const sheet = this.currentSheet();
+    const merges = sheet.merges || [];
+    if (merges.length === 0) {
+      // Also fill blank cells below group headers in active column if user imported pre-unmerged blanks!
+      const col = this.state.activeCell.c;
+      let filled = 0;
+      let lastVal = "";
+      for (let r = 1; r < this.ROWS; r++) {
+        const cur = sheet.cells[`${r},${col}`]?.raw || "";
+        const neighbor = sheet.cells[`${r},${Math.min(this.COLS - 1, col + 1)}`]?.raw || "";
+        if (cur) lastVal = cur;
+        else if (!cur && neighbor && lastVal) {
+          sheet.cells[`${r},${col}`] = { raw: lastVal };
+          filled++;
+        }
+      }
+      this.recalcAndRender();
+      showToast(filled > 0 ? `已自动向下填充 ${filled} 个分组空白单元格` : "当前无合并单元格阻塞，可自由排序与筛选");
+      return;
+    }
+
+    let count = 0;
+    for (const m of merges) {
+      const topVal = sheet.cells[`${m.r1},${m.c1}`]?.raw ?? "";
+      for (let r = m.r1; r <= m.r2; r++) {
+        for (let c = m.c1; c <= m.c2; c++) {
+          sheet.cells[`${r},${c}`] = { ...(sheet.cells[`${r},${c}`] || {}), raw: topVal };
+          count++;
+        }
+      }
+    }
+    sheet.merges = [];
+    this.recalcAndRender();
+    showToast(`已拆解全部合并单元格并自动填充 ${count} 格数据，排序与透视畅通无阻！`);
+    this.notifyChanged();
+  },
+
+  sortByActiveColumn(asc = true) {
+    const sheet = this.currentSheet();
+    const sortCol = this.state.activeCell.c;
+    // Collect non-empty data rows starting from row 1 (keep row 0 header intact, skip trailing total row if formula SUM)
+    const dataRowIndices = [];
+    for (let r = 1; r < this.ROWS; r++) {
+      let hasData = false;
+      let isSummaryRow = false;
+      for (let c = 0; c < this.COLS; c++) {
+        const raw = String(sheet.cells[`${r},${c}`]?.raw || "");
+        if (raw) hasData = true;
+        if (/^=(SUM|AVERAGE|COUNTA|COUNTIF|SUMIF)\(/i.test(raw)) isSummaryRow = true;
+      }
+      if (hasData && !isSummaryRow) dataRowIndices.push(r);
+    }
+    if (dataRowIndices.length <= 1) return;
+
+    const snapshots = dataRowIndices.map(r => {
+      const rowCells = {};
+      for (let c = 0; c < this.COLS; c++) {
+        if (sheet.cells[`${r},${c}`]) rowCells[c] = { ...sheet.cells[`${r},${c}`] };
+      }
+      return { sortVal: sheet.cells[`${r},${sortCol}`]?.value ?? "", rowCells };
+    });
+
+    snapshots.sort((a, b) => {
+      const na = Number(a.sortVal), nb = Number(b.sortVal);
+      const bothNum = a.sortVal !== "" && b.sortVal !== "" && Number.isFinite(na) && Number.isFinite(nb) && !isProtectedLongId(a.sortVal);
+      const cmp = bothNum ? (na - nb) : String(a.sortVal).localeCompare(String(b.sortVal), "zh-CN");
+      return asc ? cmp : -cmp;
+    });
+
+    dataRowIndices.forEach((targetR, idx) => {
+      for (let c = 0; c < this.COLS; c++) delete sheet.cells[`${targetR},${c}`];
+      for (const [cStr, cellObj] of Object.entries(snapshots[idx].rowCells)) {
+        sheet.cells[`${targetR},${cStr}`] = cellObj;
+      }
+    });
+
+    this.recalcAndRender();
+    showToast(`已按 ${colIndexToLetter(sortCol)} 列完成${asc ? "升序 (A→Z)" : "降序 (Z→A)"}排列`);
+    this.notifyChanged();
+  },
+
+  deduplicateRows() {
+    const sheet = this.currentSheet();
+    const seen = new Set();
+    let removed = 0;
+    const keptRows = [];
+    for (let r = 0; r < this.ROWS; r++) {
+      const sigParts = [];
+      let nonEmpty = false;
+      for (let c = 0; c < this.COLS; c++) {
+        const v = String(sheet.cells[`${r},${c}`]?.raw || "").trim();
+        if (v) nonEmpty = true;
+        sigParts.push(v);
+      }
+      if (!nonEmpty) continue;
+      const sig = sigParts.join("\x1F");
+      if (r > 0 && seen.has(sig)) {
+        removed++;
+      } else {
+        seen.add(sig);
+        const rowCopy = {};
+        for (let c = 0; c < this.COLS; c++) {
+          if (sheet.cells[`${r},${c}`]) rowCopy[c] = sheet.cells[`${r},${c}`];
+        }
+        keptRows.push(rowCopy);
+      }
+    }
+    sheet.cells = {};
+    keptRows.forEach((rowObj, rIdx) => {
+      for (const [cStr, cell] of Object.entries(rowObj)) {
+        sheet.cells[`${rIdx},${cStr}`] = cell;
+      }
+    });
+    this.recalcAndRender();
+    showToast(removed > 0 ? `已一键剔除 ${removed} 行重复记录` : "扫描完成：当前数据表无重复行");
+  },
+
+  cleanAllWhitespace() {
+    const sheet = this.currentSheet();
+    let cleaned = 0;
+    for (const cell of Object.values(sheet.cells)) {
+      if (cell && typeof cell.raw === "string" && !cell.raw.startsWith("=")) {
+        const trimmed = cell.raw.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+        if (trimmed !== cell.raw) {
+          cell.raw = trimmed;
+          cleaned++;
+        }
+      }
+    }
+    this.recalcAndRender();
+    showToast(`已清洗 ${cleaned} 处首尾隐藏空格与零宽字符（VLOOKUP/XLOOKUP 不再因隐形空格报错！）`);
+  },
+
+  openInstantPivotModal() {
+    const sheet = this.currentSheet();
+    // Auto-detect best categorical column and best numeric column
+    let catCol = 0, valCol = 1;
+    for (let c = 0; c < this.COLS; c++) {
+      const sample = sheet.cells[`1,${c}`]?.value;
+      if (typeof sample === "string" && sample && !isProtectedLongId(sample)) { catCol = c; }
+      if (typeof sample === "number" && Number.isFinite(sample)) { valCol = c; }
+    }
+    const groups = new Map();
+    for (let r = 1; r < this.ROWS; r++) {
+      const rawFormula = String(sheet.cells[`${r},${valCol}`]?.raw || "");
+      if (/^=SUM\(/i.test(rawFormula)) continue;
+      const cat = String(sheet.cells[`${r},${catCol}`]?.value ?? "").trim();
+      const num = Number(sheet.cells[`${r},${valCol}`]?.value);
+      if (!cat || !Number.isFinite(num)) continue;
+      const g = groups.get(cat) || { count: 0, sum: 0 };
+      g.count++;
+      g.sum += num;
+      groups.set(cat, g);
+    }
+
+    const catHeader = sheet.cells[`0,${catCol}`]?.value || `${colIndexToLetter(catCol)}列`;
+    const valHeader = sheet.cells[`0,${valCol}`]?.value || `${colIndexToLetter(valCol)}列`;
+    const rowsHtml = Array.from(groups.entries()).map(([k, g]) => `
+      <tr>
+        <td style="padding:7px 10px;border-bottom:1px solid var(--border-hairline);font-weight:500;">${escapeXml(k)}</td>
+        <td style="padding:7px 10px;border-bottom:1px solid var(--border-hairline);text-align:right;font-family:var(--font-mono);">${g.count}</td>
+        <td style="padding:7px 10px;border-bottom:1px solid var(--border-hairline);text-align:right;font-family:var(--font-mono);font-weight:600;">${g.sum.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}</td>
+        <td style="padding:7px 10px;border-bottom:1px solid var(--border-hairline);text-align:right;font-family:var(--font-mono);">${(g.sum / g.count).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}</td>
+      </tr>
+    `).join("") || `<tr><td colspan="4" style="padding:14px;text-align:center;color:var(--ink-tertiary);">暂无可聚合的分类与数值列</td></tr>`;
+
+    openModal({
+      title: `一键数据透视汇总（按「${catHeader}」统计「${valHeader}」）`,
+      bodyHtml: `<table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+        <thead><tr style="background:var(--bg-subtle);">
+          <th style="padding:8px 10px;text-align:left;">维度 (${escapeXml(String(catHeader))})</th>
+          <th style="padding:8px 10px;text-align:right;">计数</th>
+          <th style="padding:8px 10px;text-align:right;">求和汇总</th>
+          <th style="padding:8px 10px;text-align:right;">均值</th>
+        </tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>`,
+      confirmText: "插入为新透视工作表",
+      onConfirm: () => {
+        if (groups.size === 0) return;
+        const pCells = {
+          "0,0": { raw: String(catHeader), bold: true, bg: "#eef6f2" },
+          "0,1": { raw: "记录数", bold: true, bg: "#eef6f2" },
+          "0,2": { raw: `${valHeader}(求和)`, bold: true, bg: "#eef6f2" },
+          "0,3": { raw: `${valHeader}(均值)`, bold: true, bg: "#eef6f2" }
+        };
+        Array.from(groups.entries()).forEach(([k, g], i) => {
+          const r = i + 1;
+          pCells[`${r},0`] = { raw: k };
+          pCells[`${r},1`] = { raw: String(g.count) };
+          pCells[`${r},2`] = { raw: String(Math.round(g.sum * 100) / 100) };
+          pCells[`${r},3`] = { raw: String(Math.round((g.sum / g.count) * 100) / 100) };
+        });
+        this.state.sheets.push({ name: "透视汇总表", merges: [], cells: pCells });
+        this.state.activeSheetIdx = this.state.sheets.length - 1;
+        this.recalcAndRender();
+        showToast("已生成独立「透视汇总表」标签页");
+      }
+    });
+  },
+
+  formatDisplayValue(cell) {
+    if (!cell || cell.value === "" || cell.value == null) return "";
+    const v = cell.value;
+    if (typeof v === "number" && Number.isFinite(v)) {
+      if (cell.fmt === "currency") return "¥ " + v.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      if (cell.fmt === "percent") return (v * 100).toFixed(1) + "%";
+      if (cell.fmt === "thousands") return v.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+      return Number.isInteger(v) ? String(v) : String(Math.round(v * 10000) / 10000);
+    }
+    return String(v);
+  },
+
+  recalcAndRender() {
+    const sheet = this.currentSheet();
+    const diags = recalcSheetCells(sheet.cells);
+    if (this.diagPill) {
+      if (diags.length > 0) {
+        this.diagPill.textContent = `⚠ ${diags[0]}`;
+        this.diagPill.classList.add("warn");
+      } else {
+        this.diagPill.textContent = "✓ 46函数引擎与身份证护盾就绪";
+        this.diagPill.classList.remove("warn");
+      }
+    }
+    this.renderSheetTabs();
+    this.renderGrid();
+    this.updateFormulaBarAndStats();
+    this.renderChart();
+  },
+
+  renderSheetTabs() {
+    if (!this.sheetTabsEl) return;
+    this.sheetTabsEl.innerHTML = this.state.sheets.map((s, idx) =>
+      `<button type="button" class="sheet-tab ${idx === this.state.activeSheetIdx ? "active" : ""}" data-sheet-idx="${idx}">${escapeXml(s.name)}</button>`
+    ).join("");
+    this.sheetTabsEl.querySelectorAll("[data-sheet-idx]").forEach(btn => {
+      btn.onclick = () => {
+        this.state.activeSheetIdx = Number(btn.getAttribute("data-sheet-idx"));
+        this.recalcAndRender();
+      };
+    });
+  },
+
+  renderGrid() {
+    if (!this.tableEl) return;
+    const sheet = this.currentSheet();
+
+    // Precompute column max for Data Bars / Heat Scale
+    const getColMax = (col) => {
+      let max = 0;
+      for (let r = 1; r < this.ROWS; r++) {
+        const raw = String(sheet.cells[`${r},${col}`]?.raw || "");
+        if (/^=SUM\(/i.test(raw)) continue;
+        const v = Number(sheet.cells[`${r},${col}`]?.value);
+        if (Number.isFinite(v) && v > max) max = v;
+      }
+      return max || 1;
+    };
+    const barMax = this.state.dataBarsCol >= 0 ? getColMax(this.state.dataBarsCol) : 1;
+    const heatMax = this.state.heatScaleCol >= 0 ? getColMax(this.state.heatScaleCol) : 1;
+
+    // Merge map
+    const mergeSkip = new Set();
+    const mergeSpan = new Map();
+    for (const m of (sheet.merges || [])) {
+      mergeSpan.set(`${m.r1},${m.c1}`, { rs: m.r2 - m.r1 + 1, cs: m.c2 - m.c1 + 1 });
+      for (let r = m.r1; r <= m.r2; r++) {
+        for (let c = m.c1; c <= m.c2; c++) {
+          if (r !== m.r1 || c !== m.c1) mergeSkip.add(`${r},${c}`);
+        }
+      }
+    }
+
+    let html = `<thead><tr><th class="corner-hdr"></th>`;
+    for (let c = 0; c < this.COLS; c++) {
+      html += `<th>${colIndexToLetter(c)}</th>`;
+    }
+    html += `</tr></thead><tbody>`;
+
+    for (let r = 0; r < this.ROWS; r++) {
+      // Optional row keyword filter (always show row 0 header)
+      if (r > 0 && this.state.filterQuery) {
+        let rowHasContent = false;
+        let rowMatches = false;
+        for (let c = 0; c < this.COLS; c++) {
+          const txt = String(sheet.cells[`${r},${c}`]?.value ?? "").toLowerCase();
+          if (txt) rowHasContent = true;
+          if (txt.includes(this.state.filterQuery)) rowMatches = true;
+        }
+        if (rowHasContent && !rowMatches) continue;
+      }
+
+      html += `<tr><th class="row-hdr">${r + 1}</th>`;
+      for (let c = 0; c < this.COLS; c++) {
+        const key = `${r},${c}`;
+        if (mergeSkip.has(key)) continue;
+        const span = mergeSpan.get(key);
+        const spanAttrs = span ? ` rowspan="${span.rs}" colspan="${span.cs}"` : "";
+        const cell = sheet.cells[key];
+        const disp = this.formatDisplayValue(cell);
+        const isNum = cell && typeof cell.value === "number" && Number.isFinite(cell.value) && !cell.isIdShield;
+        const align = cell?.align || (isNum ? "right" : "left");
+
+        let styleStr = `text-align:${align};`;
+        if (cell?.bold) styleStr += "font-weight:650;";
+        if (cell?.italic) styleStr += "font-style:italic;";
+        if (cell?.color) styleStr += `color:${cell.color};`;
+        if (cell?.bg) styleStr += `background:${cell.bg};`;
+
+        if (r > 0 && c === this.state.heatScaleCol && isNum && !String(cell.raw).toUpperCase().startsWith("=SUM(")) {
+          const ratio = Math.min(1, Math.max(0, cell.value / heatMax));
+          styleStr += `background:hsla(156, 56%, 42%, ${(0.06 + ratio * 0.28).toFixed(2)});`;
+        }
+
+        let barHtml = "";
+        if (r > 0 && c === this.state.dataBarsCol && isNum && !String(cell.raw).toUpperCase().startsWith("=SUM(")) {
+          const pct = Math.min(96, Math.max(4, Math.round((cell.value / barMax) * 94)));
+          barHtml = `<span class="cell-databar" style="width:${pct}%;"></span>`;
+        }
+
+        const shieldHtml = cell?.isIdShield && disp ? `<span class="id-shield-tag" title="18位/长数字无损护盾已激活">ID</span>` : "";
+
+        html += `<td data-r="${r}" data-c="${c}"${spanAttrs} style="${styleStr}">${barHtml}<span class="cell-text-layer">${shieldHtml}${escapeXml(disp)}</span></td>`;
+      }
+      html += `</tr>`;
+    }
+    html += `</tbody>`;
+    this.tableEl.innerHTML = html;
+
+    // Cell mouse interaction
+    this.tableEl.querySelectorAll("td[data-r]").forEach(td => {
+      const r = Number(td.getAttribute("data-r"));
+      const c = Number(td.getAttribute("data-c"));
+      td.onmousedown = () => {
+        if (this.editingCoord && (this.editingCoord.r !== r || this.editingCoord.c !== c)) {
+          this.commitInlineEdit();
+        }
+        this.isSelecting = true;
+        this.state.activeCell = { r, c };
+        this.state.selection = { r1: r, c1: c, r2: r, c2: c };
+        this.highlightSelectionInDom();
+        this.updateFormulaBarAndStats();
+      };
+      td.onmouseenter = () => {
+        if (!this.isSelecting) return;
+        this.state.selection.r2 = r;
+        this.state.selection.c2 = c;
+        this.highlightSelectionInDom();
+        this.updateFormulaBarAndStats();
+      };
+      td.ondblclick = () => this.startInlineEdit(r, c);
+    });
+
+    this.highlightSelectionInDom();
+  },
+
+  highlightSelectionInDom() {
+    if (!this.tableEl) return;
+    const { r1, c1, r2, c2 } = this.normalizedSelection();
+    const { r: ar, c: ac } = this.state.activeCell;
+    this.tableEl.querySelectorAll("td[data-r]").forEach(td => {
+      const r = Number(td.getAttribute("data-r"));
+      const c = Number(td.getAttribute("data-c"));
+      td.classList.toggle("in-selection", r >= r1 && r <= r2 && c >= c1 && c <= c2);
+      td.classList.toggle("active-cell", r === ar && c === ac);
+    });
+  },
+
+  startInlineEdit(r, c) {
+    const td = this.tableEl?.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
+    if (!td) return;
+    this.editingCoord = { r, c };
+    const raw = this.currentSheet().cells[`${r},${c}`]?.raw ?? "";
+    td.innerHTML = `<input type="text" class="excel-cell-editor" id="excel-active-editor"/>`;
+    const inp = td.querySelector("input");
+    inp.value = raw;
+    inp.focus();
+    inp.select();
+    inp.onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        this.commitInlineEdit();
+        this.moveActiveCell(1, 0);
+      } else if (e.key === "Escape") {
+        this.editingCoord = null;
+        this.renderGrid();
+      }
+    };
+    inp.onblur = () => {
+      if (this.editingCoord) this.commitInlineEdit();
+    };
+  },
+
+  commitInlineEdit() {
+    if (!this.editingCoord) return;
+    const { r, c } = this.editingCoord;
+    const inp = document.getElementById("excel-active-editor");
+    const val = inp ? inp.value : "";
+    this.editingCoord = null;
+    this.setCellRaw(r, c, val);
+  },
+
+  updateFormulaBarAndStats() {
+    const { r, c } = this.state.activeCell;
+    const sheet = this.currentSheet();
+    if (this.coordBox) this.coordBox.textContent = `${colIndexToLetter(c)}${r + 1}`;
+    if (this.formulaInput) this.formulaInput.value = sheet.cells[`${r},${c}`]?.raw ?? "";
+
+    // Live Selection Telemetry (求和 / 均值 / 计数 / 最大最小)
+    const { r1, c1, r2, c2 } = this.normalizedSelection();
+    const nums = [];
+    let nonEmpty = 0;
+    for (let rr = r1; rr <= r2; rr++) {
+      for (let cc = c1; cc <= c2; cc++) {
+        const cell = sheet.cells[`${rr},${cc}`];
+        if (cell && cell.value !== "" && cell.value != null) {
+          nonEmpty++;
+          if (!cell.isIdShield && typeof cell.value === "number" && Number.isFinite(cell.value)) {
+            nums.push(cell.value);
+          }
+        }
+      }
+    }
+    const statEl = document.getElementById("status-metric-primary");
+    if (statEl && document.getElementById("studio-excel")?.classList.contains("active")) {
+      if (nums.length > 0) {
+        const sum = nums.reduce((a, b) => a + b, 0);
+        const avg = sum / nums.length;
+        statEl.textContent = `计数 ${nonEmpty}  ·  求和 ${sum.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}  ·  均值 ${avg.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}  ·  最大 ${Math.max(...nums)}`;
+      } else {
+        statEl.textContent = `选中单元格 ${colIndexToLetter(c)}${r + 1}  ·  非空 ${nonEmpty}  ·  长数字零损护盾开启`;
+      }
+    }
+  },
+
+  renderChart() {
+    if (!this.chartPanel || !this.chartSvgWrap) return;
+    this.chartPanel.classList.toggle("open", this.state.showChart);
+    if (!this.state.showChart) return;
+
+    const sheet = this.currentSheet();
+    const [p1, p2] = (this.state.chartRange || "A2:B7").split(":");
+    const a = parseCellRef(p1) || { r: 1, c: 0 };
+    const b = parseCellRef(p2) || { r: 6, c: 1 };
+    const r1 = Math.min(a.r, b.r), r2 = Math.max(a.r, b.r);
+    const labelCol = Math.min(a.c, b.c);
+    const valCol = Math.max(a.c, b.c);
+
+    const items = [];
+    for (let r = r1; r <= r2; r++) {
+      const label = String(sheet.cells[`${r},${labelCol}`]?.value ?? `行${r + 1}`);
+      const val = Number(sheet.cells[`${r},${valCol}`]?.value);
+      if (Number.isFinite(val)) items.push({ label: label.slice(0, 8), val });
+    }
+
+    if (items.length === 0) {
+      this.chartSvgWrap.innerHTML = `<div style="padding:24px;text-align:center;color:var(--ink-tertiary);font-size:12.5px;">框选含数值的单元格区域后点击「联动图表」即可实时可视化</div>`;
+      return;
+    }
+
+    const maxV = Math.max(...items.map(i => Math.abs(i.val)), 1);
+    const W = 336, H = 230;
+    let svgInner = "";
+
+    if (this.state.chartType === "donut") {
+      const total = items.reduce((acc, x) => acc + Math.max(0, x.val), 0) || 1;
+      const palette = ["#1e6b4b", "#d4a86a", "#2563eb", "#9a5b3c", "#475569", "#0d9488"];
+      const R = 64, CX = 106, CY = 112, C = 2 * Math.PI * R;
+      let offset = 0;
+      items.forEach((it, idx) => {
+        const len = (Math.max(0, it.val) / total) * C;
+        const col = palette[idx % palette.length];
+        svgInner += `<circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="${col}" stroke-width="22" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${CX} ${CY})"/>`;
+        svgInner += `<rect x="200" y="${42 + idx * 26}" width="10" height="10" rx="2" fill="${col}"/>`;
+        svgInner += `<text x="216" y="${51 + idx * 26}" fill="currentColor" font-size="11">${escapeXml(it.label)} (${Math.round(it.val / total * 100)}%)</text>`;
+        offset += len;
+      });
+    } else if (this.state.chartType === "line") {
+      const pts = items.map((it, idx) => {
+        const x = 36 + (idx / Math.max(1, items.length - 1)) * (W - 68);
+        const y = 186 - (it.val / maxV) * 136;
+        return { x, y, ...it };
+      });
+      const poly = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+      svgInner += `<line x1="28" y1="186" x2="${W - 20}" y2="186" stroke="currentColor" stroke-opacity="0.18"/>`;
+      svgInner += `<polyline fill="none" stroke="var(--mod-excel)" stroke-width="2.5" points="${poly}"/>`;
+      pts.forEach(p => {
+        svgInner += `<circle cx="${p.x}" cy="${p.y}" r="4" fill="var(--mod-excel)"/>`;
+        svgInner += `<text x="${p.x}" y="${p.y - 9}" text-anchor="middle" fill="currentColor" font-size="10.5" font-weight="600">${p.val}</text>`;
+        svgInner += `<text x="${p.x}" y="206" text-anchor="middle" fill="currentColor" fill-opacity="0.68" font-size="10">${escapeXml(p.label)}</text>`;
+      });
+    } else {
+      const barW = Math.min(36, Math.floor((W - 56) / items.length) - 10);
+      const step = (W - 48) / items.length;
+      svgInner += `<line x1="24" y1="188" x2="${W - 18}" y2="188" stroke="currentColor" stroke-opacity="0.18"/>`;
+      items.forEach((it, idx) => {
+        const h = Math.max(4, (Math.max(0, it.val) / maxV) * 136);
+        const x = 28 + idx * step + (step - barW) / 2;
+        const y = 188 - h;
+        svgInner += `<rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="var(--mod-excel)" fill-opacity="0.86"/>`;
+        svgInner += `<text x="${x + barW / 2}" y="${y - 6}" text-anchor="middle" fill="currentColor" font-size="10.5" font-weight="600">${it.val}</text>`;
+        svgInner += `<text x="${x + barW / 2}" y="206" text-anchor="middle" fill="currentColor" fill-opacity="0.7" font-size="10">${escapeXml(it.label)}</text>`;
+      });
+    }
+
+    document.getElementById("excel-chart-heading").textContent = this.state.chartTitle || "实时联动图表";
+    this.chartSvgWrap.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;color:var(--ink-primary);">${svgInner}</svg>`;
+  },
+
+  loadTemplatePayload(payload) {
+    this.state.title = payload.title || "未命名羽表";
+    this.state.showChart = payload.showChart !== false;
+    this.state.chartType = payload.chartType || "bar";
+    this.state.chartRange = payload.chartRange || "A2:B7";
+    this.state.chartTitle = payload.chartTitle || "实时联动数据图";
+    this.state.dataBarsCol = payload.dataBarsCol ?? -1;
+    this.state.heatScaleCol = -1;
+    this.state.filterQuery = "";
+    this.state.activeSheetIdx = 0;
+    this.state.sheets = JSON.parse(JSON.stringify(payload.sheets)).map(s => ({
+      name: s.name || "Sheet1",
+      merges: s.merges || [],
+      cells: s.cells || {}
+    }));
+    this.recalcAndRender();
+  },
+
+  extractGrid2D() {
+    const sheet = this.currentSheet();
+    let maxR = 0, maxC = 0;
+    for (const [k, cell] of Object.entries(sheet.cells)) {
+      if (cell && (cell.raw || cell.value !== "")) {
+        const [r, c] = k.split(",").map(Number);
+        if (r > maxR) maxR = r;
+        if (c > maxC) maxC = c;
+      }
+    }
+    const grid = [];
+    for (let r = 0; r <= maxR; r++) {
+      const row = [];
+      for (let c = 0; c <= maxC; c++) row.push(sheet.cells[`${r},${c}`]?.value ?? "");
+      grid.push(row);
+    }
+    return grid;
+  },
+
+  exportAsXlsx() {
+    const bytes = exportXlsx(this.state.sheets);
+    triggerDownload(`${this.state.title}.xlsx`, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    showToast(`已导出标准 Excel 工作簿 (${this.state.title}.xlsx · 长数字精度零损)`);
+  },
+
+  exportAsCsv() {
+    const csv = exportCsv(this.extractGrid2D());
+    triggerDownload(`${this.state.title}.csv`, csv, "text/csv;charset=utf-8");
+    showToast(`已导出 UTF-8 BOM 防乱码 CSV (${this.state.title}.csv)`);
+  },
+
+  exportAsJson() {
+    const grid = this.extractGrid2D();
+    const headers = grid[0] || [];
+    const objs = grid.slice(1).map(row => {
+      const o = {};
+      headers.forEach((h, i) => { o[h || `col_${i + 1}`] = row[i]; });
+      return o;
+    });
+    triggerDownload(`${this.state.title}.json`, JSON.stringify(objs, null, 2), "application/json;charset=utf-8");
+    showToast(`已导出结构化 JSON 数据 (${this.state.title}.json)`);
+  },
+
+  exportAsPdf() {
+    const lines = this.extractGrid2D().map(r => r.join("   |   "));
+    const bytes = buildPdfBinary([{ title: this.state.title, textLines: lines }], this.state.title);
+    triggerDownload(`${this.state.title}.pdf`, bytes, "application/pdf");
+    showToast(`已导出表格报表 PDF (${this.state.title}.pdf)`);
+  },
+
+  async importFile(file) {
+    const name = file.name.toLowerCase();
+    if (name.endsWith(".xlsx")) {
+      const sheets = await importXlsxBuffer(await file.arrayBuffer());
+      this.state.sheets = sheets.map(s => ({ ...s, merges: [] }));
+    } else if (name.endsWith(".ods")) {
+      const sheets = await importOdsBuffer(await file.arrayBuffer());
+      this.state.sheets = sheets.map(s => ({ ...s, merges: [] }));
+    } else if (name.endsWith(".json")) {
+      const cells = jsonToSheetCells(await file.text());
+      this.state.sheets = [{ name: "JSON数据表", merges: [], cells }];
+    } else {
+      const text = await file.text();
+      const sepText = name.endsWith(".tsv") ? text.replace(/\t/g, ",") : text;
+      const rows = parseCsv(sepText);
+      const cells = {};
+      rows.forEach((row, r) => {
+        row.forEach((val, c) => {
+          if (val !== "") cells[`${r},${c}`] = { raw: val, bold: r === 0 };
+        });
+      });
+      this.state.sheets = [{ name: "导入数据", merges: [], cells }];
+    }
+    this.state.activeSheetIdx = 0;
+    this.state.title = file.name.replace(/\.[^.]+$/, "");
+    this.recalcAndRender();
+    showToast(`已无损载入数据表：${file.name}`);
+  },
+
+  getSerializableState() {
+    return JSON.parse(JSON.stringify(this.state));
+  },
+
+  notifyChanged() {
+    if (this.onChangeCallback) this.onChangeCallback(this.getSerializableState());
+  }
+};
