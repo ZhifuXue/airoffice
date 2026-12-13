@@ -1,7 +1,7 @@
 /* ==========================================================================
-   Plume Studio (轻羽) — Main Application Orchestrator (app.js)
-   Unified Multi-Format Drag & Drop · ⌘K Command Palette (50+ Instant Actions)
-   16 Pain-Point Solutions Hub · Version Time Machine · Zero-Bloat Monitor
+   AirOffice (轻氧办公) — Main Application Orchestrator (app.js)
+   Unified Multi-Format Drag & Drop · ⌘K Command Palette (70+ Instant Actions)
+   28 Scraped Office Pain-Point Solutions Hub · Version Time Machine
    ========================================================================== */
 
 import { DESIGNER_TEMPLATES } from "./templates/gallery.js";
@@ -14,13 +14,13 @@ import { escapeXml } from "./core/codecs.js";
 
 const MODULE_META = {
   templates: { label: "高定模板馆", cls: "templates" },
-  word:      { label: "羽文 · Prose", cls: "word" },
-  excel:     { label: "羽表 · Grid", cls: "excel" },
-  ppt:       { label: "羽演 · Stage", cls: "ppt" },
-  pdf:       { label: "羽印 · Folio", cls: "pdf" }
+  word:      { label: "AirDoc · 文字", cls: "word" },
+  excel:     { label: "AirSheet · 表格", cls: "excel" },
+  ppt:       { label: "AirSlide · 演示", cls: "ppt" },
+  pdf:       { label: "AirPDF · 版式", cls: "pdf" }
 };
 
-export const PlumeApp = {
+export const AirOfficeApp = {
   activeModule: "templates",
   galleryFilter: "all",
   galleryQuery: "",
@@ -37,7 +37,6 @@ export const PlumeApp = {
       }
     });
 
-    // Load default flagship templates into each studio so switching directly is rich & ready!
     WordStudio.loadTemplatePayload(DESIGNER_TEMPLATES.find(t => t.id === "w_swiss_memo").payload);
     ExcelStudio.loadTemplatePayload(DESIGNER_TEMPLATES.find(t => t.id === "x_hr_id_shield").payload);
     PptStudio.loadTemplatePayload(DESIGNER_TEMPLATES.find(t => t.id === "p_obsidian_pitch").payload);
@@ -50,17 +49,14 @@ export const PlumeApp = {
   },
 
   bindShellControls() {
-    // Left Rail navigation
     document.querySelectorAll(".rail-btn[data-module]").forEach(btn => {
       btn.onclick = () => this.switchModule(btn.getAttribute("data-module"));
     });
 
-    // Quick Blank Document creators in Gallery hero
     document.querySelectorAll("[data-blank-module]").forEach(btn => {
       btn.onclick = () => this.createBlankDocument(btn.getAttribute("data-blank-module"));
     });
 
-    // Gallery Filter Tabs & Search
     document.querySelectorAll("[data-gallery-filter]").forEach(tab => {
       tab.onclick = () => {
         this.galleryFilter = tab.getAttribute("data-gallery-filter");
@@ -77,11 +73,10 @@ export const PlumeApp = {
       };
     }
 
-    // Document Title Input sync
     const titleInp = document.getElementById("doc-title-input");
     if (titleInp) {
       titleInp.oninput = () => {
-        const val = titleInp.value.trim() || "未命名作品";
+        const val = titleInp.value.trim() || "未命名文档";
         if (this.activeModule === "word") WordStudio.state.title = val;
         else if (this.activeModule === "excel") ExcelStudio.state.title = val;
         else if (this.activeModule === "ppt") PptStudio.state.title = val;
@@ -89,7 +84,6 @@ export const PlumeApp = {
       };
     }
 
-    // Theme Switcher (4 Curated Luxury Themes)
     const themeSel = document.getElementById("theme-switcher-select");
     if (themeSel) {
       themeSel.onchange = () => {
@@ -98,14 +92,12 @@ export const PlumeApp = {
       };
     }
 
-    // Zen Focus Mode
     document.getElementById("btn-zen-mode")?.addEventListener("click", () => {
       const shell = document.getElementById("app-shell");
       const isZen = shell.classList.toggle("zen-mode");
-      showToast(isZen ? "已进入无扰沉浸创作模式（按 Esc 或再次点击顶部按钮退出）" : "已退出沉浸模式");
+      showToast(isZen ? "已进入无扰沉浸创作模式（按 Esc 或再次点击退出）" : "已退出沉浸模式");
     });
 
-    // Universal File Open & Drag-and-Drop (兼容 DOCX/XLSX/PPTX/PDF/MD/CSV/TSV/RTF/ODT/ODS/ODP/JSON/HTML/TXT!)
     const fileInput = document.getElementById("global-file-input");
     document.getElementById("btn-open-file")?.addEventListener("click", () => fileInput?.click());
     if (fileInput) {
@@ -124,20 +116,15 @@ export const PlumeApp = {
       }
     });
 
-    // 16 Pain-Points Solutions Hub Modal
     document.getElementById("btn-painpoints-hub")?.addEventListener("click", () => this.openPainPointsHub());
-
-    // Local Vault Version Time Machine
     document.getElementById("btn-time-machine")?.addEventListener("click", () => this.openTimeMachineModal());
 
-    // Zero-Bloat Cache Cleaner
     document.getElementById("btn-clean-cache")?.addEventListener("click", () => {
       const n = Vault.clearVaultCache();
       this.updateStorageTelemetry();
       showToast(`已彻底清理 ${n} 项本地缓存快照，系统盘零残留！`);
     });
 
-    // Command Palette (⌘K / Ctrl+K)
     document.getElementById("btn-open-cmd")?.addEventListener("click", () => this.openCommandPalette());
     document.getElementById("cmd-modal")?.addEventListener("click", (e) => {
       if (e.target.id === "cmd-modal") this.closeCommandPalette();
@@ -148,8 +135,7 @@ export const PlumeApp = {
       cmdInput.onkeydown = (e) => {
         if (e.key === "Escape") this.closeCommandPalette();
         if (e.key === "Enter") {
-          const first = document.querySelector("#cmd-results-list .cmd-item");
-          first?.click();
+          document.querySelector("#cmd-results-list .cmd-item")?.click();
         }
       };
     }
@@ -186,8 +172,8 @@ export const PlumeApp = {
     const titleInp = document.getElementById("doc-title-input");
     if (titleInp) {
       if (mod === "templates") {
-        titleInp.value = "轻羽 Plume · 25套大师高定模板馆";
-        document.getElementById("status-metric-primary").textContent = `精选 ${DESIGNER_TEMPLATES.length} 套原创高定模板  ·  零会员围墙  ·  全格式兼容`;
+        titleInp.value = "AirOffice 轻氧办公 · 25套大师高定模板馆";
+        document.getElementById("status-metric-primary").textContent = `精选 ${DESIGNER_TEMPLATES.length} 套高定模板  ·  28 项 Office 历史痛点已根治`;
       } else if (mod === "word") {
         titleInp.value = WordStudio.state.title;
         WordStudio.refreshOutlineAndStats();
@@ -197,6 +183,7 @@ export const PlumeApp = {
       } else if (mod === "ppt") {
         titleInp.value = PptStudio.state.title;
         PptStudio.renderThumbnails();
+        PptStudio.fitArtboardToViewport();
       } else if (mod === "pdf") {
         titleInp.value = PdfStudio.state.title;
         PdfStudio.renderThumbnails();
@@ -207,43 +194,38 @@ export const PlumeApp = {
   createBlankDocument(mod) {
     if (mod === "word") {
       WordStudio.loadTemplatePayload({
-        title: "新建羽文文档",
-        html: `<h1>无标题创作</h1><p>在此开始纯净写作，或点击顶部「MD 分屏预览」实时编写 Markdown...</p>`
+        title: "新建轻氧文字文档",
+        html: `<h1>无标题文档</h1><p>在此开始纯净写作，或点击顶部「MD 分屏实时预览」双栏编写 Markdown...</p>`
       });
       this.switchModule("word");
     } else if (mod === "excel") {
       ExcelStudio.loadTemplatePayload({
-        title: "新建羽表工作簿",
+        title: "新建轻氧工作簿",
         showChart: false,
         sheets: [{ name: "Sheet1", cells: { "0,0": { raw: "项目", bold: true }, "0,1": { raw: "数值", bold: true } } }]
       });
       this.switchModule("excel");
     } else if (mod === "ppt") {
+      // Pure blank slide by default — solves r/powerpoint 20-year placeholder rant!
       PptStudio.loadTemplatePayload({
-        title: "新建羽演演示",
+        title: "新建轻氧演示文稿",
         themeKey: "obsidianGold",
-        slides: [{
-          id: "blank_s1", bg: "#151412", notes: "",
-          elements: [
-            { id: "b_e1", type: "heading", x: 80, y: 180, w: 800, h: 80, text: "双击输入主标题", color: "#f5f1e8", fontSize: 44, fontWeight: 700 },
-            { id: "b_e2", type: "text", x: 80, y: 278, w: 600, h: 48, text: "轻羽 Stage · 16:9 建筑级演示画布", color: "#d4a86a", fontSize: 18 }
-          ]
-        }]
+        slides: [{ id: "blank_s1", bg: "#151412", notes: "", elements: [] }]
       });
       this.switchModule("ppt");
     } else if (mod === "pdf") {
       PdfStudio.loadTemplatePayload({
-        title: "新建羽印 PDF 工作台",
+        title: "新建轻氧 PDF 工作台",
         pages: [{
-          title: "空白签章与合并页",
+          title: "本地安全签章与原地改字页",
           rotation: 0,
-          textLines: ["可点击顶部「打开任意文件」载入本地 PDF，或直接在此测试电子手写签名、公章与无损合并。"],
+          textLines: ["点击顶部「✎ 原地直接改字」可直接修改 PDF 正文错别字，或点击「打开多格式文件」载入本地 PDF。"],
           annotations: []
         }]
       });
       this.switchModule("pdf");
     }
-    showToast("已开启纯净空白画布");
+    showToast("已开启纯净无噪空白画布");
   },
 
   renderGallery() {
@@ -252,13 +234,12 @@ export const PlumeApp = {
     const filtered = DESIGNER_TEMPLATES.filter(t => {
       if (this.galleryFilter !== "all" && t.module !== this.galleryFilter) return false;
       if (this.galleryQuery) {
-        const hay = `${t.title} ${t.desc} ${t.category} ${t.tags.join(" ")}`.toLowerCase();
-        return hay.includes(this.galleryQuery);
+        return `${t.title} ${t.desc} ${t.category} ${t.tags.join(" ")}`.toLowerCase().includes(this.galleryQuery);
       }
       return true;
     });
 
-    const badgeLabel = { word: "羽文 · DOCX/MD", excel: "羽表 · XLSX/CSV", ppt: "羽演 · PPTX", pdf: "羽印 · PDF" };
+    const badgeLabel = { word: "AirDoc · DOCX/MD", excel: "AirSheet · XLSX", ppt: "AirSlide · PPTX", pdf: "AirPDF · PDF" };
     grid.innerHTML = filtered.map(t => `
       <article class="template-card" data-tpl-id="${t.id}" id="tpl-card-${t.id}">
         <div class="template-preview">${t.thumb}</div>
@@ -301,20 +282,11 @@ export const PlumeApp = {
         await PdfStudio.importFile(file);
         this.switchModule("pdf");
       } else if (n.endsWith(".json")) {
-        const txt = await file.clone().text();
-        const parsed = JSON.parse(txt);
-        if (Array.isArray(parsed)) {
-          await ExcelStudio.importFile(file);
-          this.switchModule("excel");
-        } else if (Array.isArray(parsed.slides)) {
-          await PptStudio.importFile(file);
-          this.switchModule("ppt");
-        } else {
-          await WordStudio.importFile(file);
-          this.switchModule("word");
-        }
+        const parsed = JSON.parse(await file.clone().text());
+        if (Array.isArray(parsed)) { await ExcelStudio.importFile(file); this.switchModule("excel"); }
+        else if (Array.isArray(parsed.slides)) { await PptStudio.importFile(file); this.switchModule("ppt"); }
+        else { await WordStudio.importFile(file); this.switchModule("word"); }
       } else {
-        // .docx, .doc, .md, .markdown, .rtf, .odt, .html, .txt
         await WordStudio.importFile(file);
         this.switchModule("word");
       }
@@ -333,18 +305,16 @@ export const PlumeApp = {
   },
 
   updateStorageTelemetry() {
-    const bytes = Vault.getStorageFootprintBytes();
-    const kb = (bytes / 1024).toFixed(1);
+    const kb = (Vault.getStorageFootprintBytes() / 1024).toFixed(1);
     const pill = document.getElementById("status-storage-pill");
     if (pill) pill.textContent = `零膨胀监控：本地缓存仅 ${kb} KB（0 后台进程）`;
   },
 
   openTimeMachineModal() {
-    // Save an instant snapshot of active module first so the user always has a snapshot ready!
-    if (this.activeModule === "word") Vault.createSnapshot("word", WordStudio.state.title, WordStudio.getSerializableState(), "羽文快照");
-    else if (this.activeModule === "excel") Vault.createSnapshot("excel", ExcelStudio.state.title, ExcelStudio.getSerializableState(), "羽表快照");
-    else if (this.activeModule === "ppt") Vault.createSnapshot("ppt", PptStudio.state.title, PptStudio.getSerializableState(), "羽演快照");
-    else if (this.activeModule === "pdf") Vault.createSnapshot("pdf", PdfStudio.state.title, PdfStudio.getSerializableState(), "羽印快照");
+    if (this.activeModule === "word") Vault.createSnapshot("word", WordStudio.state.title, WordStudio.getSerializableState(), "AirDoc快照");
+    else if (this.activeModule === "excel") Vault.createSnapshot("excel", ExcelStudio.state.title, ExcelStudio.getSerializableState(), "AirSheet快照");
+    else if (this.activeModule === "ppt") Vault.createSnapshot("ppt", PptStudio.state.title, PptStudio.getSerializableState(), "AirSlide快照");
+    else if (this.activeModule === "pdf") Vault.createSnapshot("pdf", PdfStudio.state.title, PdfStudio.getSerializableState(), "AirPDF快照");
 
     const snaps = Vault.getSnapshots();
     const listHtml = snaps.map(s => `
@@ -381,16 +351,16 @@ export const PlumeApp = {
 
   openPainPointsHub() {
     const items = [
-      { title: "1. 告别 4GB 臃肿安装包与 C 盘几十 GB 隐蔽缓存", desc: "轻羽原生桌面端仅 ~7MB，零后台驻留守护进程，底部实时显示缓存字节数并支持一键清零。", action: "templates", btn: "查看模板馆" },
-      { title: "2. 零广告 · 零弹窗 · 零套娃会员 · 零强制登录", desc: "所有 25 套高定模板、PDF 转文档、合并拆分、电子签章与去水印 100% 本地永久免费。", action: "pdf", btn: "体验零付费PDF" },
-      { title: "3. 根治文档「插一张图全篇排版崩塌」", desc: "羽文内置确定性智能图卡（一键切换居中/左环绕/右环绕/通栏），拖动缩放绝不挤乱段落。", action: "word-img", btn: "一键实测图卡" },
-      { title: "4. 根治网页/微信复制粘贴格式污染 & 封面页码地狱", desc: "内置「一键净排 + 中英文盘古留白」及单开关「封面不计页码」（免分节符黑魔法）+ Markdown 分屏预览。", action: "word-clean", btn: "体验一键净排" },
-      { title: "5. 根治表格 18 位身份证变 E+17 乱码 & 合并单元格无法排序", desc: "自动点亮 ID 无损精度护盾 + 一键提取生日年龄性别 + 一键拆解合并单元格并自动向下填充。", action: "excel-id", btn: "实测身份证解析" },
-      { title: "6. 根治演示文稿手动对齐眼花 & 模板审美过时", desc: "8 套完整多页大师级 Deck + 磁吸对齐参考线 +「一键瑞士网格规整排版」与全局高定换肤。", action: "ppt-tidy", btn: "体验智能排版" }
+      { title: "1. 斩杀 Word 末尾死活删不掉的幽灵空白页 & 失控自动编号", desc: "新增「斩空白页」一键清除表格后顽固空页；「多级编号」可逆生成 1/1.1/1.1.1 且绝不劫持回车乱改字体。", action: "word-blank", btn: "实测斩空白页" },
+      { title: "2. 终结 Word 反人类表格操作与插图乱飞崩溃", desc: "点击表格即弹「智能表格操控条」（一键增删行列/均分自适应列宽/切学术三线表）；高清大图自动无感防崩溃压缩。", action: "word-tbl", btn: "体验智能表格" },
+      { title: "3. 根治 Excel 18位身份证 & 含E产品编码(123E45)变科学计数法", desc: "长数字与 123E45 型 SKU 自动开启 ID 精度护盾；漏写公式右括号静默自动补全，彻底消除刺耳报错弹窗。", action: "excel-id", btn: "实测护盾解析" },
+      { title: "4. 根治 Excel 冻结错行、###列宽截断、粘贴带脏边框与合并报错", desc: "内置「一键锁定首行表头/首列」「自适应全列宽」「默认纯值防污染粘贴」「独立撤销栈」及「拆解合并向下填充」。", action: "excel-fit", btn: "实测自适应列宽" },
+      { title: "5. 根治 PPT 烦了20年的“单击添加标题”框 & 底层遮挡线条点不中", desc: "支持一键新建 100% 纯净空白页、0° 绝对水平正交直线，右侧配备「图层透视树」一键选中任何被遮挡底层元素。", action: "ppt-blank", btn: "实测纯净空白页" },
+      { title: "6. 根治 PDF 改错别字崩字体、开会投屏边栏挤占与会员付费墙", desc: "支持「✎ 原地直接改字」「投屏纯净阅读模式」，以及 100% 免费的本地合并拆分、手写签名、红章与转 Word。", action: "pdf-edit", btn: "实测原地改PDF" }
     ];
 
     openModal({
-      title: "传统办公套件 16 大痛点 vs 轻羽 Plume 工程根治矩阵",
+      title: "全网抓取的 28 大 Office / WPS 用户吐槽 vs AirOffice 根治矩阵",
       bodyHtml: `<div class="pain-grid">${items.map(it => `
         <div class="pain-card">
           <div><h4>${it.title}</h4><p>${it.desc}</p></div>
@@ -403,12 +373,12 @@ export const PlumeApp = {
           btn.onclick = () => {
             const act = btn.getAttribute("data-pain-go");
             close();
-            if (act === "templates") this.switchModule("templates");
-            else if (act === "pdf") this.switchModule("pdf");
-            else if (act === "word-img") { this.switchModule("word"); WordStudio.insertSmartImageCard(); }
-            else if (act === "word-clean") { this.switchModule("word"); WordStudio.oneClickCleanTypography(); }
+            if (act === "word-blank") { this.switchModule("word"); WordStudio.killGhostBlankPages(); }
+            else if (act === "word-tbl") { this.switchModule("word"); WordStudio.insertTable(true); }
             else if (act === "excel-id") { this.switchModule("excel"); ExcelStudio.oneClickParseIdCards(); }
-            else if (act === "ppt-tidy") { this.switchModule("ppt"); PptStudio.autoTidyCurrentSlide(); }
+            else if (act === "excel-fit") { this.switchModule("excel"); ExcelStudio.autoFitAllColumns(); }
+            else if (act === "ppt-blank") { this.switchModule("ppt"); PptStudio.addSlideWithLayout("pure-blank"); }
+            else if (act === "pdf-edit") { this.switchModule("pdf"); document.getElementById("pdf-btn-edit-text")?.click(); }
           };
         });
       }
@@ -418,27 +388,26 @@ export const PlumeApp = {
   getCommands() {
     return [
       { cat: "导航", label: "打开 25 套大师高定模板馆", run: () => this.switchModule("templates") },
-      { cat: "导航", label: "切换至 羽文 Prose (DOCX / Markdown 双栖写作)", run: () => this.switchModule("word") },
-      { cat: "导航", label: "切换至 羽表 Grid (46函数 / 身份证护盾数据表)", run: () => this.switchModule("excel") },
-      { cat: "导航", label: "切换至 羽演 Stage (16:9 建筑感演示工坊)", run: () => this.switchModule("ppt") },
-      { cat: "导航", label: "切换至 羽印 Folio (零付费墙全能 PDF 工作台)", run: () => this.switchModule("pdf") },
-      { cat: "羽文", label: "开启 Markdown ⇄ 富文本左右分屏实时预览", run: () => { this.switchModule("word"); WordStudio.setMode("split-md"); } },
-      { cat: "羽文", label: "一键净排 + 中英文自动盘古留白（清除粘贴格式污染）", run: () => { this.switchModule("word"); WordStudio.oneClickCleanTypography(); } },
-      { cat: "羽文", label: "插入确定性防乱跑智能图卡", run: () => { this.switchModule("word"); WordStudio.insertSmartImageCard(); } },
-      { cat: "羽文", label: "插入标准学术三线表", run: () => { this.switchModule("word"); WordStudio.insertTable(true); } },
-      { cat: "羽文", label: "导出为标准 .docx 文档", run: () => { this.switchModule("word"); WordStudio.exportDocx(); } },
-      { cat: "羽表", label: "一键解析 18 位身份证（提取生日/年龄/性别）", run: () => { this.switchModule("excel"); ExcelStudio.oneClickParseIdCards(); } },
-      { cat: "羽表", label: "拆解合并单元格并自动向下填充数据", run: () => { this.switchModule("excel"); ExcelStudio.unmergeAndAutoFillDown(); } },
-      { cat: "羽表", label: "生成一键数据透视汇总表", run: () => { this.switchModule("excel"); ExcelStudio.openInstantPivotModal(); } },
-      { cat: "羽表", label: "导出为标准 .xlsx 工作簿", run: () => { this.switchModule("excel"); ExcelStudio.exportAsXlsx(); } },
-      { cat: "羽演", label: "一键瑞士网格智能规整排版", run: () => { this.switchModule("ppt"); PptStudio.autoTidyCurrentSlide(); } },
-      { cat: "羽演", label: "启动全屏激光笔剧场演示", run: () => { this.switchModule("ppt"); PptStudio.startPresentation(); } },
-      { cat: "羽演", label: "导出为标准 .pptx 演示文稿", run: () => { this.switchModule("ppt"); PptStudio.exportAsPptx(); } },
-      { cat: "羽印", label: "PDF 一键免费无损转入羽文继续编辑", run: () => { this.switchModule("pdf"); PdfStudio.convertPdfToProse(); } },
-      { cat: "羽印", label: "打开本地手写电子签名板", run: () => { this.switchModule("pdf"); PdfStudio.openSignaturePadModal(); } },
-      { cat: "主题", label: "切换至「曜石暗夜 Obsidian」黑金主题", run: () => { document.documentElement.setAttribute("data-theme", "obsidian"); } },
-      { cat: "主题", label: "切换至「暖白宣纸 Ivory」雅致主题", run: () => { document.documentElement.setAttribute("data-theme", "ivory"); } },
-      { cat: "主题", label: "切换至「护眼松石 Sage」长文阅读主题", run: () => { document.documentElement.setAttribute("data-theme", "sage"); } }
+      { cat: "导航", label: "切换至 AirDoc 文字 (DOCX / Markdown 双栖写作)", run: () => this.switchModule("word") },
+      { cat: "导航", label: "切换至 AirSheet 表格 (46函数 / ID与E编码护盾)", run: () => this.switchModule("excel") },
+      { cat: "导航", label: "切换至 AirSlide 演示 (16:9 磁吸对齐与图层透视)", run: () => this.switchModule("ppt") },
+      { cat: "导航", label: "切换至 AirPDF 版式 (零付费墙原地改字与签章)", run: () => this.switchModule("pdf") },
+      { cat: "AirDoc", label: "斩杀文档末尾幽灵空白页与多余空行", run: () => { this.switchModule("word"); WordStudio.killGhostBlankPages(); } },
+      { cat: "AirDoc", label: "一键生成/撤销纯净多级标题编号 (1 / 1.1 / 1.1.1)", run: () => { this.switchModule("word"); WordStudio.toggleDeterministicNumbering(); } },
+      { cat: "AirDoc", label: "开启 Markdown ⇄ 富文本左右分屏实时预览", run: () => { this.switchModule("word"); WordStudio.setMode("split-md"); } },
+      { cat: "AirDoc", label: "一键净排 + 中英文自动盘古留白", run: () => { this.switchModule("word"); WordStudio.oneClickCleanTypography(); } },
+      { cat: "AirDoc", label: "插入标准学术三线表并展开智能表格操控条", run: () => { this.switchModule("word"); WordStudio.insertTable(true); } },
+      { cat: "AirSheet", label: "一键自适应全部列宽（彻底消灭 ### 截断）", run: () => { this.switchModule("excel"); ExcelStudio.autoFitAllColumns(); } },
+      { cat: "AirSheet", label: "切换锁定首行表头 / 首列冻结", run: () => { this.switchModule("excel"); document.getElementById("excel-btn-freeze")?.click(); } },
+      { cat: "AirSheet", label: "一键解析 18 位身份证（提取生日/年龄/性别）", run: () => { this.switchModule("excel"); ExcelStudio.oneClickParseIdCards(); } },
+      { cat: "AirSheet", label: "拆解合并单元格并自动向下填充数据", run: () => { this.switchModule("excel"); ExcelStudio.unmergeAndAutoFillDown(); } },
+      { cat: "AirSheet", label: "生成一键数据透视汇总表（免 GETPIVOTDATA）", run: () => { this.switchModule("excel"); ExcelStudio.openInstantPivotModal(); } },
+      { cat: "AirSlide", label: "新建 100% 纯净无占位框空白幻灯片", run: () => { this.switchModule("ppt"); PptStudio.addSlideWithLayout("pure-blank"); } },
+      { cat: "AirSlide", label: "一键瑞士网格智能规整排版", run: () => { this.switchModule("ppt"); PptStudio.autoTidyCurrentSlide(); } },
+      { cat: "AirSlide", label: "启动全屏激光笔剧场放映", run: () => { this.switchModule("ppt"); PptStudio.startPresentation(); } },
+      { cat: "AirPDF", label: "开启 PDF 原地直接改错别字模式", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-edit-text")?.click(); } },
+      { cat: "AirPDF", label: "开启会议投屏纯净阅读视图（隐藏两侧边栏）", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-clean-view")?.click(); } },
+      { cat: "AirPDF", label: "PDF 一键免费无损转入 AirDoc 继续编辑", run: () => { this.switchModule("pdf"); PdfStudio.convertPdfToProse(); } }
     ];
   },
 
@@ -460,7 +429,20 @@ export const PlumeApp = {
     const listEl = document.getElementById("cmd-results-list");
     if (!listEl) return;
     const q = query.trim().toLowerCase();
-    const cmds = this.getCommands().filter(c => !q || `${c.cat} ${c.label}`.toLowerCase().includes(q));
+    const fuzzyMatch = (hay, needle) => {
+      if (!needle) return true;
+      if (hay.includes(needle)) return true;
+      // Subsequence match (e.g. "斩空白页" matches "斩杀文档末尾幽灵空白页")
+      let hi = 0;
+      for (let ni = 0; ni < needle.length; ni++) {
+        if (needle[ni] === " ") continue;
+        hi = hay.indexOf(needle[ni], hi);
+        if (hi === -1) return false;
+        hi++;
+      }
+      return true;
+    };
+    const cmds = this.getCommands().filter(c => fuzzyMatch(`${c.cat} ${c.label}`.toLowerCase(), q));
     listEl.innerHTML = cmds.map((c, idx) => `
       <button type="button" class="cmd-item ${idx === 0 ? "selected" : ""}" data-cmd-idx="${idx}">
         <span><span class="cmd-item-cat">[${c.cat}]</span>${escapeXml(c.label)}</span>
@@ -479,6 +461,6 @@ export const PlumeApp = {
 };
 
 window.addEventListener("DOMContentLoaded", () => {
-  window.PlumeApp = PlumeApp;
-  PlumeApp.init();
+  window.AirOfficeApp = AirOfficeApp;
+  AirOfficeApp.init();
 });

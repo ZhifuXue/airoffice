@@ -16,19 +16,19 @@ import (
 	"time"
 )
 
-const AppVersion = "1.0.0"
+const AppVersion = "1.1.0"
 
 //go:embed all:embedded_web
 var embeddedWeb embed.FS
 
 func main() {
-	showVersion := flag.Bool("version", false, "Print Plume Studio version")
+	showVersion := flag.Bool("version", false, "Print AirOffice version")
 	headlessCheck := flag.Bool("headless-check", false, "Verify embedded assets and HTTP engine startup, then exit 0")
 	portFlag := flag.Int("port", 0, "Optional TCP port (default: auto-select free loopback port)")
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Printf("Plume Studio (轻羽) Desktop v%s (%s/%s)\n", AppVersion, runtime.GOOS, runtime.GOARCH)
+		fmt.Printf("AirOffice (轻氧办公) Desktop v%s (%s/%s)\n", AppVersion, runtime.GOOS, runtime.GOARCH)
 		return
 	}
 
@@ -41,7 +41,7 @@ func main() {
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"app":      "Plume Studio (轻羽)",
+			"app":      "AirOffice (轻氧办公)",
 			"version":  AppVersion,
 			"platform": runtime.GOOS + "/" + runtime.GOARCH,
 			"status":   "ok",
@@ -73,7 +73,7 @@ func main() {
 			log.Fatalf("headless self-check failed: %v", err)
 		}
 		_ = resp.Body.Close()
-		fmt.Printf("OK: Plume Studio v%s embedded engine verified at %s\n", AppVersion, url)
+		fmt.Printf("OK: AirOffice v%s embedded engine verified at %s\n", AppVersion, url)
 		return
 	}
 

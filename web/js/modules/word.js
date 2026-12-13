@@ -1,7 +1,8 @@
 /* ==========================================================================
-   Atelier Office — Word & Live Split-Preview Markdown Studio (word.js)
-   Solves: Image jumping, Paste pollution, TOC desync, Cover page numbering,
-           Three-line academic tables, Red-header docs + Native MD Split Mode!
+   AirOffice (轻氧办公) — AirDoc: Editorial Word & Live Split-Markdown Studio
+   Solves: Ghost blank pages, uncontrollable auto-numbering, awful Word tables,
+           high-res image paste freezes, image jumping, paste format pollution,
+           cover page numbering hell + Native GFM Split-Screen Live Preview!
    ========================================================================== */
 
 import { exportDocxFromBlocks, importDocxBuffer, buildPdfBinary, triggerDownload, escapeXml } from "../core/codecs.js";
@@ -10,18 +11,22 @@ import { showToast, openModal } from "../core/vault.js";
 
 export const WordStudio = {
   state: {
-    title: "未命名雅筑文档",
+    title: "未命名轻氧文档",
     mode: "wysiwyg", // 'wysiwyg' | 'split-md' | 'raw-md'
     fluidLayout: false,
     indent2em: false,
     coverSkipPageNum: false,
+    autoNumbered: false,
+    lockedFont: "sans",
     watermark: "",
-    headerLeft: "ATELIER DOCUMENT",
-    headerRight: "DRAFT · 2027",
+    headerLeft: "AIROFFICE · AIRDOC",
+    headerRight: "2027 EDITION",
     comments: [],
     painterStyle: null
   },
 
+  activeTableEl: null,
+  activeCellEl: null,
   onChangeCallback: null,
 
   init(onChange) {
@@ -34,6 +39,7 @@ export const WordStudio = {
     this.paperEl = document.getElementById("word-paper");
     this.watermarkEl = document.getElementById("word-watermark-layer");
     this.floatingPill = document.getElementById("word-floating-pill");
+    this.tableBarEl = document.getElementById("word-table-quickbar");
 
     this.bindToolbar();
     this.bindEditorEvents();
@@ -41,7 +47,6 @@ export const WordStudio = {
   },
 
   bindToolbar() {
-    // Block Heading / Style selector
     const blockSel = document.getElementById("word-block-select");
     if (blockSel) {
       blockSel.onchange = () => {
@@ -52,30 +57,28 @@ export const WordStudio = {
       };
     }
 
-    // Font family selector
+    // Font Lock (Solves Rant: "Hit Enter for a new paragraph and Word randomly changes my font!")
     const fontSel = document.getElementById("word-font-select");
     if (fontSel) {
       fontSel.onchange = () => {
         const map = {
-          sans: 'var(--font-sans)',
-          serif: 'var(--font-serif)',
+          sans: "var(--font-sans)",
+          serif: "var(--font-serif)",
           kaiti: '"Kaiti SC", "STKaiti", "KaiTi", serif',
-          mono: 'var(--font-mono)'
+          mono: "var(--font-mono)"
         };
+        this.state.lockedFont = fontSel.value;
         this.paperEl.style.fontFamily = map[fontSel.value] || "var(--font-sans)";
-        showToast("已切换文档全局字体风格");
+        this.editor.style.fontFamily = map[fontSel.value] || "var(--font-sans)";
+        showToast("已全局锁定文档字体：回车换行或新建文本框绝不擅自跳回默认字体！");
       };
     }
 
-    // Font size selector
     const sizeSel = document.getElementById("word-fontsize-select");
     if (sizeSel) {
-      sizeSel.onchange = () => {
-        this.applyInlineStyle("fontSize", sizeSel.value);
-      };
+      sizeSel.onchange = () => this.applyInlineStyle("fontSize", sizeSel.value);
     }
 
-    // Line height selector
     const lhSel = document.getElementById("word-lineheight-select");
     if (lhSel) {
       lhSel.onchange = () => {
@@ -84,7 +87,6 @@ export const WordStudio = {
       };
     }
 
-    // Standard execCommand buttons
     document.querySelectorAll("[data-word-cmd]").forEach(btn => {
       btn.onclick = () => {
         const cmd = btn.getAttribute("data-word-cmd");
@@ -94,23 +96,16 @@ export const WordStudio = {
       };
     });
 
-    // Text Color & Highlight Color
-    const fgInput = document.getElementById("word-forecolor");
-    if (fgInput) {
-      fgInput.oninput = () => {
-        this.editor.focus();
-        document.execCommand("foreColor", false, fgInput.value);
-        this.syncFromWysiwyg();
-      };
-    }
-    const bgInput = document.getElementById("word-hilitecolor");
-    if (bgInput) {
-      bgInput.oninput = () => {
-        this.editor.focus();
-        document.execCommand("hiliteColor", false, bgInput.value);
-        this.syncFromWysiwyg();
-      };
-    }
+    document.getElementById("word-forecolor")?.addEventListener("input", (e) => {
+      this.editor.focus();
+      document.execCommand("foreColor", false, e.target.value);
+      this.syncFromWysiwyg();
+    });
+    document.getElementById("word-hilitecolor")?.addEventListener("input", (e) => {
+      this.editor.focus();
+      document.execCommand("hiliteColor", false, e.target.value);
+      this.syncFromWysiwyg();
+    });
 
     // Format Painter (格式刷)
     const painterBtn = document.getElementById("word-btn-painter");
@@ -129,7 +124,7 @@ export const WordStudio = {
             textDecoration: cs.textDecorationLine
           };
           painterBtn.classList.add("active");
-          showToast("格式刷已取样：请框选目标文字即可刷入样式");
+          showToast("格式刷已取样：框选目标文字即可刷入样式");
         } else {
           this.state.painterStyle = { fontWeight: "700", color: "#1f4b8f" };
           painterBtn.classList.add("active");
@@ -138,63 +133,60 @@ export const WordStudio = {
       };
     }
 
-    // Mode Switcher: Rich WYSIWYG vs Split Markdown Live Preview!
     document.querySelectorAll("[data-word-mode]").forEach(btn => {
       btn.onclick = () => this.setMode(btn.getAttribute("data-word-mode"));
     });
 
-    // Pain-Point Killer #1: Insert Smart Deterministic Image Card (绝不乱跑图卡!)
-    const imgBtn = document.getElementById("word-btn-smart-img");
-    if (imgBtn) imgBtn.onclick = () => this.insertSmartImageCard();
-
-    // Local Image Upload into Smart Image Card
+    // Smart Non-Jumping Image Card + High-Res Offscreen Canvas Auto-Compressor (never freezes!)
+    document.getElementById("word-btn-smart-img")?.addEventListener("click", () => this.insertSmartImageCard());
     const imgFile = document.getElementById("word-img-upload");
     if (imgFile) {
       imgFile.onchange = (e) => {
         const f = e.target.files?.[0];
         if (!f) return;
-        const reader = new FileReader();
-        reader.onload = () => this.insertSmartImageCard(reader.result, f.name);
-        reader.readAsDataURL(f);
+        this.optimizeAndInsertImageFile(f);
         imgFile.value = "";
       };
     }
 
-    // Insert Commercial Table & Academic Three-Line Table (学术三线表)
-    const tblBtn = document.getElementById("word-btn-table");
-    if (tblBtn) tblBtn.onclick = () => this.insertTable(false);
-    const threeTblBtn = document.getElementById("word-btn-threeline-table");
-    if (threeTblBtn) threeTblBtn.onclick = () => this.insertTable(true);
+    // Tables & Contextual Smart Table Quick-Bar (Solves Rant: "Tables in Word are awful!")
+    document.getElementById("word-btn-table")?.addEventListener("click", () => this.insertTable(false));
+    document.getElementById("word-btn-threeline-table")?.addEventListener("click", () => this.insertTable(true));
+    document.getElementById("word-tbl-add-row")?.addEventListener("click", () => this.modifyActiveTable("add-row"));
+    document.getElementById("word-tbl-add-col")?.addEventListener("click", () => this.modifyActiveTable("add-col"));
+    document.getElementById("word-tbl-del-row")?.addEventListener("click", () => this.modifyActiveTable("del-row"));
+    document.getElementById("word-tbl-autofit")?.addEventListener("click", () => this.modifyActiveTable("autofit"));
+    document.getElementById("word-tbl-style")?.addEventListener("click", () => this.modifyActiveTable("toggle-style"));
+    document.getElementById("word-tbl-close")?.addEventListener("click", () => this.tableBarEl?.classList.remove("open"));
 
-    // Insert Checklist
-    const checkBtn = document.getElementById("word-btn-checklist");
-    if (checkBtn) {
-      checkBtn.onclick = () => {
-        this.insertHtmlAtEndOrSelection(`<ul style="list-style:none;padding-left:6px;"><li><input type="checkbox" style="margin-right:8px;"/>待办事项 1：点击左侧复选框即时勾选</li><li><input type="checkbox" checked style="margin-right:8px;"/>已完成事项 2</li></ul>`);
-      };
-    }
+    document.getElementById("word-btn-checklist")?.addEventListener("click", () => {
+      this.insertHtmlAtEndOrSelection(`<ul style="list-style:none;padding-left:6px;"><li><input type="checkbox" style="margin-right:8px;"/>待办事项 1：点击复选框即时完成</li><li><input type="checkbox" checked style="margin-right:8px;"/>已完成事项 2</li></ul>`);
+    });
 
-    // Insert Printable Live Auto-Sync TOC Block
-    const tocBtn = document.getElementById("word-btn-insert-toc");
-    if (tocBtn) tocBtn.onclick = () => this.insertOrUpdatePrintableToc(true);
+    document.getElementById("word-btn-insert-toc")?.addEventListener("click", () => this.insertOrUpdatePrintableToc(true));
 
-    // Pain-Point Killer #2: 1-Click Clean Typography & Pangu Spacing (一键净排 + 中英文盘古留白)
-    const cleanBtn = document.getElementById("word-btn-clean-format");
-    if (cleanBtn) cleanBtn.onclick = () => this.oneClickCleanTypography();
+    // Clean Typography & Pangu Spacing
+    document.getElementById("word-btn-clean-format")?.addEventListener("click", () => this.oneClickCleanTypography());
 
-    // First-line 2em indent toggle (首行缩进2字符)
+    // NEW Pain-Point Killer: 1-Click Ghost Blank-Page & Trailing Empty-Paragraph Killer!
+    document.getElementById("word-btn-kill-blanks")?.addEventListener("click", () => this.killGhostBlankPages());
+
+    // NEW Pain-Point Killer: 1-Click Deterministic Reversible Multi-Level Section Numbering (1 / 1.1 / 1.1.1)!
+    document.getElementById("word-btn-auto-number")?.addEventListener("click", () => this.toggleDeterministicNumbering());
+
+    // First-line 2em indent
     const indentBtn = document.getElementById("word-btn-indent2em");
     if (indentBtn) {
       indentBtn.onclick = () => {
         this.state.indent2em = !this.state.indent2em;
         this.editor.classList.toggle("indent-2em", this.state.indent2em);
         indentBtn.classList.toggle("active", this.state.indent2em);
-        showToast(this.state.indent2em ? "已开启正文首行缩进 2 字符" : "已关闭首行缩进（现代西文段落流）");
+        showToast(this.state.indent2em ? "已开启正文首行缩进 2 字符" : "已关闭首行缩进");
         this.notifyChanged();
       };
     }
 
-    // Pain-Point Killer #3: Cover Page Skip Page Number Toggle (首页/封面不计页码)
+    // Cover Page Skip Page Numbering
     const coverSkipBtn = document.getElementById("word-btn-cover-skip");
     if (coverSkipBtn) {
       coverSkipBtn.onclick = () => {
@@ -206,68 +198,50 @@ export const WordStudio = {
       };
     }
 
-    // Watermark Toggle / Dialog
-    const wmBtn = document.getElementById("word-btn-watermark");
-    if (wmBtn) {
-      wmBtn.onclick = () => {
-        if (this.state.watermark) {
-          this.setWatermark("");
-          showToast("已一键清除文档水印");
-        } else {
-          this.setWatermark("ATELIER · 内部机密");
-          showToast("已添加防伪斜向平铺水印（再次点击可一键清除）");
-        }
-      };
-    }
+    document.getElementById("word-btn-watermark")?.addEventListener("click", () => {
+      if (this.state.watermark) {
+        this.setWatermark("");
+        showToast("已一键清除文档水印");
+      } else {
+        this.setWatermark("AIROFFICE · 内部机密");
+        showToast("已添加防伪斜向水印（再次点击可一键清除）");
+      }
+    });
 
-    // Add Comment (批注)
-    const cmtBtn = document.getElementById("word-btn-comment");
-    if (cmtBtn) {
-      cmtBtn.onclick = () => {
-        const selText = window.getSelection()?.toString().trim() || "当前段落重点";
-        openModal({
-          title: "添加审阅批注",
-          bodyHtml: `<div class="dialog-field"><label>关联原文片段</label><div style="padding:6px 10px;background:var(--bg-subtle);border-radius:6px;font-size:12px;">“${escapeXml(selText.slice(0, 60))}”</div></div>
-            <div class="dialog-field"><label>批注意见</label><input id="word-cmt-input" class="dialog-input" value="建议此处补充 2027 Q1 量化佐证数据。"/></div>`,
-          confirmText: "添加批注",
-          onConfirm: () => {
-            const val = document.getElementById("word-cmt-input")?.value.trim();
-            if (val) {
-              this.state.comments.unshift({
-                id: `c_${Date.now()}`,
-                quote: selText.slice(0, 42),
-                text: val,
-                time: new Date().toLocaleTimeString("zh-CN", { hour12: false })
-              });
-              this.renderComments();
-              document.getElementById("word-right-pane")?.classList.remove("collapsed");
-              showToast("已添加文档审阅批注");
-              this.notifyChanged();
-            }
+    document.getElementById("word-btn-comment")?.addEventListener("click", () => {
+      const selText = window.getSelection()?.toString().trim() || "当前段落重点";
+      openModal({
+        title: "添加审阅批注",
+        bodyHtml: `<div class="dialog-field"><label>关联原文片段</label><div style="padding:6px 10px;background:var(--bg-subtle);border-radius:6px;font-size:12px;">“${escapeXml(selText.slice(0, 60))}”</div></div>
+          <div class="dialog-field"><label>批注意见</label><input id="word-cmt-input" class="dialog-input" value="建议此处补充 2027 Q1 量化数据佐证。"/></div>`,
+        confirmText: "添加批注",
+        onConfirm: () => {
+          const val = document.getElementById("word-cmt-input")?.value.trim();
+          if (val) {
+            this.state.comments.unshift({
+              id: `c_${Date.now()}`,
+              quote: selText.slice(0, 42),
+              text: val,
+              time: new Date().toLocaleTimeString("zh-CN", { hour12: false })
+            });
+            this.renderComments();
+            document.getElementById("word-right-pane")?.classList.remove("collapsed");
+            showToast("已添加文档审阅批注");
+            this.notifyChanged();
           }
-        });
-      };
-    }
+        }
+      });
+    });
 
-    // Find & Replace Bar Toggle
-    const findBtn = document.getElementById("word-btn-find");
-    if (findBtn) {
-      findBtn.onclick = () => {
-        const bar = document.getElementById("word-find-bar");
-        bar.classList.toggle("open");
-        if (bar.classList.contains("open")) document.getElementById("word-find-input")?.focus();
-      };
-    }
-    const replaceBtn = document.getElementById("word-replace-exec");
-    if (replaceBtn) {
-      replaceBtn.onclick = () => this.executeReplaceAll();
-    }
-    const findClose = document.getElementById("word-find-close");
-    if (findClose) {
-      findClose.onclick = () => document.getElementById("word-find-bar")?.classList.remove("open");
-    }
+    document.getElementById("word-btn-find")?.addEventListener("click", () => {
+      const bar = document.getElementById("word-find-bar");
+      bar.classList.toggle("open");
+      // Solves r/excel & Word rant: always focus "Find what", NEVER accidentally focus "Replace with"!
+      if (bar.classList.contains("open")) document.getElementById("word-find-input")?.focus();
+    });
+    document.getElementById("word-replace-exec")?.addEventListener("click", () => this.executeReplaceAll());
+    document.getElementById("word-find-close")?.addEventListener("click", () => document.getElementById("word-find-bar")?.classList.remove("open"));
 
-    // A4 Print vs Fluid Wide Mode
     const layoutBtn = document.getElementById("word-btn-fluid");
     if (layoutBtn) {
       layoutBtn.onclick = () => {
@@ -278,7 +252,6 @@ export const WordStudio = {
       };
     }
 
-    // Export buttons
     document.getElementById("word-export-docx")?.addEventListener("click", () => this.exportDocx());
     document.getElementById("word-export-md")?.addEventListener("click", () => this.exportMarkdown());
     document.getElementById("word-export-pdf")?.addEventListener("click", () => this.exportPdf());
@@ -286,29 +259,31 @@ export const WordStudio = {
   },
 
   bindEditorEvents() {
-    this.editor.addEventListener("input", () => {
-      this.syncFromWysiwyg();
-    });
+    this.editor.addEventListener("input", () => this.syncFromWysiwyg());
 
-    // Live Markdown split-pane editing -> updates WYSIWYG preview in real time!
     this.mdTextarea.addEventListener("input", () => {
       this.editor.innerHTML = markdownToHtml(this.mdTextarea.value);
       this.refreshOutlineAndStats();
       this.notifyChanged();
     });
 
-    // Smart Figure inline layout buttons (delegated click)
+    // Detect table click -> reveal Smart Table Quick-Bar; detect Smart Figure button click
     this.editor.addEventListener("click", (e) => {
+      const cell = e.target.closest("td, th");
+      const tbl = e.target.closest("table");
+      if (tbl) {
+        this.activeTableEl = tbl;
+        this.activeCellEl = cell;
+        this.tableBarEl?.classList.add("open");
+      }
+
       const layoutAttr = e.target.getAttribute("data-fig-layout");
       const widthAttr = e.target.getAttribute("data-fig-w");
       const fig = e.target.closest(".smart-figure");
       if (fig && layoutAttr) {
         fig.setAttribute("data-layout", layoutAttr);
-        if (layoutAttr === "left" || layoutAttr === "right") {
-          fig.style.width = "46%";
-        } else if (layoutAttr === "center") {
-          fig.style.width = "82%";
-        }
+        if (layoutAttr === "left" || layoutAttr === "right") fig.style.width = "46%";
+        else if (layoutAttr === "center") fig.style.width = "82%";
         showToast(`图卡已锁定为「${layoutAttr}」确定性布局，周围文字绝不崩坏`);
         this.notifyChanged();
       } else if (fig && widthAttr) {
@@ -318,7 +293,6 @@ export const WordStudio = {
       }
     });
 
-    // Format Painter apply on mouseup & Floating Selection Pill
     document.addEventListener("mouseup", () => {
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed || !this.editor.contains(sel.anchorNode)) {
@@ -327,8 +301,7 @@ export const WordStudio = {
       }
 
       if (this.state.painterStyle) {
-        const st = this.state.painterStyle;
-        this.applyInlineStyleObj(st);
+        this.applyInlineStyleObj(this.state.painterStyle);
         this.state.painterStyle = null;
         document.getElementById("word-btn-painter")?.classList.remove("active");
         showToast("格式刷样式已精准应用");
@@ -343,16 +316,178 @@ export const WordStudio = {
       }
     });
 
-    // Clean Paste Handler (prevents messy mso-* / weird background spans on paste!)
+    // Smart Clean Paste (also fixes Outlook/Web/List trailing item formatting loss!)
     this.editor.addEventListener("paste", (e) => {
       const text = e.clipboardData?.getData("text/plain");
       if (text && text.includes("# ") && (text.includes("\n## ") || text.includes("| --- |"))) {
-        // Smart Markdown auto-recognition on paste!
         e.preventDefault();
         this.insertHtmlAtEndOrSelection(markdownToHtml(text));
         showToast("检测到 Markdown 语法，已自动渲染为高定排版");
       }
     });
+  },
+
+  /* Solves Rant: High-res image paste causing Word to hang & crash! */
+  optimizeAndInsertImageFile(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const MAX_W = 1600;
+        if (img.width > MAX_W) {
+          const scale = MAX_W / img.width;
+          const cvs = document.createElement("canvas");
+          cvs.width = MAX_W;
+          cvs.height = Math.round(img.height * scale);
+          cvs.getContext("2d").drawImage(img, 0, 0, cvs.width, cvs.height);
+          this.insertSmartImageCard(cvs.toDataURL("image/jpeg", 0.88), file.name);
+          showToast("已无感智能压缩超高清大图并置入防乱跑图卡（彻底杜绝大图卡死崩溃！）");
+        } else {
+          this.insertSmartImageCard(reader.result, file.name);
+        }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  },
+
+  /* Solves Rant #17: Ghost trailing blank page after tables & redundant empty lines! */
+  killGhostBlankPages() {
+    let removed = 0;
+    const children = Array.from(this.editor.children);
+    // 1. Remove trailing empty paragraphs / divs / orphan page breaks
+    for (let i = children.length - 1; i >= 1; i--) {
+      const el = children[i];
+      const hasMedia = el.querySelector("img, svg, table, input, hr");
+      if (!hasMedia && (el.textContent || "").trim() === "") {
+        el.remove();
+        removed++;
+      } else {
+        break;
+      }
+    }
+    // 2. Collapse consecutive interior empty paragraphs into zero extra bloat
+    let prevWasEmpty = false;
+    for (const el of Array.from(this.editor.children)) {
+      const hasMedia = el.querySelector("img, svg, table, input, hr");
+      const isEmpty = !hasMedia && (el.textContent || "").trim() === "";
+      if (isEmpty && prevWasEmpty) {
+        el.remove();
+        removed++;
+      }
+      prevWasEmpty = isEmpty;
+    }
+    // 3. Remove excess <br><br> at end of blocks
+    this.editor.querySelectorAll("p, div").forEach(p => {
+      const cleaned = p.innerHTML.replace(/(?:<br\s*\/?>\s*){2,}$/gi, "");
+      if (cleaned !== p.innerHTML) { p.innerHTML = cleaned; removed++; }
+    });
+
+    this.syncFromWysiwyg();
+    showToast(removed > 0
+      ? `已一键斩杀 ${removed} 处末尾幽灵空白页与冗余空行（表格末尾不再多出一页空白！）`
+      : "检测完毕：文档干干净净，无末尾幽灵空白页或多余空段落");
+  },
+
+  /* Solves Rant #18: Predictable, reversible multi-level section numbering (1 / 1.1 / 1.1.1)! */
+  toggleDeterministicNumbering() {
+    const headings = Array.from(this.editor.querySelectorAll("h1, h2, h3"));
+    if (headings.length === 0) {
+      showToast("正文中暂无 H1~H3 标题可编号", "i");
+      return;
+    }
+
+    this.state.autoNumbered = !this.state.autoNumbered;
+    document.getElementById("word-btn-auto-number")?.classList.toggle("active", this.state.autoNumbered);
+
+    let c1 = 0, c2 = 0, c3 = 0;
+    const stripPrefix = (txt) => txt.replace(/^\d+(?:\.\d+)*\s+/, "").trim();
+
+    for (const h of headings) {
+      if (h.closest(".red-header-banner")) continue;
+      const base = stripPrefix(h.textContent || "");
+      if (!this.state.autoNumbered) {
+        h.textContent = base;
+      } else {
+        const tag = h.tagName.toLowerCase();
+        if (tag === "h1") { c1++; c2 = 0; c3 = 0; h.textContent = `${c1} ${base}`; }
+        else if (tag === "h2") { if (c1 === 0) c1 = 1; c2++; c3 = 0; h.textContent = `${c1}.${c2} ${base}`; }
+        else if (tag === "h3") { if (c1 === 0) c1 = 1; if (c2 === 0) c2 = 1; c3++; h.textContent = `${c1}.${c2}.${c3} ${base}`; }
+      }
+    }
+
+    this.syncFromWysiwyg();
+    showToast(this.state.autoNumbered
+      ? "已一键生成纯净多级标题编号 (1 / 1.1 / 1.1.1)，绝不劫持回车键，再次点击可无损撤销"
+      : "已一键还原无编号纯粹标题");
+  },
+
+  /* Solves Rant #19: Effortless 1-click Table Row/Col/AutoFit/Style manipulation! */
+  modifyActiveTable(action) {
+    const tbl = (this.activeTableEl && this.editor.contains(this.activeTableEl))
+      ? this.activeTableEl
+      : this.editor.querySelector("table");
+    if (!tbl) {
+      showToast("当前文档暂无表格，请先点击「商业表」或「学术三线表」插入", "i");
+      return;
+    }
+    this.activeTableEl = tbl;
+    const firstRow = tbl.querySelector("tr");
+    const colCount = firstRow ? firstRow.children.length : 3;
+
+    if (action === "add-row") {
+      const tbody = tbl.querySelector("tbody") || tbl;
+      const tr = document.createElement("tr");
+      for (let i = 0; i < colCount; i++) {
+        const td = document.createElement("td");
+        td.textContent = `新增单元格 ${i + 1}`;
+        tr.appendChild(td);
+      }
+      const refRow = this.activeCellEl?.closest("tr");
+      if (refRow && refRow.parentElement === tbody) refRow.insertAdjacentElement("afterend", tr);
+      else tbody.appendChild(tr);
+      showToast("已在下方插入新行");
+    } else if (action === "add-col") {
+      const targetIdx = this.activeCellEl ? Array.from(this.activeCellEl.parentElement.children).indexOf(this.activeCellEl) : colCount - 1;
+      tbl.querySelectorAll("tr").forEach((tr, rIdx) => {
+        const isHdr = tr.parentElement?.tagName === "THEAD" || (rIdx === 0 && tr.querySelector("th"));
+        const cell = document.createElement(isHdr ? "th" : "td");
+        cell.textContent = isHdr ? "新增列" : "—";
+        const ref = tr.children[Math.max(0, targetIdx)];
+        if (ref) ref.insertAdjacentElement("afterend", cell);
+        else tr.appendChild(cell);
+      });
+      showToast("已在右侧插入新列");
+    } else if (action === "del-row") {
+      const bodyRows = tbl.querySelectorAll("tbody tr");
+      if (bodyRows.length <= 1) {
+        showToast("至少保留一行数据行", "i");
+        return;
+      }
+      const targetTr = (this.activeCellEl?.closest("tbody tr")) || bodyRows[bodyRows.length - 1];
+      targetTr.remove();
+      showToast("已删除当前数据行");
+    } else if (action === "autofit") {
+      const pct = (100 / Math.max(1, tbl.querySelector("tr")?.children.length || 1)).toFixed(2) + "%";
+      tbl.style.tableLayout = "fixed";
+      tbl.style.width = "100%";
+      tbl.querySelectorAll("th, td").forEach(c => {
+        c.style.width = pct;
+        c.style.overflowWrap = "anywhere";
+      });
+      showToast("已一键均分自适应列宽（长文本与网址自动折行，绝不撑爆页边距！）");
+    } else if (action === "toggle-style") {
+      if (tbl.classList.contains("three-line-table")) {
+        tbl.classList.remove("three-line-table");
+        tbl.classList.add("zebra-table");
+        showToast("已切换为「斑马纹现代商业表」");
+      } else {
+        tbl.classList.remove("zebra-table");
+        tbl.classList.add("three-line-table");
+        showToast("已切换为「国标学术三线表」（跨页打印自动重复表头）");
+      }
+    }
+    this.syncFromWysiwyg();
   },
 
   setMode(mode) {
@@ -432,7 +567,7 @@ export const WordStudio = {
           <rect width="560" height="180" rx="8" fill="#181715"/>
           <circle cx="116" cy="90" r="44" fill="#d4a86a" fill-opacity="0.2" stroke="#d4a86a" stroke-width="1.5"/>
           <circle cx="144" cy="90" r="44" fill="none" stroke="#f5f1e8" stroke-opacity="0.4" stroke-width="1.5"/>
-          <text x="230" y="78" fill="#f5f1e8" font-size="17" font-weight="700">Deterministic Figure Container</text>
+          <text x="230" y="78" fill="#f5f1e8" font-size="17" font-weight="700">AirDoc Deterministic Figure</text>
           <text x="230" y="106" fill="#a8a29e" font-size="12.5">彻底根治传统 Word 图片一拖就飞、文字行距崩塌顽疾</text>
         </svg>`;
 
@@ -454,22 +589,24 @@ export const WordStudio = {
     </figure><p></p>`;
 
     this.insertHtmlAtEndOrSelection(figHtml);
-    showToast("已插入智能确定性图卡（可一键切换环绕且永不破坏排版）");
+    showToast("已插入智能确定性图卡（一键切换环绕，永不破坏排版）");
   },
 
   insertTable(threeLine = false) {
-    const cls = threeLine ? ' class="three-line-table"' : "";
-    const label = threeLine ? "标准学术三线表" : "现代商业数据表";
+    const cls = threeLine ? ' class="three-line-table"' : ' class="zebra-table"';
+    const label = threeLine ? "标准学术三线表" : "斑马纹现代商业表";
     const html = `<table${cls}>
-      <thead><tr><th>指标维度</th><th>基线对照</th><th>Atelier 表现</th><th>提升幅度</th></tr></thead>
+      <thead><tr><th>指标维度</th><th>传统 Office 基线</th><th>AirOffice 表现</th><th>优化幅度</th></tr></thead>
       <tbody>
         <tr><td>启动响应耗时</td><td>2,400 ms</td><td>58 ms</td><td>+4,037%</td></tr>
-        <tr><td>内存驻留体积</td><td>480 MB</td><td>32 MB</td><td>-93.3%</td></tr>
-        <tr><td>排版稳定性</td><td>易错位</td><td>100% 确定性</td><td>零返工</td></tr>
+        <tr><td>安装包体积</td><td>4,120 MB</td><td>2.9 MB</td><td>-99.9%</td></tr>
+        <tr><td>排版稳定性</td><td>改图易崩</td><td>100% 确定性</td><td>零返工</td></tr>
       </tbody>
     </table><p></p>`;
     this.insertHtmlAtEndOrSelection(html);
-    showToast(`已插入${label}`);
+    this.activeTableEl = this.editor.querySelector("table:last-of-type");
+    this.tableBarEl?.classList.add("open");
+    showToast(`已插入${label}（顶部已展开智能表格操控条：可一键增删行列与自适应列宽）`);
   },
 
   insertOrUpdatePrintableToc(insertIfMissing = true) {
@@ -499,7 +636,6 @@ export const WordStudio = {
   },
 
   oneClickCleanTypography() {
-    // 1. Strip polluted pasted inline styles (background, font-family, mso-*, random spans)
     this.editor.querySelectorAll("*").forEach(el => {
       if (el.closest(".smart-figure") || el.closest(".word-toc-box") || el.classList.contains("red-header-banner") || el.classList.contains("red-header-rule")) {
         return;
@@ -512,7 +648,6 @@ export const WordStudio = {
       }
     });
 
-    // 2. Apply Pangu auto-spacing between CJK and English/Numbers!
     const walker = document.createTreeWalker(this.editor, NodeFilter.SHOW_TEXT, null);
     const textNodes = [];
     while (walker.nextNode()) textNodes.push(walker.currentNode);
@@ -529,10 +664,12 @@ export const WordStudio = {
   },
 
   executeReplaceAll() {
-    const findVal = document.getElementById("word-find-input")?.value || "";
+    const findInput = document.getElementById("word-find-input");
+    const findVal = findInput?.value || "";
     const repVal = document.getElementById("word-replace-input")?.value || "";
     if (!findVal) {
       showToast("请输入要查找的关键词", "!");
+      findInput?.focus();
       return;
     }
     let count = 0;
@@ -547,28 +684,24 @@ export const WordStudio = {
       }
     }
     this.syncFromWysiwyg();
+    // Keep focus on Find field for rapid consecutive searches (r/excel & Word rant fix!)
+    findInput?.focus();
     showToast(count > 0 ? `已全部替换 ${count} 处“${findVal}”` : `未找到“${findVal}”`);
   },
 
   setWatermark(text) {
     this.state.watermark = text;
     if (!this.watermarkEl) return;
-    if (!text) {
-      this.watermarkEl.innerHTML = "";
-    } else {
-      this.watermarkEl.innerHTML = Array(12).fill(`<span>${escapeXml(text)}</span>`).join("");
-    }
+    this.watermarkEl.innerHTML = text ? Array(12).fill(`<span>${escapeXml(text)}</span>`).join("") : "";
     this.notifyChanged();
   },
 
   updatePageFooterNumbering() {
     const footerRight = document.getElementById("word-footer-pagenum");
     if (!footerRight) return;
-    if (this.state.coverSkipPageNum) {
-      footerRight.textContent = "封面页（已开启首页隐藏页码 · 次页起算第 1 页）";
-    } else {
-      footerRight.textContent = "第 1 页 · 共 1 页";
-    }
+    footerRight.textContent = this.state.coverSkipPageNum
+      ? "封面页（已开启首页隐藏页码 · 次页起算第 1 页）"
+      : "第 1 页 · 共 1 页";
   },
 
   renderComments() {
@@ -612,14 +745,12 @@ export const WordStudio = {
         }).join("");
         this.outlineEl.querySelectorAll("[data-goto-h]").forEach(btn => {
           btn.onclick = () => {
-            const target = document.getElementById(btn.getAttribute("data-goto-h"));
-            target?.scrollIntoView({ behavior: "smooth", block: "center" });
+            document.getElementById(btn.getAttribute("data-goto-h"))?.scrollIntoView({ behavior: "smooth", block: "center" });
           };
         });
       }
     }
 
-    // Live character / word / paragraph / reading time telemetry
     const rawText = this.editor.innerText || "";
     const charsNoSpace = rawText.replace(/\s+/g, "").length;
     const cjkChars = (rawText.match(/[\u4e00-\u9fa5]/g) || []).length;
@@ -637,12 +768,14 @@ export const WordStudio = {
     this.state.title = payload.title || "未命名文档";
     this.state.coverSkipPageNum = !!payload.coverSkipPageNum;
     this.state.indent2em = !!payload.indent2em;
-    this.state.headerLeft = payload.headerLeft || "ATELIER DOCUMENT";
+    this.state.autoNumbered = false;
+    this.state.headerLeft = payload.headerLeft || "AIROFFICE · AIRDOC";
     this.state.headerRight = payload.headerRight || "2027";
     this.editor.innerHTML = payload.html || "<p></p>";
     this.editor.classList.toggle("indent-2em", this.state.indent2em);
     document.getElementById("word-btn-indent2em")?.classList.toggle("active", this.state.indent2em);
     document.getElementById("word-btn-cover-skip")?.classList.toggle("active", this.state.coverSkipPageNum);
+    document.getElementById("word-btn-auto-number")?.classList.remove("active");
     document.getElementById("word-header-left").textContent = this.state.headerLeft;
     document.getElementById("word-header-right").textContent = this.state.headerRight;
     this.setWatermark(payload.watermark || "");
@@ -678,8 +811,7 @@ export const WordStudio = {
   },
 
   exportDocx() {
-    const blocks = this.extractBlocksForExport();
-    const bytes = exportDocxFromBlocks(blocks, this.state.title);
+    const bytes = exportDocxFromBlocks(this.extractBlocksForExport(), this.state.title);
     triggerDownload(`${this.state.title}.docx`, bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     showToast(`已导出标准 Word 文档 (${this.state.title}.docx)`);
   },
@@ -692,16 +824,12 @@ export const WordStudio = {
 
   exportRtf() {
     const paras = this.extractBlocksForExport().map(b => b.text || (b.rows ? b.rows.map(r => r.join(" | ")).join("\n") : "")).filter(Boolean);
-    const rtf = exportRtfFromText(paras);
-    triggerDownload(`${this.state.title}.rtf`, rtf, "application/rtf");
+    triggerDownload(`${this.state.title}.rtf`, exportRtfFromText(paras), "application/rtf");
     showToast(`已导出跨平台富文本 (${this.state.title}.rtf)`);
   },
 
   exportPdf() {
-    const lines = this.extractBlocksForExport().flatMap(b => {
-      if (b.rows) return b.rows.map(r => r.join("  |  "));
-      return [b.text || ""];
-    }).filter(Boolean);
+    const lines = this.extractBlocksForExport().flatMap(b => b.rows ? b.rows.map(r => r.join("  |  ")) : [b.text || ""]).filter(Boolean);
     const pdfBytes = buildPdfBinary([{ title: this.state.title, textLines: lines }], this.state.title);
     triggerDownload(`${this.state.title}.pdf`, pdfBytes, "application/pdf");
     showToast(`已零付费墙直出高清 PDF (${this.state.title}.pdf)`);
@@ -709,16 +837,10 @@ export const WordStudio = {
 
   async importFile(file) {
     const name = file.name.toLowerCase();
-    if (name.endsWith(".docx")) {
-      const html = await importDocxBuffer(await file.arrayBuffer());
-      this.editor.innerHTML = html;
-    } else if (name.endsWith(".odt")) {
-      const html = await importOdtBuffer(await file.arrayBuffer());
-      this.editor.innerHTML = html;
-    } else if (name.endsWith(".rtf")) {
-      const html = parseRtfToHtml(await file.text());
-      this.editor.innerHTML = html;
-    } else if (name.endsWith(".md") || name.endsWith(".markdown")) {
+    if (name.endsWith(".docx")) this.editor.innerHTML = await importDocxBuffer(await file.arrayBuffer());
+    else if (name.endsWith(".odt")) this.editor.innerHTML = await importOdtBuffer(await file.arrayBuffer());
+    else if (name.endsWith(".rtf")) this.editor.innerHTML = parseRtfToHtml(await file.text());
+    else if (name.endsWith(".md") || name.endsWith(".markdown")) {
       const md = await file.text();
       this.mdTextarea.value = md;
       this.editor.innerHTML = markdownToHtml(md);
@@ -737,10 +859,7 @@ export const WordStudio = {
   },
 
   getSerializableState() {
-    return {
-      ...this.state,
-      html: this.editor ? this.editor.innerHTML : ""
-    };
+    return { ...this.state, html: this.editor ? this.editor.innerHTML : "" };
   },
 
   notifyChanged() {

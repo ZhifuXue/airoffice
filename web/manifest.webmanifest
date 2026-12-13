@@ -1,11 +1,11 @@
 {
-  "name": "轻羽 Plume Studio",
-  "short_name": "轻羽 Plume",
-  "description": "极致轻量化 · 零广告 · 全格式高定创作套件 (Prose, Grid, Stage & Folio)",
+  "name": "AirOffice 轻氧办公",
+  "short_name": "AirOffice",
+  "description": "2.9MB 瞬启 · 零广告 · 根治 28 大办公痛点的新一代极简 Office 套件 (AirDoc, AirSheet, AirSlide & AirPDF)",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#f8f6f2",
-  "theme_color": "#161513",
+  "theme_color": "#151412",
   "icons": [
     {
       "src": "./assets/icon.svg",

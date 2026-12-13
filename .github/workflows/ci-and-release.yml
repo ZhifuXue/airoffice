@@ -1,4 +1,4 @@
-name: Plume Studio CI & Multi-Platform Packaging
+name: AirOffice CI & Multi-Platform Packaging
 
 on:
   push:
@@ -25,5 +25,5 @@ jobs:
       - name: Upload Multi-Platform Installers Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: plume-studio-installers
+          name: airoffice-installers
           path: dist/installers/*

@@ -1,3 +1,3 @@
-module github.com/ZhifuXue/plume-studio/desktop
+module github.com/ZhifuXue/airoffice/desktop
 
 go 1.22

@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>轻羽 Plume Studio — 极致轻量化 · 零广告 · 全格式高定创作台</title>
-  <meta name="description" content="轻羽 Plume Studio：7MB 瞬启的新一代零广告极简高定创作套件，涵盖羽文 Prose (DOCX/MD)、羽表 Grid (XLSX/CSV)、羽演 Stage (PPTX) 与羽印 Folio (零付费墙 PDF)。" />
+  <title>AirOffice 轻氧办公 — 2.9MB 瞬启 · 零广告 · 根治 28 大办公痛点的新一代极简 Office</title>
+  <meta name="description" content="AirOffice (轻氧办公)：2.9MB 瞬启的新一代零广告极简高定 Office 套件，包含 AirDoc 文字 (DOCX/MD)、AirSheet 表格 (XLSX/CSV)、AirSlide 演示 (PPTX) 与 AirPDF 版式 (零付费墙原地改字 PDF)。" />
   <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="./styles/tokens.css" />
@@ -14,8 +14,8 @@
 <body>
   <div class="app-shell" id="app-shell">
     <!-- Left Architectural Navigation Rail -->
-    <nav class="nav-rail" aria-label="主工作台切换">
-      <div class="brand-mark" title="轻羽 Plume Studio · 零冗余安静生产力">P</div>
+    <nav class="nav-rail" aria-label="AirOffice 主工作台切换">
+      <div class="brand-mark" title="AirOffice 轻氧办公 · 给办公一口纯净氧气">A</div>
 
       <div class="rail-group">
         <button type="button" class="rail-btn active" id="nav-templates" data-module="templates" title="25 套大师高定模板馆">
@@ -23,31 +23,31 @@
           <span>模板馆</span>
         </button>
 
-        <button type="button" class="rail-btn" id="nav-word" data-module="word" title="羽文 Prose — 富文本与 Markdown 分屏写作 (.docx/.md/.rtf/.odt)">
+        <button type="button" class="rail-btn" id="nav-word" data-module="word" title="AirDoc 文字 — Word 富文本与 Markdown 分屏写作 (.docx/.md/.rtf/.odt)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-          <span>羽文</span>
+          <span>文字</span>
         </button>
 
-        <button type="button" class="rail-btn" id="nav-excel" data-module="excel" title="羽表 Grid — 46函数与身份证护盾网格 (.xlsx/.csv/.ods/.json)">
+        <button type="button" class="rail-btn" id="nav-excel" data-module="excel" title="AirSheet 表格 — 46函数、身份证/E编码护盾与图表 (.xlsx/.csv/.ods/.json)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>
-          <span>羽表</span>
+          <span>表格</span>
         </button>
 
-        <button type="button" class="rail-btn" id="nav-ppt" data-module="ppt" title="羽演 Stage — 16:9 磁吸对齐与高定演示 (.pptx/.odp/.md)">
+        <button type="button" class="rail-btn" id="nav-ppt" data-module="ppt" title="AirSlide 演示 — 16:9 磁吸对齐、图层透视与高定演示 (.pptx/.odp/.md)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4M8 21h8"/></svg>
-          <span>羽演</span>
+          <span>演示</span>
         </button>
 
-        <button type="button" class="rail-btn" id="nav-pdf" data-module="pdf" title="羽印 Folio — 零付费墙本地 PDF 签章/合并/转文档 (.pdf)">
+        <button type="button" class="rail-btn" id="nav-pdf" data-module="pdf" title="AirPDF 版式 — 零付费墙本地原地改字/签章/合并/转Word (.pdf)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15h6"/></svg>
-          <span>羽印</span>
+          <span>PDF</span>
         </button>
       </div>
 
       <div class="rail-spacer"></div>
 
       <div class="rail-group">
-        <button type="button" class="rail-btn" id="btn-painpoints-hub" title="查看 16 大传统办公痛点根治矩阵">
+        <button type="button" class="rail-btn" id="btn-painpoints-hub" title="查看全网 28 大 Office/WPS 用户吐槽根治矩阵">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
           <span>痛点盾</span>
         </button>
@@ -62,7 +62,7 @@
     <header class="top-header">
       <div class="doc-identity">
         <span class="module-pill templates" id="active-module-pill">高定模板馆</span>
-        <input type="text" class="doc-title-input" id="doc-title-input" value="轻羽 Plume · 25套大师高定模板馆" aria-label="文档标题" />
+        <input type="text" class="doc-title-input" id="doc-title-input" value="AirOffice 轻氧办公 · 25套大师高定模板馆" aria-label="文档标题" />
         <span class="vault-badge" title="非阻塞异步本地持久化，永不卡顿假死">
           <span class="vault-dot"></span>
           <span id="vault-status-text">毫秒级本地已存</span>
@@ -70,7 +70,7 @@
       </div>
 
       <button type="button" class="cmd-trigger" id="btn-open-cmd" title="打开全局极速命令面板">
-        <span>搜索全部 60+ 功能、排版指令与格式导出...</span>
+        <span>搜索全部 70+ 办公功能、痛点急救指令与格式导出...</span>
         <span class="kbd-hint">⌘K</span>
       </button>
 
@@ -97,24 +97,24 @@
         <div class="gallery-scroll">
           <div class="gallery-hero">
             <div>
-              <h1>轻如鸿羽，下笔成章。</h1>
-              <p>彻底告别 4GB 臃肿软件、套娃会员弹窗与丑陋自带模板。内置 25 套建筑级审美原创模板，原生互通 <code>.docx</code> <code>.xlsx</code> <code>.pptx</code> <code>.pdf</code> <code>.md</code> 等十余种格式。</p>
+              <h1>AirOffice · 给办公一口纯净氧气。</h1>
+              <p>彻底告别 4GB 臃肿软件、套娃会员弹窗与反人类排版顽疾。根治全网 28 大 Office 槽点，内置 25 套大师级高定免费模板，原生互通 <code>.docx</code> <code>.xlsx</code> <code>.pptx</code> <code>.pdf</code> <code>.md</code> 等十余种格式。</p>
             </div>
             <div class="gallery-quick-blank">
-              <button type="button" class="btn" data-blank-module="word" id="blank-btn-word">+ 空白羽文 (DOCX/MD)</button>
-              <button type="button" class="btn" data-blank-module="excel" id="blank-btn-excel">+ 空白羽表 (XLSX)</button>
-              <button type="button" class="btn" data-blank-module="ppt" id="blank-btn-ppt">+ 空白羽演 (PPTX)</button>
-              <button type="button" class="btn" data-blank-module="pdf" id="blank-btn-pdf">+ 空白羽印 (PDF)</button>
+              <button type="button" class="btn" data-blank-module="word" id="blank-btn-word">+ 新建文字 (DOCX/MD)</button>
+              <button type="button" class="btn" data-blank-module="excel" id="blank-btn-excel">+ 新建表格 (XLSX)</button>
+              <button type="button" class="btn" data-blank-module="ppt" id="blank-btn-ppt">+ 新建演示 (PPTX)</button>
+              <button type="button" class="btn" data-blank-module="pdf" id="blank-btn-pdf">+ 新建 PDF 工作台</button>
             </div>
           </div>
 
           <div class="gallery-controls">
             <div class="filter-tabs" id="gallery-filter-tabs">
               <button type="button" class="filter-tab active" data-gallery-filter="all">全部高定模板 (25)</button>
-              <button type="button" class="filter-tab" data-gallery-filter="word">羽文 · 文档与公文 (7)</button>
-              <button type="button" class="filter-tab" data-gallery-filter="excel">羽表 · 财务与护盾表 (6)</button>
-              <button type="button" class="filter-tab" data-gallery-filter="ppt">羽演 · 多页完整演示 (8)</button>
-              <button type="button" class="filter-tab" data-gallery-filter="pdf">羽印 · 签章与研报 (4)</button>
+              <button type="button" class="filter-tab" data-gallery-filter="word">AirDoc · 文档与公文 (7)</button>
+              <button type="button" class="filter-tab" data-gallery-filter="excel">AirSheet · 财务与护盾表 (6)</button>
+              <button type="button" class="filter-tab" data-gallery-filter="ppt">AirSlide · 多页完整演示 (8)</button>
+              <button type="button" class="filter-tab" data-gallery-filter="pdf">AirPDF · 签章与研报 (4)</button>
             </div>
             <input type="search" class="gallery-search" id="gallery-search-input" placeholder="搜索模板（如：黑金、三线表、身份证、述职）..." />
           </div>
@@ -123,8 +123,8 @@
         </div>
       </section>
 
-      <!-- ==================== 1. PROSE STUDIO (WORD + LIVE MARKDOWN) ==================== -->
-      <section class="studio-view" id="studio-word" aria-label="羽文 Prose 工作室">
+      <!-- ==================== 1. AIRDOC STUDIO (WORD + LIVE MARKDOWN) ==================== -->
+      <section class="studio-view" id="studio-word" aria-label="AirDoc 文字工作室">
         <div class="precision-toolbar">
           <div class="tool-cluster">
             <button type="button" class="tool-chip active" data-word-mode="wysiwyg" id="word-mode-wysiwyg">富文本排版</button>
@@ -140,11 +140,11 @@
               <option value="h3">三级标题 H3</option>
               <option value="blockquote">重点引文框</option>
             </select>
-            <select class="tool-select" id="word-font-select" aria-label="字体风格">
-              <option value="sans">现代无衬线</option>
-              <option value="serif">人文宋体衬线</option>
-              <option value="kaiti">公文楷体</option>
-              <option value="mono">等宽代码体</option>
+            <select class="tool-select" id="word-font-select" aria-label="全局锁定字体（回车绝不乱变字体）">
+              <option value="sans">现代无衬线 (锁定)</option>
+              <option value="serif">人文宋体衬线 (锁定)</option>
+              <option value="kaiti">公文楷体 (锁定)</option>
+              <option value="mono">等宽代码体 (锁定)</option>
             </select>
             <select class="tool-select" id="word-fontsize-select" aria-label="字号">
               <option value="13px">小号 13</option>
@@ -166,7 +166,7 @@
             <button type="button" class="icon-btn" data-word-cmd="underline" id="word-cmd-underline" title="下划线"><u>U</u></button>
             <input type="color" class="color-swatch-input" id="word-forecolor" value="#181715" title="文字颜色" />
             <input type="color" class="color-swatch-input" id="word-hilitecolor" value="#fef08a" title="荧光高亮底色" />
-            <button type="button" class="tool-chip" id="word-btn-painter" title="格式刷：复制样式刷给其他段落">格式刷</button>
+            <button type="button" class="tool-chip" id="word-btn-painter" title="格式刷">格式刷</button>
           </div>
 
           <div class="tool-cluster">
@@ -178,14 +178,16 @@
             <button type="button" class="tool-chip" id="word-btn-threeline-table">学术三线表</button>
             <button type="button" class="tool-chip highlight-solve" id="word-btn-smart-img" title="插入绝不乱飞、绝不挤崩文字的智能图卡">防乱跑图卡</button>
             <input type="file" id="word-img-upload" accept="image/*" style="display:none;" />
-            <button type="button" class="tool-chip" onclick="document.getElementById('word-img-upload').click()">传本地图</button>
+            <button type="button" class="tool-chip" onclick="document.getElementById('word-img-upload').click()" title="自动无损压缩超高清大图，杜绝Word贴大图卡死崩溃">传本地图</button>
           </div>
 
           <div class="tool-cluster">
-            <button type="button" class="tool-chip highlight-solve" id="word-btn-clean-format" title="一键洗净粘贴杂乱样式并自动完成中英文盘古留白">一键净排</button>
+            <button type="button" class="tool-chip highlight-solve" id="word-btn-clean-format" title="洗净网页/微信粘贴杂乱底色并自动完成中英文盘古留白">一键净排</button>
+            <button type="button" class="tool-chip highlight-solve" id="word-btn-kill-blanks" title="根治Word表格末尾死活删不掉的幽灵空白页与多余空行">斩空白页</button>
+            <button type="button" class="tool-chip highlight-solve" id="word-btn-auto-number" title="纯净可逆多级标题编号 (1 / 1.1 / 1.1.1)，绝不劫持回车乱缩进">多级编号</button>
             <button type="button" class="tool-chip" id="word-btn-indent2em">首行2字符</button>
             <button type="button" class="tool-chip" id="word-btn-insert-toc">自动目录</button>
-            <button type="button" class="tool-chip highlight-solve" id="word-btn-cover-skip" title="无需分节符，一键实现封面无页码、次页起算">首页无页码</button>
+            <button type="button" class="tool-chip highlight-solve" id="word-btn-cover-skip" title="免分节符一键实现封面无页码、次页起算">首页无页码</button>
             <button type="button" class="tool-chip" id="word-btn-watermark">防伪水印</button>
             <button type="button" class="tool-chip" id="word-btn-comment">批注</button>
             <button type="button" class="tool-chip" id="word-btn-find">查找替换</button>
@@ -198,6 +200,17 @@
             <button type="button" class="btn btn-sm" id="word-export-rtf">.rtf</button>
             <button type="button" class="btn btn-sm" id="word-export-pdf">直出 .pdf</button>
           </div>
+        </div>
+
+        <!-- Smart Contextual Table Quick-Bar (Solves "Tables in Word are awful!") -->
+        <div class="word-table-quickbar" id="word-table-quickbar">
+          <span style="font-size:12px;font-weight:600;color:var(--mod-word);">智能表格操控条：</span>
+          <button type="button" class="btn btn-sm" id="word-tbl-add-row">+ 下方插行</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-add-col">+ 右侧插列</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-del-row">- 删当前行</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-autofit">一键均分自适应列宽</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-style">切换三线表 / 斑马纹</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="word-tbl-close">收起</button>
         </div>
 
         <div class="word-find-bar" id="word-find-bar">
@@ -213,8 +226,7 @@
             <div class="pane-content" id="word-outline-list"></div>
           </aside>
 
-          <!-- Live Split Markdown Source Pane (Shown in split-md / raw-md mode!) -->
-          <div id="word-md-pane" style="display:none;width:44%;border-right:1px solid var(--border-strong);background:var(--bg-surface);flex-direction:column;">
+          <div id="word-md-pane" style="display:none;width:46%;border-right:1px solid var(--border-strong);background:var(--bg-surface);flex-direction:column;">
             <div class="pane-header">
               <span>GFM Markdown 实时源码编辑器</span>
               <span style="color:var(--status-ok);text-transform:none;">⇄ 右侧画布零延迟同步渲染</span>
@@ -226,12 +238,12 @@
             <div class="word-paper" id="word-paper">
               <div class="word-Watermark-layer" id="word-watermark-layer"></div>
               <div class="word-header-zone">
-                <span id="word-header-left" contenteditable="true">PLUME PROSE</span>
+                <span id="word-header-left" contenteditable="true">AIROFFICE · AIRDOC</span>
                 <span id="word-header-right" contenteditable="true">2027 EDITION</span>
               </div>
               <div class="word-editor" id="word-editor" contenteditable="true" spellcheck="false"></div>
               <div class="word-footer-zone">
-                <span>轻羽 Plume Studio · 纯净无损排版</span>
+                <span>AirOffice 轻氧办公 · 纯净无损排版引擎</span>
                 <span id="word-footer-pagenum">第 1 页 · 共 1 页</span>
               </div>
             </div>
@@ -247,7 +259,6 @@
         </div>
       </section>
 
-      <!-- Floating Contextual Selection Pill for Prose -->
       <div class="floating-selection-pill" id="word-floating-pill">
         <button type="button" data-word-cmd="bold">B</button>
         <button type="button" data-word-cmd="italic"><em>I</em></button>
@@ -255,9 +266,14 @@
         <button type="button" data-word-cmd="removeFormat">清格式</button>
       </div>
 
-      <!-- ==================== 2. GRID STUDIO (EXCEL + 46 FORMULAS + ID SHIELD) ==================== -->
-      <section class="studio-view" id="studio-excel" aria-label="羽表 Grid 工作室">
+      <!-- ==================== 2. AIRSHEET STUDIO (EXCEL + 46 FORMULAS + E/ID SHIELD) ==================== -->
+      <section class="studio-view" id="studio-excel" aria-label="AirSheet 表格工作室">
         <div class="precision-toolbar">
+          <div class="tool-cluster">
+            <button type="button" class="tool-chip" id="excel-btn-undo" title="独立工作簿撤销栈 (Ctrl+Z)，绝不跨表误撤">↶ 撤销</button>
+            <button type="button" class="tool-chip" id="excel-btn-redo" title="重做 (Ctrl+Y)">↷ 重做</button>
+          </div>
+
           <div class="tool-cluster">
             <button type="button" class="tool-chip" data-excel-quickfn="SUM" id="excel-fn-sum">∑ 求和</button>
             <button type="button" class="tool-chip" data-excel-quickfn="AVERAGE" id="excel-fn-avg">x̄ 均值</button>
@@ -274,11 +290,17 @@
             <input type="color" class="color-swatch-input" id="excel-fg-color" value="#181715" title="文字颜色" />
             <input type="color" class="color-swatch-input" id="excel-bg-color" value="#eef6f2" title="单元格底色" />
             <select class="tool-select" id="excel-numfmt-select" aria-label="数值格式">
-              <option value="general">常规 / ID自动护盾</option>
+              <option value="general">常规 / ID·含E编码护盾</option>
               <option value="currency">货币 (¥ 0.00)</option>
               <option value="thousands">千分位 (1,234)</option>
               <option value="percent">百分比 (%)</option>
             </select>
+          </div>
+
+          <div class="tool-cluster">
+            <button type="button" class="tool-chip highlight-solve active" id="excel-btn-freeze" title="一键锁定首行表头与首列，再也不会像传统冻结窗格那样冻错行！">锁定表头/首列</button>
+            <button type="button" class="tool-chip highlight-solve" id="excel-btn-autofit" title="一键自适应全部列宽，彻底消灭 ### 截断">自适应全列宽</button>
+            <button type="button" class="tool-chip highlight-solve active" id="excel-btn-paste-values" title="默认纯值防污染粘贴：自动剥离外部丑边框与怪底色，且无视合并区大小">纯值粘贴护盾</button>
           </div>
 
           <div class="tool-cluster">
@@ -292,7 +314,7 @@
             <button type="button" class="tool-chip" id="excel-btn-sort-desc">降序 Z→A</button>
             <button type="button" class="tool-chip" id="excel-btn-dedupe">一键去重</button>
             <button type="button" class="tool-chip" id="excel-btn-trim">洗隐藏空格</button>
-            <input type="search" class="tool-select" id="excel-filter-input" placeholder="输入关键词秒级筛选行..." style="width:152px;" />
+            <input type="search" class="tool-select" id="excel-filter-input" placeholder="输入关键词秒级筛选行..." style="width:146px;" />
           </div>
 
           <div class="tool-cluster">
@@ -313,13 +335,13 @@
         <div class="excel-formula-strip">
           <div class="cell-coord-box" id="excel-coord-box">B2</div>
           <span class="fx-badge">fx</span>
-          <input type="text" class="formula-input" id="excel-formula-input" placeholder="输入数值、18位身份证（自动防E+17乱码）或 46 种公式如 =SUM(B2:B7)、=XLOOKUP(...)..." />
-          <span class="excel-diagnostic-pill" id="excel-diag-pill">✓ 46函数引擎与身份证护盾就绪</span>
+          <input type="text" class="formula-input" id="excel-formula-input" placeholder="输入数值、18位身份证、含E编码(如123E45防变科学计数法)或公式(漏写右括号自动静默补全)..." />
+          <span class="excel-diagnostic-pill" id="excel-diag-pill">✓ 46函数引擎与身份证/E编码护盾就绪</span>
         </div>
 
         <div class="excel-stage-wrap">
           <div class="excel-grid-container">
-            <table class="excel-table" id="excel-grid-table"></table>
+            <table class="excel-table freeze-row1" id="excel-grid-table"></table>
           </div>
 
           <aside class="excel-chart-panel open" id="excel-chart-panel">
@@ -333,7 +355,7 @@
             </div>
             <div style="padding:18px 14px;" id="excel-chart-svg-wrap"></div>
             <div style="padding:0 16px 16px;font-size:11.5px;color:var(--ink-tertiary);line-height:1.55;">
-              提示：修改左侧任意单元格数值或公式，上方高审美矢量图表将毫秒级实时重绘。框选任意多行区域后点击「联动图表」即可切换数据源。
+              提示：修改左侧任意单元格数值或公式，上方矢量图表毫秒级实时重绘。生成的透视表支持直接坐标引用，绝不产生讨厌的 <code>GETPIVOTDATA</code>。
             </div>
           </aside>
         </div>
@@ -344,8 +366,8 @@
         </div>
       </section>
 
-      <!-- ==================== 3. STAGE STUDIO (PPT + MAGNETIC ALIGN + LASER) ==================== -->
-      <section class="studio-view" id="studio-ppt" aria-label="羽演 Stage 工作室">
+      <!-- ==================== 3. AIRSLIDE STUDIO (PPT + LAYER TREE + PURE BLANK) ==================== -->
+      <section class="studio-view" id="studio-ppt" aria-label="AirSlide 演示工作室">
         <div class="precision-toolbar">
           <div class="tool-cluster">
             <select class="tool-select" id="ppt-layout-select" aria-label="新建幻灯片版式">
@@ -354,7 +376,8 @@
               <option value="metrics">北极星大数字指标版式</option>
               <option value="chart">数据图表+结论双栏</option>
             </select>
-            <button type="button" class="tool-chip" id="ppt-btn-add-slide">+ 新建页</button>
+            <button type="button" class="tool-chip" id="ppt-btn-add-slide">+ 版式页</button>
+            <button type="button" class="tool-chip highlight-solve" id="ppt-btn-pure-blank" title="彻底告别烦了20年的“单击此处添加标题”虚线占位框">+ 纯净空白页</button>
             <button type="button" class="tool-chip" id="ppt-btn-dup-slide">复制页</button>
             <button type="button" class="tool-chip" id="ppt-btn-del-slide">删页</button>
           </div>
@@ -365,6 +388,7 @@
             <button type="button" class="tool-chip" data-ppt-insert="card">+ 洞察卡</button>
             <button type="button" class="tool-chip" data-ppt-insert="metric">+ KPI数字</button>
             <button type="button" class="tool-chip" data-ppt-insert="chart">+ 原生图表</button>
+            <button type="button" class="tool-chip highlight-solve" data-ppt-insert="line" title="0°绝对水平正交直线，绝不因连接锚点歪斜">+ 正交直线</button>
           </div>
 
           <div class="tool-cluster">
@@ -414,15 +438,20 @@
           </div>
 
           <aside class="side-pane right">
-            <div class="pane-header"><span>画布属性检查器</span></div>
+            <div class="pane-header"><span>属性与图层透视树</span></div>
             <div class="pane-content" id="ppt-inspector-content"></div>
           </aside>
         </div>
       </section>
 
-      <!-- ==================== 4. FOLIO STUDIO (ZERO-PAYWALL PDF TOOLKIT) ==================== -->
-      <section class="studio-view" id="studio-pdf" aria-label="羽印 Folio PDF 工作室">
+      <!-- ==================== 4. AIRPDF STUDIO (INLINE TEXT EDIT + MEETING VIEW) ==================== -->
+      <section class="studio-view" id="studio-pdf" aria-label="AirPDF 版式工作室">
         <div class="precision-toolbar">
+          <div class="tool-cluster">
+            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-edit-text" title="直接点击PDF正文段落即可原地修改错别字与数字，零字体崩溃">✎ 原地直接改字</button>
+            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-clean-view" title="一键收起两侧冗杂边栏，在线会议共享屏幕清爽专业">投屏纯净阅读</button>
+          </div>
+
           <div class="tool-cluster">
             <button type="button" class="tool-chip" id="pdf-btn-rotate">↻ 旋转90°</button>
             <button type="button" class="tool-chip highlight-solve" id="pdf-btn-extract" title="零会员费按页拆分提取独立PDF">提取当前页</button>
@@ -442,7 +471,7 @@
           </div>
 
           <div class="tool-cluster">
-            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-to-word" title="零会员费一键将PDF全文转入羽文继续编辑">一键转羽文编辑</button>
+            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-to-word" title="零会员费一键将PDF全文转入AirDoc文字继续编辑">一键转Word编辑</button>
             <button type="button" class="btn btn-sm" id="pdf-export-docx">转存 .docx</button>
             <button type="button" class="btn btn-sm" id="pdf-export-md">转存 .md</button>
             <button type="button" class="btn btn-sm btn-primary" id="pdf-export-pdf">导出签章 .pdf</button>
@@ -469,7 +498,7 @@
     <!-- Bottom Telemetry & Zero-Bloat Status Bar -->
     <footer class="status-bar">
       <div class="status-cluster">
-        <span class="zero-bloat-pill">● 零广告 · 零会员墙 · 纯本地隐私引擎</span>
+        <span class="zero-bloat-pill">● AirOffice 轻氧内核 · 零广告 · 零会员墙 · 28项痛点已根治</span>
         <span id="status-metric-primary">精选 25 套原创高定模板</span>
       </div>
       <div class="status-cluster">
@@ -495,7 +524,7 @@
   <!-- ⌘K Global Command Palette Modal -->
   <div class="modal-backdrop" id="cmd-modal">
     <div class="modal-panel">
-      <input type="text" class="cmd-input" id="cmd-search-input" placeholder="输入功能关键词（如：三线表、身份证、Markdown、换肤、转Word、签名）..." />
+      <input type="text" class="cmd-input" id="cmd-search-input" placeholder="输入功能关键词（如：斩空白页、三线表、身份证、冻结表头、自适应列宽、原地改PDF、换肤）..." />
       <div class="cmd-list" id="cmd-results-list"></div>
     </div>
   </div>
@@ -515,9 +544,7 @@
     </div>
   </div>
 
-  <!-- Toast Notification Stack -->
   <div class="toast-stack" id="toast-stack"></div>
-
   <script type="module" src="./js/app.js"></script>
 </body>
 </html>

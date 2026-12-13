@@ -1,7 +1,8 @@
 /* ==========================================================================
-   Plume Studio (轻羽) — 羽印 Folio: 100% Free Local Zero-Paywall PDF Studio
-   Merge · Split/Extract · Rotate · Handwritten E-Signature · Official Red Seal
-   Privacy Redaction · Watermark Toggle · 1-Click PDF -> Prose(DOCX) & Markdown
+   AirOffice (轻氧办公) — AirPDF: 100% Free Local Zero-Paywall PDF Studio
+   Solves: Direct In-Place PDF Text Typo Editing (no font corruption!),
+           1-Click Clean Screen-Share Meeting View (hides cluttered sidebars!),
+           Merge, Split/Extract, E-Signature, Red Seal, Redaction & PDF->Word!
    ========================================================================== */
 
 import { buildPdfBinary, parsePdfBuffer, exportDocxFromBlocks, triggerDownload, escapeXml } from "../core/codecs.js";
@@ -9,8 +10,10 @@ import { showToast, openModal } from "../core/vault.js";
 
 export const PdfStudio = {
   state: {
-    title: "未命名羽印文档",
+    title: "未命名轻氧PDF",
     activePageIdx: 0,
+    inlineEditMode: false,
+    cleanMeetingView: false,
     watermark: "",
     pages: []
   },
@@ -32,7 +35,32 @@ export const PdfStudio = {
   },
 
   bindToolbar() {
-    // Page Management (Rotate, Extract Single Page, Delete Page, Merge PDF!)
+    // NEW Pain-Point Killer: Direct In-Place PDF Text Editing (Solves Acrobat typo editing nightmare!)
+    const editBtn = document.getElementById("pdf-btn-edit-text");
+    if (editBtn) {
+      editBtn.onclick = () => {
+        this.state.inlineEditMode = !this.state.inlineEditMode;
+        editBtn.classList.toggle("active", this.state.inlineEditMode);
+        this.renderViewport();
+        showToast(this.state.inlineEditMode
+          ? "已开启「PDF 原地直接改字模式」：点击页面任意段落即可直接修改错别字与金额，零字体崩溃！"
+          : "已锁定 PDF 正文段落");
+      };
+    }
+
+    // NEW Pain-Point Killer: 1-Click Clean Screen-Share Meeting Reading Mode!
+    const cleanViewBtn = document.getElementById("pdf-btn-clean-view");
+    if (cleanViewBtn) {
+      cleanViewBtn.onclick = () => {
+        this.state.cleanMeetingView = !this.state.cleanMeetingView;
+        document.getElementById("studio-pdf")?.classList.toggle("clean-meeting-view", this.state.cleanMeetingView);
+        cleanViewBtn.classList.toggle("active", this.state.cleanMeetingView);
+        showToast(this.state.cleanMeetingView
+          ? "已进入「会议投屏纯净阅读视图」：一键收起两侧冗杂边栏，共享屏幕清爽专业！"
+          : "已恢复双侧边栏编辑视图");
+      };
+    }
+
     document.getElementById("pdf-btn-rotate")?.addEventListener("click", () => {
       const pg = this.currentPage();
       if (!pg) return;
@@ -63,7 +91,6 @@ export const PdfStudio = {
       this.notifyChanged();
     });
 
-    // Merge PDF: upload file OR quick append addendum page
     const mergeInput = document.getElementById("pdf-merge-input");
     document.getElementById("pdf-btn-merge")?.addEventListener("click", () => {
       openModal({
@@ -75,10 +102,7 @@ export const PdfStudio = {
           </div>`,
         hideFooter: true,
         onMount: (body, close) => {
-          body.querySelector("#pdf-modal-pick-file").onclick = () => {
-            close();
-            mergeInput?.click();
-          };
+          body.querySelector("#pdf-modal-pick-file").onclick = () => { close(); mergeInput?.click(); };
           body.querySelector("#pdf-modal-append-addendum").onclick = () => {
             this.state.pages.push({
               title: `补充协议附件页（第 ${this.state.pages.length + 1} 页）`,
@@ -106,9 +130,7 @@ export const PdfStudio = {
         const f = e.target.files?.[0];
         if (!f) return;
         const parsed = parsePdfBuffer(await f.arrayBuffer());
-        for (const p of parsed.pages) {
-          this.state.pages.push({ ...p, rotation: 0, annotations: [] });
-        }
+        for (const p of parsed.pages) this.state.pages.push({ ...p, rotation: 0, annotations: [] });
         this.renderAll();
         showToast(`已成功合并 ${f.name}（新增 ${parsed.pages.length} 页）`);
         mergeInput.value = "";
@@ -116,7 +138,6 @@ export const PdfStudio = {
       };
     }
 
-    // Annotations: Highlight, Sticky Note, Text Overlay, Redaction, E-Signature, Red Seal, Watermark
     document.getElementById("pdf-btn-highlight")?.addEventListener("click", () => {
       const pg = this.currentPage();
       if (!pg) return;
@@ -158,7 +179,6 @@ export const PdfStudio = {
       this.notifyChanged();
     });
 
-    // Privacy Black-Bar Redaction (敏感信息涂黑脱敏)
     document.getElementById("pdf-btn-redact")?.addEventListener("click", () => {
       const pg = this.currentPage();
       if (!pg) return;
@@ -171,14 +191,12 @@ export const PdfStudio = {
         text: "████████████ [已脱敏机密字段]"
       });
       this.renderAll();
-      showToast("已插入敏感信息黑条脱敏遮罩（拖至机密金额/账号处即可遮蔽）");
+      showToast("已插入敏感信息黑条脱敏遮罩");
       this.notifyChanged();
     });
 
-    // Handwritten Electronic Signature Pad Modal!
     document.getElementById("pdf-btn-sign")?.addEventListener("click", () => this.openSignaturePadModal());
 
-    // Official Corporate Red Seal Generator
     document.getElementById("pdf-btn-seal")?.addEventListener("click", () => {
       const pg = this.currentPage();
       if (!pg) return;
@@ -188,22 +206,20 @@ export const PdfStudio = {
         type: "seal",
         x: 490,
         y: 410,
-        text: "轻羽数字工坊\n电子核准章"
+        text: "轻氧办公认证\n电子核准章"
       });
       this.renderAll();
       showToast("已加盖企业电子印章（可自由拖拽至落款签署处）");
       this.notifyChanged();
     });
 
-    // Anti-Counterfeit Watermark Toggle (100% Free!)
     document.getElementById("pdf-btn-watermark")?.addEventListener("click", () => {
-      this.state.watermark = this.state.watermark ? "" : "PLUME FOLIO · 严禁外传";
+      this.state.watermark = this.state.watermark ? "" : "AIROFFICE · 严禁外传";
       this.renderAll();
       showToast(this.state.watermark ? "已添加全局防伪水印（再次点击可一键清除）" : "已一键清除 PDF 水印");
       this.notifyChanged();
     });
 
-    // Zero-Paywall Conversions: PDF -> Editable Prose (Word) & PDF -> Markdown & Export PDF
     document.getElementById("pdf-btn-to-word")?.addEventListener("click", () => this.convertPdfToProse());
     document.getElementById("pdf-export-docx")?.addEventListener("click", () => this.exportPdfAsDocx());
     document.getElementById("pdf-export-md")?.addEventListener("click", () => this.exportPdfAsMarkdown());
@@ -228,8 +244,7 @@ export const PdfStudio = {
         ctx.strokeStyle = "#181715";
         ctx.lineWidth = 2.6;
         ctx.lineCap = "round";
-        let drawing = false;
-        let hasInk = false;
+        let drawing = false, hasInk = false;
 
         const drawAutoSig = () => {
           ctx.clearRect(0, 0, cvs.width, cvs.height);
@@ -248,8 +263,6 @@ export const PdfStudio = {
           ctx.restore();
           hasInk = true;
         };
-
-        // Pre-seed a crisp signature so one click immediately works, while allowing clear & custom draw!
         drawAutoSig();
 
         const getPos = (e) => {
@@ -264,35 +277,20 @@ export const PdfStudio = {
           ctx.beginPath();
           ctx.moveTo(p.x, p.y);
         };
-        cvs.onmousemove = (e) => {
-          if (!drawing) return;
-          const p = getPos(e);
-          ctx.lineTo(p.x, p.y);
-          ctx.stroke();
-        };
-        window.addEventListener("mouseup", () => { drawing = false; }, { once: false });
+        cvs.onmousemove = (e) => { if (!drawing) return; const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); };
+        window.addEventListener("mouseup", () => { drawing = false; });
 
-        body.querySelector("#pdf-sig-clear").onclick = () => {
-          ctx.clearRect(0, 0, cvs.width, cvs.height);
-          hasInk = false;
-        };
+        body.querySelector("#pdf-sig-clear").onclick = () => { ctx.clearRect(0, 0, cvs.width, cvs.height); hasInk = false; };
         body.querySelector("#pdf-sig-auto").onclick = drawAutoSig;
       },
       onConfirm: (body) => {
         const cvs = body.querySelector("#pdf-sig-canvas");
-        const dataUrl = cvs.toDataURL("image/png");
         const pg = this.currentPage();
         if (pg) {
           pg.annotations = pg.annotations || [];
-          pg.annotations.push({
-            id: `sig_${Date.now()}`,
-            type: "signature",
-            x: 240,
-            y: 440,
-            imgUrl: dataUrl
-          });
+          pg.annotations.push({ id: `sig_${Date.now()}`, type: "signature", x: 240, y: 440, imgUrl: cvs.toDataURL("image/png") });
           this.renderAll();
-          showToast("手写电子签名已置入 PDF 页面（可自由拖拽调整位置）");
+          showToast("手写电子签名已置入 PDF 页面");
           this.notifyChanged();
         }
       }
@@ -303,17 +301,11 @@ export const PdfStudio = {
     const htmlParts = [];
     this.state.pages.forEach((pg, idx) => {
       htmlParts.push(`<h2>${escapeXml(pg.title || `第 ${idx + 1} 页`)}</h2>`);
-      (pg.textLines || []).forEach(line => {
-        htmlParts.push(`<p>${escapeXml(line)}</p>`);
-      });
+      (pg.textLines || []).forEach(line => htmlParts.push(`<p>${escapeXml(line)}</p>`));
     });
     if (this.onSendToProse) {
-      this.onSendToProse({
-        title: `${this.state.title}（PDF无损转文档）`,
-        html: htmlParts.join("\n"),
-        watermark: ""
-      });
-      showToast("已零会员墙一键将 PDF 完整转入「羽文 Prose」继续深度编辑！");
+      this.onSendToProse({ title: `${this.state.title}（PDF无损转Word）`, html: htmlParts.join("\n"), watermark: "" });
+      showToast("已零会员墙一键将 PDF 完整转入「AirDoc 轻氧文字」继续深度编辑！");
     }
   },
 
@@ -323,15 +315,12 @@ export const PdfStudio = {
       blocks.push({ type: "h2", text: pg.title || `第 ${idx + 1} 页`, bold: true });
       (pg.textLines || []).forEach(l => blocks.push({ type: "p", text: l }));
     });
-    const bytes = exportDocxFromBlocks(blocks, this.state.title);
-    triggerDownload(`${this.state.title}_转换版.docx`, bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    triggerDownload(`${this.state.title}_转换版.docx`, exportDocxFromBlocks(blocks, this.state.title), "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     showToast(`已免费将 PDF 转换为 Word 文档 (${this.state.title}_转换版.docx)`);
   },
 
   exportPdfAsMarkdown() {
-    const md = this.state.pages.map((pg, idx) =>
-      `## ${pg.title || `Page ${idx + 1}`}\n\n${(pg.textLines || []).join("\n\n")}`
-    ).join("\n\n---\n\n");
+    const md = this.state.pages.map((pg, idx) => `## ${pg.title || `Page ${idx + 1}`}\n\n${(pg.textLines || []).join("\n\n")}`).join("\n\n---\n\n");
     triggerDownload(`${this.state.title}.md`, md, "text/markdown;charset=utf-8");
     showToast(`已免费提取 PDF 全文为 Markdown (${this.state.title}.md)`);
   },
@@ -344,14 +333,10 @@ export const PdfStudio = {
         if (a.type === "sticky") return `[批注: ${a.text}]`;
         return a.text || "";
       }).filter(Boolean);
-      return {
-        title: pg.title,
-        textLines: [pg.title, ...(pg.textLines || []), ...annotNotes]
-      };
+      return { title: pg.title, textLines: [pg.title, ...(pg.textLines || []), ...annotNotes] };
     });
-    const bytes = buildPdfBinary(outPages, this.state.title);
-    triggerDownload(`${this.state.title}.pdf`, bytes, "application/pdf");
-    showToast(`已导出含签章批注的标准 PDF 文件 (${this.state.title}.pdf)`);
+    triggerDownload(`${this.state.title}.pdf`, buildPdfBinary(outPages, this.state.title), "application/pdf");
+    showToast(`已导出含原地改字与签章批注的标准 PDF (${this.state.title}.pdf)`);
   },
 
   renderAll() {
@@ -383,12 +368,13 @@ export const PdfStudio = {
     const statEl = document.getElementById("status-metric-primary");
     if (statEl && document.getElementById("studio-pdf")?.classList.contains("active")) {
       const annotCount = this.state.pages.reduce((s, p) => s + (p.annotations?.length || 0), 0);
-      statEl.textContent = `共 ${this.state.pages.length} 页  ·  签章/批注 ${annotCount} 处  ·  100% 本地零上传隐私保护`;
+      statEl.textContent = `共 ${this.state.pages.length} 页  ·  签章/批注 ${annotCount} 处  ·  工作状态实时自动持久化`;
     }
   },
 
   renderViewport() {
     if (!this.viewportEl) return;
+    const editableAttr = this.state.inlineEditMode ? 'contenteditable="true"' : 'contenteditable="false"';
     this.viewportEl.innerHTML = this.state.pages.map((pg, pIdx) => {
       const wmHtml = this.state.watermark
         ? `<div class="word-Watermark-layer">${Array(8).fill(`<span>${escapeXml(this.state.watermark)}</span>`).join("")}</div>`
@@ -397,22 +383,16 @@ export const PdfStudio = {
       const linesHtml = (pg.textLines || []).map((line, lIdx) => {
         const isHl = pg.highlightedIdx === lIdx;
         const hlStyle = isHl ? "background:#fef08a;padding:2px 4px;border-radius:3px;" : "";
-        return `<p style="margin:0 0 14px;font-size:14.5px;line-height:1.75;color:#23211e;"><span style="${hlStyle}">${escapeXml(line)}</span></p>`;
+        return `<p class="pdf-editable-line" ${editableAttr} data-pdf-pidx="${pIdx}" data-pdf-lidx="${lIdx}" style="margin:0 0 14px;font-size:14.5px;line-height:1.75;color:#23211e;"><span style="${hlStyle}">${escapeXml(line)}</span></p>`;
       }).join("");
 
       const annotsHtml = (pg.annotations || []).map(a => {
         let inner = "";
-        if (a.type === "sticky") {
-          inner = `<div class="pdf-sticky-note" contenteditable="true">${escapeXml(a.text)}</div>`;
-        } else if (a.type === "redact") {
-          inner = `<div class="pdf-redaction-box" title="隐私脱敏遮罩">${escapeXml(a.text)}</div>`;
-        } else if (a.type === "seal") {
-          inner = `<div class="pdf-seal-stamp">★<br/>${escapeXml(a.text).replace(/\n/g, "<br/>")}</div>`;
-        } else if (a.type === "signature") {
-          inner = `<img src="${a.imgUrl}" alt="Signature" style="width:190px;height:auto;pointer-events:none;"/>`;
-        } else {
-          inner = `<div style="padding:4px 8px;border:1px dashed #dc2626;background:rgba(255,255,255,0.9);font-size:13px;font-weight:600;color:#991b1b;" contenteditable="true">${escapeXml(a.text)}</div>`;
-        }
+        if (a.type === "sticky") inner = `<div class="pdf-sticky-note" contenteditable="true">${escapeXml(a.text)}</div>`;
+        else if (a.type === "redact") inner = `<div class="pdf-redaction-box" title="隐私脱敏遮罩">${escapeXml(a.text)}</div>`;
+        else if (a.type === "seal") inner = `<div class="pdf-seal-stamp">★<br/>${escapeXml(a.text).replace(/\n/g, "<br/>")}</div>`;
+        else if (a.type === "signature") inner = `<img src="${a.imgUrl}" alt="Signature" style="width:190px;height:auto;pointer-events:none;"/>`;
+        else inner = `<div style="padding:4px 8px;border:1px dashed #dc2626;background:rgba(255,255,255,0.9);font-size:13px;font-weight:600;color:#991b1b;" contenteditable="true">${escapeXml(a.text)}</div>`;
         return `<div class="pdf-annot-item" data-pidx="${pIdx}" data-aid="${a.id}" style="left:${a.x}px;top:${a.y}px;">${inner}</div>`;
       }).join("");
 
@@ -420,17 +400,38 @@ export const PdfStudio = {
         <div class="pdf-page-frame" id="pdf-page-dom-${pIdx}" style="transform:rotate(${pg.rotation || 0}deg);">
           ${wmHtml}
           <div style="display:flex;justify-content:space-between;font-size:11px;color:#78716c;border-bottom:1px solid #e7e5e4;padding-bottom:10px;margin-bottom:24px;">
-            <span>PLUME FOLIO · LOCAL ZERO-TRUST PDF</span>
+            <span>AIROFFICE · AIRPDF LOCAL ENGINE</span>
             <span>PAGE ${pIdx + 1} OF ${this.state.pages.length}</span>
           </div>
-          <h2 style="margin:0 0 20px;font-size:21px;color:#181715;font-family:var(--font-serif);">${escapeXml(pg.title || "")}</h2>
+          <h2 class="pdf-editable-line" ${editableAttr} data-pdf-title-pidx="${pIdx}" style="margin:0 0 20px;font-size:21px;color:#181715;font-family:var(--font-serif);">${escapeXml(pg.title || "")}</h2>
           <div>${linesHtml}</div>
           <div class="pdf-annotation-layer">${annotsHtml}</div>
         </div>
       `;
     }).join("");
 
-    // Draggable annotations on PDF pages
+    // Bind Direct In-Place PDF Text Editing listeners!
+    this.viewportEl.querySelectorAll("[data-pdf-lidx]").forEach(pNode => {
+      pNode.addEventListener("input", () => {
+        const pIdx = Number(pNode.getAttribute("data-pdf-pidx"));
+        const lIdx = Number(pNode.getAttribute("data-pdf-lidx"));
+        if (this.state.pages[pIdx]?.textLines) {
+          this.state.pages[pIdx].textLines[lIdx] = pNode.innerText;
+          this.notifyChanged();
+        }
+      });
+    });
+    this.viewportEl.querySelectorAll("[data-pdf-title-pidx]").forEach(hNode => {
+      hNode.addEventListener("input", () => {
+        const pIdx = Number(hNode.getAttribute("data-pdf-title-pidx"));
+        if (this.state.pages[pIdx]) {
+          this.state.pages[pIdx].title = hNode.innerText;
+          this.renderThumbnails();
+          this.notifyChanged();
+        }
+      });
+    });
+
     this.viewportEl.querySelectorAll(".pdf-annot-item").forEach(node => {
       node.onmousedown = (e) => {
         const pIdx = Number(node.getAttribute("data-pidx"));
@@ -461,13 +462,13 @@ export const PdfStudio = {
     const pg = this.currentPage();
     this.inspectorEl.innerHTML = `
       <div class="inspector-group">
-        <h4>零付费墙特权清单（全部已解锁）</h4>
+        <h4>AirPDF 零付费墙特权（全部免费）</h4>
         <div style="font-size:12px;color:var(--status-ok);line-height:1.8;font-weight:500;">
-          ✓ PDF 一键无损转 Word / 羽文<br/>
-          ✓ PDF 全文提取转 Markdown<br/>
+          ✓ 原地直接改错别字（零字体崩溃）<br/>
+          ✓ 会议投屏一键收起两侧边栏<br/>
+          ✓ 一键无损转 Word / Markdown<br/>
           ✓ 多文件本地合并与单页提取拆分<br/>
-          ✓ 手写电子签名与企业红章<br/>
-          ✓ 敏感字段黑条脱敏与防伪水印
+          ✓ 手写电子签名、红章与隐私脱敏
         </div>
       </div>
       <div class="inspector-group">

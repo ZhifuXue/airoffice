@@ -1,6 +1,6 @@
 /* ==========================================================================
-   Atelier Office — Dedicated Studio Styles (studios.css)
-   Word A4 Studio · Excel Precision Grid · PPT 16:9 Artboard · PDF Toolkit
+   AirOffice (轻氧办公) — Dedicated Studio Styles (studios.css)
+   AirDoc A4 Studio · AirSheet Precision Grid · AirSlide Artboard · AirPDF
    ========================================================================== */
 
 /* Shared 3-Column Studio Body */
@@ -52,7 +52,7 @@
 }
 
 /* ==========================================================================
-   1. WORD STUDIO — Architectural Editorial Document Canvas
+   1. AIRDOC STUDIO — Architectural Editorial Document & Markdown Canvas
    ========================================================================== */
 .word-outline-item {
   display: block;
@@ -77,17 +77,20 @@
 .word-outline-item.lvl-2 { padding-left: 18px; }
 .word-outline-item.lvl-3 { padding-left: 30px; font-size: 12px; color: var(--ink-tertiary); }
 
-.word-find-bar {
+.word-find-bar,
+.word-table-quickbar {
   display: none;
   align-items: center;
   gap: 8px;
-  padding: 8px 16px;
+  padding: 7px 16px;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-hairline);
   flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
-.word-find-bar.open {
+.word-find-bar.open,
+.word-table-quickbar.open {
   display: flex;
 }
 
@@ -102,7 +105,7 @@
 }
 
 .word-paper {
-  width: 794px; /* Crisp A4 width at 96 DPI */
+  width: 794px;
   max-width: 100%;
   min-height: 1123px;
   background: var(--paper-bg);
@@ -170,6 +173,7 @@
   user-select: none;
 }
 
+/* Prevents long file paths/URLs breaking page layout & prevents Shift+Enter justified word-gap stretching! */
 .word-editor {
   min-height: 920px;
   outline: none;
@@ -178,6 +182,13 @@
   color: var(--paper-ink);
   position: relative;
   z-index: 3;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.word-editor p {
+  margin: 0 0 12px;
+  text-align-last: left;
 }
 
 .word-editor.indent-2em p {
@@ -207,10 +218,6 @@
   margin: 18px 0 8px;
 }
 
-.word-editor p {
-  margin: 0 0 12px;
-}
-
 .word-editor blockquote {
   margin: 16px 0;
   padding: 12px 18px;
@@ -220,7 +227,7 @@
   color: inherit;
 }
 
-/* Smart Deterministic Image Card (Solves Word's #1 Image Jumping Pain Point!) */
+/* Smart Deterministic Image Card */
 .smart-figure {
   margin: 18px auto;
   padding: 10px;
@@ -295,18 +302,11 @@
   background: var(--bg-hover);
 }
 
-/* Give Split-Screen Markdown + Live A4 Preview generous 50/50 breathing room */
 #studio-word.split-md-active .side-pane:first-child {
   display: none;
 }
 #studio-word.split-md-active .word-paper {
   padding: 40px 44px 52px;
-}
-
-@media (max-width: 1160px) {
-  .side-pane { width: 186px; }
-  .side-pane.right { width: 204px; }
-  .pdf-page-frame { width: 100%; padding: 36px 40px; min-height: auto; }
 }
 
 .smart-figure figcaption {
@@ -316,12 +316,20 @@
   color: var(--ink-secondary);
 }
 
-/* Academic Three-Line Table & Modern Editorial Tables */
+/* Academic Three-Line Table, Zebra Table & Repeating Multi-Page Print Headers! */
 .word-editor table {
   width: 100%;
   border-collapse: collapse;
   margin: 18px 0;
   font-size: 13.5px;
+}
+
+.word-editor table thead {
+  display: table-header-group;
+}
+
+.word-editor table tr {
+  break-inside: avoid;
 }
 
 .word-editor table th,
@@ -334,6 +342,10 @@
 .word-editor table th {
   background: hsla(24, 12%, 50%, 0.06);
   font-weight: 600;
+}
+
+.word-editor table.zebra-table tbody tr:nth-child(even) td {
+  background: hsla(24, 12%, 50%, 0.035);
 }
 
 .word-editor table.three-line-table th,
@@ -354,7 +366,6 @@
   border-bottom: 2px solid currentColor;
 }
 
-/* Red-Header Official Document Styling (现代标准红头公文) */
 .red-header-banner {
   text-align: center;
   color: #c81e1e;
@@ -395,7 +406,6 @@
   font-size: 12px;
 }
 
-/* Floating Contextual Text Selection Pill */
 .floating-selection-pill {
   position: fixed;
   display: none;
@@ -426,7 +436,7 @@
 }
 
 /* ==========================================================================
-   2. EXCEL STUDIO — High-Precision Grid, Formula Bar & Live SVG Charts
+   2. AIRSHEET STUDIO — Precision Grid, Freeze Header/Col, AutoFit & Charts
    ========================================================================== */
 .excel-formula-strip {
   display: flex;
@@ -537,12 +547,31 @@
 .excel-table th.corner-hdr {
   top: 0;
   left: 0;
+  z-index: 9;
+}
+
+/* 1-Click Freeze First Data Row (Row 1 Header) & First Data Column (Col A)! */
+.excel-table.freeze-row1 tbody tr:first-child td {
+  position: sticky;
+  top: 28px;
+  z-index: 7;
+  box-shadow: 0 2px 0 var(--mod-excel-soft), 0 1px 0 var(--border-strong);
+}
+
+.excel-table.freeze-col0 tbody td[data-c="0"] {
+  position: sticky;
+  left: 44px;
+  z-index: 6;
+  box-shadow: 2px 0 0 var(--border-strong);
+}
+
+.excel-table.freeze-row1.freeze-col0 tbody tr:first-child td[data-c="0"] {
   z-index: 8;
 }
 
 .excel-table td {
   width: 118px;
-  min-width: 118px;
+  min-width: 96px;
   height: 29px;
   padding: 0 8px;
   border-right: 1px solid var(--border-hairline);
@@ -608,7 +637,6 @@
   z-index: 1;
 }
 
-/* Floating / Docked Live Chart Panel in Excel */
 .excel-chart-panel {
   width: 370px;
   background: var(--bg-elevated);
@@ -655,7 +683,7 @@
 }
 
 /* ==========================================================================
-   3. PPT STUDIO — 16:9 Precision Artboard, Magnetic Guides & Presenter Mode
+   3. AIRSLIDE STUDIO — 16:9 Artboard, Layer Picker & Laser Presenter
    ========================================================================== */
 .ppt-filmstrip {
   width: 216px;
@@ -743,17 +771,8 @@
   display: none;
 }
 
-.ppt-guide-line.vertical {
-  top: 0;
-  bottom: 0;
-  width: 1px;
-}
-
-.ppt-guide-line.horizontal {
-  left: 0;
-  right: 0;
-  height: 1px;
-}
+.ppt-guide-line.vertical { top: 0; bottom: 0; width: 1px; }
+.ppt-guide-line.horizontal { left: 0; right: 0; height: 1px; }
 
 .ppt-el {
   position: absolute;
@@ -787,6 +806,30 @@
   display: block;
 }
 
+.ppt-layer-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 5px 8px;
+  margin-bottom: 4px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  background: var(--bg-subtle);
+  border: 1px solid transparent;
+  text-align: left;
+}
+
+.ppt-layer-pill:hover {
+  background: var(--bg-hover);
+}
+
+.ppt-layer-pill.active {
+  border-color: var(--mod-ppt);
+  background: var(--mod-ppt-soft);
+  font-weight: 600;
+}
+
 .ppt-notes-drawer {
   height: 82px;
   background: var(--bg-surface);
@@ -808,7 +851,6 @@
   color: var(--ink-secondary);
 }
 
-/* Fullscreen Presentation & Laser Pointer Overlay */
 .presenter-overlay {
   position: fixed;
   inset: 0;
@@ -855,8 +897,12 @@
 }
 
 /* ==========================================================================
-   4. PDF STUDIO — Zero-Paywall Page Manager, Annotator, Signer & Converter
+   4. AIRPDF STUDIO — Clean Meeting View, Inline Text Edit, Sign & Convert
    ========================================================================== */
+#studio-pdf.clean-meeting-view .side-pane {
+  display: none;
+}
+
 .pdf-thumb-card {
   padding: 8px;
   border-radius: 8px;
@@ -896,15 +942,23 @@
   transition: transform var(--transition-med);
 }
 
+.pdf-editable-line[contenteditable="true"] {
+  outline: 1px dashed rgba(220, 38, 38, 0.35);
+  border-radius: 4px;
+  padding: 2px 4px;
+  cursor: text;
+}
+
+.pdf-editable-line[contenteditable="true"]:focus {
+  outline: 2px solid var(--mod-pdf);
+  background: rgba(254, 242, 242, 0.5);
+}
+
 .pdf-annotation-layer {
   position: absolute;
   inset: 0;
   z-index: 10;
   pointer-events: none;
-}
-
-.pdf-annotation-layer.interactive {
-  pointer-events: auto;
 }
 
 .pdf-annot-item {
@@ -981,4 +1035,10 @@
   border: 1px solid var(--border-hairline);
   background: var(--bg-subtle);
   font-size: 12px;
+}
+
+@media (max-width: 1160px) {
+  .side-pane { width: 186px; }
+  .side-pane.right { width: 204px; }
+  .pdf-page-frame { width: 100%; padding: 36px 40px; min-height: auto; }
 }

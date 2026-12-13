@@ -1,7 +1,8 @@
 /* ==========================================================================
-   Plume Studio (轻羽) — 羽表 Grid: Zero-Distortion Spreadsheet & Formula Engine
-   46 Functions · Smart 18-Digit ID Shield · Zero Date Hijack · Unmerge & Fill
-   Live Linked SVG Charts · 1-Click Pivot · XLSX / CSV / ODS / JSON / MD / PDF
+   AirOffice (轻氧办公) — AirSheet: Zero-Distortion Spreadsheet & Formula Engine
+   46 Functions · Smart 18-Digit ID & Product-Code 'E' Shield · Zero Date Hijack
+   Silent Auto-Close Parentheses · Isolated Undo/Redo · 1-Click Freeze & AutoFit
+   Pure-Values Matrix Paste · Unmerge & Fill · Live Linked SVG Charts · Pivot
    ========================================================================== */
 
 import {
@@ -18,7 +19,7 @@ import {
 import { importOdsBuffer, jsonToSheetCells } from "../core/formats.js";
 import { showToast, openModal } from "../core/vault.js";
 
-/* ---------- 1. Smart Long-Number / 18-Digit ID Shield Detector ---------- */
+/* ---------- 1. Smart Long-Number, 18-Digit ID & '123E45' SKU Shield ---------- */
 export function isProtectedLongId(raw) {
   const s = String(raw ?? "").trim();
   if (!s || s.startsWith("=")) return false;
@@ -29,7 +30,22 @@ export function isProtectedLongId(raw) {
   if (/^\d{12,}$/.test(s)) return true;
   // Leading zero codes like 00782 (not 0.xxx)
   if (/^0\d+$/.test(s)) return true;
+  // Solves r/excel top rant: Product IDs like "123E45" or "88e04" without explicit '+'/'-' sign or decimal!
+  if (/^\d+[Ee]\d+$/.test(s)) return true;
   return false;
+}
+
+export function autoBalanceFormulaParens(raw) {
+  const s = String(raw ?? "");
+  if (!s.startsWith("=")) return s;
+  let depth = 0;
+  let inStr = false;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '"') inStr = !inStr;
+    else if (!inStr && s[i] === "(") depth++;
+    else if (!inStr && s[i] === ")") depth = Math.max(0, depth - 1);
+  }
+  return depth > 0 ? s + ")".repeat(depth) : s;
 }
 
 export function parseLiteralCellValue(raw) {
@@ -106,7 +122,7 @@ export function recalcSheetCells(cells) {
     if (memo.has(key)) return memo.get(key);
     const cell = cells[key];
     if (!cell || cell.raw === "" || cell.raw == null) return "";
-    const raw = String(cell.raw);
+    const raw = autoBalanceFormulaParens(String(cell.raw));
     if (!raw.startsWith("=")) {
       const lit = parseLiteralCellValue(raw);
       cell.value = lit;
@@ -149,7 +165,6 @@ export function recalcSheetCells(cells) {
   return diagnostics;
 }
 
-/* Recursive Descent Expression & 46-Function Parser */
 function tokenizeFormula(expr) {
   const tokens = [];
   let i = 0;
@@ -183,7 +198,6 @@ function tokenizeFormula(expr) {
       i++;
       continue;
     }
-    // Range or Cell Ref or Function/Identifier or Number
     const numMatch = expr.slice(i).match(/^\d+(\.\d+)?(?![A-Za-z])/);
     if (numMatch) {
       tokens.push({ type: "NUM", value: Number(numMatch[0]) });
@@ -193,11 +207,7 @@ function tokenizeFormula(expr) {
     const idMatch = expr.slice(i).match(/^\$?[A-Za-z_][A-Za-z0-9_.$:]*/);
     if (idMatch) {
       const word = idMatch[0];
-      if (word.includes(":")) {
-        tokens.push({ type: "RANGE", value: word });
-      } else {
-        tokens.push({ type: "IDENT", value: word });
-      }
+      tokens.push({ type: word.includes(":") ? "RANGE" : "IDENT", value: word });
       i += word.length;
       continue;
     }
@@ -347,9 +357,8 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
       if (upper === "TRUE") return true;
       if (upper === "FALSE") return false;
 
-      // Function call
       if (peek() && peek().type === "(") {
-        consume(); // '('
+        consume();
         if (upper === "IF") {
           const cond = parseComparison();
           if (peek()?.type === ",") consume();
@@ -379,7 +388,6 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         return invokeExcelFunction(upper, args, curCoord);
       }
 
-      // Single Cell Ref
       const ref = parseCellRef(tk.value);
       if (ref) return getVal(ref.r, ref.c);
       return "#NAME?";
@@ -397,14 +405,8 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
       }
       case "COUNT": return numericValues(args).length;
       case "COUNTA": return flattenArgs(args).filter(v => v !== "" && v != null).length;
-      case "MIN": {
-        const nums = numericValues(args);
-        return nums.length ? Math.min(...nums) : 0;
-      }
-      case "MAX": {
-        const nums = numericValues(args);
-        return nums.length ? Math.max(...nums) : 0;
-      }
+      case "MIN": { const nums = numericValues(args); return nums.length ? Math.min(...nums) : 0; }
+      case "MAX": { const nums = numericValues(args); return nums.length ? Math.max(...nums) : 0; }
       case "MEDIAN": {
         const nums = numericValues(args).sort((a, b) => a - b);
         if (!nums.length) return 0;
@@ -412,22 +414,10 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         return nums.length % 2 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
       }
       case "PRODUCT": return numericValues(args).reduce((a, b) => a * b, 1);
-      case "ROUND": {
-        const n = toNum(args[0]), d = args.length > 1 ? toNum(args[1]) : 0;
-        const f = Math.pow(10, d);
-        return Math.round((n + Number.EPSILON) * f) / f;
-      }
-      case "ROUNDUP": {
-        const n = toNum(args[0]), d = args.length > 1 ? toNum(args[1]) : 0;
-        const f = Math.pow(10, d);
-        return (n >= 0 ? Math.ceil(n * f) : Math.floor(n * f)) / f;
-      }
+      case "ROUND": { const n = toNum(args[0]), d = args.length > 1 ? toNum(args[1]) : 0, f = Math.pow(10, d); return Math.round((n + Number.EPSILON) * f) / f; }
+      case "ROUNDUP": { const n = toNum(args[0]), d = args.length > 1 ? toNum(args[1]) : 0, f = Math.pow(10, d); return (n >= 0 ? Math.ceil(n * f) : Math.floor(n * f)) / f; }
       case "ROUNDDOWN":
-      case "INT": {
-        const n = toNum(args[0]), d = args.length > 1 ? toNum(args[1]) : 0;
-        const f = Math.pow(10, d);
-        return Math.trunc(n * f) / f;
-      }
+      case "INT": { const n = toNum(args[0]), d = args.length > 1 ? toNum(args[1]) : 0, f = Math.pow(10, d); return Math.trunc(n * f) / f; }
       case "ABS": return Math.abs(toNum(args[0]));
       case "SQRT": return toNum(args[0]) < 0 ? "#NUM!" : Math.sqrt(toNum(args[0]));
       case "POWER": return Math.pow(toNum(args[0]), toNum(args[1]));
@@ -437,25 +427,14 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
       case "AND": return flattenArgs(args).every(v => Boolean(v && v !== 0));
       case "OR": return flattenArgs(args).some(v => Boolean(v && v !== 0));
       case "NOT": return !Boolean(args[0] && args[0] !== 0);
-      case "IFS": {
-        for (let i = 0; i + 1 < args.length; i += 2) {
-          if (args[i]) return args[i + 1];
-        }
-        return "#N/A";
-      }
-      case "COUNTIF": {
-        const list = flattenArgs([args[0]]);
-        return list.filter(v => matchesCriteria(v, args[1])).length;
-      }
+      case "IFS": { for (let i = 0; i + 1 < args.length; i += 2) { if (args[i]) return args[i + 1]; } return "#N/A"; }
+      case "COUNTIF": return flattenArgs([args[0]]).filter(v => matchesCriteria(v, args[1])).length;
       case "SUMIF": {
         const rangeVals = flattenArgs([args[0]]);
         const sumVals = args.length >= 3 ? flattenArgs([args[2]]) : rangeVals;
         let total = 0;
         for (let i = 0; i < rangeVals.length; i++) {
-          if (matchesCriteria(rangeVals[i], args[1])) {
-            const n = Number(sumVals[i]);
-            if (Number.isFinite(n)) total += n;
-          }
+          if (matchesCriteria(rangeVals[i], args[1])) { const n = Number(sumVals[i]); if (Number.isFinite(n)) total += n; }
         }
         return total;
       }
@@ -464,64 +443,38 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         const sumVals = args.length >= 3 ? flattenArgs([args[2]]) : rangeVals;
         let total = 0, cnt = 0;
         for (let i = 0; i < rangeVals.length; i++) {
-          if (matchesCriteria(rangeVals[i], args[1])) {
-            const n = Number(sumVals[i]);
-            if (Number.isFinite(n)) { total += n; cnt++; }
-          }
+          if (matchesCriteria(rangeVals[i], args[1])) { const n = Number(sumVals[i]); if (Number.isFinite(n)) { total += n; cnt++; } }
         }
         return cnt ? total / cnt : 0;
       }
       case "VLOOKUP": {
-        const key = args[0];
-        const grid = Array.isArray(args[1]) ? args[1] : [[args[1]]];
-        const colIdx = Math.max(1, toNum(args[2])) - 1;
+        const key = args[0], grid = Array.isArray(args[1]) ? args[1] : [[args[1]]], colIdx = Math.max(1, toNum(args[2])) - 1;
         for (const row of grid) {
-          if (String(row[0] ?? "").toLowerCase() === String(key ?? "").toLowerCase()) {
-            return row[colIdx] !== undefined ? row[colIdx] : "#REF!";
-          }
+          if (String(row[0] ?? "").toLowerCase() === String(key ?? "").toLowerCase()) return row[colIdx] !== undefined ? row[colIdx] : "#REF!";
         }
         return "#N/A";
       }
       case "XLOOKUP": {
-        const key = args[0];
-        const lookupArr = flattenArgs([args[1]]);
-        const returnArr = flattenArgs([args[2]]);
-        const notFound = args.length >= 4 ? args[3] : "#N/A";
+        const key = args[0], lookupArr = flattenArgs([args[1]]), returnArr = flattenArgs([args[2]]), notFound = args.length >= 4 ? args[3] : "#N/A";
         for (let i = 0; i < lookupArr.length; i++) {
-          if (String(lookupArr[i] ?? "").toLowerCase() === String(key ?? "").toLowerCase()) {
-            return returnArr[i] !== undefined ? returnArr[i] : notFound;
-          }
+          if (String(lookupArr[i] ?? "").toLowerCase() === String(key ?? "").toLowerCase()) return returnArr[i] !== undefined ? returnArr[i] : notFound;
         }
         return notFound;
       }
       case "INDEX": {
         const grid = Array.isArray(args[0]) ? args[0] : [[args[0]]];
-        const r = Math.max(1, toNum(args[1] ?? 1)) - 1;
-        const c = Math.max(1, toNum(args[2] ?? 1)) - 1;
-        return grid[r]?.[c] ?? "#REF!";
+        return grid[Math.max(1, toNum(args[1] ?? 1)) - 1]?.[Math.max(1, toNum(args[2] ?? 1)) - 1] ?? "#REF!";
       }
       case "MATCH": {
-        const key = args[0];
-        const arr = flattenArgs([args[1]]);
-        for (let i = 0; i < arr.length; i++) {
-          if (String(arr[i]).toLowerCase() === String(key).toLowerCase()) return i + 1;
-        }
+        const key = args[0], arr = flattenArgs([args[1]]);
+        for (let i = 0; i < arr.length; i++) { if (String(arr[i]).toLowerCase() === String(key).toLowerCase()) return i + 1; }
         return "#N/A";
       }
       case "CONCAT":
       case "CONCATENATE": return flattenArgs(args).map(v => String(v ?? "")).join("");
       case "LEFT": return String(args[0] ?? "").slice(0, args.length > 1 ? toNum(args[1]) : 1);
-      case "RIGHT": {
-        const s = String(args[0] ?? "");
-        const len = args.length > 1 ? toNum(args[1]) : 1;
-        return len <= 0 ? "" : s.slice(-len);
-      }
-      case "MID": {
-        const s = String(args[0] ?? "");
-        const start = Math.max(1, toNum(args[1])) - 1;
-        const len = toNum(args[2]);
-        return s.slice(start, start + len);
-      }
+      case "RIGHT": { const s = String(args[0] ?? ""), len = args.length > 1 ? toNum(args[1]) : 1; return len <= 0 ? "" : s.slice(-len); }
+      case "MID": { const s = String(args[0] ?? ""), start = Math.max(1, toNum(args[1])) - 1, len = toNum(args[2]); return s.slice(start, start + len); }
       case "LEN": return String(args[0] ?? "").length;
       case "TRIM": return String(args[0] ?? "").trim().replace(/\s+/g, " ");
       case "UPPER": return String(args[0] ?? "").toUpperCase();
@@ -541,39 +494,39 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         return -(pv * rate * Math.pow(1 + rate, nper)) / (Math.pow(1 + rate, nper) - 1);
       }
       case "NPV": {
-        const rate = toNum(args[0]);
-        const cfs = numericValues(args.slice(1));
+        const rate = toNum(args[0]), cfs = numericValues(args.slice(1));
         return cfs.reduce((acc, cf, idx) => acc + cf / Math.pow(1 + rate, idx + 1), 0);
       }
       case "RANK": {
-        const target = toNum(args[0]);
-        const list = numericValues([args[1]]).sort((a, b) => b - a);
+        const target = toNum(args[0]), list = numericValues([args[1]]).sort((a, b) => b - a);
         const idx = list.indexOf(target);
         return idx === -1 ? "#N/A" : idx + 1;
       }
-      default:
-        return `#NAME?(${fn})`;
+      default: return `#NAME?(${fn})`;
     }
   }
 
   return parseComparison();
 }
 
-/* ---------- 3. Interactive Grid Studio Controller ---------- */
+/* ---------- 3. Interactive AirSheet Studio Controller ---------- */
 export const ExcelStudio = {
   ROWS: 32,
   COLS: 12,
   state: {
-    title: "未命名羽表数据簿",
+    title: "未命名轻氧表格",
     activeSheetIdx: 0,
     activeCell: { r: 1, c: 1 },
     selection: { r1: 1, c1: 1, r2: 1, c2: 1 },
     filterQuery: "",
-    filterCol: -1,
     dataBarsCol: -1,
     heatScaleCol: -1,
+    freezeHeader: true,
+    freezeFirstCol: false,
+    purePasteOnly: true,
+    colWidths: {},
     showChart: true,
-    chartType: "bar", // 'bar' | 'line' | 'donut'
+    chartType: "bar",
     chartRange: "A2:B7",
     chartTitle: "实时数据联动图表",
     sheets: [
@@ -581,6 +534,8 @@ export const ExcelStudio = {
     ]
   },
 
+  undoStack: [],
+  redoStack: [],
   isSelecting: false,
   editingCoord: null,
   onChangeCallback: null,
@@ -603,24 +558,98 @@ export const ExcelStudio = {
     return this.state.sheets[this.state.activeSheetIdx] || this.state.sheets[0];
   },
 
+  pushUndoSnapshot() {
+    const snap = JSON.stringify(this.state.sheets);
+    if (this.undoStack[this.undoStack.length - 1] !== snap) {
+      this.undoStack.push(snap);
+      if (this.undoStack.length > 40) this.undoStack.shift();
+      this.redoStack = [];
+    }
+  },
+
+  undo() {
+    if (this.undoStack.length === 0) {
+      showToast("已回到最早编辑步骤", "i");
+      return;
+    }
+    this.redoStack.push(JSON.stringify(this.state.sheets));
+    this.state.sheets = JSON.parse(this.undoStack.pop());
+    this.recalcAndRender();
+    showToast("已撤销上一步表格编辑（独立历史栈，绝不跨表误撤！）");
+    this.notifyChanged();
+  },
+
+  redo() {
+    if (this.redoStack.length === 0) {
+      showToast("没有可重做的操作", "i");
+      return;
+    }
+    this.undoStack.push(JSON.stringify(this.state.sheets));
+    this.state.sheets = JSON.parse(this.redoStack.pop());
+    this.recalcAndRender();
+    showToast("已重做表格操作");
+    this.notifyChanged();
+  },
+
   bindToolbar() {
-    // Formula Bar Commit
     if (this.formulaInput) {
       this.formulaInput.addEventListener("keydown", (e) => {
         if (e.key === "Enter") {
           e.preventDefault();
           const { r, c } = this.state.activeCell;
-          this.setCellRaw(r, c, this.formulaInput.value);
+          const balanced = autoBalanceFormulaParens(this.formulaInput.value);
+          const didAutoClose = balanced !== this.formulaInput.value;
+          this.setCellRaw(r, c, balanced);
+          if (didAutoClose) showToast("已静默自动补全公式缺失的右括号（零烦人报错音！）");
           this.moveActiveCell(1, 0);
         }
       });
       this.formulaInput.addEventListener("change", () => {
         const { r, c } = this.state.activeCell;
-        this.setCellRaw(r, c, this.formulaInput.value);
+        this.setCellRaw(r, c, autoBalanceFormulaParens(this.formulaInput.value));
       });
     }
 
-    // Quick Formula Insertion buttons (SUM, AVERAGE, XLOOKUP, IF)
+    // Undo / Redo buttons
+    document.getElementById("excel-btn-undo")?.addEventListener("click", () => this.undo());
+    document.getElementById("excel-btn-redo")?.addEventListener("click", () => this.redo());
+
+    // NEW Pain-Point Killer: 1-Click Sticky Header & First-Col Freeze (Never freezes wrong row!)
+    const freezeBtn = document.getElementById("excel-btn-freeze");
+    if (freezeBtn) {
+      freezeBtn.onclick = () => {
+        if (!this.state.freezeHeader) {
+          this.state.freezeHeader = true;
+          this.state.freezeFirstCol = false;
+          showToast("已锁定首行表头：向下滚动千行表头始终置顶可见！");
+        } else if (!this.state.freezeFirstCol) {
+          this.state.freezeFirstCol = true;
+          showToast("已同时锁定「首行表头 + 首列维度」（不会再像传统冻结窗格那样冻错位置！）");
+        } else {
+          this.state.freezeHeader = false;
+          this.state.freezeFirstCol = false;
+          showToast("已解除表头与首列冻结");
+        }
+        freezeBtn.classList.toggle("active", this.state.freezeHeader || this.state.freezeFirstCol);
+        this.renderGrid();
+      };
+    }
+
+    // NEW Pain-Point Killer: 1-Click Auto-Fit All Columns (No more ### truncation!)
+    document.getElementById("excel-btn-autofit")?.addEventListener("click", () => this.autoFitAllColumns());
+
+    // NEW Pain-Point Killer: Pure-Values Paste Shield toggle
+    const pasteBtn = document.getElementById("excel-btn-paste-values");
+    if (pasteBtn) {
+      pasteBtn.onclick = () => {
+        this.state.purePasteOnly = !this.state.purePasteOnly;
+        pasteBtn.classList.toggle("active", this.state.purePasteOnly);
+        showToast(this.state.purePasteOnly
+          ? "已开启「默认纯值粘贴」：从外部复制数据自动剥离丑陋边框与底色，且无视合并区大小限制！"
+          : "已切换为保留源格式粘贴");
+      };
+    }
+
     document.querySelectorAll("[data-excel-quickfn]").forEach(btn => {
       btn.onclick = () => {
         const fn = btn.getAttribute("data-excel-quickfn");
@@ -636,7 +665,6 @@ export const ExcelStudio = {
       };
     });
 
-    // Formatting controls
     document.getElementById("excel-btn-bold")?.addEventListener("click", () => this.toggleSelectionProp("bold"));
     document.getElementById("excel-btn-italic")?.addEventListener("click", () => this.toggleSelectionProp("italic"));
     document.querySelectorAll("[data-excel-align]").forEach(btn => {
@@ -653,22 +681,15 @@ export const ExcelStudio = {
       };
     }
 
-    // Pain-Point Killer #1: 1-Click Parse 18-Digit ID Card (一键解析身份证生日/年龄/性别)
     document.getElementById("excel-btn-parse-id")?.addEventListener("click", () => this.oneClickParseIdCards());
-
-    // Pain-Point Killer #2: Merge & 1-Click Unmerge + Auto-Fill Down (拆解合并单元格并向下填充!)
     document.getElementById("excel-btn-merge")?.addEventListener("click", () => this.mergeCurrentSelection());
     document.getElementById("excel-btn-unmerge-fill")?.addEventListener("click", () => this.unmergeAndAutoFillDown());
 
-    // Sort A->Z, Z->A
     document.getElementById("excel-btn-sort-asc")?.addEventListener("click", () => this.sortByActiveColumn(true));
     document.getElementById("excel-btn-sort-desc")?.addEventListener("click", () => this.sortByActiveColumn(false));
-
-    // Deduplicate & Trim Spaces
     document.getElementById("excel-btn-dedupe")?.addEventListener("click", () => this.deduplicateRows());
     document.getElementById("excel-btn-trim")?.addEventListener("click", () => this.cleanAllWhitespace());
 
-    // Filter input
     const filterInput = document.getElementById("excel-filter-input");
     if (filterInput) {
       filterInput.oninput = () => {
@@ -677,7 +698,6 @@ export const ExcelStudio = {
       };
     }
 
-    // Conditional Data Bars & Heat Scale
     document.getElementById("excel-btn-databars")?.addEventListener("click", () => {
       const col = this.state.activeCell.c;
       this.state.dataBarsCol = this.state.dataBarsCol === col ? -1 : col;
@@ -692,7 +712,6 @@ export const ExcelStudio = {
       showToast(this.state.heatScaleCol === col ? `已为 ${colIndexToLetter(col)} 列开启热力色阶` : "已关闭热力色阶");
     });
 
-    // Live Chart Panel Toggle & Type Switch
     document.getElementById("excel-btn-chart")?.addEventListener("click", () => {
       const { r1, c1, r2, c2 } = this.normalizedSelection();
       if (r2 > r1 && c2 >= c1) {
@@ -710,11 +729,10 @@ export const ExcelStudio = {
       };
     });
 
-    // 1-Click Instant Pivot Summary (一键数据透视汇总)
     document.getElementById("excel-btn-pivot")?.addEventListener("click", () => this.openInstantPivotModal());
 
-    // Add Sheet button
     document.getElementById("excel-btn-add-sheet")?.addEventListener("click", () => {
+      this.pushUndoSnapshot();
       const idx = this.state.sheets.length + 1;
       this.state.sheets.push({
         name: `工作表 ${idx}`,
@@ -729,16 +747,52 @@ export const ExcelStudio = {
       showToast(`已新建工作表 ${idx}`);
     });
 
-    // Export Buttons
     document.getElementById("excel-export-xlsx")?.addEventListener("click", () => this.exportAsXlsx());
     document.getElementById("excel-export-csv")?.addEventListener("click", () => this.exportAsCsv());
     document.getElementById("excel-export-json")?.addEventListener("click", () => this.exportAsJson());
     document.getElementById("excel-export-pdf")?.addEventListener("click", () => this.exportAsPdf());
 
-    // Keyboard navigation when grid focused
+    // Multi-Cell Pure-Values Matrix Clipboard Paste!
+    document.addEventListener("paste", (e) => {
+      if (!document.getElementById("studio-excel")?.classList.contains("active")) return;
+      if (this.editingCoord || ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) return;
+      const text = e.clipboardData?.getData("text/plain");
+      if (!text) return;
+      e.preventDefault();
+      this.pushUndoSnapshot();
+      const rows = text.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n").map(line => line.split("\t"));
+      const sheet = this.currentSheet();
+      const { r: sr, c: sc } = this.state.activeCell;
+      let count = 0;
+      rows.forEach((cols, dr) => {
+        cols.forEach((val, dc) => {
+          const tr = sr + dr, tc = sc + dc;
+          if (tr < this.ROWS && tc < this.COLS) {
+            const prev = this.state.purePasteOnly ? { bold: sheet.cells[`${tr},${tc}`]?.bold, bg: sheet.cells[`${tr},${tc}`]?.bg } : (sheet.cells[`${tr},${tc}`] || {});
+            sheet.cells[`${tr},${tc}`] = { ...prev, raw: val.trim() };
+            count++;
+          }
+        });
+      });
+      this.recalcAndRender();
+      showToast(`已纯值粘贴 ${count} 个单元格（已自动过滤外部脏边框与杂乱格式）`);
+      this.notifyChanged();
+    });
+
+    // Keyboard navigation + Ctrl+Z / Ctrl+Y isolated workbook undo/redo
     document.addEventListener("keydown", (e) => {
       if (!document.getElementById("studio-excel")?.classList.contains("active")) return;
       if (this.editingCoord || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+        e.preventDefault();
+        this.undo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) {
+        e.preventDefault();
+        this.redo();
+        return;
+      }
       if (e.key === "ArrowDown") { e.preventDefault(); this.moveActiveCell(1, 0); }
       else if (e.key === "ArrowUp") { e.preventDefault(); this.moveActiveCell(-1, 0); }
       else if (e.key === "ArrowRight" || e.key === "Tab") { e.preventDefault(); this.moveActiveCell(0, 1); }
@@ -755,14 +809,29 @@ export const ExcelStudio = {
     document.addEventListener("mouseup", () => { this.isSelecting = false; });
   },
 
+  autoFitAllColumns() {
+    const sheet = this.currentSheet();
+    const widths = {};
+    for (let c = 0; c < this.COLS; c++) {
+      let maxVisualChars = 6;
+      for (let r = 0; r < this.ROWS; r++) {
+        const cell = sheet.cells[`${r},${c}`];
+        const disp = this.formatDisplayValue(cell);
+        if (!disp) continue;
+        const cjk = (disp.match(/[\u4e00-\u9fa5]/g) || []).length;
+        const visualLen = disp.length + cjk * 0.85 + (cell?.isIdShield ? 4 : 0);
+        if (visualLen > maxVisualChars) maxVisualChars = visualLen;
+      }
+      widths[c] = Math.min(280, Math.max(88, Math.round(maxVisualChars * 8.4 + 22)));
+    }
+    this.state.colWidths = widths;
+    this.renderGrid();
+    showToast("已一键自适应全部列宽：长数字与长标题完整展开，彻底消灭 ### 截断！");
+  },
+
   normalizedSelection() {
     const { r1, c1, r2, c2 } = this.state.selection;
-    return {
-      r1: Math.min(r1, r2),
-      c1: Math.min(c1, c2),
-      r2: Math.max(r1, r2),
-      c2: Math.max(c1, c2)
-    };
+    return { r1: Math.min(r1, r2), c1: Math.min(c1, c2), r2: Math.max(r1, r2), c2: Math.max(c1, c2) };
   },
 
   selectSingleCell(r, c) {
@@ -779,18 +848,20 @@ export const ExcelStudio = {
   },
 
   setCellRaw(r, c, rawVal) {
+    this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const key = `${r},${c}`;
     const existing = sheet.cells[key] || {};
-    sheet.cells[key] = { ...existing, raw: String(rawVal ?? "") };
+    sheet.cells[key] = { ...existing, raw: autoBalanceFormulaParens(String(rawVal ?? "")) };
     this.recalcAndRender();
     if (isProtectedLongId(rawVal)) {
-      showToast("已自动启用「智能长数字护盾」：18 位号码原样零损保存，绝不变 E+17");
+      showToast("已自动启用「智能编码精度护盾」：18 位身份证与含 E 编码原样保存，绝不变科学计数法！");
     }
     this.notifyChanged();
   },
 
   toggleSelectionProp(prop) {
+    this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
     const first = sheet.cells[`${r1},${c1}`] || {};
@@ -806,6 +877,7 @@ export const ExcelStudio = {
   },
 
   setSelectionProp(prop, val) {
+    this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
     for (let r = r1; r <= r2; r++) {
@@ -819,6 +891,7 @@ export const ExcelStudio = {
   },
 
   clearSelectionValues() {
+    this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
     for (let r = r1; r <= r2; r++) {
@@ -830,8 +903,8 @@ export const ExcelStudio = {
     this.notifyChanged();
   },
 
-  /* Pain-Point Killer: 1-Click 18-Digit Chinese ID Card Parser */
   oneClickParseIdCards() {
+    this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     let idCol = -1;
     for (const [k, cell] of Object.entries(sheet.cells)) {
@@ -841,14 +914,12 @@ export const ExcelStudio = {
       }
     }
     if (idCol < 0) {
-      // Insert sample 18-digit ID if empty sheet so user sees it work immediately!
       idCol = this.state.activeCell.c;
       sheet.cells[`0,${idCol}`] = { raw: "18位身份证号", bold: true };
       sheet.cells[`1,${idCol}`] = { raw: "31010419940816252X" };
       sheet.cells[`2,${idCol}`] = { raw: "110108199211053819" };
     }
 
-    // Find first free columns to the right
     let outCol = Math.min(this.COLS - 3, idCol + 1);
     for (let c = idCol + 1; c <= this.COLS - 3; c++) {
       if (!sheet.cells[`0,${c}`]?.raw) { outCol = c; break; }
@@ -862,9 +933,7 @@ export const ExcelStudio = {
     for (let r = 1; r < this.ROWS; r++) {
       const s = String(sheet.cells[`${r},${idCol}`]?.raw || "").trim();
       if (/^\d{17}[\dXx]$/.test(s)) {
-        const yyyy = s.slice(6, 10);
-        const mm = s.slice(10, 12);
-        const dd = s.slice(12, 14);
+        const yyyy = s.slice(6, 10), mm = s.slice(10, 12), dd = s.slice(12, 14);
         const genderCode = Number(s[16]);
         sheet.cells[`${r},${outCol}`] = { raw: `${yyyy}-${mm}-${dd}` };
         sheet.cells[`${r},${outCol + 1}`] = { raw: String(2026 - Number(yyyy)) };
@@ -877,7 +946,6 @@ export const ExcelStudio = {
     this.notifyChanged();
   },
 
-  /* Pain-Point Killer: Merge & 1-Click Unmerge + Auto-Fill Down */
   mergeCurrentSelection() {
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
@@ -885,6 +953,7 @@ export const ExcelStudio = {
       showToast("请拖动框选至少 2 个单元格进行合并", "i");
       return;
     }
+    this.pushUndoSnapshot();
     sheet.merges = (sheet.merges || []).filter(m => !(m.r1 === r1 && m.c1 === c1));
     sheet.merges.push({ r1, c1, r2, c2 });
     this.renderGrid();
@@ -893,13 +962,12 @@ export const ExcelStudio = {
   },
 
   unmergeAndAutoFillDown() {
+    this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const merges = sheet.merges || [];
     if (merges.length === 0) {
-      // Also fill blank cells below group headers in active column if user imported pre-unmerged blanks!
       const col = this.state.activeCell.c;
-      let filled = 0;
-      let lastVal = "";
+      let filled = 0, lastVal = "";
       for (let r = 1; r < this.ROWS; r++) {
         const cur = sheet.cells[`${r},${col}`]?.raw || "";
         const neighbor = sheet.cells[`${r},${Math.min(this.COLS - 1, col + 1)}`]?.raw || "";
@@ -931,13 +999,12 @@ export const ExcelStudio = {
   },
 
   sortByActiveColumn(asc = true) {
+    this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const sortCol = this.state.activeCell.c;
-    // Collect non-empty data rows starting from row 1 (keep row 0 header intact, skip trailing total row if formula SUM)
     const dataRowIndices = [];
     for (let r = 1; r < this.ROWS; r++) {
-      let hasData = false;
-      let isSummaryRow = false;
+      let hasData = false, isSummaryRow = false;
       for (let c = 0; c < this.COLS; c++) {
         const raw = String(sheet.cells[`${r},${c}`]?.raw || "");
         if (raw) hasData = true;
@@ -975,6 +1042,7 @@ export const ExcelStudio = {
   },
 
   deduplicateRows() {
+    this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const seen = new Set();
     let removed = 0;
@@ -989,9 +1057,8 @@ export const ExcelStudio = {
       }
       if (!nonEmpty) continue;
       const sig = sigParts.join("\x1F");
-      if (r > 0 && seen.has(sig)) {
-        removed++;
-      } else {
+      if (r > 0 && seen.has(sig)) removed++;
+      else {
         seen.add(sig);
         const rowCopy = {};
         for (let c = 0; c < this.COLS; c++) {
@@ -1002,15 +1069,14 @@ export const ExcelStudio = {
     }
     sheet.cells = {};
     keptRows.forEach((rowObj, rIdx) => {
-      for (const [cStr, cell] of Object.entries(rowObj)) {
-        sheet.cells[`${rIdx},${cStr}`] = cell;
-      }
+      for (const [cStr, cell] of Object.entries(rowObj)) sheet.cells[`${rIdx},${cStr}`] = cell;
     });
     this.recalcAndRender();
     showToast(removed > 0 ? `已一键剔除 ${removed} 行重复记录` : "扫描完成：当前数据表无重复行");
   },
 
   cleanAllWhitespace() {
+    this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     let cleaned = 0;
     for (const cell of Object.values(sheet.cells)) {
@@ -1028,12 +1094,11 @@ export const ExcelStudio = {
 
   openInstantPivotModal() {
     const sheet = this.currentSheet();
-    // Auto-detect best categorical column and best numeric column
     let catCol = 0, valCol = 1;
     for (let c = 0; c < this.COLS; c++) {
       const sample = sheet.cells[`1,${c}`]?.value;
-      if (typeof sample === "string" && sample && !isProtectedLongId(sample)) { catCol = c; }
-      if (typeof sample === "number" && Number.isFinite(sample)) { valCol = c; }
+      if (typeof sample === "string" && sample && !isProtectedLongId(sample)) catCol = c;
+      if (typeof sample === "number" && Number.isFinite(sample)) valCol = c;
     }
     const groups = new Map();
     for (let r = 1; r < this.ROWS; r++) {
@@ -1060,7 +1125,7 @@ export const ExcelStudio = {
     `).join("") || `<tr><td colspan="4" style="padding:14px;text-align:center;color:var(--ink-tertiary);">暂无可聚合的分类与数值列</td></tr>`;
 
     openModal({
-      title: `一键数据透视汇总（按「${catHeader}」统计「${valHeader}」）`,
+      title: `一键数据透视汇总（按「${catHeader}」统计「${valHeader}」 · 直接生成普通数值表免 GETPIVOTDATA 烦恼）`,
       bodyHtml: `<table style="width:100%;border-collapse:collapse;font-size:12.5px;">
         <thead><tr style="background:var(--bg-subtle);">
           <th style="padding:8px 10px;text-align:left;">维度 (${escapeXml(String(catHeader))})</th>
@@ -1073,6 +1138,7 @@ export const ExcelStudio = {
       confirmText: "插入为新透视工作表",
       onConfirm: () => {
         if (groups.size === 0) return;
+        this.pushUndoSnapshot();
         const pCells = {
           "0,0": { raw: String(catHeader), bold: true, bg: "#eef6f2" },
           "0,1": { raw: "记录数", bold: true, bg: "#eef6f2" },
@@ -1089,7 +1155,7 @@ export const ExcelStudio = {
         this.state.sheets.push({ name: "透视汇总表", merges: [], cells: pCells });
         this.state.activeSheetIdx = this.state.sheets.length - 1;
         this.recalcAndRender();
-        showToast("已生成独立「透视汇总表」标签页");
+        showToast("已生成独立「透视汇总表」标签页（支持普通坐标引用，绝不产生讨厌的 GETPIVOTDATA！）");
       }
     });
   },
@@ -1114,7 +1180,7 @@ export const ExcelStudio = {
         this.diagPill.textContent = `⚠ ${diags[0]}`;
         this.diagPill.classList.add("warn");
       } else {
-        this.diagPill.textContent = "✓ 46函数引擎与身份证护盾就绪";
+        this.diagPill.textContent = "✓ 46函数引擎与身份证/E编码护盾就绪";
         this.diagPill.classList.remove("warn");
       }
     }
@@ -1140,8 +1206,9 @@ export const ExcelStudio = {
   renderGrid() {
     if (!this.tableEl) return;
     const sheet = this.currentSheet();
+    this.tableEl.classList.toggle("freeze-row1", !!this.state.freezeHeader);
+    this.tableEl.classList.toggle("freeze-col0", !!this.state.freezeFirstCol);
 
-    // Precompute column max for Data Bars / Heat Scale
     const getColMax = (col) => {
       let max = 0;
       for (let r = 1; r < this.ROWS; r++) {
@@ -1155,7 +1222,6 @@ export const ExcelStudio = {
     const barMax = this.state.dataBarsCol >= 0 ? getColMax(this.state.dataBarsCol) : 1;
     const heatMax = this.state.heatScaleCol >= 0 ? getColMax(this.state.heatScaleCol) : 1;
 
-    // Merge map
     const mergeSkip = new Set();
     const mergeSpan = new Map();
     for (const m of (sheet.merges || [])) {
@@ -1169,15 +1235,14 @@ export const ExcelStudio = {
 
     let html = `<thead><tr><th class="corner-hdr"></th>`;
     for (let c = 0; c < this.COLS; c++) {
-      html += `<th>${colIndexToLetter(c)}</th>`;
+      const w = this.state.colWidths[c] ? ` style="width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;"` : "";
+      html += `<th${w}>${colIndexToLetter(c)}</th>`;
     }
     html += `</tr></thead><tbody>`;
 
     for (let r = 0; r < this.ROWS; r++) {
-      // Optional row keyword filter (always show row 0 header)
       if (r > 0 && this.state.filterQuery) {
-        let rowHasContent = false;
-        let rowMatches = false;
+        let rowHasContent = false, rowMatches = false;
         for (let c = 0; c < this.COLS; c++) {
           const txt = String(sheet.cells[`${r},${c}`]?.value ?? "").toLowerCase();
           if (txt) rowHasContent = true;
@@ -1198,6 +1263,7 @@ export const ExcelStudio = {
         const align = cell?.align || (isNum ? "right" : "left");
 
         let styleStr = `text-align:${align};`;
+        if (this.state.colWidths[c]) styleStr += `width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;`;
         if (cell?.bold) styleStr += "font-weight:650;";
         if (cell?.italic) styleStr += "font-style:italic;";
         if (cell?.color) styleStr += `color:${cell.color};`;
@@ -1214,7 +1280,7 @@ export const ExcelStudio = {
           barHtml = `<span class="cell-databar" style="width:${pct}%;"></span>`;
         }
 
-        const shieldHtml = cell?.isIdShield && disp ? `<span class="id-shield-tag" title="18位/长数字无损护盾已激活">ID</span>` : "";
+        const shieldHtml = cell?.isIdShield && disp ? `<span class="id-shield-tag" title="长数字/含E产品编码无损护盾已激活">ID</span>` : "";
 
         html += `<td data-r="${r}" data-c="${c}"${spanAttrs} style="${styleStr}">${barHtml}<span class="cell-text-layer">${shieldHtml}${escapeXml(disp)}</span></td>`;
       }
@@ -1223,7 +1289,6 @@ export const ExcelStudio = {
     html += `</tbody>`;
     this.tableEl.innerHTML = html;
 
-    // Cell mouse interaction
     this.tableEl.querySelectorAll("td[data-r]").forEach(td => {
       const r = Number(td.getAttribute("data-r"));
       const c = Number(td.getAttribute("data-c"));
@@ -1302,7 +1367,6 @@ export const ExcelStudio = {
     if (this.coordBox) this.coordBox.textContent = `${colIndexToLetter(c)}${r + 1}`;
     if (this.formulaInput) this.formulaInput.value = sheet.cells[`${r},${c}`]?.raw ?? "";
 
-    // Live Selection Telemetry (求和 / 均值 / 计数 / 最大最小)
     const { r1, c1, r2, c2 } = this.normalizedSelection();
     const nums = [];
     let nonEmpty = 0;
@@ -1311,9 +1375,7 @@ export const ExcelStudio = {
         const cell = sheet.cells[`${rr},${cc}`];
         if (cell && cell.value !== "" && cell.value != null) {
           nonEmpty++;
-          if (!cell.isIdShield && typeof cell.value === "number" && Number.isFinite(cell.value)) {
-            nums.push(cell.value);
-          }
+          if (!cell.isIdShield && typeof cell.value === "number" && Number.isFinite(cell.value)) nums.push(cell.value);
         }
       }
     }
@@ -1324,7 +1386,7 @@ export const ExcelStudio = {
         const avg = sum / nums.length;
         statEl.textContent = `计数 ${nonEmpty}  ·  求和 ${sum.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}  ·  均值 ${avg.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}  ·  最大 ${Math.max(...nums)}`;
       } else {
-        statEl.textContent = `选中单元格 ${colIndexToLetter(c)}${r + 1}  ·  非空 ${nonEmpty}  ·  长数字零损护盾开启`;
+        statEl.textContent = `选中 ${colIndexToLetter(c)}${r + 1}  ·  非空 ${nonEmpty}  ·  身份证/含E编码护盾与表头锁定已激活`;
       }
     }
   },
@@ -1339,8 +1401,7 @@ export const ExcelStudio = {
     const a = parseCellRef(p1) || { r: 1, c: 0 };
     const b = parseCellRef(p2) || { r: 6, c: 1 };
     const r1 = Math.min(a.r, b.r), r2 = Math.max(a.r, b.r);
-    const labelCol = Math.min(a.c, b.c);
-    const valCol = Math.max(a.c, b.c);
+    const labelCol = Math.min(a.c, b.c), valCol = Math.max(a.c, b.c);
 
     const items = [];
     for (let r = r1; r <= r2; r++) {
@@ -1372,11 +1433,11 @@ export const ExcelStudio = {
         offset += len;
       });
     } else if (this.state.chartType === "line") {
-      const pts = items.map((it, idx) => {
-        const x = 36 + (idx / Math.max(1, items.length - 1)) * (W - 68);
-        const y = 186 - (it.val / maxV) * 136;
-        return { x, y, ...it };
-      });
+      const pts = items.map((it, idx) => ({
+        x: 36 + (idx / Math.max(1, items.length - 1)) * (W - 68),
+        y: 186 - (it.val / maxV) * 136,
+        ...it
+      }));
       const poly = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
       svgInner += `<line x1="28" y1="186" x2="${W - 20}" y2="186" stroke="currentColor" stroke-opacity="0.18"/>`;
       svgInner += `<polyline fill="none" stroke="var(--mod-excel)" stroke-width="2.5" points="${poly}"/>`;
@@ -1404,7 +1465,10 @@ export const ExcelStudio = {
   },
 
   loadTemplatePayload(payload) {
-    this.state.title = payload.title || "未命名羽表";
+    this.undoStack = [];
+    this.redoStack = [];
+    this.state.colWidths = {};
+    this.state.title = payload.title || "未命名轻氧表格";
     this.state.showChart = payload.showChart !== false;
     this.state.chartType = payload.chartType || "bar";
     this.state.chartRange = payload.chartRange || "A2:B7";
@@ -1443,12 +1507,11 @@ export const ExcelStudio = {
   exportAsXlsx() {
     const bytes = exportXlsx(this.state.sheets);
     triggerDownload(`${this.state.title}.xlsx`, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    showToast(`已导出标准 Excel 工作簿 (${this.state.title}.xlsx · 长数字精度零损)`);
+    showToast(`已导出标准 Excel 工作簿 (${this.state.title}.xlsx · 长数字与E编码精度零损)`);
   },
 
   exportAsCsv() {
-    const csv = exportCsv(this.extractGrid2D());
-    triggerDownload(`${this.state.title}.csv`, csv, "text/csv;charset=utf-8");
+    triggerDownload(`${this.state.title}.csv`, exportCsv(this.extractGrid2D()), "text/csv;charset=utf-8");
     showToast(`已导出 UTF-8 BOM 防乱码 CSV (${this.state.title}.csv)`);
   },
 
@@ -1466,31 +1529,24 @@ export const ExcelStudio = {
 
   exportAsPdf() {
     const lines = this.extractGrid2D().map(r => r.join("   |   "));
-    const bytes = buildPdfBinary([{ title: this.state.title, textLines: lines }], this.state.title);
-    triggerDownload(`${this.state.title}.pdf`, bytes, "application/pdf");
+    triggerDownload(`${this.state.title}.pdf`, buildPdfBinary([{ title: this.state.title, textLines: lines }], this.state.title), "application/pdf");
     showToast(`已导出表格报表 PDF (${this.state.title}.pdf)`);
   },
 
   async importFile(file) {
     const name = file.name.toLowerCase();
     if (name.endsWith(".xlsx")) {
-      const sheets = await importXlsxBuffer(await file.arrayBuffer());
-      this.state.sheets = sheets.map(s => ({ ...s, merges: [] }));
+      this.state.sheets = (await importXlsxBuffer(await file.arrayBuffer())).map(s => ({ ...s, merges: [] }));
     } else if (name.endsWith(".ods")) {
-      const sheets = await importOdsBuffer(await file.arrayBuffer());
-      this.state.sheets = sheets.map(s => ({ ...s, merges: [] }));
+      this.state.sheets = (await importOdsBuffer(await file.arrayBuffer())).map(s => ({ ...s, merges: [] }));
     } else if (name.endsWith(".json")) {
-      const cells = jsonToSheetCells(await file.text());
-      this.state.sheets = [{ name: "JSON数据表", merges: [], cells }];
+      this.state.sheets = [{ name: "JSON数据表", merges: [], cells: jsonToSheetCells(await file.text()) }];
     } else {
       const text = await file.text();
-      const sepText = name.endsWith(".tsv") ? text.replace(/\t/g, ",") : text;
-      const rows = parseCsv(sepText);
+      const rows = parseCsv(name.endsWith(".tsv") ? text.replace(/\t/g, ",") : text);
       const cells = {};
       rows.forEach((row, r) => {
-        row.forEach((val, c) => {
-          if (val !== "") cells[`${r},${c}`] = { raw: val, bold: r === 0 };
-        });
+        row.forEach((val, c) => { if (val !== "") cells[`${r},${c}`] = { raw: val, bold: r === 0 }; });
       });
       this.state.sheets = [{ name: "导入数据", merges: [], cells }];
     }
