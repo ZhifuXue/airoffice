@@ -138,7 +138,7 @@ func platformOpenFileDialog(initialDir string) (string, bool, error) {
 
 	ofn := openFilenameW{
 		lStructSize:     uint32(unsafe.Sizeof(openFilenameW{})),
-		lpstrFilter:     makeWinFilter("Supported Office & JSON Documents", "*.docx;*.doc;*.xlsx;*.csv;*.tsv;*.pptx;*.pdf;*.md;*.json;*.jsonc;*.jsonl;*.rtf;*.odt;*.ods;*.odp;*.html;*.txt", "All Files (*.*)", "*.*"),
+		lpstrFilter:     makeWinFilter("Supported Office & Config Files", "*.docx;*.doc;*.xlsx;*.csv;*.tsv;*.pptx;*.pdf;*.md;*.json;*.jsonc;*.jsonl;*.yaml;*.yml;*.xml;*.conf;*.cfg;*.ini;*.toml;*.env;*.properties;*.rtf;*.odt;*.ods;*.odp;*.html;*.txt", "All Files (*.*)", "*.*"),
 		nFilterIndex:    1,
 		lpstrFile:       &fileBuf[0],
 		nMaxFile:        uint32(len(fileBuf)),

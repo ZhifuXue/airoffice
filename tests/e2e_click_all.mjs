@@ -263,8 +263,8 @@ async function run() {
   assert.ok(restoredHeadings.includes("一、文档修订记录"), `Expected lossless restore, got ${JSON.stringify(restoredHeadings)}`);
   assert.ok(restoredHeadings.includes("6.1 联动报备"), `Expected lossless restore, got ${JSON.stringify(restoredHeadings)}`);
 
-  // 8. JSON Auto-Formatting Studio & Content-Adaptive File Type Routing
-  console.log("[E2E] 8/8 Testing JSON/JSONC Auto-Formatting Studio & Content-Adaptive File Type Routing...");
+  // 8. Non-Destructive Structured Preview, Draggable Split Resizer, Fullscreen & Content-Adaptive Routing
+  console.log("[E2E] 8/9 Testing Non-Destructive JSONC Preview, Split Resizer Drag, Right Fullscreen & Adaptive Routing...");
   const sneakyJsonc = `// 测试注释\n{"z":1, /* 行内注释 */ "a":[{"name":"AirOffice","size":2.5,"offline":true,},],}`;
   fs.writeFileSync(path.join(TMP_DIR, "sneaky_json.txt"), sneakyJsonc, "utf8");
   fs.writeFileSync(path.join(TMP_DIR, "sneaky_table.txt"), "SKU,名称,数量\n123E45,轻氧桌面版,42\n88E09,高定模板,25\n", "utf8");
@@ -272,19 +272,64 @@ async function run() {
   fs.writeFileSync(path.join(TMP_DIR, "disguised_doc.dat"), exportDocxFromBlocks([{ type: "h1", text: "魔数DOCX自适应成功" }], "隐身文档"));
   fs.writeFileSync(path.join(TMP_DIR, "magic_pdf_file"), buildPdfBinary([{ title: "无后缀PDF", textLines: ["通过%PDF魔数自适应打开"] }], "无后缀PDF"));
 
-  // 8a. JSONC disguised as .txt -> adaptively opens AirDoc JSON studio, auto-formats & builds JSON outline!
+  // 8a. JSONC disguised as .txt -> adaptively opens AirDoc structured studio WITHOUT modifying original file content!
   await fileInp.setInputFiles(path.join(TMP_DIR, "sneaky_json.txt"));
   await page.waitForSelector("#studio-word.active");
-  assert.equal(await page.locator("#word-json-quickbar.open").count(), 1, "JSON quickbar must open automatically!");
-  assert.ok(await page.locator("#word-editor .json-key").count() >= 4, "JSON keys must be syntax-highlighted!");
-  assert.ok(await page.locator("#word-editor .json-str").count() >= 1, "JSON strings must be syntax-highlighted!");
-  assert.ok(await page.locator("#word-editor .json-num").count() >= 2, "JSON numbers must be syntax-highlighted!");
-  assert.ok(await page.locator("#word-outline-list [data-json-key]").count() >= 2, "JSON outline must persist after switchModule!");
+  assert.equal(await page.locator("#word-json-quickbar.open").count(), 1, "Structured quickbar must open automatically!");
+  assert.equal(await page.locator("#word-md-source").inputValue(), sneakyJsonc, "Original file content MUST remain 100% untouched on open!");
+  assert.match(await page.locator("#struct-dirty-badge").innerText(), /原文未改动/);
+  assert.ok(await page.locator("#word-editor .structured-tree details.st-node").count() >= 2, "Interactive collapsible tree must render!");
+  assert.ok(await page.locator("#word-editor .json-key").count() >= 4, "Keys must be syntax-highlighted!");
+  assert.ok(await page.locator("#word-outline-list [data-json-key]").count() >= 2, "Structured outline must persist after switchModule!");
 
-  // 8b. Click all JSON studio actions: Sort Keys A->Z, Minify, 4-Space, 2-Space, Export .json, Send to AirSheet
+  // 8b. Drag middle split resizer right & left, then double-click to reset!
+  const mdBefore = await page.locator("#word-md-pane").boundingBox();
+  const resizerBox = await page.locator("#word-split-resizer").boundingBox();
+  assert.ok(resizerBox && resizerBox.width >= 6, "Split resizer handle must be visible!");
+  const startX = resizerBox.x + resizerBox.width / 2;
+  const startY = resizerBox.y + resizerBox.height / 2;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX + 180, startY, { steps: 8 });
+  await page.mouse.up();
+  const mdAfterRight = await page.locator("#word-md-pane").boundingBox();
+  assert.ok(mdAfterRight.width > mdBefore.width + 120, `Expected split pane to widen on drag right (${mdBefore.width} -> ${mdAfterRight.width})`);
+
+  const resizerBox2 = await page.locator("#word-split-resizer").boundingBox();
+  const startX2 = resizerBox2.x + resizerBox2.width / 2;
+  await page.mouse.move(startX2, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX2 - 240, startY, { steps: 8 });
+  await page.mouse.up();
+  const mdAfterLeft = await page.locator("#word-md-pane").boundingBox();
+  assert.ok(mdAfterLeft.width < mdAfterRight.width - 150, `Expected split pane to shrink on drag left (${mdAfterRight.width} -> ${mdAfterLeft.width})`);
+  await page.dblclick("#word-split-resizer");
+
+  // 8c. Toggle Right Structured Preview Fullscreen (button & Esc exit) and view modes (Tree <-> Pretty)
+  await page.click("#json-btn-fullscreen");
+  assert.equal(await page.locator("#studio-word.struct-preview-fullscreen").count(), 1, "Right structured preview must enter fullscreen!");
+  assert.equal(await page.locator("#word-md-pane").isVisible(), false, "Left source pane must hide during right fullscreen!");
+  const paperFsBox = await page.locator("#word-paper").boundingBox();
+  assert.ok(paperFsBox.width > 1250, `Expected fullscreen structured paper > 1250px wide, got ${paperFsBox.width}`);
+  await page.click('#word-editor [data-struct-view="pretty"]');
+  assert.equal(await page.locator("#word-editor .json-pretty-pre").count(), 1);
+  await page.click('#word-editor [data-struct-view="tree"]');
+  assert.equal(await page.locator("#word-editor .structured-tree").count(), 1);
+  // Still 100% untouched original file!
+  assert.equal(await page.locator("#word-md-source").inputValue(), sneakyJsonc);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#studio-word.struct-preview-fullscreen").count(), 0, "Esc must exit structured fullscreen!");
+  assert.equal(await page.locator("#word-md-pane").isVisible(), true, "Left source pane must return after exiting fullscreen!");
+
+  // 8d. Explicit user-triggered formatting + 1-click Restore Original + Export + Send to AirSheet
   await page.click("#json-btn-sort-keys");
+  assert.match(await page.locator("#struct-dirty-badge").innerText(), /已手动编辑/);
   const sortedVal = await page.locator("#word-md-source").inputValue();
   assert.ok(sortedVal.indexOf('"a"') < sortedVal.indexOf('"z"'), "Sort keys should put 'a' before 'z'");
+  await page.click("#json-btn-restore-orig");
+  assert.equal(await page.locator("#word-md-source").inputValue(), sneakyJsonc, "Restore original must revert to exact raw bytes!");
+  assert.match(await page.locator("#struct-dirty-badge").innerText(), /原文未改动/);
+
   await page.click("#json-btn-minify");
   const minifiedVal = await page.locator("#word-md-source").inputValue();
   assert.equal(minifiedVal.includes("\n"), false, "Minified JSON must be single-line");
@@ -300,7 +345,7 @@ async function run() {
   await page.waitForSelector("#studio-excel.active");
   assert.match(await page.locator("#excel-grid-table").innerText(), /AirOffice/);
 
-  // 8c. Adaptive routing for misnamed CSV (.txt), misnamed XLSX (.bin), misnamed DOCX (.dat), and extensionless PDF
+  // 8e. Adaptive routing for misnamed CSV (.txt), misnamed XLSX (.bin), misnamed DOCX (.dat), and extensionless PDF
   await fileInp.setInputFiles(path.join(TMP_DIR, "sneaky_table.txt"));
   await page.waitForSelector("#studio-excel.active");
   assert.match(await page.locator("#excel-grid-table").innerText(), /轻氧桌面版/);
@@ -317,11 +362,49 @@ async function run() {
   await page.waitForSelector("#studio-pdf.active");
   assert.match(await page.locator("#pdf-pages-viewport").innerText(), /魔数自适应打开/);
 
+  // 9. Direct Non-Destructive Structured Preview for YAML, YML, XML, Nginx .conf, and INI .conf
+  console.log("[E2E] 9/9 Testing Non-Destructive Structured Preview for YAML, XML, Nginx CONF & INI...");
+  const rawYaml = "# Keep my comment untouched\nservice: air-gateway\nreplicas: 3\nnodes:\n  - name: edge-1\n    port: 443\n";
+  const rawXml = `<?xml version="1.0" encoding="UTF-8"?>\n<!-- Keep comment --><project id="air"><module name="core">ready</module></project>`;
+  const rawNginxConf = "# Nginx prod config\nhttp {\n  server {\n    listen 80;\n    location /api {\n      proxy_pass http://127.0.0.1:8080;\n    }\n  }\n}\n";
+  const rawIni = "# App settings\n[database]\nhost = 10.0.0.8\nport = 5432\n";
+  fs.writeFileSync(path.join(TMP_DIR, "deploy.yaml"), rawYaml, "utf8");
+  fs.writeFileSync(path.join(TMP_DIR, "pom.xml"), rawXml, "utf8");
+  fs.writeFileSync(path.join(TMP_DIR, "nginx.conf"), rawNginxConf, "utf8");
+  fs.writeFileSync(path.join(TMP_DIR, "settings_no_ext"), rawIni, "utf8");
+
+  await fileInp.setInputFiles(path.join(TMP_DIR, "deploy.yaml"));
+  await page.waitForSelector("#studio-word.active");
+  assert.equal(await page.locator("#struct-kind-select").inputValue(), "yaml");
+  assert.equal(await page.locator("#word-md-source").inputValue(), rawYaml, "YAML original content must stay 100% untouched!");
+  assert.match(await page.locator("#word-editor").innerText(), /air-gateway/);
+
+  await fileInp.setInputFiles(path.join(TMP_DIR, "pom.xml"));
+  await page.waitForSelector("#studio-word.active");
+  assert.equal(await page.locator("#struct-kind-select").inputValue(), "xml");
+  assert.equal(await page.locator("#word-md-source").inputValue(), rawXml, "XML original content must stay 100% untouched!");
+  assert.ok(await page.locator("#word-editor .xml-attr-pill").count() >= 2);
+
+  await fileInp.setInputFiles(path.join(TMP_DIR, "nginx.conf"));
+  await page.waitForSelector("#studio-word.active");
+  assert.equal(await page.locator("#struct-kind-select").inputValue(), "conf");
+  assert.equal(await page.locator("#word-md-source").inputValue(), rawNginxConf, "Nginx CONF original content must stay 100% untouched!");
+  assert.match(await page.locator("#word-editor").innerText(), /proxy_pass/);
+  await page.click('#word-editor [data-tree-expand="none"]');
+  await page.click('#word-editor [data-tree-expand="all"]');
+  assert.match(await page.locator("#word-editor").innerText(), /127\.0\.0\.1:8080/);
+
+  await fileInp.setInputFiles(path.join(TMP_DIR, "settings_no_ext"));
+  await page.waitForSelector("#studio-word.active");
+  assert.equal(await page.locator("#struct-kind-select").inputValue(), "conf");
+  assert.equal(await page.locator("#word-md-source").inputValue(), rawIni, "Extensionless INI original content must stay 100% untouched!");
+  assert.match(await page.locator("#word-editor").innerText(), /10\.0\.0\.8/);
+
   assert.deepEqual(pageErrors, [], `Expected 0 pageerrors, got: ${pageErrors.join("; ")}`);
   assert.deepEqual(consoleErrors, [], `Expected 0 console errors, got: ${consoleErrors.join("; ")}`);
 
   await browser.close();
-  console.log("✅ ALL 95+ SIMULATED UI CLICKS, LONG-PRD FIXES, JSON STUDIO, ADAPTIVE ROUTER & CLOUD UPDATE TESTS PASSED WITH ZERO BUGS!");
+  console.log("✅ ALL 110+ SIMULATED UI CLICKS, DRAG RESIZER, RIGHT FULLSCREEN, NON-DESTRUCTIVE JSON/YAML/XML/CONF & ADAPTIVE TESTS PASSED WITH ZERO BUGS!");
 }
 
 run().catch((err) => {

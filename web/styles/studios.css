@@ -98,7 +98,7 @@
 
 .json-pretty-pre {
   margin: 0;
-  padding: 18px 20px;
+  padding: 16px 18px;
   border-radius: 10px;
   background: hsla(36, 22%, 95%, 0.72);
   border: 1px solid hsla(24, 12%, 50%, 0.16);
@@ -118,15 +118,177 @@
 .json-bool { color: #be123c; font-weight: 600; }
 .json-null { color: #78716c; font-style: italic; }
 .json-punct { color: #78716c; }
+.code-comment { color: #78716c; font-style: italic; }
 [data-theme="obsidian"] .json-key { color: #5ce8ff; }
 [data-theme="obsidian"] .json-str { color: #4ade80; }
 [data-theme="obsidian"] .json-num { color: #fbbf24; }
 [data-theme="obsidian"] .json-bool { color: #fb7185; }
 [data-theme="obsidian"] .json-null { color: #94a3b8; }
 [data-theme="obsidian"] .json-punct { color: #94a3b8; }
+[data-theme="obsidian"] .code-comment { color: #64748b; }
+
+/* Interactive Collapsible Structured Tree (JSON / YAML / XML / CONF) */
+.struct-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  font-size: 12px;
+  user-select: none;
+}
+.struct-preview-header-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.struct-pill-btn {
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+.struct-pill-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+.struct-pill-btn.active {
+  background: var(--mod-word);
+  color: #fff;
+  border-color: var(--mod-word);
+}
+
+.structured-tree {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.65;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: hsla(36, 22%, 95%, 0.68);
+  border: 1px solid hsla(24, 12%, 50%, 0.16);
+  overflow-x: auto;
+}
+[data-theme="obsidian"] .structured-tree {
+  background: hsla(220, 20%, 13%, 0.85);
+}
+.st-node {
+  margin: 2px 0;
+}
+.st-summary {
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 5px;
+  list-style-position: outside;
+  transition: background var(--transition-fast);
+}
+.st-summary:hover {
+  background: hsla(24, 12%, 50%, 0.08);
+}
+.st-children {
+  margin-left: 16px;
+  padding-left: 12px;
+  border-left: 1px dashed hsla(24, 12%, 50%, 0.28);
+}
+.st-leaf {
+  padding: 2px 6px;
+  border-radius: 4px;
+  word-break: break-word;
+}
+.st-leaf:hover {
+  background: hsla(24, 12%, 50%, 0.06);
+}
+.st-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: hsla(24, 12%, 50%, 0.12);
+  color: var(--ink-secondary);
+}
+.st-badge.st-obj {
+  background: hsla(212, 72%, 48%, 0.12);
+  color: var(--mod-word);
+}
+.st-badge.st-arr {
+  background: hsla(36, 82%, 48%, 0.14);
+  color: #b45309;
+}
+[data-theme="obsidian"] .st-badge.st-arr {
+  color: #fbbf24;
+}
+.xml-attr-pill {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: hsla(24, 12%, 50%, 0.08);
+}
+
+/* Tactile Draggable Split-Pane Divider (Markdown Split & Structured Config Preview) */
+.word-split-resizer {
+  display: none;
+  width: 10px;
+  margin: 0 -4px;
+  cursor: col-resize;
+  position: relative;
+  z-index: 20;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  touch-action: none;
+}
+.word-split-resizer.active {
+  display: flex;
+}
+.word-split-resizer::before {
+  content: "";
+  width: 2px;
+  height: 100%;
+  background: var(--border-strong);
+  transition: background var(--transition-fast), width var(--transition-fast);
+}
+.word-split-resizer::after {
+  content: "";
+  position: absolute;
+  width: 4px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--ink-tertiary);
+  opacity: 0.45;
+  transition: opacity var(--transition-fast), background var(--transition-fast), height var(--transition-fast);
+}
+.word-split-resizer:hover::before,
+.word-split-resizer.dragging::before {
+  width: 3px;
+  background: var(--mod-word);
+}
+.word-split-resizer:hover::after,
+.word-split-resizer.dragging::after {
+  opacity: 1;
+  height: 52px;
+  background: var(--mod-word);
+}
+body.resizing-split {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
 
 .word-canvas-scroll {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 220px;
   overflow-y: auto;
   padding: 28px 24px 96px;
   display: block;
@@ -155,6 +317,48 @@
   width: 940px;
   min-height: calc(100vh - 180px);
   border-radius: var(--radius-md);
+}
+
+/* Fluid Canvas in Structured Preview Mode & Fullscreen Structured Preview */
+#studio-word.structured-active .word-canvas-scroll {
+  padding: 14px 16px 48px;
+}
+#studio-word.structured-active .word-paper {
+  width: 100%;
+  max-width: 100%;
+  min-height: calc(100vh - 180px);
+  padding: 16px 20px 32px;
+  border-radius: 10px;
+}
+#studio-word.structured-active .word-header-zone,
+#studio-word.structured-active .word-footer-zone {
+  display: none;
+}
+#studio-word.structured-active .word-editor {
+  min-height: 0;
+}
+
+/* Fullscreen Right Structured Preview */
+.app-shell.struct-fs-active .nav-rail,
+.app-shell.struct-fs-active .top-header {
+  display: none !important;
+}
+#studio-word.struct-preview-fullscreen .precision-toolbar,
+#studio-word.struct-preview-fullscreen .side-pane,
+#studio-word.struct-preview-fullscreen #word-md-pane,
+#studio-word.struct-preview-fullscreen #word-split-resizer {
+  display: none !important;
+}
+#studio-word.struct-preview-fullscreen .word-canvas-scroll {
+  width: 100% !important;
+  flex: 1 1 100% !important;
+  padding: 12px 18px 40px;
+}
+#studio-word.struct-preview-fullscreen .word-paper {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-height: calc(100vh - 96px);
+  padding: 18px 24px 36px;
 }
 
 /* Offline Mermaid Flowchart Container & Inline Missing-Icon Chip */

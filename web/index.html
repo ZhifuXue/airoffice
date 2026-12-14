@@ -75,8 +75,8 @@
       </button>
 
       <div class="header-actions">
-        <input type="file" id="global-file-input" accept=".docx,.doc,.md,.markdown,.txt,.rtf,.odt,.html,.htm,.xlsx,.csv,.tsv,.ods,.json,.jsonc,.jsonl,.ndjson,.geojson,.xml,.yaml,.yml,.log,.pptx,.odp,.pdf" style="display:none;" />
-        <button type="button" class="btn btn-sm" id="btn-open-file" title="自动识别文件类型：支持 DOCX/XLSX/PPTX/PDF/MD/JSON/JSONC/JSONL/CSV/TSV/RTF/ODT/ODS/ODP/HTML/TXT">打开多格式文件</button>
+        <input type="file" id="global-file-input" accept=".docx,.doc,.md,.markdown,.txt,.rtf,.odt,.html,.htm,.xlsx,.csv,.tsv,.ods,.json,.jsonc,.jsonl,.ndjson,.geojson,.xml,.plist,.xhtml,.xaml,.svg,.yaml,.yml,.conf,.cfg,.ini,.toml,.env,.properties,.cnf,.log,.pptx,.odp,.pdf" style="display:none;" />
+        <button type="button" class="btn btn-sm" id="btn-open-file" title="按文件魔数与内容自适应识别：支持 DOCX/XLSX/PPTX/PDF/MD/JSON/YAML/XML/CONF/INI/TOML/ENV/CSV/RTF/HTML/TXT">打开多格式文件</button>
 
         <select class="tool-select" id="theme-switcher-select" aria-label="界面主题切换">
           <option value="ivory">宣纸暖白 · Ivory</option>
@@ -98,7 +98,7 @@
           <div class="gallery-hero">
             <div>
               <h1>AirOffice · 给办公一口纯净氧气。</h1>
-              <p>彻底告别 4GB 臃肿软件、套娃会员弹窗与反人类排版顽疾。根治全网 28 大 Office 槽点，内置 25 套大师级高定免费模板，原生互通 <code>.docx</code> <code>.xlsx</code> <code>.pptx</code> <code>.pdf</code> <code>.md</code> 等十余种格式。</p>
+              <p>彻底告别 4GB 臃肿软件、套娃会员弹窗与反人类排版顽疾。根治全网 28 大 Office 槽点，内置 25 套大师级高定免费模板，原生互通 <code>.docx</code> <code>.xlsx</code> <code>.pptx</code> <code>.pdf</code> <code>.md</code> <code>.json</code> <code>.yaml</code> <code>.xml</code> <code>.conf</code> 等二十余种格式。</p>
             </div>
             <div class="gallery-quick-blank">
               <button type="button" class="btn" data-blank-module="word" id="blank-btn-word">+ 新建文字 (DOCX/MD)</button>
@@ -123,14 +123,14 @@
         </div>
       </section>
 
-      <!-- ==================== 1. AIRDOC STUDIO (WORD + LIVE MARKDOWN) ==================== -->
+      <!-- ==================== 1. AIRDOC STUDIO (WORD + LIVE MARKDOWN + STRUCTURED CONFIG) ==================== -->
       <section class="studio-view" id="studio-word" aria-label="AirDoc 文字工作室">
         <div class="precision-toolbar">
           <div class="tool-cluster">
             <button type="button" class="tool-chip active" data-word-mode="wysiwyg" id="word-mode-wysiwyg">富文本排版</button>
             <button type="button" class="tool-chip highlight-solve" data-word-mode="split-md" id="word-mode-split">MD 分屏实时预览</button>
             <button type="button" class="tool-chip" data-word-mode="raw-md" id="word-mode-raw">纯 MD 源码</button>
-            <button type="button" class="tool-chip highlight-solve" data-word-mode="json" id="word-mode-json" title="自动整理排版、语法高亮、压缩、按键名排序与转表格">JSON 整理排版</button>
+            <button type="button" class="tool-chip highlight-solve" data-word-mode="json" id="word-mode-json" title="无损只读结构化预览与可选整理排版：支持 JSON/YAML/XML/CONF/INI/TOML/ENV">结构化预览 (JSON/YAML/XML/CONF)</button>
           </div>
 
           <div class="tool-cluster">
@@ -198,7 +198,7 @@
           <div class="tool-cluster">
             <button type="button" class="btn btn-sm btn-primary" id="word-export-docx">导出 .docx</button>
             <button type="button" class="btn btn-sm" id="word-export-md">导出 .md</button>
-            <button type="button" class="btn btn-sm" id="word-export-json">.json</button>
+            <button type="button" class="btn btn-sm" id="word-export-json">.json/配置</button>
             <button type="button" class="btn btn-sm" id="word-export-rtf">.rtf</button>
             <button type="button" class="btn btn-sm" id="word-export-pdf">直出 .pdf</button>
           </div>
@@ -215,16 +215,26 @@
           <button type="button" class="btn btn-sm btn-ghost" id="word-tbl-close">收起</button>
         </div>
 
-        <!-- Smart JSON Auto-Formatting & Validation Quick-Bar -->
+        <!-- Smart Non-Destructive Structured Preview & Optional Formatting Quick-Bar (JSON/YAML/XML/CONF) -->
         <div class="word-json-quickbar" id="word-json-quickbar">
-          <span style="font-size:12px;font-weight:600;color:var(--mod-word);">JSON 智能排版：</span>
-          <button type="button" class="btn btn-sm btn-primary" id="json-btn-pretty2">✨ 自动整理 (2空格)</button>
-          <button type="button" class="btn btn-sm" id="json-btn-pretty4">4空格排版</button>
-          <button type="button" class="btn btn-sm" id="json-btn-minify">⚡ 压缩单行</button>
-          <button type="button" class="btn btn-sm" id="json-btn-sort-keys">🔤 按键名 A-Z 排序</button>
-          <button type="button" class="btn btn-sm" id="json-btn-to-excel">📊 转表格 (AirSheet)</button>
-          <button type="button" class="btn btn-sm" id="json-btn-copy">📋 复制纯 JSON</button>
-          <button type="button" class="btn btn-sm" id="json-btn-export">⬇ 导出 .json</button>
+          <select class="tool-select" id="struct-kind-select" aria-label="结构化解析格式" style="height:28px;font-size:12px;font-weight:600;">
+            <option value="json">JSON / JSONC / JSONL</option>
+            <option value="yaml">YAML / YML</option>
+            <option value="xml">XML / PLIST / SVG</option>
+            <option value="conf">CONF / INI / TOML / ENV</option>
+          </select>
+          <button type="button" class="btn btn-sm btn-primary" id="json-btn-fullscreen" title="将右侧结构化视图切换为全屏（按 Esc 退出）">⛶ 右侧结构化全屏</button>
+          <button type="button" class="btn btn-sm" id="struct-btn-view-tree" title="以可折叠树状结构只读预览（不改动原文）">🌳 结构树</button>
+          <button type="button" class="btn btn-sm" id="struct-btn-view-pretty" title="以语法高亮代码只读预览（不改动原文）">🎨 高亮预览</button>
+          <button type="button" class="btn btn-sm" id="json-btn-pretty2" title="手动将左侧源码整理为 2 空格缩进">✨ 整理(2空格)</button>
+          <button type="button" class="btn btn-sm" id="json-btn-pretty4" title="手动将左侧源码整理为 4 空格缩进">4空格</button>
+          <button type="button" class="btn btn-sm" id="json-btn-minify" title="手动压缩为紧凑单行（适用于 JSON / XML）">⚡ 压缩</button>
+          <button type="button" class="btn btn-sm" id="json-btn-sort-keys" title="手动按键名 A→Z 排序">🔤 键排序</button>
+          <button type="button" class="btn btn-sm" id="json-btn-restore-orig" style="display:none;color:var(--status-danger);" title="放弃手动修改，100% 恢复打开时的原始文件内容">↺ 还原原文</button>
+          <button type="button" class="btn btn-sm" id="json-btn-to-excel">📊 转表格</button>
+          <button type="button" class="btn btn-sm" id="json-btn-copy">📋 复制</button>
+          <button type="button" class="btn btn-sm" id="json-btn-export">⬇ 导出</button>
+          <span id="struct-dirty-badge" style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:hsla(156,72%,40%,0.12);color:var(--status-ok);">🔒 原文未改动</span>
           <span id="json-status-badge" style="margin-left:auto;font-family:var(--font-mono);font-size:11.5px;color:var(--status-ok);"></span>
         </div>
 
@@ -235,19 +245,21 @@
           <button type="button" class="btn btn-sm btn-ghost" id="word-find-close">关闭</button>
         </div>
 
-        <div class="studio-body">
+        <div class="studio-body" id="word-studio-body">
           <aside class="side-pane">
             <div class="pane-header"><span>实时同步大纲</span></div>
             <div class="pane-content" id="word-outline-list"></div>
           </aside>
 
-          <div id="word-md-pane" style="display:none;width:46%;border-right:1px solid var(--border-strong);background:var(--bg-surface);flex-direction:column;">
+          <div id="word-md-pane" style="display:none;width:46%;flex:0 0 auto;min-width:220px;background:var(--bg-surface);flex-direction:column;">
             <div class="pane-header">
               <span>GFM Markdown 实时源码编辑器</span>
               <span style="color:var(--status-ok);text-transform:none;">⇄ 右侧画布零延迟同步渲染</span>
             </div>
             <textarea id="word-md-source" spellcheck="false" style="flex:1;width:100%;border:none;outline:none;resize:none;padding:20px 22px;font-family:var(--font-mono);font-size:13.5px;line-height:1.68;background:var(--bg-surface);color:var(--ink-primary);" placeholder="# 输入 Markdown 标题、表格、代码块或任务清单..."></textarea>
           </div>
+
+          <div id="word-split-resizer" class="word-split-resizer" role="separator" aria-orientation="vertical" aria-label="左右拖动调整源码与预览宽度" title="按住左右拖动放大/缩小（双击恢复默认比例）"></div>
 
           <div class="word-canvas-scroll">
             <div class="word-paper" id="word-paper">
@@ -517,7 +529,7 @@
         <span id="status-metric-primary">精选 25 套原创高定模板</span>
       </div>
       <div class="status-cluster">
-        <button type="button" id="btn-cloud-update" title="检查云端新版与桌面端无感热更新（自动删除旧包与清理安装包）" style="padding:1px 8px;border-radius:999px;background:var(--bg-subtle);border:1px solid var(--border-hairline);color:var(--ink-secondary);font-size:11px;font-family:var(--font-mono);">v1.3.1 · 云端更新</button>
+        <button type="button" id="btn-cloud-update" title="检查云端新版与桌面端无感热更新（自动删除旧包与清理安装包）" style="padding:1px 8px;border-radius:999px;background:var(--bg-subtle);border:1px solid var(--border-hairline);color:var(--ink-secondary);font-size:11px;font-family:var(--font-mono);">v1.3.2 · 云端更新</button>
         <span id="status-storage-pill">零膨胀监控：本地缓存仅 0.0 KB</span>
         <button type="button" id="btn-clean-cache" style="color:var(--ink-secondary);text-decoration:underline;font-size:11px;">一键清空缓存</button>
       </div>

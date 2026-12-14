@@ -110,7 +110,7 @@ export const AirOfficeApp = {
             btn.style.color = "var(--status-ok)";
             btn.style.fontWeight = "600";
           } else {
-            btn.textContent = `v${st.localVersion || "1.3.1"} · 已是最新`;
+            btn.textContent = `v${st.localVersion || "1.3.2"} · 已是最新`;
           }
         })
         .catch(() => {});
@@ -129,7 +129,7 @@ export const AirOfficeApp = {
     }
     this._lastUpdateStatus = st;
 
-    const localVer = st?.localVersion || "1.3.1";
+    const localVer = st?.localVersion || "1.3.2";
     const remoteVer = st?.latestManifest?.version || localVer;
     const hasUpdate = !!st?.hasUpdate;
     const cacheBytes = Number(st?.updateCacheBytes || 0);
@@ -345,12 +345,18 @@ export const AirOfficeApp = {
         this.closeCommandPalette();
         document.getElementById("universal-modal")?.classList.remove("open");
         document.getElementById("app-shell")?.classList.remove("zen-mode");
+        if (WordStudio.state?.structuredFullscreen) {
+          WordStudio.toggleStructuredFullscreen(false);
+        }
       }
     });
   },
 
   switchModule(mod) {
     if (!MODULE_META[mod]) return;
+    if (mod !== "word" && WordStudio.state?.structuredFullscreen) {
+      WordStudio.toggleStructuredFullscreen(false);
+    }
     this.activeModule = mod;
 
     document.querySelectorAll(".rail-btn[data-module]").forEach(b => {
@@ -587,8 +593,9 @@ export const AirOfficeApp = {
       { cat: "AirDoc", label: "斩杀文档末尾幽灵空白页与多余空行", run: () => { this.switchModule("word"); WordStudio.killGhostBlankPages(); } },
       { cat: "AirDoc", label: "一键生成/撤销纯净多级标题编号 (1 / 1.1 / 1.1.1)", run: () => { this.switchModule("word"); WordStudio.toggleDeterministicNumbering(); } },
       { cat: "AirDoc", label: "开启 Markdown ⇄ 富文本左右分屏实时预览", run: () => { this.switchModule("word"); WordStudio.setMode("split-md"); } },
-      { cat: "AirDoc", label: "打开 JSON 智能整理排版工作台（自动格式化/压缩/排序/转表格）", run: () => { this.switchModule("word"); WordStudio.setMode("json"); } },
-      { cat: "AirDoc", label: "JSON 一键自动整理排版（去注释/修复尾逗号）", run: () => { this.switchModule("word"); WordStudio.formatCurrentJson({ indent: 2 }); } },
+      { cat: "AirDoc", label: "打开结构化只读预览工作台（JSON / YAML / XML / CONF / INI / TOML）", run: () => { this.switchModule("word"); WordStudio.setMode("json"); } },
+      { cat: "AirDoc", label: "切换右侧结构化预览全屏 / 退出全屏", run: () => { this.switchModule("word"); if (WordStudio.state.mode !== "json") WordStudio.setMode("json", { silent: true }); WordStudio.toggleStructuredFullscreen(); } },
+      { cat: "AirDoc", label: "手动整理当前结构化源码排版（2空格缩进）", run: () => { this.switchModule("word"); WordStudio.formatCurrentJson({ indent: 2 }); } },
       { cat: "AirDoc", label: "一键净排 + 中英文自动盘古留白", run: () => { this.switchModule("word"); WordStudio.oneClickCleanTypography(); } },
       { cat: "AirDoc", label: "插入标准学术三线表并展开智能表格操控条", run: () => { this.switchModule("word"); WordStudio.insertTable(true); } },
       { cat: "AirSheet", label: "一键自适应全部列宽（彻底消灭 ### 截断）", run: () => { this.switchModule("excel"); ExcelStudio.autoFitAllColumns(); } },

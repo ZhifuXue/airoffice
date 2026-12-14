@@ -90,6 +90,9 @@ export const Vault = {
 export function showToast(message, badge = "✓") {
   const stack = document.getElementById("toast-stack");
   if (!stack) return;
+  while (stack.children.length >= 3) {
+    stack.firstElementChild?.remove();
+  }
   const el = document.createElement("div");
   el.className = "toast";
   el.innerHTML = `<span style="color:var(--accent-gold);font-weight:700;">${badge}</span><span>${message}</span>`;

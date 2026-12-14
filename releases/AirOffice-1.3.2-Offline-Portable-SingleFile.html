@@ -1056,7 +1056,7 @@ button {
 }
 
 .toast {
-  pointer-events: auto;
+  pointer-events: none;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1210,7 +1210,7 @@ button {
 
 .json-pretty-pre {
   margin: 0;
-  padding: 18px 20px;
+  padding: 16px 18px;
   border-radius: 10px;
   background: hsla(36, 22%, 95%, 0.72);
   border: 1px solid hsla(24, 12%, 50%, 0.16);
@@ -1230,15 +1230,177 @@ button {
 .json-bool { color: #be123c; font-weight: 600; }
 .json-null { color: #78716c; font-style: italic; }
 .json-punct { color: #78716c; }
+.code-comment { color: #78716c; font-style: italic; }
 [data-theme="obsidian"] .json-key { color: #5ce8ff; }
 [data-theme="obsidian"] .json-str { color: #4ade80; }
 [data-theme="obsidian"] .json-num { color: #fbbf24; }
 [data-theme="obsidian"] .json-bool { color: #fb7185; }
 [data-theme="obsidian"] .json-null { color: #94a3b8; }
 [data-theme="obsidian"] .json-punct { color: #94a3b8; }
+[data-theme="obsidian"] .code-comment { color: #64748b; }
+
+/* Interactive Collapsible Structured Tree (JSON / YAML / XML / CONF) */
+.struct-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  font-size: 12px;
+  user-select: none;
+}
+.struct-preview-header-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.struct-pill-btn {
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+.struct-pill-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+.struct-pill-btn.active {
+  background: var(--mod-word);
+  color: #fff;
+  border-color: var(--mod-word);
+}
+
+.structured-tree {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.65;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: hsla(36, 22%, 95%, 0.68);
+  border: 1px solid hsla(24, 12%, 50%, 0.16);
+  overflow-x: auto;
+}
+[data-theme="obsidian"] .structured-tree {
+  background: hsla(220, 20%, 13%, 0.85);
+}
+.st-node {
+  margin: 2px 0;
+}
+.st-summary {
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 5px;
+  list-style-position: outside;
+  transition: background var(--transition-fast);
+}
+.st-summary:hover {
+  background: hsla(24, 12%, 50%, 0.08);
+}
+.st-children {
+  margin-left: 16px;
+  padding-left: 12px;
+  border-left: 1px dashed hsla(24, 12%, 50%, 0.28);
+}
+.st-leaf {
+  padding: 2px 6px;
+  border-radius: 4px;
+  word-break: break-word;
+}
+.st-leaf:hover {
+  background: hsla(24, 12%, 50%, 0.06);
+}
+.st-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: hsla(24, 12%, 50%, 0.12);
+  color: var(--ink-secondary);
+}
+.st-badge.st-obj {
+  background: hsla(212, 72%, 48%, 0.12);
+  color: var(--mod-word);
+}
+.st-badge.st-arr {
+  background: hsla(36, 82%, 48%, 0.14);
+  color: #b45309;
+}
+[data-theme="obsidian"] .st-badge.st-arr {
+  color: #fbbf24;
+}
+.xml-attr-pill {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: hsla(24, 12%, 50%, 0.08);
+}
+
+/* Tactile Draggable Split-Pane Divider (Markdown Split & Structured Config Preview) */
+.word-split-resizer {
+  display: none;
+  width: 10px;
+  margin: 0 -4px;
+  cursor: col-resize;
+  position: relative;
+  z-index: 20;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  touch-action: none;
+}
+.word-split-resizer.active {
+  display: flex;
+}
+.word-split-resizer::before {
+  content: "";
+  width: 2px;
+  height: 100%;
+  background: var(--border-strong);
+  transition: background var(--transition-fast), width var(--transition-fast);
+}
+.word-split-resizer::after {
+  content: "";
+  position: absolute;
+  width: 4px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--ink-tertiary);
+  opacity: 0.45;
+  transition: opacity var(--transition-fast), background var(--transition-fast), height var(--transition-fast);
+}
+.word-split-resizer:hover::before,
+.word-split-resizer.dragging::before {
+  width: 3px;
+  background: var(--mod-word);
+}
+.word-split-resizer:hover::after,
+.word-split-resizer.dragging::after {
+  opacity: 1;
+  height: 52px;
+  background: var(--mod-word);
+}
+body.resizing-split {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
 
 .word-canvas-scroll {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 220px;
   overflow-y: auto;
   padding: 28px 24px 96px;
   display: block;
@@ -1267,6 +1429,48 @@ button {
   width: 940px;
   min-height: calc(100vh - 180px);
   border-radius: var(--radius-md);
+}
+
+/* Fluid Canvas in Structured Preview Mode & Fullscreen Structured Preview */
+#studio-word.structured-active .word-canvas-scroll {
+  padding: 14px 16px 48px;
+}
+#studio-word.structured-active .word-paper {
+  width: 100%;
+  max-width: 100%;
+  min-height: calc(100vh - 180px);
+  padding: 16px 20px 32px;
+  border-radius: 10px;
+}
+#studio-word.structured-active .word-header-zone,
+#studio-word.structured-active .word-footer-zone {
+  display: none;
+}
+#studio-word.structured-active .word-editor {
+  min-height: 0;
+}
+
+/* Fullscreen Right Structured Preview */
+.app-shell.struct-fs-active .nav-rail,
+.app-shell.struct-fs-active .top-header {
+  display: none !important;
+}
+#studio-word.struct-preview-fullscreen .precision-toolbar,
+#studio-word.struct-preview-fullscreen .side-pane,
+#studio-word.struct-preview-fullscreen #word-md-pane,
+#studio-word.struct-preview-fullscreen #word-split-resizer {
+  display: none !important;
+}
+#studio-word.struct-preview-fullscreen .word-canvas-scroll {
+  width: 100% !important;
+  flex: 1 1 100% !important;
+  padding: 12px 18px 40px;
+}
+#studio-word.struct-preview-fullscreen .word-paper {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-height: calc(100vh - 96px);
+  padding: 18px 24px 36px;
 }
 
 /* Offline Mermaid Flowchart Container & Inline Missing-Icon Chip */
@@ -2324,8 +2528,8 @@ button {
       </button>
 
       <div class="header-actions">
-        <input type="file" id="global-file-input" accept=".docx,.doc,.md,.markdown,.txt,.rtf,.odt,.html,.htm,.xlsx,.csv,.tsv,.ods,.json,.jsonc,.jsonl,.ndjson,.geojson,.xml,.yaml,.yml,.log,.pptx,.odp,.pdf" style="display:none;" />
-        <button type="button" class="btn btn-sm" id="btn-open-file" title="自动识别文件类型：支持 DOCX/XLSX/PPTX/PDF/MD/JSON/JSONC/JSONL/CSV/TSV/RTF/ODT/ODS/ODP/HTML/TXT">打开多格式文件</button>
+        <input type="file" id="global-file-input" accept=".docx,.doc,.md,.markdown,.txt,.rtf,.odt,.html,.htm,.xlsx,.csv,.tsv,.ods,.json,.jsonc,.jsonl,.ndjson,.geojson,.xml,.plist,.xhtml,.xaml,.svg,.yaml,.yml,.conf,.cfg,.ini,.toml,.env,.properties,.cnf,.log,.pptx,.odp,.pdf" style="display:none;" />
+        <button type="button" class="btn btn-sm" id="btn-open-file" title="按文件魔数与内容自适应识别：支持 DOCX/XLSX/PPTX/PDF/MD/JSON/YAML/XML/CONF/INI/TOML/ENV/CSV/RTF/HTML/TXT">打开多格式文件</button>
 
         <select class="tool-select" id="theme-switcher-select" aria-label="界面主题切换">
           <option value="ivory">宣纸暖白 · Ivory</option>
@@ -2347,7 +2551,7 @@ button {
           <div class="gallery-hero">
             <div>
               <h1>AirOffice · 给办公一口纯净氧气。</h1>
-              <p>彻底告别 4GB 臃肿软件、套娃会员弹窗与反人类排版顽疾。根治全网 28 大 Office 槽点，内置 25 套大师级高定免费模板，原生互通 <code>.docx</code> <code>.xlsx</code> <code>.pptx</code> <code>.pdf</code> <code>.md</code> 等十余种格式。</p>
+              <p>彻底告别 4GB 臃肿软件、套娃会员弹窗与反人类排版顽疾。根治全网 28 大 Office 槽点，内置 25 套大师级高定免费模板，原生互通 <code>.docx</code> <code>.xlsx</code> <code>.pptx</code> <code>.pdf</code> <code>.md</code> <code>.json</code> <code>.yaml</code> <code>.xml</code> <code>.conf</code> 等二十余种格式。</p>
             </div>
             <div class="gallery-quick-blank">
               <button type="button" class="btn" data-blank-module="word" id="blank-btn-word">+ 新建文字 (DOCX/MD)</button>
@@ -2372,14 +2576,14 @@ button {
         </div>
       </section>
 
-      <!-- ==================== 1. AIRDOC STUDIO (WORD + LIVE MARKDOWN) ==================== -->
+      <!-- ==================== 1. AIRDOC STUDIO (WORD + LIVE MARKDOWN + STRUCTURED CONFIG) ==================== -->
       <section class="studio-view" id="studio-word" aria-label="AirDoc 文字工作室">
         <div class="precision-toolbar">
           <div class="tool-cluster">
             <button type="button" class="tool-chip active" data-word-mode="wysiwyg" id="word-mode-wysiwyg">富文本排版</button>
             <button type="button" class="tool-chip highlight-solve" data-word-mode="split-md" id="word-mode-split">MD 分屏实时预览</button>
             <button type="button" class="tool-chip" data-word-mode="raw-md" id="word-mode-raw">纯 MD 源码</button>
-            <button type="button" class="tool-chip highlight-solve" data-word-mode="json" id="word-mode-json" title="自动整理排版、语法高亮、压缩、按键名排序与转表格">JSON 整理排版</button>
+            <button type="button" class="tool-chip highlight-solve" data-word-mode="json" id="word-mode-json" title="无损只读结构化预览与可选整理排版：支持 JSON/YAML/XML/CONF/INI/TOML/ENV">结构化预览 (JSON/YAML/XML/CONF)</button>
           </div>
 
           <div class="tool-cluster">
@@ -2447,7 +2651,7 @@ button {
           <div class="tool-cluster">
             <button type="button" class="btn btn-sm btn-primary" id="word-export-docx">导出 .docx</button>
             <button type="button" class="btn btn-sm" id="word-export-md">导出 .md</button>
-            <button type="button" class="btn btn-sm" id="word-export-json">.json</button>
+            <button type="button" class="btn btn-sm" id="word-export-json">.json/配置</button>
             <button type="button" class="btn btn-sm" id="word-export-rtf">.rtf</button>
             <button type="button" class="btn btn-sm" id="word-export-pdf">直出 .pdf</button>
           </div>
@@ -2464,16 +2668,26 @@ button {
           <button type="button" class="btn btn-sm btn-ghost" id="word-tbl-close">收起</button>
         </div>
 
-        <!-- Smart JSON Auto-Formatting & Validation Quick-Bar -->
+        <!-- Smart Non-Destructive Structured Preview & Optional Formatting Quick-Bar (JSON/YAML/XML/CONF) -->
         <div class="word-json-quickbar" id="word-json-quickbar">
-          <span style="font-size:12px;font-weight:600;color:var(--mod-word);">JSON 智能排版：</span>
-          <button type="button" class="btn btn-sm btn-primary" id="json-btn-pretty2">✨ 自动整理 (2空格)</button>
-          <button type="button" class="btn btn-sm" id="json-btn-pretty4">4空格排版</button>
-          <button type="button" class="btn btn-sm" id="json-btn-minify">⚡ 压缩单行</button>
-          <button type="button" class="btn btn-sm" id="json-btn-sort-keys">🔤 按键名 A-Z 排序</button>
-          <button type="button" class="btn btn-sm" id="json-btn-to-excel">📊 转表格 (AirSheet)</button>
-          <button type="button" class="btn btn-sm" id="json-btn-copy">📋 复制纯 JSON</button>
-          <button type="button" class="btn btn-sm" id="json-btn-export">⬇ 导出 .json</button>
+          <select class="tool-select" id="struct-kind-select" aria-label="结构化解析格式" style="height:28px;font-size:12px;font-weight:600;">
+            <option value="json">JSON / JSONC / JSONL</option>
+            <option value="yaml">YAML / YML</option>
+            <option value="xml">XML / PLIST / SVG</option>
+            <option value="conf">CONF / INI / TOML / ENV</option>
+          </select>
+          <button type="button" class="btn btn-sm btn-primary" id="json-btn-fullscreen" title="将右侧结构化视图切换为全屏（按 Esc 退出）">⛶ 右侧结构化全屏</button>
+          <button type="button" class="btn btn-sm" id="struct-btn-view-tree" title="以可折叠树状结构只读预览（不改动原文）">🌳 结构树</button>
+          <button type="button" class="btn btn-sm" id="struct-btn-view-pretty" title="以语法高亮代码只读预览（不改动原文）">🎨 高亮预览</button>
+          <button type="button" class="btn btn-sm" id="json-btn-pretty2" title="手动将左侧源码整理为 2 空格缩进">✨ 整理(2空格)</button>
+          <button type="button" class="btn btn-sm" id="json-btn-pretty4" title="手动将左侧源码整理为 4 空格缩进">4空格</button>
+          <button type="button" class="btn btn-sm" id="json-btn-minify" title="手动压缩为紧凑单行（适用于 JSON / XML）">⚡ 压缩</button>
+          <button type="button" class="btn btn-sm" id="json-btn-sort-keys" title="手动按键名 A→Z 排序">🔤 键排序</button>
+          <button type="button" class="btn btn-sm" id="json-btn-restore-orig" style="display:none;color:var(--status-danger);" title="放弃手动修改，100% 恢复打开时的原始文件内容">↺ 还原原文</button>
+          <button type="button" class="btn btn-sm" id="json-btn-to-excel">📊 转表格</button>
+          <button type="button" class="btn btn-sm" id="json-btn-copy">📋 复制</button>
+          <button type="button" class="btn btn-sm" id="json-btn-export">⬇ 导出</button>
+          <span id="struct-dirty-badge" style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:hsla(156,72%,40%,0.12);color:var(--status-ok);">🔒 原文未改动</span>
           <span id="json-status-badge" style="margin-left:auto;font-family:var(--font-mono);font-size:11.5px;color:var(--status-ok);"></span>
         </div>
 
@@ -2484,19 +2698,21 @@ button {
           <button type="button" class="btn btn-sm btn-ghost" id="word-find-close">关闭</button>
         </div>
 
-        <div class="studio-body">
+        <div class="studio-body" id="word-studio-body">
           <aside class="side-pane">
             <div class="pane-header"><span>实时同步大纲</span></div>
             <div class="pane-content" id="word-outline-list"></div>
           </aside>
 
-          <div id="word-md-pane" style="display:none;width:46%;border-right:1px solid var(--border-strong);background:var(--bg-surface);flex-direction:column;">
+          <div id="word-md-pane" style="display:none;width:46%;flex:0 0 auto;min-width:220px;background:var(--bg-surface);flex-direction:column;">
             <div class="pane-header">
               <span>GFM Markdown 实时源码编辑器</span>
               <span style="color:var(--status-ok);text-transform:none;">⇄ 右侧画布零延迟同步渲染</span>
             </div>
             <textarea id="word-md-source" spellcheck="false" style="flex:1;width:100%;border:none;outline:none;resize:none;padding:20px 22px;font-family:var(--font-mono);font-size:13.5px;line-height:1.68;background:var(--bg-surface);color:var(--ink-primary);" placeholder="# 输入 Markdown 标题、表格、代码块或任务清单..."></textarea>
           </div>
+
+          <div id="word-split-resizer" class="word-split-resizer" role="separator" aria-orientation="vertical" aria-label="左右拖动调整源码与预览宽度" title="按住左右拖动放大/缩小（双击恢复默认比例）"></div>
 
           <div class="word-canvas-scroll">
             <div class="word-paper" id="word-paper">
@@ -2766,7 +2982,7 @@ button {
         <span id="status-metric-primary">精选 25 套原创高定模板</span>
       </div>
       <div class="status-cluster">
-        <button type="button" id="btn-cloud-update" title="检查云端新版与桌面端无感热更新（自动删除旧包与清理安装包）" style="padding:1px 8px;border-radius:999px;background:var(--bg-subtle);border:1px solid var(--border-hairline);color:var(--ink-secondary);font-size:11px;font-family:var(--font-mono);">v1.3.1 · 云端更新</button>
+        <button type="button" id="btn-cloud-update" title="检查云端新版与桌面端无感热更新（自动删除旧包与清理安装包）" style="padding:1px 8px;border-radius:999px;background:var(--bg-subtle);border:1px solid var(--border-hairline);color:var(--ink-secondary);font-size:11px;font-family:var(--font-mono);">v1.3.2 · 云端更新</button>
         <span id="status-storage-pill">零膨胀监控：本地缓存仅 0.0 KB</span>
         <button type="button" id="btn-clean-cache" style="color:var(--ink-secondary);text-decoration:underline;font-size:11px;">一键清空缓存</button>
       </div>
@@ -4527,6 +4743,777 @@ function extractJsonStatsAndOutline(value) {
   return { keys, maxDepth, outline };
 }
 
+/* ---------- 5b. Interactive Collapsible Structured Tree & YAML / XML / CONF Engines ---------- */
+function formatPrimitiveSpan(val) {
+  if (val === null || val === undefined) return `<span class="json-null">null</span>`;
+  if (typeof val === "boolean") return `<span class="json-bool">${val}</span>`;
+  if (typeof val === "number") return `<span class="json-num">${val}</span>`;
+  return `<span class="json-str">&quot;${escapeXml(String(val))}&quot;</span>`;
+}
+function renderStructuredTreeHtml(value, rootLabel = "root", maxDepth = 14) {
+  const renderNode = (val, keyLabel, depth, isRoot = false) => {
+    const keyHtml = keyLabel !== null
+      ? `<span class="json-key">${escapeXml(String(keyLabel))}</span><span class="json-punct">: </span>`
+      : "";
+    if (Array.isArray(val)) {
+      if (val.length === 0) {
+        return `<div class="st-leaf">${keyHtml}<span class="json-punct">[]</span> <span class="st-badge">空数组</span></div>`;
+      }
+      if (depth >= maxDepth) {
+        return `<div class="st-leaf">${keyHtml}<span class="st-badge">Array [${val.length}]</span></div>`;
+      }
+      const openAttr = depth < 4 ? " open" : "";
+      const items = val.slice(0, 400).map((item, idx) => renderNode(item, `[${idx}]`, depth + 1)).join("");
+      const more = val.length > 400 ? `<div class="st-leaf"><span class="json-null">… 其余 ${val.length - 400} 项已折叠</span></div>` : "";
+      return `<details class="st-node${isRoot ? " st-root" : ""}"${openAttr}>
+        <summary class="st-summary">${keyHtml}<span class="st-badge st-arr">Array [${val.length}]</span></summary>
+        <div class="st-children">${items}${more}</div>
+      </details>`;
+    }
+    if (val && typeof val === "object") {
+      const entries = Object.entries(val);
+      if (entries.length === 0) {
+        return `<div class="st-leaf">${keyHtml}<span class="json-punct">{}</span> <span class="st-badge">空对象</span></div>`;
+      }
+      if (depth >= maxDepth) {
+        return `<div class="st-leaf">${keyHtml}<span class="st-badge">Object {${entries.length}}</span></div>`;
+      }
+      const openAttr = depth < 4 ? " open" : "";
+      const children = entries.slice(0, 400).map(([k, v]) => renderNode(v, k, depth + 1)).join("");
+      const more = entries.length > 400 ? `<div class="st-leaf"><span class="json-null">… 其余 ${entries.length - 400} 项已折叠</span></div>` : "";
+      return `<details class="st-node${isRoot ? " st-root" : ""}"${openAttr}>
+        <summary class="st-summary">${keyHtml}<span class="st-badge st-obj">Object {${entries.length}}</span></summary>
+        <div class="st-children">${children}${more}</div>
+      </details>`;
+    }
+    return `<div class="st-leaf">${keyHtml}${formatPrimitiveSpan(val)}</div>`;
+  };
+  return `<div class="structured-tree">${renderNode(value, rootLabel, 0, true)}</div>`;
+}
+
+/* --- YAML (.yml / .yaml) Parser, Serializer & Highlighter --- */
+function stripInlineComment(str, commentChars = "#") {
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (ch === "\\" && inDouble) { i++; continue; }
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    else if (!inSingle && !inDouble && commentChars.includes(ch)) {
+      if (i === 0 || /\s/.test(str[i - 1])) return str.slice(0, i).trimEnd();
+    }
+  }
+  return str.trimEnd();
+}
+
+function splitTopLevelCommas(inner) {
+  const parts = [];
+  let cur = "";
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (ch === "\\" && inDouble) { cur += ch + (inner[i + 1] || ""); i++; continue; }
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    else if (!inSingle && !inDouble) {
+      if (ch === "[" || ch === "{") depth++;
+      else if (ch === "]" || ch === "}") depth = Math.max(0, depth - 1);
+      else if (ch === "," && depth === 0) {
+        parts.push(cur.trim());
+        cur = "";
+        continue;
+      }
+    }
+    cur += ch;
+  }
+  if (cur.trim() !== "") parts.push(cur.trim());
+  return parts;
+}
+
+function parseYamlScalar(raw) {
+  const s = stripInlineComment(String(raw ?? "").trim(), "#").trim();
+  if (s === "" || s === "null" || s === "~" || s === "Null" || s === "NULL") return null;
+  if (s === "true" || s === "True" || s === "TRUE") return true;
+  if (s === "false" || s === "False" || s === "FALSE") return false;
+  if ((s.startsWith('"') && s.endsWith('"') && s.length >= 2)) {
+    try { return JSON.parse(s); } catch (_) { return s.slice(1, -1); }
+  }
+  if (s.startsWith("'") && s.endsWith("'") && s.length >= 2) {
+    return s.slice(1, -1).replace(/''/g, "'");
+  }
+  if (s.startsWith("[") && s.endsWith("]")) {
+    const inner = s.slice(1, -1).trim();
+    if (!inner) return [];
+    return splitTopLevelCommas(inner).map(parseYamlScalar);
+  }
+  if (s.startsWith("{") && s.endsWith("}")) {
+    const inner = s.slice(1, -1).trim();
+    if (!inner) return {};
+    const obj = {};
+    for (const pair of splitTopLevelCommas(inner)) {
+      const ci = pair.indexOf(":");
+      if (ci > 0) {
+        const k = pair.slice(0, ci).trim().replace(/^["']|["']$/g, "");
+        obj[k] = parseYamlScalar(pair.slice(ci + 1));
+      }
+    }
+    return obj;
+  }
+  if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(s)) {
+    const n = Number(s);
+    if (Number.isFinite(n)) return n;
+  }
+  return s;
+}
+
+function findYamlKeyColon(content) {
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < content.length; i++) {
+    const ch = content[i];
+    if (ch === "\\" && inDouble) { i++; continue; }
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    else if (!inSingle && !inDouble && ch === ":") {
+      const next = content[i + 1];
+      if (next === undefined || next === " " || next === "\t") return i;
+    }
+  }
+  return -1;
+}
+
+function parseSingleYamlDoc(rawLines) {
+  const entries = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i];
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const indent = line.match(/^\s*/)[0].length;
+    entries.push({ indent, raw: line, text: trimmed, lineNo: i });
+  }
+  if (entries.length === 0) return {};
+
+  let idx = 0;
+  const parseBlock = (minIndent) => {
+    if (idx >= entries.length) return null;
+    const first = entries[idx];
+    const isSeq = first.text === "-" || first.text.startsWith("- ");
+    if (isSeq) {
+      const arr = [];
+      const seqIndent = first.indent;
+      while (idx < entries.length && entries[idx].indent === seqIndent && (entries[idx].text === "-" || entries[idx].text.startsWith("- "))) {
+        const cur = entries[idx];
+        const afterDash = cur.text.length > 1 ? cur.text.slice(1).trim() : "";
+        idx++;
+        if (!afterDash) {
+          if (idx < entries.length && entries[idx].indent > seqIndent) arr.push(parseBlock(entries[idx].indent));
+          else arr.push(null);
+        } else {
+          const ci = findYamlKeyColon(afterDash);
+          if (ci > 0) {
+            // Inline mapping started on the same line as "- key: val"
+            const itemObj = {};
+            const k = afterDash.slice(0, ci).trim().replace(/^["']|["']$/g, "");
+            const vStr = afterDash.slice(ci + 1).trim();
+            if (vStr === "" || /^[|>][+-]?$/.test(vStr)) {
+              if (idx < entries.length && entries[idx].indent > seqIndent) {
+                itemObj[k] = /^[|>][+-]?$/.test(vStr) ? collectBlockScalar(rawLines, cur.lineNo, seqIndent, vStr) : parseBlock(entries[idx].indent);
+              } else {
+                itemObj[k] = null;
+              }
+            } else {
+              itemObj[k] = parseYamlScalar(vStr);
+            }
+            if (idx < entries.length && entries[idx].indent > seqIndent) {
+              const extra = parseBlock(entries[idx].indent);
+              if (extra && typeof extra === "object" && !Array.isArray(extra)) Object.assign(itemObj, extra);
+            }
+            arr.push(itemObj);
+          } else {
+            arr.push(parseYamlScalar(afterDash));
+          }
+        }
+      }
+      return arr;
+    }
+
+    const obj = {};
+    const mapIndent = first.indent;
+    while (idx < entries.length && entries[idx].indent >= minIndent) {
+      const cur = entries[idx];
+      if (cur.indent < mapIndent) break;
+      if (cur.indent > mapIndent) { idx++; continue; }
+      if (cur.text === "-" || cur.text.startsWith("- ")) break;
+      const ci = findYamlKeyColon(cur.text);
+      if (ci === -1) {
+        idx++;
+        continue;
+      }
+      const key = cur.text.slice(0, ci).trim().replace(/^["']|["']$/g, "");
+      const rest = cur.text.slice(ci + 1).trim();
+      idx++;
+      if (/^[|>][+-]?$/.test(rest)) {
+        obj[key] = collectBlockScalar(rawLines, cur.lineNo, mapIndent, rest);
+        while (idx < entries.length && entries[idx].indent > mapIndent) idx++;
+      } else if (rest === "" || rest.startsWith("#")) {
+        if (idx < entries.length && (entries[idx].indent > mapIndent || (entries[idx].indent === mapIndent && (entries[idx].text === "-" || entries[idx].text.startsWith("- "))))) {
+          obj[key] = parseBlock(entries[idx].indent);
+        } else {
+          obj[key] = null;
+        }
+      } else {
+        obj[key] = parseYamlScalar(rest);
+      }
+    }
+    return obj;
+  };
+
+  const collectBlockScalar = (allLines, headerLineNo, baseIndent, style) => {
+    const buf = [];
+    let blockIndent = -1;
+    for (let li = headerLineNo + 1; li < allLines.length; li++) {
+      const l = allLines[li];
+      if (!l.trim()) { buf.push(""); continue; }
+      const ind = l.match(/^\s*/)[0].length;
+      if (ind <= baseIndent) break;
+      if (blockIndent === -1) blockIndent = ind;
+      buf.push(l.slice(Math.min(blockIndent, ind)));
+    }
+    while (buf.length > 0 && buf[buf.length - 1] === "") buf.pop();
+    return style.startsWith(">") ? buf.join(" ").trim() : buf.join("\n");
+  };
+
+  return parseBlock(entries[0].indent);
+}
+function parseYaml(rawText) {
+  const cleaned = String(rawText ?? "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  if (!cleaned.trim()) throw new Error("YAML 内容为空");
+  const allLines = cleaned.split("\n");
+  const docs = [];
+  let cur = [];
+  for (const line of allLines) {
+    if (/^---\s*(?:#.*)?$/.test(line)) {
+      if (cur.some(l => l.trim() && !l.trim().startsWith("#"))) docs.push(cur);
+      cur = [];
+    } else if (/^\.\.\.\s*(?:#.*)?$/.test(line)) {
+      if (cur.some(l => l.trim() && !l.trim().startsWith("#"))) docs.push(cur);
+      cur = [];
+    } else {
+      cur.push(line);
+    }
+  }
+  if (cur.some(l => l.trim() && !l.trim().startsWith("#"))) docs.push(cur);
+  if (docs.length === 0) return {};
+  if (docs.length === 1) return parseSingleYamlDoc(docs[0]);
+  return docs.map(d => parseSingleYamlDoc(d));
+}
+function stringifyYaml(val, indentStep = 2, depth = 0) {
+  const pad = " ".repeat(depth * indentStep);
+  if (val === null || val === undefined) return "null";
+  if (typeof val === "boolean" || typeof val === "number") return String(val);
+  if (typeof val === "string") {
+    if (val.includes("\n")) {
+      const innerPad = " ".repeat((depth + 1) * indentStep);
+      return "|\n" + val.split("\n").map(l => innerPad + l).join("\n");
+    }
+    if (val === "" || /[:#\[\]{}&*!|>'"%@`]|^\s|\s$|^(?:true|false|null|~|-?\d+(?:\.\d+)?)$/i.test(val)) {
+      return JSON.stringify(val);
+    }
+    return val;
+  }
+  if (Array.isArray(val)) {
+    if (val.length === 0) return "[]";
+    return val.map(item => {
+      if (item && typeof item === "object") {
+        const nested = stringifyYaml(item, indentStep, depth + 1);
+        const lines = nested.split("\n");
+        const firstLine = lines[0].trimStart();
+        const rest = lines.slice(1).join("\n");
+        return `${pad}- ${firstLine}${rest ? "\n" + rest : ""}`;
+      }
+      return `${pad}- ${stringifyYaml(item, indentStep, depth + 1)}`;
+    }).join("\n");
+  }
+  if (typeof val === "object") {
+    const entries = Object.entries(val);
+    if (entries.length === 0) return "{}";
+    return entries.map(([k, v]) => {
+      const keyOut = /[:#\s\[\]{}]/.test(k) ? JSON.stringify(k) : k;
+      if (v && typeof v === "object" && (Array.isArray(v) ? v.length > 0 : Object.keys(v).length > 0)) {
+        return `${pad}${keyOut}:\n${stringifyYaml(v, indentStep, depth + 1)}`;
+      }
+      return `${pad}${keyOut}: ${stringifyYaml(v, indentStep, depth + 1)}`;
+    }).join("\n");
+  }
+  return String(val);
+}
+function formatYamlText(rawText, { indent = 2, sortKeys = false } = {}) {
+  const parsed = parseYaml(rawText);
+  const target = sortKeys ? sortJsonDeep(parsed) : parsed;
+  const formatted = stringifyYaml(target, indent, 0);
+  return { formatted, value: target };
+}
+function highlightYamlToHtml(text) {
+  return String(text ?? "").split("\n").map(line => {
+    const trimmed = line.trim();
+    if (!trimmed) return "";
+    if (trimmed.startsWith("#")) return `<span class="code-comment">${escapeXml(line)}</span>`;
+    if (/^(?:---|\.\.\.)\s*$/.test(trimmed)) return `<span class="json-bool">${escapeXml(line)}</span>`;
+    const m = line.match(/^(\s*)(-\s+)?([^:#\n]+?)(:)(\s*)(.*)$/);
+    if (m) {
+      const [, sp, dash = "", key, colon, gap, valRaw] = m;
+      const valHtml = highlightInlineConfigValue(valRaw, "#");
+      return `${escapeXml(sp)}<span class="json-punct">${escapeXml(dash)}</span><span class="json-key">${escapeXml(key)}</span><span class="json-punct">${colon}</span>${escapeXml(gap)}${valHtml}`;
+    }
+    const seqM = line.match(/^(\s*)(-\s+)(.*)$/);
+    if (seqM) {
+      return `${escapeXml(seqM[1])}<span class="json-punct">${escapeXml(seqM[2])}</span>${highlightInlineConfigValue(seqM[3], "#")}`;
+    }
+    return highlightInlineConfigValue(line, "#");
+  }).join("\n");
+}
+
+function highlightInlineConfigValue(valRaw, commentChars = "#") {
+  if (!valRaw) return "";
+  const stripped = stripInlineComment(valRaw, commentChars);
+  const commentPart = valRaw.slice(stripped.length);
+  const cHtml = commentPart ? `<span class="code-comment">${escapeXml(commentPart)}</span>` : "";
+  const s = stripped.trim();
+  const leadSp = stripped.slice(0, stripped.length - stripped.trimStart().length);
+  if (!s) return escapeXml(stripped) + cHtml;
+  if (/^(?:true|false|yes|no|on|off)$/i.test(s)) return `${escapeXml(leadSp)}<span class="json-bool">${escapeXml(s)}</span>${cHtml}`;
+  if (/^(?:null|~)$/i.test(s)) return `${escapeXml(leadSp)}<span class="json-null">${escapeXml(s)}</span>${cHtml}`;
+  if (/^-?\d+(?:\.\d+)?(?:ms|s|m|h|d|k|kb|m|mb|g|gb|%)?$/i.test(s)) return `${escapeXml(leadSp)}<span class="json-num">${escapeXml(s)}</span>${cHtml}`;
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    return `${escapeXml(leadSp)}<span class="json-str">${escapeXml(s)}</span>${cHtml}`;
+  }
+  return `${escapeXml(leadSp)}<span class="json-str">${escapeXml(s)}</span>${cHtml}`;
+}
+
+/* --- XML (.xml / .plist / .svg / .pom / .xaml) Pure-JS Parser, Formatter, Tree & Highlighter --- */
+function parseXmlToTree(rawText) {
+  const src = String(rawText ?? "").replace(/^\uFEFF/, "");
+  if (!src.trim()) throw new Error("XML 内容为空");
+
+  const tokenRe = /<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<!DOCTYPE[\s\S]*?>|<\/[A-Za-z_][\w:.-]*\s*>|<[A-Za-z_][\w:.-]*(?:\s+[^<>]*?)?\s*\/?>|[^<]+/g;
+  const rootWrapper = { type: "document", prolog: [], children: [] };
+  const stack = [rootWrapper];
+  let m;
+  let lastIdx = 0;
+
+  while ((m = tokenRe.exec(src)) !== null) {
+    if (m.index > lastIdx) {
+      const gap = src.slice(lastIdx, m.index).trim();
+      if (gap) throw new Error(`XML 语法异常，位置 ${lastIdx} 附近: ${gap.slice(0, 24)}`);
+    }
+    lastIdx = tokenRe.lastIndex;
+    const tok = m[0];
+    const parent = stack[stack.length - 1];
+
+    if (tok.startsWith("<?") || tok.startsWith("<!DOCTYPE")) {
+      rootWrapper.prolog.push(tok);
+    } else if (tok.startsWith("<!--")) {
+      parent.children.push({ type: "comment", text: tok.slice(4, -3).trim() });
+    } else if (tok.startsWith("<![CDATA[")) {
+      parent.children.push({ type: "cdata", text: tok.slice(9, -3) });
+    } else if (tok.startsWith("</")) {
+      const closeTag = tok.slice(2, -1).trim();
+      if (stack.length <= 1 || parent.tag !== closeTag) {
+        throw new Error(`XML 标签不匹配：遇到 </${closeTag}>，期望 </${parent.tag || "文档结束"}>`);
+      }
+      stack.pop();
+    } else if (tok.startsWith("<")) {
+      const selfClosing = tok.endsWith("/>");
+      const inner = tok.slice(1, selfClosing ? -2 : -1).trim();
+      const nameMatch = inner.match(/^([A-Za-z_][\w:.-]*)/);
+      if (!nameMatch) throw new Error(`无效的 XML 标签：${tok.slice(0, 32)}`);
+      const tag = nameMatch[1];
+      const attrSrc = inner.slice(tag.length);
+      const attrs = [];
+      const attrRe = /([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+      let am;
+      while ((am = attrRe.exec(attrSrc)) !== null) {
+        attrs.push({ name: am[1], value: unescapeXml(am[2] ?? am[3] ?? "") });
+      }
+      const elNode = { type: "element", tag, attrs, children: [] };
+      parent.children.push(elNode);
+      if (!selfClosing) stack.push(elNode);
+    } else {
+      const trimmed = tok.trim();
+      if (trimmed) parent.children.push({ type: "text", text: unescapeXml(trimmed) });
+    }
+  }
+
+  if (stack.length > 1) {
+    throw new Error(`XML 存在未闭合标签：<${stack[stack.length - 1].tag}>`);
+  }
+  const elements = rootWrapper.children.filter(c => c.type === "element");
+  if (elements.length === 0) throw new Error("未检测到有效的 XML 根元素");
+  return { prolog: rootWrapper.prolog, children: rootWrapper.children, root: elements[0] };
+}
+function formatXmlText(rawText, { indent = 2, minify = false } = {}) {
+  const ast = parseXmlToTree(rawText);
+  const renderAttrs = (attrs) => attrs.map(a => ` ${a.name}="${escapeXml(a.value)}"`).join("");
+  const serialize = (node, depth) => {
+    const pad = minify ? "" : " ".repeat(depth * indent);
+    const nl = minify ? "" : "\n";
+    if (node.type === "comment") return `${pad}<!-- ${node.text} -->`;
+    if (node.type === "cdata") return `${pad}<![CDATA[${node.text}]]>`;
+    if (node.type === "text") return `${pad}${escapeXml(node.text)}`;
+    const attrStr = renderAttrs(node.attrs || []);
+    if (!node.children || node.children.length === 0) return `${pad}<${node.tag}${attrStr}/>`;
+    if (node.children.length === 1 && node.children[0].type === "text") {
+      return `${pad}<${node.tag}${attrStr}>${escapeXml(node.children[0].text)}</${node.tag}>`;
+    }
+    const inner = node.children.map(c => serialize(c, depth + 1)).join(nl);
+    return `${pad}<${node.tag}${attrStr}>${nl}${inner}${nl}${pad}</${node.tag}>`;
+  };
+  const parts = [...ast.prolog, ...ast.children.map(c => serialize(c, 0))];
+  return { formatted: parts.join(minify ? "" : "\n"), ast };
+}
+function highlightXmlToHtml(rawText) {
+  const src = String(rawText ?? "");
+  const tokenRe = /(<!--[\s\S]*?-->)|(<!\[CDATA\[[\s\S]*?\]\]>)|(<\?[\s\S]*?\?>)|(<!DOCTYPE[\s\S]*?>)|(<\/?[A-Za-z_][\w:.-]*(?:\s+[^<>]*?)?\s*\/?>)/g;
+  let out = "";
+  let last = 0;
+  let m;
+  while ((m = tokenRe.exec(src)) !== null) {
+    if (m.index > last) out += escapeXml(src.slice(last, m.index));
+    last = tokenRe.lastIndex;
+    if (m[1]) out += `<span class="code-comment">${escapeXml(m[1])}</span>`;
+    else if (m[2]) out += `<span class="json-null">${escapeXml(m[2])}</span>`;
+    else if (m[3] || m[4]) out += `<span class="json-bool">${escapeXml(m[3] || m[4])}</span>`;
+    else if (m[5]) {
+      const tagTok = m[5];
+      const tagM = tagTok.match(/^(<\/?)([A-Za-z_][\w:.-]*)([\s\S]*?)(\/?>)$/);
+      if (!tagM) {
+        out += escapeXml(tagTok);
+      } else {
+        const [, openBracket, tagName, attrPart, closeBracket] = tagM;
+        const attrsHtml = attrPart.replace(/([A-Za-z_][\w:.-]*)(\s*=\s*)("[^"]*"|'[^']*')/g, (_, aName, eq, aVal) =>
+          `<span class="json-num">${escapeXml(aName)}</span><span class="json-punct">${escapeXml(eq)}</span><span class="json-str">${escapeXml(aVal)}</span>`
+        );
+        out += `<span class="json-punct">${escapeXml(openBracket)}</span><span class="json-key">${escapeXml(tagName)}</span>${attrsHtml}<span class="json-punct">${escapeXml(closeBracket)}</span>`;
+      }
+    }
+  }
+  if (last < src.length) out += escapeXml(src.slice(last));
+  return out;
+}
+function renderXmlTreeHtml(ast) {
+  const renderEl = (node, depth, isRoot = false) => {
+    if (node.type === "comment") {
+      return `<div class="st-leaf"><span class="code-comment">&lt;!-- ${escapeXml(node.text)} --&gt;</span></div>`;
+    }
+    if (node.type === "cdata") {
+      return `<div class="st-leaf"><span class="st-badge">CDATA</span> <span class="json-str">${escapeXml(node.text)}</span></div>`;
+    }
+    if (node.type === "text") {
+      return `<div class="st-leaf"><span class="json-str">${escapeXml(node.text)}</span></div>`;
+    }
+    const attrsHtml = (node.attrs || []).map(a =>
+      ` <span class="xml-attr-pill"><span class="json-num">${escapeXml(a.name)}</span>=<span class="json-str">&quot;${escapeXml(a.value)}&quot;</span></span>`
+    ).join("");
+    const tagBadge = `<span class="json-punct">&lt;</span><span class="json-key">${escapeXml(node.tag)}</span>${attrsHtml}<span class="json-punct">&gt;</span>`;
+    if (!node.children || node.children.length === 0) {
+      return `<div class="st-leaf">${tagBadge} <span class="st-badge">空标签</span></div>`;
+    }
+    if (node.children.length === 1 && node.children[0].type === "text") {
+      return `<div class="st-leaf">${tagBadge} <span class="json-str">${escapeXml(node.children[0].text)}</span></div>`;
+    }
+    const openAttr = depth < 3 ? " open" : "";
+    const kids = node.children.slice(0, 300).map(c => renderEl(c, depth + 1)).join("");
+    return `<details class="st-node${isRoot ? " st-root" : ""}"${openAttr}>
+      <summary class="st-summary">${tagBadge} <span class="st-badge st-obj">${node.children.length} 子节点</span></summary>
+      <div class="st-children">${kids}</div>
+    </details>`;
+  };
+  return `<div class="structured-tree">${ast.children.map((c, i) => renderEl(c, 0, i === 0)).join("")}</div>`;
+}
+function extractXmlStatsAndOutline(ast) {
+  let keys = 0;
+  let maxDepth = 0;
+  const outline = [];
+  const walk = (node, depth) => {
+    if (depth > maxDepth) maxDepth = depth;
+    if (node.type !== "element") return;
+    keys++;
+    if (depth <= 2 && outline.length < 40) {
+      const idAttr = (node.attrs || []).find(a => a.name === "id" || a.name === "name");
+      const label = `<${node.tag}>${idAttr ? ` (${idAttr.value})` : ""}`;
+      outline.push({ label, level: depth, key: node.tag });
+    }
+    (node.children || []).forEach(c => walk(c, depth + 1));
+  };
+  (ast.children || []).forEach(c => walk(c, 1));
+  return { keys, maxDepth, outline };
+}
+function xmlTreeToPlainObject(node) {
+  if (!node) return {};
+  if (node.root) return { [node.root.tag]: xmlTreeToPlainObject(node.root) };
+  if (node.type === "text" || node.type === "cdata") return node.text;
+  const elChildren = (node.children || []).filter(c => c.type === "element");
+  const textChildren = (node.children || []).filter(c => c.type === "text" || c.type === "cdata");
+  if (elChildren.length === 0 && (node.attrs || []).length === 0) {
+    return textChildren.map(t => t.text).join(" ").trim();
+  }
+  const obj = {};
+  (node.attrs || []).forEach(a => { obj[`@${a.name}`] = a.value; });
+  for (const child of elChildren) {
+    const val = xmlTreeToPlainObject(child);
+    if (obj[child.tag] !== undefined) {
+      if (!Array.isArray(obj[child.tag])) obj[child.tag] = [obj[child.tag]];
+      obj[child.tag].push(val);
+    } else {
+      obj[child.tag] = val;
+    }
+  }
+  if (textChildren.length > 0 && elChildren.length === 0) {
+    obj["#text"] = textChildren.map(t => t.text).join(" ").trim();
+  }
+  return obj;
+}
+
+/* --- CONF / INI / TOML / ENV / PROPERTIES / Nginx-style .conf Engine --- */
+function parseConfScalar(raw) {
+  const s = stripInlineComment(String(raw ?? "").trim(), "#;").trim();
+  if (s === "true" || s === "on" || s === "yes") return true;
+  if (s === "false" || s === "off" || s === "no") return false;
+  if ((s.startsWith('"') && s.endsWith('"') && s.length >= 2) || (s.startsWith("'") && s.endsWith("'") && s.length >= 2)) {
+    return s.slice(1, -1);
+  }
+  if (s.startsWith("[") && s.endsWith("]")) {
+    const inner = s.slice(1, -1).trim();
+    if (!inner) return [];
+    return splitTopLevelCommas(inner).map(parseConfScalar);
+  }
+  if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(s)) {
+    const n = Number(s);
+    if (Number.isFinite(n)) return n;
+  }
+  return s;
+}
+function parseConfToStructure(rawText) {
+  const src = String(rawText ?? "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  if (!src.trim()) throw new Error("配置文件内容为空");
+  const lines = src.split("\n");
+
+  // Detect Nginx / Caddy / Apache brace-block config style
+  const hasBraceBlocks = lines.some(l => /^\s*[A-Za-z_][\w./:-]*(?:\s+[^{;\n#]+)?\s*\{\s*(?:#.*)?$/.test(l));
+  if (hasBraceBlocks) {
+    const root = {};
+    const stack = [root];
+    const addProp = (target, key, val) => {
+      if (target[key] === undefined) target[key] = val;
+      else if (Array.isArray(target[key])) target[key].push(val);
+      else target[key] = [target[key], val];
+    };
+    for (const rawLine of lines) {
+      const line = stripInlineComment(rawLine, "#").trim();
+      if (!line) continue;
+      if (line === "}" || line === "};") {
+        if (stack.length > 1) stack.pop();
+        continue;
+      }
+      const openM = line.match(/^([^{]+?)\s*\{\s*$/);
+      if (openM) {
+        const blockName = openM[1].trim();
+        const child = {};
+        addProp(stack[stack.length - 1], blockName, child);
+        stack.push(child);
+        continue;
+      }
+      const cleanStmt = line.replace(/;\s*$/, "").trim();
+      const kvEq = cleanStmt.match(/^([A-Za-z_][\w.-]*)\s*=\s*(.*)$/);
+      if (kvEq) {
+        addProp(stack[stack.length - 1], kvEq[1], parseConfScalar(kvEq[2]));
+        continue;
+      }
+      const dirM = cleanStmt.match(/^([^\s]+)\s+(.+)$/);
+      if (dirM) {
+        addProp(stack[stack.length - 1], dirM[1], parseConfScalar(dirM[2]));
+      } else if (cleanStmt) {
+        addProp(stack[stack.length - 1], cleanStmt, true);
+      }
+    }
+    return { value: root, dialect: "nginx-conf" };
+  }
+
+  // INI / TOML / .env / .properties / systemd .conf dialect
+  const root = {};
+  let currentTarget = root;
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith(";")) continue;
+
+    const arrSec = trimmed.match(/^\[\[([^\]]+)\]\]\s*(?:[#;].*)?$/);
+    if (arrSec) {
+      const secName = arrSec[1].trim();
+      if (!Array.isArray(root[secName])) root[secName] = [];
+      const item = {};
+      root[secName].push(item);
+      currentTarget = item;
+      continue;
+    }
+
+    const secM = trimmed.match(/^\[([^\]]+)\]\s*(?:[#;].*)?$/);
+    if (secM) {
+      const secPath = secM[1].trim();
+      if (!root[secPath] || typeof root[secPath] !== "object" || Array.isArray(root[secPath])) {
+        root[secPath] = {};
+      }
+      currentTarget = root[secPath];
+      continue;
+    }
+
+    const bodyLine = trimmed.replace(/^export\s+/, "");
+    const eqIdx = bodyLine.indexOf("=");
+    const colonIdx = bodyLine.indexOf(":");
+    let sepIdx = -1;
+    if (eqIdx > 0 && (colonIdx === -1 || eqIdx < colonIdx)) sepIdx = eqIdx;
+    else if (colonIdx > 0) sepIdx = colonIdx;
+
+    if (sepIdx > 0) {
+      const k = bodyLine.slice(0, sepIdx).trim();
+      const v = parseConfScalar(bodyLine.slice(sepIdx + 1));
+      if (currentTarget[k] === undefined) currentTarget[k] = v;
+      else if (Array.isArray(currentTarget[k])) currentTarget[k].push(v);
+      else currentTarget[k] = [currentTarget[k], v];
+    }
+  }
+  return { value: root, dialect: "ini-conf" };
+}
+function formatConfText(rawText, { indent = 2, sortKeys = false } = {}) {
+  const { value, dialect } = parseConfToStructure(rawText);
+  const src = String(rawText ?? "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  const lines = src.split("\n");
+
+  if (dialect === "nginx-conf") {
+    let depth = 0;
+    const out = [];
+    for (const rawLine of lines) {
+      const t = rawLine.trim();
+      if (!t) { out.push(""); continue; }
+      if (t.startsWith("}")) depth = Math.max(0, depth - 1);
+      out.push(" ".repeat(depth * indent) + t);
+      if (t.endsWith("{")) depth++;
+    }
+    return { formatted: out.join("\n"), value: sortKeys ? sortJsonDeep(value) : value, dialect };
+  }
+
+  // Normalize INI/TOML/ENV spacing while preserving comments & optional per-section key sort
+  const sections = [{ header: null, items: [] }];
+  for (const rawLine of lines) {
+    const t = rawLine.trim();
+    if (!t) continue;
+    if (/^\[+[^\]]+\]+\s*(?:[#;].*)?$/.test(t)) {
+      sections.push({ header: t, items: [] });
+    } else if (t.startsWith("#") || t.startsWith(";")) {
+      sections[sections.length - 1].items.push({ type: "comment", text: t });
+    } else {
+      const eqM = t.match(/^(export\s+)?([^=:\s][^=:]*?)\s*([=:])\s*(.*)$/);
+      if (eqM) {
+        const exp = eqM[1] || "";
+        const sep = eqM[3] === "=" ? (exp ? "=" : " = ") : ": ";
+        sections[sections.length - 1].items.push({ type: "kv", key: eqM[2].trim(), text: `${exp}${eqM[2].trim()}${sep}${eqM[4].trim()}` });
+      } else {
+        sections[sections.length - 1].items.push({ type: "raw", text: t });
+      }
+    }
+  }
+  const formattedBlocks = sections.filter(s => s.header || s.items.length > 0).map(s => {
+    const items = sortKeys
+      ? [
+          ...s.items.filter(i => i.type !== "kv"),
+          ...s.items.filter(i => i.type === "kv").sort((a, b) => a.key.localeCompare(b.key))
+        ]
+      : s.items;
+    return [s.header, ...items.map(i => i.text)].filter(Boolean).join("\n");
+  });
+  return { formatted: formattedBlocks.join("\n\n"), value: sortKeys ? sortJsonDeep(value) : value, dialect };
+}
+function highlightConfToHtml(rawText) {
+  return String(rawText ?? "").split("\n").map(line => {
+    const t = line.trim();
+    if (!t) return "";
+    if (t.startsWith("#") || t.startsWith(";")) return `<span class="code-comment">${escapeXml(line)}</span>`;
+    if (/^\[+[^\]]+\]+/.test(t)) return `<span class="json-bool">${escapeXml(line)}</span>`;
+    const braceM = line.match(/^(\s*)([^{#\n]+?)(\s*\{\s*)(#.*)?$/);
+    if (braceM) {
+      const c = braceM[4] ? `<span class="code-comment">${escapeXml(braceM[4])}</span>` : "";
+      return `${escapeXml(braceM[1])}<span class="json-key">${escapeXml(braceM[2])}</span><span class="json-punct">${escapeXml(braceM[3])}</span>${c}`;
+    }
+    if (t === "}" || t === "};") return `<span class="json-punct">${escapeXml(line)}</span>`;
+    const kvM = line.match(/^(\s*)(export\s+)?([^=:\s][^=:\n]*?)(\s*[=:]\s*)(.*)$/);
+    if (kvM) {
+      return `${escapeXml(kvM[1])}<span class="json-bool">${escapeXml(kvM[2] || "")}</span><span class="json-key">${escapeXml(kvM[3])}</span><span class="json-punct">${escapeXml(kvM[4])}</span>${highlightInlineConfigValue(kvM[5], "#;")}`;
+    }
+    const dirM = line.match(/^(\s*)([A-Za-z_][\w.-]*)(\s+)(.+?)(;?)(\s*#.*)?$/);
+    if (dirM) {
+      const c = dirM[6] ? `<span class="code-comment">${escapeXml(dirM[6])}</span>` : "";
+      return `${escapeXml(dirM[1])}<span class="json-key">${escapeXml(dirM[2])}</span>${escapeXml(dirM[3])}${highlightInlineConfigValue(dirM[4], "#;")}<span class="json-punct">${escapeXml(dirM[5])}</span>${c}`;
+    }
+    return escapeXml(line);
+  }).join("\n");
+}
+
+/* --- Unified Non-Destructive Structured Analyzer (JSON / YAML / XML / CONF) --- */
+function analyzeStructuredText(rawText, kind = "json", { indent = 2, sortKeys = false, minify = false } = {}) {
+  const k = ["json", "yaml", "xml", "conf"].includes(kind) ? kind : "json";
+  try {
+    if (k === "json") {
+      const { formatted, value, repaired, kind: subKind } = formatJsonText(rawText, { indent, sortKeys, minify });
+      const stats = extractJsonStatsAndOutline(value);
+      return {
+        ok: true, kind: "json", subKind, repaired, value,
+        prettyText: formatted,
+        highlightedHtml: highlightJsonToHtml(formatted),
+        treeHtml: renderStructuredTreeHtml(value, Array.isArray(value) ? "JSON Array" : "JSON Root"),
+        stats
+      };
+    }
+    if (k === "yaml") {
+      const { formatted, value } = formatYamlText(rawText, { indent, sortKeys });
+      const stats = extractJsonStatsAndOutline(value);
+      return {
+        ok: true, kind: "yaml", subKind: "yaml", repaired: false, value,
+        prettyText: formatted,
+        highlightedHtml: highlightYamlToHtml(rawText),
+        formattedHighlightedHtml: highlightYamlToHtml(formatted),
+        treeHtml: renderStructuredTreeHtml(value, "YAML Document"),
+        stats
+      };
+    }
+    if (k === "xml") {
+      const { formatted, ast } = formatXmlText(rawText, { indent, minify });
+      const stats = extractXmlStatsAndOutline(ast);
+      const value = xmlTreeToPlainObject(ast);
+      return {
+        ok: true, kind: "xml", subKind: "xml", repaired: false, value, xmlAst: ast,
+        prettyText: formatted,
+        highlightedHtml: highlightXmlToHtml(formatted),
+        treeHtml: renderXmlTreeHtml(ast),
+        stats
+      };
+    }
+    const { formatted, value, dialect } = formatConfText(rawText, { indent, sortKeys });
+    const stats = extractJsonStatsAndOutline(value);
+    return {
+      ok: true, kind: "conf", subKind: dialect, repaired: false, value,
+      prettyText: formatted,
+      highlightedHtml: highlightConfToHtml(rawText),
+      formattedHighlightedHtml: highlightConfToHtml(formatted),
+      treeHtml: renderStructuredTreeHtml(value, dialect === "nginx-conf" ? "CONF Blocks" : "CONF Sections"),
+      stats
+    };
+  } catch (error) {
+    return { ok: false, kind: k, error };
+  }
+}
+
 /* ---------- 6. Adaptive Multi-Format File Type Detector (Magic Bytes + Content Sniffing) ---------- */
 async function detectAdaptiveFileType(file) {
   const name = (file?.name || "").toLowerCase();
@@ -4577,7 +5564,18 @@ async function detectAdaptiveFileType(file) {
     }
   }
 
-  // 4. Explicit or sniffed Spreadsheet CSV / TSV
+  // 4. Explicit Structured Config / Markup Formats: YAML / XML / CONF / INI / TOML / ENV / PROPERTIES
+  if ([".yml", ".yaml"].includes(ext)) {
+    return { kind: "yaml", module: "word", label: "YAML 配置文件", text, buffer: buf };
+  }
+  if ([".xml", ".plist", ".xhtml", ".xaml", ".csproj", ".pom", ".svg"].includes(ext)) {
+    return { kind: "xml", module: "word", label: "XML 结构化文档", text, buffer: buf };
+  }
+  if ([".conf", ".cfg", ".ini", ".toml", ".env", ".properties", ".cnf"].includes(ext) || name === ".env" || name.startsWith(".env.")) {
+    return { kind: "conf", module: "word", label: "CONF / 配置文档", text, buffer: buf };
+  }
+
+  // 5. Explicit Spreadsheet / Slide Formats
   if (ext === ".csv" || ext === ".tsv") {
     return { kind: ext.slice(1), module: "excel", label: ext === ".tsv" ? "TSV 制表符表格" : "CSV 表格", text, buffer: buf };
   }
@@ -4585,34 +5583,60 @@ async function detectAdaptiveFileType(file) {
   if (ext === ".pptx" || ext === ".odp") return { kind: ext.slice(1), module: "ppt", label: "演示文稿", buffer: buf };
   if (name.endsWith(".slides.md")) return { kind: "slides-md", module: "ppt", label: "Markdown 演示文稿", text, buffer: buf };
 
-  // 5. Explicit HTML or sniffed HTML document
+  // 6. Explicit HTML or sniffed HTML document
   if (ext === ".html" || ext === ".htm" || /^<!doctype\s+html|^<html[\s>]/i.test(trimmed)) {
     return { kind: "html", module: "word", label: "HTML 网页文档", text, buffer: buf };
   }
 
-  // 6. Explicit Markdown or sniffed Markdown / CSV in .txt / extensionless files
+  // 7. Sniffed XML (even inside .txt or extensionless files!)
+  if (/^<\?xml\b/i.test(trimmed) || (/^<([A-Za-z_][\w:.-]*)(?:\s[^>]*)?>[\s\S]*<\/\1>\s*$/.test(trimmed) && !/^<(?:html|div|p|span|h[1-6])\b/i.test(trimmed))) {
+    return { kind: "xml", module: "word", label: "自适应识别为 XML", text, buffer: buf };
+  }
+
+  // 8. Explicit Markdown
   if (ext === ".md" || ext === ".markdown") {
     return { kind: "md", module: "word", label: "Markdown 文档", text, buffer: buf };
   }
 
-  const sampleLines = trimmed.split(/\r?\n/).filter(l => l.trim()).slice(0, 8);
+  // 9. Sniffed CSV / TSV in .txt / extensionless files
+  const sampleLines = trimmed.split(/\r?\n/).filter(l => l.trim()).slice(0, 12);
   if (sampleLines.length >= 3) {
-    const commaCounts = sampleLines.map(l => (l.match(/,/g) || []).length);
+    const commaCounts = sampleLines.slice(0, 8).map(l => (l.match(/,/g) || []).length);
     if (commaCounts[0] >= 2 && commaCounts.every(c => c === commaCounts[0])) {
       return { kind: "csv", module: "excel", label: "自适应识别为 CSV 表格", text, buffer: buf };
     }
-    const tabCounts = sampleLines.map(l => (l.match(/\t/g) || []).length);
+    const tabCounts = sampleLines.slice(0, 8).map(l => (l.match(/\t/g) || []).length);
     if (tabCounts[0] >= 2 && tabCounts.every(c => c === tabCounts[0])) {
       return { kind: "tsv", module: "excel", label: "自适应识别为 TSV 表格", text, buffer: buf };
     }
   }
 
-  if (/^#{1,4}\s+.+/m.test(trimmed) || /^```/m.test(trimmed) || /^\|.+\|$/m.test(trimmed)) {
+  // 10. Sniffed CONF (Nginx brace blocks, INI/TOML sections, or .env KEY=VALUE pairs)
+  const nonCommentLines = sampleLines.filter(l => !/^\s*[#;]/.test(l));
+  const looksNginxConf = nonCommentLines.some(l => /^\s*[A-Za-z_][\w./:-]*(?:\s+[^{;\n]+)?\s*\{/.test(l)) && nonCommentLines.some(l => /;\s*$/.test(l));
+  const looksIniConf = nonCommentLines.some(l => /^\[[^\]]+\]$/.test(l.trim())) && nonCommentLines.some(l => /^[A-Za-z_][\w.-]*\s*=/.test(l.trim()));
+  const kvEqCount = nonCommentLines.filter(l => /^(?:export\s+)?[A-Za-z_][\w.-]*\s*=\s*.+/.test(l.trim())).length;
+  if (looksNginxConf || looksIniConf || (nonCommentLines.length >= 2 && kvEqCount >= 2 && kvEqCount >= nonCommentLines.length * 0.6)) {
+    return { kind: "conf", module: "word", label: "自适应识别为 CONF 配置", text, buffer: buf };
+  }
+
+  // 11. Sniffed YAML (key: value pairs with nested hierarchy; allow YAML '# comment' lines without confusing them for Markdown H1!)
+  const hasStrongMdSignals = /^#{2,4}\s+.+/m.test(trimmed) || /^```/m.test(trimmed) || /^\|.+\|$/m.test(trimmed);
+  if (!hasStrongMdSignals && nonCommentLines.length >= 2) {
+    const yamlKvCount = nonCommentLines.filter(l => /^\s*(?:-\s+)?[A-Za-z0-9_.-]+:\s*(?:.+)?$/.test(l)).length;
+    if (yamlKvCount >= 2 && yamlKvCount >= nonCommentLines.length * 0.6) {
+      return { kind: "yaml", module: "word", label: "自适应识别为 YAML 配置", text, buffer: buf };
+    }
+  }
+
+  // 12. Sniffed Markdown
+  if (hasStrongMdSignals || /^#\s+.+/m.test(trimmed)) {
     return { kind: "md", module: "word", label: "自适应识别为 Markdown", text, buffer: buf };
   }
 
   return { kind: "txt", module: "word", label: "纯文本 / 代码文档", text, buffer: buf };
 }
+
 
 
 
@@ -4708,6 +5732,9 @@ const Vault = {
 function showToast(message, badge = "✓") {
   const stack = document.getElementById("toast-stack");
   if (!stack) return;
+  while (stack.children.length >= 3) {
+    stack.firstElementChild?.remove();
+  }
   const el = document.createElement("div");
   el.className = "toast";
   el.innerHTML = `<span style="color:var(--accent-gold);font-weight:700;">${badge}</span><span>${message}</span>`;
@@ -5909,7 +6936,7 @@ const DESIGNER_TEMPLATES = [
 const WordStudio = {
   state: {
     title: "未命名轻氧文档",
-    mode: "wysiwyg", // 'wysiwyg' | 'split-md' | 'raw-md' | 'json'
+    mode: "wysiwyg", // 'wysiwyg' | 'split-md' | 'raw-md' | 'json' (structured JSON/YAML/XML/CONF)
     fluidLayout: false,
     indent2em: false,
     coverSkipPageNum: false,
@@ -5920,7 +6947,14 @@ const WordStudio = {
     headerRight: "2027 EDITION",
     comments: [],
     painterStyle: null,
-    jsonSource: ""
+    jsonSource: "",
+    structuredKind: "json", // 'json' | 'yaml' | 'xml' | 'conf'
+    structuredExt: ".json",
+    structuredView: "tree", // 'tree' | 'pretty'
+    structuredFullscreen: false,
+    originalSource: "",
+    sourceDirty: false,
+    splitWidthPx: 0
   },
 
   activeTableEl: null,
@@ -5934,6 +6968,7 @@ const WordStudio = {
     this.editor = document.getElementById("word-editor");
     this.mdTextarea = document.getElementById("word-md-source");
     this.mdSplitPane = document.getElementById("word-md-pane");
+    this.splitResizer = document.getElementById("word-split-resizer");
     this.outlineEl = document.getElementById("word-outline-list");
     this.commentsEl = document.getElementById("word-comments-list");
     this.paperEl = document.getElementById("word-paper");
@@ -5944,6 +6979,7 @@ const WordStudio = {
 
     this.bindToolbar();
     this.bindEditorEvents();
+    this.initSplitResizer();
     this.refreshOutlineAndStats();
   },
 
@@ -6159,22 +7195,98 @@ const WordStudio = {
     document.getElementById("word-export-pdf")?.addEventListener("click", () => this.exportPdf());
     document.getElementById("word-export-rtf")?.addEventListener("click", () => this.exportRtf());
 
-    // JSON Smart Auto-Formatting Quick-Bar Controls
+    // Structured Config / Data Preview Quick-Bar Controls (JSON / YAML / XML / CONF)
+    const kindSel = document.getElementById("struct-kind-select");
+    if (kindSel) {
+      kindSel.onchange = () => {
+        const nextKind = kindSel.value;
+        const extMap = { json: ".json", yaml: ".yaml", xml: ".xml", conf: ".conf" };
+        this.state.structuredKind = nextKind;
+        if (!this.state.originalSource) this.state.structuredExt = extMap[nextKind] || ".txt";
+        this.renderStructuredPreview(this.mdTextarea.value, { applyToTextarea: false });
+        showToast(`已切换结构化解析器为 ${nextKind.toUpperCase()}（原文保持未改动）`);
+      };
+    }
+    document.getElementById("json-btn-fullscreen")?.addEventListener("click", () => this.toggleStructuredFullscreen());
+    document.getElementById("struct-btn-view-tree")?.addEventListener("click", () => this.setStructuredView("tree"));
+    document.getElementById("struct-btn-view-pretty")?.addEventListener("click", () => this.setStructuredView("pretty"));
     document.getElementById("json-btn-pretty2")?.addEventListener("click", () => this.formatCurrentJson({ indent: 2 }));
     document.getElementById("json-btn-pretty4")?.addEventListener("click", () => this.formatCurrentJson({ indent: 4 }));
     document.getElementById("json-btn-minify")?.addEventListener("click", () => this.formatCurrentJson({ minify: true }));
     document.getElementById("json-btn-sort-keys")?.addEventListener("click", () => this.formatCurrentJson({ indent: 2, sortKeys: true }));
+    document.getElementById("json-btn-restore-orig")?.addEventListener("click", () => this.restoreOriginalSource());
     document.getElementById("json-btn-export")?.addEventListener("click", () => this.exportJson());
     document.getElementById("json-btn-copy")?.addEventListener("click", async () => {
       const txt = this.state.mode === "json" ? this.mdTextarea.value : (this.state.jsonSource || this.editor.innerText);
       try {
         await navigator.clipboard.writeText(txt);
-        showToast("已复制整理后的纯净 JSON 到剪贴板");
+        showToast(`已复制当前 ${this.state.structuredKind.toUpperCase()} 文本到剪贴板`);
       } catch (_) {
-        showToast("已选中 JSON 文本，请按 ⌘C / Ctrl+C 复制");
+        showToast("已选中源码文本，请按 ⌘C / Ctrl+C 复制");
       }
     });
     document.getElementById("json-btn-to-excel")?.addEventListener("click", () => this.sendJsonToExcel());
+  },
+
+  initSplitResizer() {
+    const resizer = this.splitResizer;
+    const mdPane = this.mdSplitPane;
+    const studioBody = document.getElementById("word-studio-body");
+    if (!resizer || !mdPane || !studioBody) return;
+
+    let dragging = false;
+
+    const applyClientX = (clientX) => {
+      const mdRect = mdPane.getBoundingClientRect();
+      const bodyRect = studioBody.getBoundingClientRect();
+      const rightPane = document.getElementById("word-right-pane");
+      const rightW = (rightPane && !rightPane.classList.contains("collapsed") && window.getComputedStyle(rightPane).display !== "none")
+        ? rightPane.getBoundingClientRect().width
+        : 0;
+      const minW = 200;
+      const maxW = Math.max(minW + 40, bodyRect.right - rightW - mdRect.left - 220);
+      const nextW = Math.round(Math.min(maxW, Math.max(minW, clientX - mdRect.left)));
+      mdPane.style.width = `${nextW}px`;
+      mdPane.style.flex = "0 0 auto";
+      this.state.splitWidthPx = nextW;
+    };
+
+    const startDrag = (e) => {
+      if (dragging) return;
+      if (e.button !== undefined && e.button !== 0) return;
+      dragging = true;
+      e.preventDefault();
+      resizer.classList.add("dragging");
+      document.body.classList.add("resizing-split");
+      if (e.pointerId !== undefined && resizer.setPointerCapture) {
+        try { resizer.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+    };
+
+    const onMove = (e) => {
+      if (!dragging) return;
+      applyClientX(e.clientX);
+    };
+
+    const stopDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      resizer.classList.remove("dragging");
+      document.body.classList.remove("resizing-split");
+    };
+
+    resizer.addEventListener("pointerdown", startDrag);
+    resizer.addEventListener("mousedown", startDrag);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("pointerup", stopDrag);
+    window.addEventListener("mouseup", stopDrag);
+    resizer.addEventListener("dblclick", () => {
+      this.state.splitWidthPx = 0;
+      mdPane.style.width = "46%";
+      mdPane.style.flex = "0 0 auto";
+      showToast("已恢复左右默认分屏比例 (46% / 54%)");
+    });
   },
 
   bindEditorEvents() {
@@ -6183,7 +7295,8 @@ const WordStudio = {
     this.mdTextarea.addEventListener("input", () => {
       if (this.state.mode === "json") {
         this.state.jsonSource = this.mdTextarea.value;
-        this.renderJsonPreview(this.mdTextarea.value, { autoFormatTextarea: false });
+        this.state.sourceDirty = this.mdTextarea.value !== this.state.originalSource;
+        this.renderStructuredPreview(this.mdTextarea.value, { applyToTextarea: false });
         this.notifyChanged();
         return;
       }
@@ -6193,8 +7306,25 @@ const WordStudio = {
       this.notifyChanged();
     });
 
-    // Detect table click -> reveal Smart Table Quick-Bar; detect Smart Figure & Mermaid toggle button clicks
+    // Detect table click, Smart Figure, Mermaid toggle, and Structured Preview header actions
     this.editor.addEventListener("click", (e) => {
+      const structFsBtn = e.target.closest("[data-toggle-struct-fs]");
+      if (structFsBtn) {
+        this.toggleStructuredFullscreen();
+        return;
+      }
+      const structViewBtn = e.target.closest("[data-struct-view]");
+      if (structViewBtn) {
+        this.setStructuredView(structViewBtn.getAttribute("data-struct-view"));
+        return;
+      }
+      const treeExpBtn = e.target.closest("[data-tree-expand]");
+      if (treeExpBtn) {
+        const expand = treeExpBtn.getAttribute("data-tree-expand") === "all";
+        this.editor.querySelectorAll("details.st-node").forEach(d => { d.open = expand; });
+        return;
+      }
+
       const mermaidToggle = e.target.closest("[data-toggle-mermaid-src]");
       if (mermaidToggle) {
         const card = mermaidToggle.closest(".mermaid-diagram-card");
@@ -6448,47 +7578,71 @@ const WordStudio = {
   setMode(mode, { silent = false } = {}) {
     const prevMode = this.state.mode;
     this.state.mode = mode;
-    document.getElementById("studio-word")?.classList.toggle("split-md-active", mode === "split-md");
+    const studioEl = document.getElementById("studio-word");
+    studioEl?.classList.toggle("split-md-active", mode === "split-md");
+    studioEl?.classList.toggle("structured-active", mode === "json");
+    if (mode !== "json" && this.state.structuredFullscreen) {
+      this.toggleStructuredFullscreen(false);
+    }
+
     document.querySelectorAll("[data-word-mode]").forEach(b => {
       b.classList.toggle("active", b.getAttribute("data-word-mode") === mode);
     });
     this.jsonBarEl?.classList.toggle("open", mode === "json");
+    if (mode === "json") this.tableBarEl?.classList.remove("open");
+    this.splitResizer?.classList.toggle("active", mode === "split-md" || mode === "json");
 
     const paneHeaderTitle = this.mdSplitPane?.querySelector(".pane-header span:first-child");
     const paneHeaderSub = this.mdSplitPane?.querySelector(".pane-header span:last-child");
 
     if (mode === "json") {
-      if (paneHeaderTitle) paneHeaderTitle.textContent = "JSON / JSONC / JSONL 实时源码编辑器";
-      if (paneHeaderSub) paneHeaderSub.textContent = "⇄ 右侧自动语法高亮与结构化排版";
-      const seed = (this.state.jsonSource && this.state.jsonSource.trim())
-        || (prevMode === "wysiwyg" && /^\s*[\[{]/.test(this.editor.innerText || "") ? this.editor.innerText.trim() : "")
-        || JSON.stringify({
-          app: "AirOffice 轻氧办公",
-          version: "1.3.1",
-          features: ["JSON 自动整理排版", "JSONC 去注释修复", "按键名排序", "一键转 AirSheet 表格"],
-          config: { offline: true, zeroAds: true, autoCleanup: true }
-        }, null, 2);
+      const kindLabels = {
+        json: "JSON / JSONC / JSONL 原始源码（未修改前绝不改动）",
+        yaml: "YAML / YML 原始源码（未修改前绝不改动）",
+        xml:  "XML / PLIST / SVG 原始源码（未修改前绝不改动）",
+        conf: "CONF / INI / TOML / ENV 原始源码（未修改前绝不改动）"
+      };
+      if (paneHeaderTitle) paneHeaderTitle.textContent = kindLabels[this.state.structuredKind] || kindLabels.json;
+      if (paneHeaderSub) paneHeaderSub.textContent = "⇄ 拖动中间竖线可左右缩放 · 右侧只读结构化预览";
+      const seed = (this.state.jsonSource && this.state.jsonSource.length > 0)
+        ? this.state.jsonSource
+        : (prevMode === "wysiwyg" && /^\s*[\[{]/.test(this.editor.innerText || "") ? this.editor.innerText.trim() : JSON.stringify({
+            app: "AirOffice 轻氧办公",
+            version: "1.3.2",
+            supportedStructured: ["JSON / JSONC / JSONL", "YAML / YML", "XML / PLIST / SVG", "CONF / INI / TOML / ENV"],
+            guarantees: { nonDestructivePreview: true, draggableSplitResizer: true, rightPaneFullscreen: true }
+          }, null, 2));
       this.mdTextarea.value = seed;
       this.state.jsonSource = seed;
+      if (!this.state.originalSource) {
+        this.state.originalSource = seed;
+        this.state.sourceDirty = false;
+      }
       this.mdSplitPane.style.display = "flex";
-      this.mdSplitPane.style.flex = "";
+      this.mdSplitPane.style.flex = "0 0 auto";
+      this.mdSplitPane.style.width = this.state.splitWidthPx > 0 ? `${this.state.splitWidthPx}px` : "46%";
       this.paperEl.parentElement.style.display = "block";
-      this.renderJsonPreview(seed, { autoFormatTextarea: true });
-      if (!silent) showToast("已开启 JSON 智能整理排版工作台（支持自动美化、压缩、排序与转表格）");
+      const kindSel = document.getElementById("struct-kind-select");
+      if (kindSel) kindSel.value = this.state.structuredKind;
+      // CRITICAL: NEVER auto-overwrite original text when entering structured preview!
+      this.renderStructuredPreview(seed, { applyToTextarea: false });
+      if (!silent) showToast("已开启结构化无损预览（支持 JSON / YAML / XML / CONF，拖动中线缩放，点击全屏放大右侧）");
     } else if (mode === "split-md") {
       if (paneHeaderTitle) paneHeaderTitle.textContent = "GFM Markdown 实时源码编辑器";
-      if (paneHeaderSub) paneHeaderSub.textContent = "⇄ 右侧画布零延迟同步渲染";
+      if (paneHeaderSub) paneHeaderSub.textContent = "⇄ 拖动中间竖线可左右缩放";
       if (prevMode !== "json") this.mdTextarea.value = htmlToMarkdown(this.editor);
       this.mdSplitPane.style.display = "flex";
-      this.mdSplitPane.style.flex = "";
+      this.mdSplitPane.style.flex = "0 0 auto";
+      this.mdSplitPane.style.width = this.state.splitWidthPx > 0 ? `${this.state.splitWidthPx}px` : "46%";
       this.paperEl.parentElement.style.display = "block";
-      if (!silent) showToast("已开启 Markdown ⇄ 富文本双栏实时编辑预览");
+      if (!silent) showToast("已开启 Markdown ⇄ 富文本双栏实时编辑预览（可拖动中间竖线调节比例）");
     } else if (mode === "raw-md") {
       if (paneHeaderTitle) paneHeaderTitle.textContent = "GFM Markdown 纯源码模式";
       if (paneHeaderSub) paneHeaderSub.textContent = "极速专注编写";
       if (prevMode !== "json") this.mdTextarea.value = htmlToMarkdown(this.editor);
       this.mdSplitPane.style.display = "flex";
-      this.mdSplitPane.style.flex = "1";
+      this.mdSplitPane.style.flex = "1 1 auto";
+      this.mdSplitPane.style.width = "";
       this.paperEl.parentElement.style.display = "none";
       if (!silent) showToast("已切换至纯 Markdown 源码专注模式");
     } else {
@@ -6497,86 +7651,197 @@ const WordStudio = {
         this.repairBrokenImages();
       }
       this.mdSplitPane.style.display = "none";
-      this.mdSplitPane.style.flex = "";
+      this.mdSplitPane.style.flex = "0 0 auto";
       this.paperEl.parentElement.style.display = "block";
     }
     if (mode !== "json") this.refreshOutlineAndStats();
   },
 
-  renderJsonPreview(rawText, { indent = 2, sortKeys = false, minify = false, autoFormatTextarea = false } = {}) {
+  toggleStructuredFullscreen(force = null) {
+    const next = force === null ? !this.state.structuredFullscreen : Boolean(force);
+    this.state.structuredFullscreen = next;
+    document.getElementById("app-shell")?.classList.toggle("struct-fs-active", next);
+    document.getElementById("studio-word")?.classList.toggle("struct-preview-fullscreen", next);
+    const fsBtn = document.getElementById("json-btn-fullscreen");
+    if (fsBtn) {
+      fsBtn.textContent = next ? "⤢ 退出结构化全屏" : "⛶ 右侧结构化全屏";
+    }
+    this.editor?.querySelectorAll("[data-toggle-struct-fs]").forEach(b => {
+      b.textContent = next ? "⤢ 退出全屏" : "⛶ 全屏预览";
+    });
+    if (force === null) {
+      showToast(next ? "已进入右侧结构化全屏视图（按 Esc 或点击「退出全屏」返回分屏）" : "已退出全屏，恢复左右可拖拽分屏视图");
+    }
+  },
+
+  setStructuredView(view) {
+    if (view !== "tree" && view !== "pretty") return;
+    this.state.structuredView = view;
+    this.renderStructuredPreview(this.mdTextarea.value, { applyToTextarea: false });
+  },
+
+  restoreOriginalSource() {
+    if (!this.state.originalSource && this.state.originalSource !== "") return;
+    this.mdTextarea.value = this.state.originalSource;
+    this.state.jsonSource = this.state.originalSource;
+    this.state.sourceDirty = false;
+    this.renderStructuredPreview(this.state.originalSource, { applyToTextarea: false });
+    this.notifyChanged();
+    showToast("已 100% 还原打开时的原始文件内容（零改动）");
+  },
+
+  updateStructuredDirtyIndicators() {
+    const dirtyBadge = document.getElementById("struct-dirty-badge");
+    const restoreBtn = document.getElementById("json-btn-restore-orig");
+    const exportBtn = document.getElementById("json-btn-export");
+    const treeBtn = document.getElementById("struct-btn-view-tree");
+    const prettyBtn = document.getElementById("struct-btn-view-pretty");
+    const minifyBtn = document.getElementById("json-btn-minify");
+
+    if (dirtyBadge) {
+      if (this.state.sourceDirty) {
+        dirtyBadge.textContent = "✎ 已手动编辑";
+        dirtyBadge.style.background = "hsla(36, 92%, 50%, 0.16)";
+        dirtyBadge.style.color = "#b45309";
+      } else {
+        dirtyBadge.textContent = "🔒 原文未改动";
+        dirtyBadge.style.background = "hsla(156, 72%, 40%, 0.12)";
+        dirtyBadge.style.color = "var(--status-ok)";
+      }
+    }
+    if (restoreBtn) restoreBtn.style.display = this.state.sourceDirty ? "" : "none";
+    if (exportBtn) exportBtn.textContent = `⬇ 导出 ${this.state.structuredExt || ".json"}`;
+    treeBtn?.classList.toggle("btn-primary", this.state.structuredView === "tree");
+    prettyBtn?.classList.toggle("btn-primary", this.state.structuredView === "pretty");
+    if (minifyBtn) {
+      const canMinify = this.state.structuredKind === "json" || this.state.structuredKind === "xml";
+      minifyBtn.style.display = canMinify ? "" : "none";
+    }
+  },
+
+  renderStructuredPreview(rawText, { indent = 2, sortKeys = false, minify = false, applyToTextarea = false } = {}) {
     const badge = document.getElementById("json-status-badge");
     const statEl = document.getElementById("status-metric-primary");
-    try {
-      const { formatted, value, repaired, kind } = formatJsonText(rawText, { indent, sortKeys, minify });
-      if (autoFormatTextarea) {
-        this.mdTextarea.value = formatted;
-        this.state.jsonSource = formatted;
+    const kind = this.state.structuredKind || "json";
+    const kindSel = document.getElementById("struct-kind-select");
+    if (kindSel && kindSel.value !== kind) kindSel.value = kind;
+
+    const res = analyzeStructuredText(rawText, kind, { indent, sortKeys, minify });
+    if (res.ok) {
+      if (applyToTextarea) {
+        this.mdTextarea.value = res.prettyText;
+        this.state.jsonSource = res.prettyText;
+        this.state.sourceDirty = res.prettyText !== this.state.originalSource;
       }
-      const { keys, maxDepth, outline } = extractJsonStatsAndOutline(value);
-      const highlighted = highlightJsonToHtml(formatted);
-      this.editor.innerHTML = `<pre class="json-pretty-pre" contenteditable="false">${highlighted}</pre>`;
+
+      const { keys, maxDepth, outline } = res.stats;
+      const isTree = this.state.structuredView === "tree";
+      const fsLabel = this.state.structuredFullscreen ? "⤢ 退出全屏" : "⛶ 全屏预览";
+      const treeControls = isTree
+        ? `<button type="button" class="struct-pill-btn" data-tree-expand="all">展开全部</button><button type="button" class="struct-pill-btn" data-tree-expand="none">全部折叠</button>`
+        : "";
+      const headerHtml = `<div class="struct-preview-header" contenteditable="false">
+        <div class="struct-preview-header-group">
+          <strong style="color:var(--mod-word);">${escapeXml(res.subKind.toUpperCase())} 结构化预览</strong>
+          <button type="button" class="struct-pill-btn ${isTree ? "active" : ""}" data-struct-view="tree">🌳 折叠结构树</button>
+          <button type="button" class="struct-pill-btn ${!isTree ? "active" : ""}" data-struct-view="pretty">🎨 语法高亮</button>
+          ${treeControls}
+        </div>
+        <div class="struct-preview-header-group">
+          <span style="color:var(--ink-tertiary);font-size:11px;">${this.state.sourceDirty ? "已按用户编辑实时同步" : "🔒 只读结构化展示 · 原文件零改动"}</span>
+          <button type="button" class="struct-pill-btn active" data-toggle-struct-fs="1">${fsLabel}</button>
+        </div>
+      </div>`;
+
+      const bodyHtml = isTree
+        ? res.treeHtml
+        : `<pre class="json-pretty-pre" contenteditable="false">${res.highlightedHtml}</pre>`;
+      this.editor.innerHTML = headerHtml + bodyHtml;
 
       if (badge) {
         badge.style.color = "var(--status-ok)";
-        badge.textContent = `✓ ${kind.toUpperCase()} 有效${repaired ? "（已自动修复注释/尾逗号）" : ""} · ${keys} 个键 · 深度 ${maxDepth} 层`;
+        badge.textContent = `✓ ${res.subKind.toUpperCase()} 有效${res.repaired ? "（预览已容错解析注释/尾逗号）" : ""} · ${keys} 个节点 · 深度 ${maxDepth} 层`;
       }
       if (statEl && document.getElementById("studio-word")?.classList.contains("active")) {
-        const kb = (new Blob([formatted]).size / 1024).toFixed(1);
-        statEl.textContent = `JSON 智能排版  ·  ${keys} 个键  ·  嵌套 ${maxDepth} 层  ·  ${kb} KB`;
+        const kb = (new Blob([rawText]).size / 1024).toFixed(1);
+        statEl.textContent = `${res.subKind.toUpperCase()} 结构化预览  ·  ${keys} 节点  ·  深度 ${maxDepth} 层  ·  原文件 ${kb} KB${this.state.sourceDirty ? " (已修改)" : " (原文未改动)"}`;
       }
       if (this.outlineEl) {
         this.outlineEl.innerHTML = outline.length === 0
-          ? `<div style="font-size:12px;color:var(--ink-tertiary);padding:6px;">空 JSON 对象</div>`
+          ? `<div style="font-size:12px;color:var(--ink-tertiary);padding:6px;">空结构文档</div>`
           : outline.map(item => `<button type="button" class="word-outline-item lvl-${item.level}" data-json-key="${escapeXml(item.key)}">${escapeXml(item.label)}</button>`).join("");
         this.outlineEl.querySelectorAll("[data-json-key]").forEach(btn => {
           btn.onclick = () => {
             const k = btn.getAttribute("data-json-key");
             if (!k) return;
-            const idx = this.mdTextarea.value.indexOf(`"${k}"`);
-            if (idx >= 0) {
-              this.mdTextarea.focus();
-              this.mdTextarea.setSelectionRange(idx, idx + k.length + 2);
+            if (!this.state.structuredFullscreen) {
+              const needles = [`"${k}"`, `<${k}`, `[${k}]`, `${k}:`, `${k} =`, `${k}=`, k];
+              let idx = -1;
+              for (const needle of needles) {
+                idx = this.mdTextarea.value.indexOf(needle);
+                if (idx >= 0) break;
+              }
+              if (idx >= 0) {
+                this.mdTextarea.focus();
+                this.mdTextarea.setSelectionRange(idx, idx + k.length + 2);
+              }
             }
+            const targetKeyEl = Array.from(this.editor.querySelectorAll(".json-key")).find(el => el.textContent.replace(/^"|"$/g, "") === k);
+            targetKeyEl?.scrollIntoView({ behavior: "smooth", block: "center" });
           };
         });
       }
-      return { ok: true, formatted, value, repaired };
-    } catch (err) {
-      if (badge) {
-        badge.style.color = "var(--status-danger)";
-        badge.textContent = `✕ JSON 语法错误：${err.message}`;
-      }
-      this.editor.innerHTML = `<div style="padding:14px 16px;border-radius:8px;background:hsla(0,72%,50%,0.08);border:1px solid hsla(0,72%,50%,0.25);color:var(--status-danger);font-family:var(--font-mono);font-size:12.5px;margin-bottom:14px;">✕ JSON 语法待修复：${escapeXml(err.message)}</div><pre class="json-pretty-pre" contenteditable="false">${escapeXml(rawText)}</pre>`;
-      return { ok: false, error: err };
+      this.updateStructuredDirtyIndicators();
+      return { ok: true, formatted: res.prettyText, value: res.value, repaired: res.repaired, subKind: res.subKind };
     }
+
+    if (badge) {
+      badge.style.color = "var(--status-danger)";
+      badge.textContent = `✕ ${kind.toUpperCase()} 语法提示：${res.error.message}`;
+    }
+    this.editor.innerHTML = `<div class="struct-preview-header" contenteditable="false"><strong style="color:var(--status-danger);">✕ ${escapeXml(kind.toUpperCase())} 语法待检查：${escapeXml(res.error.message)}</strong><button type="button" class="struct-pill-btn active" data-toggle-struct-fs="1">${this.state.structuredFullscreen ? "⤢ 退出全屏" : "⛶ 全屏预览"}</button></div><pre class="json-pretty-pre" contenteditable="false">${escapeXml(rawText)}</pre>`;
+    this.updateStructuredDirtyIndicators();
+    return { ok: false, error: res.error };
+  },
+
+  // Backward-compatible alias
+  renderJsonPreview(rawText, opts = {}) {
+    return this.renderStructuredPreview(rawText, {
+      ...opts,
+      applyToTextarea: Boolean(opts.applyToTextarea ?? opts.autoFormatTextarea)
+    });
   },
 
   formatCurrentJson({ indent = 2, sortKeys = false, minify = false } = {}) {
     if (this.state.mode !== "json") this.setMode("json", { silent: true });
-    const res = this.renderJsonPreview(this.mdTextarea.value, { indent, sortKeys, minify, autoFormatTextarea: true });
+    const res = this.renderStructuredPreview(this.mdTextarea.value, { indent, sortKeys, minify, applyToTextarea: true });
     if (res.ok) {
       this.notifyChanged();
+      const label = (this.state.structuredKind || "json").toUpperCase();
       showToast(
-        minify ? "已一键压缩为单行紧凑 JSON"
-          : sortKeys ? "已按所有键名 A→Z 递归排序并完成整理排版"
-          : `已完成 JSON 自动整理排版（${indent} 空格缩进${res.repaired ? "，已自动清除注释与尾逗号" : ""}）`
+        minify ? `已按你的操作压缩为单行紧凑 ${label}（可随时点击「还原原文」）`
+          : sortKeys ? `已按你的操作将 ${label} 键名 A→Z 排序并整理排版`
+          : `已按你的操作将 ${label} 整理为 ${indent} 空格排版（可随时「还原原文」）`
       );
     } else {
-      showToast(`JSON 整理失败：${res.error.message}`, "!");
+      showToast(`${(this.state.structuredKind || "json").toUpperCase()} 整理失败：${res.error.message}`, "!");
     }
   },
 
   sendJsonToExcel() {
     try {
       const src = this.state.mode === "json" ? this.mdTextarea.value : (this.state.jsonSource || this.editor.innerText);
-      const cells = jsonToSheetCells(src);
+      const res = analyzeStructuredText(src, this.state.structuredKind || "json");
+      if (!res.ok) throw res.error;
+      const cells = jsonToSheetCells(res.value);
       if (this.onSendToExcelCallback) {
+        if (this.state.structuredFullscreen) this.toggleStructuredFullscreen(false);
         this.onSendToExcelCallback({
-          title: `${this.state.title} (JSON 数据表)`,
+          title: `${this.state.title} (${(this.state.structuredKind || "json").toUpperCase()} 数据表)`,
           showChart: false,
-          sheets: [{ name: "JSON数据表", cells }]
+          sheets: [{ name: "结构化数据表", cells }]
         });
-        showToast("已一键将 JSON 结构化转换为 AirSheet 电子表格！");
+        showToast(`已一键将 ${(this.state.structuredKind || "json").toUpperCase()} 结构化转换为 AirSheet 电子表格！`);
       }
     } catch (err) {
       showToast(`转换表格失败：${err.message}`, "!");
@@ -6584,25 +7849,47 @@ const WordStudio = {
   },
 
   exportJson() {
-    const raw = this.state.mode === "json"
-      ? this.mdTextarea.value
-      : (this.state.jsonSource || JSON.stringify({ title: this.state.title, blocks: this.extractBlocksForExport() }, null, 2));
-    let out = raw;
-    try {
-      out = formatJsonText(raw, { indent: 2 }).formatted;
-    } catch (_) {}
-    triggerDownload(`${this.state.title}.json`, out, "application/json;charset=utf-8");
-    showToast(`已导出标准化排版 JSON (${this.state.title}.json)`);
+    const ext = this.state.mode === "json" ? (this.state.structuredExt || ".json") : ".json";
+    const mimeMap = {
+      ".json": "application/json;charset=utf-8",
+      ".yaml": "application/yaml;charset=utf-8",
+      ".yml": "application/yaml;charset=utf-8",
+      ".xml": "application/xml;charset=utf-8",
+      ".conf": "text/plain;charset=utf-8"
+    };
+    let out;
+    if (this.state.mode === "json") {
+      // Strictly preserve original untouched file bytes unless user manually edited!
+      out = this.state.sourceDirty ? this.mdTextarea.value : this.state.originalSource;
+    } else {
+      out = this.state.jsonSource || JSON.stringify({ title: this.state.title, blocks: this.extractBlocksForExport() }, null, 2);
+    }
+    triggerDownload(`${this.state.title}${ext}`, out, mimeMap[ext] || "text/plain;charset=utf-8");
+    showToast(this.state.sourceDirty
+      ? `已导出你编辑后的文件 (${this.state.title}${ext})`
+      : `已原样无损导出原始文件 (${this.state.title}${ext}，未做任何改动)`);
+  },
+
+  importStructuredText(rawText, title = "未命名配置", kind = "json", ext = null) {
+    const defaultExtMap = { json: ".json", yaml: ".yaml", xml: ".xml", conf: ".conf" };
+    this.state.title = title;
+    this.state.structuredKind = ["json", "yaml", "xml", "conf"].includes(kind) ? kind : "json";
+    this.state.structuredExt = ext || defaultExtMap[this.state.structuredKind] || ".json";
+    this.state.originalSource = rawText;
+    this.state.jsonSource = rawText;
+    this.state.sourceDirty = false;
+    this.setMode("json", { silent: true });
+    // Strictly preserve rawText verbatim in the editor while displaying structured tree on the right!
+    this.mdTextarea.value = rawText;
+    const res = this.renderStructuredPreview(rawText, { applyToTextarea: false });
+    const kindName = this.state.structuredKind.toUpperCase();
+    showToast(res.ok
+      ? `已自适应识别为 ${kindName} 并开启只读结构化预览（原文件内容 100% 未改动）`
+      : `已打开 ${kindName} 文件（检测到语法提示，原文未改动）`, res.ok ? "✓" : "!");
   },
 
   importJsonText(rawText, title = "未命名JSON") {
-    this.state.title = title;
-    this.state.jsonSource = rawText;
-    this.setMode("json", { silent: true });
-    const res = this.renderJsonPreview(rawText, { indent: 2, autoFormatTextarea: true });
-    showToast(res.ok
-      ? `已自适应识别为 JSON 并完成自动整理排版：${title}.json`
-      : `已打开 JSON 文件（检测到语法问题，请查看红色提示行）：${title}.json`, res.ok ? "✓" : "!");
+    this.importStructuredText(rawText, title, "json", ".json");
   },
 
   syncFromWysiwyg() {
@@ -6965,11 +8252,24 @@ const WordStudio = {
   async importFile(file, detected = null) {
     const name = file.name.toLowerCase();
     const kind = detected?.kind || "";
+    const rawExt = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "";
     const baseTitle = file.name.replace(/\.[^.]+$/, "") || "未命名文档";
 
-    if (kind === "json" || name.endsWith(".json") || name.endsWith(".jsonc") || name.endsWith(".jsonl") || name.endsWith(".geojson")) {
+    const extKindMap = {
+      ".json": "json", ".jsonc": "json", ".jsonl": "json", ".ndjson": "json", ".geojson": "json",
+      ".yml": "yaml", ".yaml": "yaml",
+      ".xml": "xml", ".plist": "xml", ".xhtml": "xml", ".xaml": "xml", ".csproj": "xml", ".pom": "xml", ".svg": "xml",
+      ".conf": "conf", ".cfg": "conf", ".ini": "conf", ".toml": "conf", ".env": "conf", ".properties": "conf", ".cnf": "conf"
+    };
+    const structuredKind = ["json", "yaml", "xml", "conf"].includes(kind)
+      ? kind
+      : (extKindMap[rawExt] || (name === ".env" || name.startsWith(".env.") ? "conf" : ""));
+
+    if (structuredKind) {
       const txt = detected?.text ?? await file.text();
-      this.importJsonText(txt, baseTitle);
+      const defaultExt = { json: ".json", yaml: ".yaml", xml: ".xml", conf: ".conf" }[structuredKind];
+      const exportExt = extKindMap[rawExt] ? rawExt : defaultExt;
+      this.importStructuredText(txt, baseTitle, structuredKind, exportExt);
       return;
     }
 
@@ -9884,7 +11184,7 @@ const AirOfficeApp = {
             btn.style.color = "var(--status-ok)";
             btn.style.fontWeight = "600";
           } else {
-            btn.textContent = `v${st.localVersion || "1.3.1"} · 已是最新`;
+            btn.textContent = `v${st.localVersion || "1.3.2"} · 已是最新`;
           }
         })
         .catch(() => {});
@@ -9903,7 +11203,7 @@ const AirOfficeApp = {
     }
     this._lastUpdateStatus = st;
 
-    const localVer = st?.localVersion || "1.3.1";
+    const localVer = st?.localVersion || "1.3.2";
     const remoteVer = st?.latestManifest?.version || localVer;
     const hasUpdate = !!st?.hasUpdate;
     const cacheBytes = Number(st?.updateCacheBytes || 0);
@@ -10119,12 +11419,18 @@ const AirOfficeApp = {
         this.closeCommandPalette();
         document.getElementById("universal-modal")?.classList.remove("open");
         document.getElementById("app-shell")?.classList.remove("zen-mode");
+        if (WordStudio.state?.structuredFullscreen) {
+          WordStudio.toggleStructuredFullscreen(false);
+        }
       }
     });
   },
 
   switchModule(mod) {
     if (!MODULE_META[mod]) return;
+    if (mod !== "word" && WordStudio.state?.structuredFullscreen) {
+      WordStudio.toggleStructuredFullscreen(false);
+    }
     this.activeModule = mod;
 
     document.querySelectorAll(".rail-btn[data-module]").forEach(b => {
@@ -10361,8 +11667,9 @@ const AirOfficeApp = {
       { cat: "AirDoc", label: "斩杀文档末尾幽灵空白页与多余空行", run: () => { this.switchModule("word"); WordStudio.killGhostBlankPages(); } },
       { cat: "AirDoc", label: "一键生成/撤销纯净多级标题编号 (1 / 1.1 / 1.1.1)", run: () => { this.switchModule("word"); WordStudio.toggleDeterministicNumbering(); } },
       { cat: "AirDoc", label: "开启 Markdown ⇄ 富文本左右分屏实时预览", run: () => { this.switchModule("word"); WordStudio.setMode("split-md"); } },
-      { cat: "AirDoc", label: "打开 JSON 智能整理排版工作台（自动格式化/压缩/排序/转表格）", run: () => { this.switchModule("word"); WordStudio.setMode("json"); } },
-      { cat: "AirDoc", label: "JSON 一键自动整理排版（去注释/修复尾逗号）", run: () => { this.switchModule("word"); WordStudio.formatCurrentJson({ indent: 2 }); } },
+      { cat: "AirDoc", label: "打开结构化只读预览工作台（JSON / YAML / XML / CONF / INI / TOML）", run: () => { this.switchModule("word"); WordStudio.setMode("json"); } },
+      { cat: "AirDoc", label: "切换右侧结构化预览全屏 / 退出全屏", run: () => { this.switchModule("word"); if (WordStudio.state.mode !== "json") WordStudio.setMode("json", { silent: true }); WordStudio.toggleStructuredFullscreen(); } },
+      { cat: "AirDoc", label: "手动整理当前结构化源码排版（2空格缩进）", run: () => { this.switchModule("word"); WordStudio.formatCurrentJson({ indent: 2 }); } },
       { cat: "AirDoc", label: "一键净排 + 中英文自动盘古留白", run: () => { this.switchModule("word"); WordStudio.oneClickCleanTypography(); } },
       { cat: "AirDoc", label: "插入标准学术三线表并展开智能表格操控条", run: () => { this.switchModule("word"); WordStudio.insertTable(true); } },
       { cat: "AirSheet", label: "一键自适应全部列宽（彻底消灭 ### 截断）", run: () => { this.switchModule("excel"); ExcelStudio.autoFitAllColumns(); } },

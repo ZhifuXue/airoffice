@@ -798,6 +798,790 @@ export function extractJsonStatsAndOutline(value) {
   return { keys, maxDepth, outline };
 }
 
+/* ---------- 5b. Interactive Collapsible Structured Tree & YAML / XML / CONF Engines ---------- */
+function formatPrimitiveSpan(val) {
+  if (val === null || val === undefined) return `<span class="json-null">null</span>`;
+  if (typeof val === "boolean") return `<span class="json-bool">${val}</span>`;
+  if (typeof val === "number") return `<span class="json-num">${val}</span>`;
+  return `<span class="json-str">&quot;${escapeXml(String(val))}&quot;</span>`;
+}
+
+export function renderStructuredTreeHtml(value, rootLabel = "root", maxDepth = 14) {
+  const renderNode = (val, keyLabel, depth, isRoot = false) => {
+    const keyHtml = keyLabel !== null
+      ? `<span class="json-key">${escapeXml(String(keyLabel))}</span><span class="json-punct">: </span>`
+      : "";
+    if (Array.isArray(val)) {
+      if (val.length === 0) {
+        return `<div class="st-leaf">${keyHtml}<span class="json-punct">[]</span> <span class="st-badge">空数组</span></div>`;
+      }
+      if (depth >= maxDepth) {
+        return `<div class="st-leaf">${keyHtml}<span class="st-badge">Array [${val.length}]</span></div>`;
+      }
+      const openAttr = depth < 4 ? " open" : "";
+      const items = val.slice(0, 400).map((item, idx) => renderNode(item, `[${idx}]`, depth + 1)).join("");
+      const more = val.length > 400 ? `<div class="st-leaf"><span class="json-null">… 其余 ${val.length - 400} 项已折叠</span></div>` : "";
+      return `<details class="st-node${isRoot ? " st-root" : ""}"${openAttr}>
+        <summary class="st-summary">${keyHtml}<span class="st-badge st-arr">Array [${val.length}]</span></summary>
+        <div class="st-children">${items}${more}</div>
+      </details>`;
+    }
+    if (val && typeof val === "object") {
+      const entries = Object.entries(val);
+      if (entries.length === 0) {
+        return `<div class="st-leaf">${keyHtml}<span class="json-punct">{}</span> <span class="st-badge">空对象</span></div>`;
+      }
+      if (depth >= maxDepth) {
+        return `<div class="st-leaf">${keyHtml}<span class="st-badge">Object {${entries.length}}</span></div>`;
+      }
+      const openAttr = depth < 4 ? " open" : "";
+      const children = entries.slice(0, 400).map(([k, v]) => renderNode(v, k, depth + 1)).join("");
+      const more = entries.length > 400 ? `<div class="st-leaf"><span class="json-null">… 其余 ${entries.length - 400} 项已折叠</span></div>` : "";
+      return `<details class="st-node${isRoot ? " st-root" : ""}"${openAttr}>
+        <summary class="st-summary">${keyHtml}<span class="st-badge st-obj">Object {${entries.length}}</span></summary>
+        <div class="st-children">${children}${more}</div>
+      </details>`;
+    }
+    return `<div class="st-leaf">${keyHtml}${formatPrimitiveSpan(val)}</div>`;
+  };
+  return `<div class="structured-tree">${renderNode(value, rootLabel, 0, true)}</div>`;
+}
+
+/* --- YAML (.yml / .yaml) Parser, Serializer & Highlighter --- */
+function stripInlineComment(str, commentChars = "#") {
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (ch === "\\" && inDouble) { i++; continue; }
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    else if (!inSingle && !inDouble && commentChars.includes(ch)) {
+      if (i === 0 || /\s/.test(str[i - 1])) return str.slice(0, i).trimEnd();
+    }
+  }
+  return str.trimEnd();
+}
+
+function splitTopLevelCommas(inner) {
+  const parts = [];
+  let cur = "";
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (ch === "\\" && inDouble) { cur += ch + (inner[i + 1] || ""); i++; continue; }
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    else if (!inSingle && !inDouble) {
+      if (ch === "[" || ch === "{") depth++;
+      else if (ch === "]" || ch === "}") depth = Math.max(0, depth - 1);
+      else if (ch === "," && depth === 0) {
+        parts.push(cur.trim());
+        cur = "";
+        continue;
+      }
+    }
+    cur += ch;
+  }
+  if (cur.trim() !== "") parts.push(cur.trim());
+  return parts;
+}
+
+function parseYamlScalar(raw) {
+  const s = stripInlineComment(String(raw ?? "").trim(), "#").trim();
+  if (s === "" || s === "null" || s === "~" || s === "Null" || s === "NULL") return null;
+  if (s === "true" || s === "True" || s === "TRUE") return true;
+  if (s === "false" || s === "False" || s === "FALSE") return false;
+  if ((s.startsWith('"') && s.endsWith('"') && s.length >= 2)) {
+    try { return JSON.parse(s); } catch (_) { return s.slice(1, -1); }
+  }
+  if (s.startsWith("'") && s.endsWith("'") && s.length >= 2) {
+    return s.slice(1, -1).replace(/''/g, "'");
+  }
+  if (s.startsWith("[") && s.endsWith("]")) {
+    const inner = s.slice(1, -1).trim();
+    if (!inner) return [];
+    return splitTopLevelCommas(inner).map(parseYamlScalar);
+  }
+  if (s.startsWith("{") && s.endsWith("}")) {
+    const inner = s.slice(1, -1).trim();
+    if (!inner) return {};
+    const obj = {};
+    for (const pair of splitTopLevelCommas(inner)) {
+      const ci = pair.indexOf(":");
+      if (ci > 0) {
+        const k = pair.slice(0, ci).trim().replace(/^["']|["']$/g, "");
+        obj[k] = parseYamlScalar(pair.slice(ci + 1));
+      }
+    }
+    return obj;
+  }
+  if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(s)) {
+    const n = Number(s);
+    if (Number.isFinite(n)) return n;
+  }
+  return s;
+}
+
+function findYamlKeyColon(content) {
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < content.length; i++) {
+    const ch = content[i];
+    if (ch === "\\" && inDouble) { i++; continue; }
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    else if (!inSingle && !inDouble && ch === ":") {
+      const next = content[i + 1];
+      if (next === undefined || next === " " || next === "\t") return i;
+    }
+  }
+  return -1;
+}
+
+function parseSingleYamlDoc(rawLines) {
+  const entries = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i];
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const indent = line.match(/^\s*/)[0].length;
+    entries.push({ indent, raw: line, text: trimmed, lineNo: i });
+  }
+  if (entries.length === 0) return {};
+
+  let idx = 0;
+  const parseBlock = (minIndent) => {
+    if (idx >= entries.length) return null;
+    const first = entries[idx];
+    const isSeq = first.text === "-" || first.text.startsWith("- ");
+    if (isSeq) {
+      const arr = [];
+      const seqIndent = first.indent;
+      while (idx < entries.length && entries[idx].indent === seqIndent && (entries[idx].text === "-" || entries[idx].text.startsWith("- "))) {
+        const cur = entries[idx];
+        const afterDash = cur.text.length > 1 ? cur.text.slice(1).trim() : "";
+        idx++;
+        if (!afterDash) {
+          if (idx < entries.length && entries[idx].indent > seqIndent) arr.push(parseBlock(entries[idx].indent));
+          else arr.push(null);
+        } else {
+          const ci = findYamlKeyColon(afterDash);
+          if (ci > 0) {
+            // Inline mapping started on the same line as "- key: val"
+            const itemObj = {};
+            const k = afterDash.slice(0, ci).trim().replace(/^["']|["']$/g, "");
+            const vStr = afterDash.slice(ci + 1).trim();
+            if (vStr === "" || /^[|>][+-]?$/.test(vStr)) {
+              if (idx < entries.length && entries[idx].indent > seqIndent) {
+                itemObj[k] = /^[|>][+-]?$/.test(vStr) ? collectBlockScalar(rawLines, cur.lineNo, seqIndent, vStr) : parseBlock(entries[idx].indent);
+              } else {
+                itemObj[k] = null;
+              }
+            } else {
+              itemObj[k] = parseYamlScalar(vStr);
+            }
+            if (idx < entries.length && entries[idx].indent > seqIndent) {
+              const extra = parseBlock(entries[idx].indent);
+              if (extra && typeof extra === "object" && !Array.isArray(extra)) Object.assign(itemObj, extra);
+            }
+            arr.push(itemObj);
+          } else {
+            arr.push(parseYamlScalar(afterDash));
+          }
+        }
+      }
+      return arr;
+    }
+
+    const obj = {};
+    const mapIndent = first.indent;
+    while (idx < entries.length && entries[idx].indent >= minIndent) {
+      const cur = entries[idx];
+      if (cur.indent < mapIndent) break;
+      if (cur.indent > mapIndent) { idx++; continue; }
+      if (cur.text === "-" || cur.text.startsWith("- ")) break;
+      const ci = findYamlKeyColon(cur.text);
+      if (ci === -1) {
+        idx++;
+        continue;
+      }
+      const key = cur.text.slice(0, ci).trim().replace(/^["']|["']$/g, "");
+      const rest = cur.text.slice(ci + 1).trim();
+      idx++;
+      if (/^[|>][+-]?$/.test(rest)) {
+        obj[key] = collectBlockScalar(rawLines, cur.lineNo, mapIndent, rest);
+        while (idx < entries.length && entries[idx].indent > mapIndent) idx++;
+      } else if (rest === "" || rest.startsWith("#")) {
+        if (idx < entries.length && (entries[idx].indent > mapIndent || (entries[idx].indent === mapIndent && (entries[idx].text === "-" || entries[idx].text.startsWith("- "))))) {
+          obj[key] = parseBlock(entries[idx].indent);
+        } else {
+          obj[key] = null;
+        }
+      } else {
+        obj[key] = parseYamlScalar(rest);
+      }
+    }
+    return obj;
+  };
+
+  const collectBlockScalar = (allLines, headerLineNo, baseIndent, style) => {
+    const buf = [];
+    let blockIndent = -1;
+    for (let li = headerLineNo + 1; li < allLines.length; li++) {
+      const l = allLines[li];
+      if (!l.trim()) { buf.push(""); continue; }
+      const ind = l.match(/^\s*/)[0].length;
+      if (ind <= baseIndent) break;
+      if (blockIndent === -1) blockIndent = ind;
+      buf.push(l.slice(Math.min(blockIndent, ind)));
+    }
+    while (buf.length > 0 && buf[buf.length - 1] === "") buf.pop();
+    return style.startsWith(">") ? buf.join(" ").trim() : buf.join("\n");
+  };
+
+  return parseBlock(entries[0].indent);
+}
+
+export function parseYaml(rawText) {
+  const cleaned = String(rawText ?? "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  if (!cleaned.trim()) throw new Error("YAML 内容为空");
+  const allLines = cleaned.split("\n");
+  const docs = [];
+  let cur = [];
+  for (const line of allLines) {
+    if (/^---\s*(?:#.*)?$/.test(line)) {
+      if (cur.some(l => l.trim() && !l.trim().startsWith("#"))) docs.push(cur);
+      cur = [];
+    } else if (/^\.\.\.\s*(?:#.*)?$/.test(line)) {
+      if (cur.some(l => l.trim() && !l.trim().startsWith("#"))) docs.push(cur);
+      cur = [];
+    } else {
+      cur.push(line);
+    }
+  }
+  if (cur.some(l => l.trim() && !l.trim().startsWith("#"))) docs.push(cur);
+  if (docs.length === 0) return {};
+  if (docs.length === 1) return parseSingleYamlDoc(docs[0]);
+  return docs.map(d => parseSingleYamlDoc(d));
+}
+
+export function stringifyYaml(val, indentStep = 2, depth = 0) {
+  const pad = " ".repeat(depth * indentStep);
+  if (val === null || val === undefined) return "null";
+  if (typeof val === "boolean" || typeof val === "number") return String(val);
+  if (typeof val === "string") {
+    if (val.includes("\n")) {
+      const innerPad = " ".repeat((depth + 1) * indentStep);
+      return "|\n" + val.split("\n").map(l => innerPad + l).join("\n");
+    }
+    if (val === "" || /[:#\[\]{}&*!|>'"%@`]|^\s|\s$|^(?:true|false|null|~|-?\d+(?:\.\d+)?)$/i.test(val)) {
+      return JSON.stringify(val);
+    }
+    return val;
+  }
+  if (Array.isArray(val)) {
+    if (val.length === 0) return "[]";
+    return val.map(item => {
+      if (item && typeof item === "object") {
+        const nested = stringifyYaml(item, indentStep, depth + 1);
+        const lines = nested.split("\n");
+        const firstLine = lines[0].trimStart();
+        const rest = lines.slice(1).join("\n");
+        return `${pad}- ${firstLine}${rest ? "\n" + rest : ""}`;
+      }
+      return `${pad}- ${stringifyYaml(item, indentStep, depth + 1)}`;
+    }).join("\n");
+  }
+  if (typeof val === "object") {
+    const entries = Object.entries(val);
+    if (entries.length === 0) return "{}";
+    return entries.map(([k, v]) => {
+      const keyOut = /[:#\s\[\]{}]/.test(k) ? JSON.stringify(k) : k;
+      if (v && typeof v === "object" && (Array.isArray(v) ? v.length > 0 : Object.keys(v).length > 0)) {
+        return `${pad}${keyOut}:\n${stringifyYaml(v, indentStep, depth + 1)}`;
+      }
+      return `${pad}${keyOut}: ${stringifyYaml(v, indentStep, depth + 1)}`;
+    }).join("\n");
+  }
+  return String(val);
+}
+
+export function formatYamlText(rawText, { indent = 2, sortKeys = false } = {}) {
+  const parsed = parseYaml(rawText);
+  const target = sortKeys ? sortJsonDeep(parsed) : parsed;
+  const formatted = stringifyYaml(target, indent, 0);
+  return { formatted, value: target };
+}
+
+export function highlightYamlToHtml(text) {
+  return String(text ?? "").split("\n").map(line => {
+    const trimmed = line.trim();
+    if (!trimmed) return "";
+    if (trimmed.startsWith("#")) return `<span class="code-comment">${escapeXml(line)}</span>`;
+    if (/^(?:---|\.\.\.)\s*$/.test(trimmed)) return `<span class="json-bool">${escapeXml(line)}</span>`;
+    const m = line.match(/^(\s*)(-\s+)?([^:#\n]+?)(:)(\s*)(.*)$/);
+    if (m) {
+      const [, sp, dash = "", key, colon, gap, valRaw] = m;
+      const valHtml = highlightInlineConfigValue(valRaw, "#");
+      return `${escapeXml(sp)}<span class="json-punct">${escapeXml(dash)}</span><span class="json-key">${escapeXml(key)}</span><span class="json-punct">${colon}</span>${escapeXml(gap)}${valHtml}`;
+    }
+    const seqM = line.match(/^(\s*)(-\s+)(.*)$/);
+    if (seqM) {
+      return `${escapeXml(seqM[1])}<span class="json-punct">${escapeXml(seqM[2])}</span>${highlightInlineConfigValue(seqM[3], "#")}`;
+    }
+    return highlightInlineConfigValue(line, "#");
+  }).join("\n");
+}
+
+function highlightInlineConfigValue(valRaw, commentChars = "#") {
+  if (!valRaw) return "";
+  const stripped = stripInlineComment(valRaw, commentChars);
+  const commentPart = valRaw.slice(stripped.length);
+  const cHtml = commentPart ? `<span class="code-comment">${escapeXml(commentPart)}</span>` : "";
+  const s = stripped.trim();
+  const leadSp = stripped.slice(0, stripped.length - stripped.trimStart().length);
+  if (!s) return escapeXml(stripped) + cHtml;
+  if (/^(?:true|false|yes|no|on|off)$/i.test(s)) return `${escapeXml(leadSp)}<span class="json-bool">${escapeXml(s)}</span>${cHtml}`;
+  if (/^(?:null|~)$/i.test(s)) return `${escapeXml(leadSp)}<span class="json-null">${escapeXml(s)}</span>${cHtml}`;
+  if (/^-?\d+(?:\.\d+)?(?:ms|s|m|h|d|k|kb|m|mb|g|gb|%)?$/i.test(s)) return `${escapeXml(leadSp)}<span class="json-num">${escapeXml(s)}</span>${cHtml}`;
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    return `${escapeXml(leadSp)}<span class="json-str">${escapeXml(s)}</span>${cHtml}`;
+  }
+  return `${escapeXml(leadSp)}<span class="json-str">${escapeXml(s)}</span>${cHtml}`;
+}
+
+/* --- XML (.xml / .plist / .svg / .pom / .xaml) Pure-JS Parser, Formatter, Tree & Highlighter --- */
+export function parseXmlToTree(rawText) {
+  const src = String(rawText ?? "").replace(/^\uFEFF/, "");
+  if (!src.trim()) throw new Error("XML 内容为空");
+
+  const tokenRe = /<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<!DOCTYPE[\s\S]*?>|<\/[A-Za-z_][\w:.-]*\s*>|<[A-Za-z_][\w:.-]*(?:\s+[^<>]*?)?\s*\/?>|[^<]+/g;
+  const rootWrapper = { type: "document", prolog: [], children: [] };
+  const stack = [rootWrapper];
+  let m;
+  let lastIdx = 0;
+
+  while ((m = tokenRe.exec(src)) !== null) {
+    if (m.index > lastIdx) {
+      const gap = src.slice(lastIdx, m.index).trim();
+      if (gap) throw new Error(`XML 语法异常，位置 ${lastIdx} 附近: ${gap.slice(0, 24)}`);
+    }
+    lastIdx = tokenRe.lastIndex;
+    const tok = m[0];
+    const parent = stack[stack.length - 1];
+
+    if (tok.startsWith("<?") || tok.startsWith("<!DOCTYPE")) {
+      rootWrapper.prolog.push(tok);
+    } else if (tok.startsWith("<!--")) {
+      parent.children.push({ type: "comment", text: tok.slice(4, -3).trim() });
+    } else if (tok.startsWith("<![CDATA[")) {
+      parent.children.push({ type: "cdata", text: tok.slice(9, -3) });
+    } else if (tok.startsWith("</")) {
+      const closeTag = tok.slice(2, -1).trim();
+      if (stack.length <= 1 || parent.tag !== closeTag) {
+        throw new Error(`XML 标签不匹配：遇到 </${closeTag}>，期望 </${parent.tag || "文档结束"}>`);
+      }
+      stack.pop();
+    } else if (tok.startsWith("<")) {
+      const selfClosing = tok.endsWith("/>");
+      const inner = tok.slice(1, selfClosing ? -2 : -1).trim();
+      const nameMatch = inner.match(/^([A-Za-z_][\w:.-]*)/);
+      if (!nameMatch) throw new Error(`无效的 XML 标签：${tok.slice(0, 32)}`);
+      const tag = nameMatch[1];
+      const attrSrc = inner.slice(tag.length);
+      const attrs = [];
+      const attrRe = /([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+      let am;
+      while ((am = attrRe.exec(attrSrc)) !== null) {
+        attrs.push({ name: am[1], value: unescapeXml(am[2] ?? am[3] ?? "") });
+      }
+      const elNode = { type: "element", tag, attrs, children: [] };
+      parent.children.push(elNode);
+      if (!selfClosing) stack.push(elNode);
+    } else {
+      const trimmed = tok.trim();
+      if (trimmed) parent.children.push({ type: "text", text: unescapeXml(trimmed) });
+    }
+  }
+
+  if (stack.length > 1) {
+    throw new Error(`XML 存在未闭合标签：<${stack[stack.length - 1].tag}>`);
+  }
+  const elements = rootWrapper.children.filter(c => c.type === "element");
+  if (elements.length === 0) throw new Error("未检测到有效的 XML 根元素");
+  return { prolog: rootWrapper.prolog, children: rootWrapper.children, root: elements[0] };
+}
+
+export function formatXmlText(rawText, { indent = 2, minify = false } = {}) {
+  const ast = parseXmlToTree(rawText);
+  const renderAttrs = (attrs) => attrs.map(a => ` ${a.name}="${escapeXml(a.value)}"`).join("");
+  const serialize = (node, depth) => {
+    const pad = minify ? "" : " ".repeat(depth * indent);
+    const nl = minify ? "" : "\n";
+    if (node.type === "comment") return `${pad}<!-- ${node.text} -->`;
+    if (node.type === "cdata") return `${pad}<![CDATA[${node.text}]]>`;
+    if (node.type === "text") return `${pad}${escapeXml(node.text)}`;
+    const attrStr = renderAttrs(node.attrs || []);
+    if (!node.children || node.children.length === 0) return `${pad}<${node.tag}${attrStr}/>`;
+    if (node.children.length === 1 && node.children[0].type === "text") {
+      return `${pad}<${node.tag}${attrStr}>${escapeXml(node.children[0].text)}</${node.tag}>`;
+    }
+    const inner = node.children.map(c => serialize(c, depth + 1)).join(nl);
+    return `${pad}<${node.tag}${attrStr}>${nl}${inner}${nl}${pad}</${node.tag}>`;
+  };
+  const parts = [...ast.prolog, ...ast.children.map(c => serialize(c, 0))];
+  return { formatted: parts.join(minify ? "" : "\n"), ast };
+}
+
+export function highlightXmlToHtml(rawText) {
+  const src = String(rawText ?? "");
+  const tokenRe = /(<!--[\s\S]*?-->)|(<!\[CDATA\[[\s\S]*?\]\]>)|(<\?[\s\S]*?\?>)|(<!DOCTYPE[\s\S]*?>)|(<\/?[A-Za-z_][\w:.-]*(?:\s+[^<>]*?)?\s*\/?>)/g;
+  let out = "";
+  let last = 0;
+  let m;
+  while ((m = tokenRe.exec(src)) !== null) {
+    if (m.index > last) out += escapeXml(src.slice(last, m.index));
+    last = tokenRe.lastIndex;
+    if (m[1]) out += `<span class="code-comment">${escapeXml(m[1])}</span>`;
+    else if (m[2]) out += `<span class="json-null">${escapeXml(m[2])}</span>`;
+    else if (m[3] || m[4]) out += `<span class="json-bool">${escapeXml(m[3] || m[4])}</span>`;
+    else if (m[5]) {
+      const tagTok = m[5];
+      const tagM = tagTok.match(/^(<\/?)([A-Za-z_][\w:.-]*)([\s\S]*?)(\/?>)$/);
+      if (!tagM) {
+        out += escapeXml(tagTok);
+      } else {
+        const [, openBracket, tagName, attrPart, closeBracket] = tagM;
+        const attrsHtml = attrPart.replace(/([A-Za-z_][\w:.-]*)(\s*=\s*)("[^"]*"|'[^']*')/g, (_, aName, eq, aVal) =>
+          `<span class="json-num">${escapeXml(aName)}</span><span class="json-punct">${escapeXml(eq)}</span><span class="json-str">${escapeXml(aVal)}</span>`
+        );
+        out += `<span class="json-punct">${escapeXml(openBracket)}</span><span class="json-key">${escapeXml(tagName)}</span>${attrsHtml}<span class="json-punct">${escapeXml(closeBracket)}</span>`;
+      }
+    }
+  }
+  if (last < src.length) out += escapeXml(src.slice(last));
+  return out;
+}
+
+export function renderXmlTreeHtml(ast) {
+  const renderEl = (node, depth, isRoot = false) => {
+    if (node.type === "comment") {
+      return `<div class="st-leaf"><span class="code-comment">&lt;!-- ${escapeXml(node.text)} --&gt;</span></div>`;
+    }
+    if (node.type === "cdata") {
+      return `<div class="st-leaf"><span class="st-badge">CDATA</span> <span class="json-str">${escapeXml(node.text)}</span></div>`;
+    }
+    if (node.type === "text") {
+      return `<div class="st-leaf"><span class="json-str">${escapeXml(node.text)}</span></div>`;
+    }
+    const attrsHtml = (node.attrs || []).map(a =>
+      ` <span class="xml-attr-pill"><span class="json-num">${escapeXml(a.name)}</span>=<span class="json-str">&quot;${escapeXml(a.value)}&quot;</span></span>`
+    ).join("");
+    const tagBadge = `<span class="json-punct">&lt;</span><span class="json-key">${escapeXml(node.tag)}</span>${attrsHtml}<span class="json-punct">&gt;</span>`;
+    if (!node.children || node.children.length === 0) {
+      return `<div class="st-leaf">${tagBadge} <span class="st-badge">空标签</span></div>`;
+    }
+    if (node.children.length === 1 && node.children[0].type === "text") {
+      return `<div class="st-leaf">${tagBadge} <span class="json-str">${escapeXml(node.children[0].text)}</span></div>`;
+    }
+    const openAttr = depth < 3 ? " open" : "";
+    const kids = node.children.slice(0, 300).map(c => renderEl(c, depth + 1)).join("");
+    return `<details class="st-node${isRoot ? " st-root" : ""}"${openAttr}>
+      <summary class="st-summary">${tagBadge} <span class="st-badge st-obj">${node.children.length} 子节点</span></summary>
+      <div class="st-children">${kids}</div>
+    </details>`;
+  };
+  return `<div class="structured-tree">${ast.children.map((c, i) => renderEl(c, 0, i === 0)).join("")}</div>`;
+}
+
+export function extractXmlStatsAndOutline(ast) {
+  let keys = 0;
+  let maxDepth = 0;
+  const outline = [];
+  const walk = (node, depth) => {
+    if (depth > maxDepth) maxDepth = depth;
+    if (node.type !== "element") return;
+    keys++;
+    if (depth <= 2 && outline.length < 40) {
+      const idAttr = (node.attrs || []).find(a => a.name === "id" || a.name === "name");
+      const label = `<${node.tag}>${idAttr ? ` (${idAttr.value})` : ""}`;
+      outline.push({ label, level: depth, key: node.tag });
+    }
+    (node.children || []).forEach(c => walk(c, depth + 1));
+  };
+  (ast.children || []).forEach(c => walk(c, 1));
+  return { keys, maxDepth, outline };
+}
+
+export function xmlTreeToPlainObject(node) {
+  if (!node) return {};
+  if (node.root) return { [node.root.tag]: xmlTreeToPlainObject(node.root) };
+  if (node.type === "text" || node.type === "cdata") return node.text;
+  const elChildren = (node.children || []).filter(c => c.type === "element");
+  const textChildren = (node.children || []).filter(c => c.type === "text" || c.type === "cdata");
+  if (elChildren.length === 0 && (node.attrs || []).length === 0) {
+    return textChildren.map(t => t.text).join(" ").trim();
+  }
+  const obj = {};
+  (node.attrs || []).forEach(a => { obj[`@${a.name}`] = a.value; });
+  for (const child of elChildren) {
+    const val = xmlTreeToPlainObject(child);
+    if (obj[child.tag] !== undefined) {
+      if (!Array.isArray(obj[child.tag])) obj[child.tag] = [obj[child.tag]];
+      obj[child.tag].push(val);
+    } else {
+      obj[child.tag] = val;
+    }
+  }
+  if (textChildren.length > 0 && elChildren.length === 0) {
+    obj["#text"] = textChildren.map(t => t.text).join(" ").trim();
+  }
+  return obj;
+}
+
+/* --- CONF / INI / TOML / ENV / PROPERTIES / Nginx-style .conf Engine --- */
+function parseConfScalar(raw) {
+  const s = stripInlineComment(String(raw ?? "").trim(), "#;").trim();
+  if (s === "true" || s === "on" || s === "yes") return true;
+  if (s === "false" || s === "off" || s === "no") return false;
+  if ((s.startsWith('"') && s.endsWith('"') && s.length >= 2) || (s.startsWith("'") && s.endsWith("'") && s.length >= 2)) {
+    return s.slice(1, -1);
+  }
+  if (s.startsWith("[") && s.endsWith("]")) {
+    const inner = s.slice(1, -1).trim();
+    if (!inner) return [];
+    return splitTopLevelCommas(inner).map(parseConfScalar);
+  }
+  if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(s)) {
+    const n = Number(s);
+    if (Number.isFinite(n)) return n;
+  }
+  return s;
+}
+
+export function parseConfToStructure(rawText) {
+  const src = String(rawText ?? "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  if (!src.trim()) throw new Error("配置文件内容为空");
+  const lines = src.split("\n");
+
+  // Detect Nginx / Caddy / Apache brace-block config style
+  const hasBraceBlocks = lines.some(l => /^\s*[A-Za-z_][\w./:-]*(?:\s+[^{;\n#]+)?\s*\{\s*(?:#.*)?$/.test(l));
+  if (hasBraceBlocks) {
+    const root = {};
+    const stack = [root];
+    const addProp = (target, key, val) => {
+      if (target[key] === undefined) target[key] = val;
+      else if (Array.isArray(target[key])) target[key].push(val);
+      else target[key] = [target[key], val];
+    };
+    for (const rawLine of lines) {
+      const line = stripInlineComment(rawLine, "#").trim();
+      if (!line) continue;
+      if (line === "}" || line === "};") {
+        if (stack.length > 1) stack.pop();
+        continue;
+      }
+      const openM = line.match(/^([^{]+?)\s*\{\s*$/);
+      if (openM) {
+        const blockName = openM[1].trim();
+        const child = {};
+        addProp(stack[stack.length - 1], blockName, child);
+        stack.push(child);
+        continue;
+      }
+      const cleanStmt = line.replace(/;\s*$/, "").trim();
+      const kvEq = cleanStmt.match(/^([A-Za-z_][\w.-]*)\s*=\s*(.*)$/);
+      if (kvEq) {
+        addProp(stack[stack.length - 1], kvEq[1], parseConfScalar(kvEq[2]));
+        continue;
+      }
+      const dirM = cleanStmt.match(/^([^\s]+)\s+(.+)$/);
+      if (dirM) {
+        addProp(stack[stack.length - 1], dirM[1], parseConfScalar(dirM[2]));
+      } else if (cleanStmt) {
+        addProp(stack[stack.length - 1], cleanStmt, true);
+      }
+    }
+    return { value: root, dialect: "nginx-conf" };
+  }
+
+  // INI / TOML / .env / .properties / systemd .conf dialect
+  const root = {};
+  let currentTarget = root;
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith(";")) continue;
+
+    const arrSec = trimmed.match(/^\[\[([^\]]+)\]\]\s*(?:[#;].*)?$/);
+    if (arrSec) {
+      const secName = arrSec[1].trim();
+      if (!Array.isArray(root[secName])) root[secName] = [];
+      const item = {};
+      root[secName].push(item);
+      currentTarget = item;
+      continue;
+    }
+
+    const secM = trimmed.match(/^\[([^\]]+)\]\s*(?:[#;].*)?$/);
+    if (secM) {
+      const secPath = secM[1].trim();
+      if (!root[secPath] || typeof root[secPath] !== "object" || Array.isArray(root[secPath])) {
+        root[secPath] = {};
+      }
+      currentTarget = root[secPath];
+      continue;
+    }
+
+    const bodyLine = trimmed.replace(/^export\s+/, "");
+    const eqIdx = bodyLine.indexOf("=");
+    const colonIdx = bodyLine.indexOf(":");
+    let sepIdx = -1;
+    if (eqIdx > 0 && (colonIdx === -1 || eqIdx < colonIdx)) sepIdx = eqIdx;
+    else if (colonIdx > 0) sepIdx = colonIdx;
+
+    if (sepIdx > 0) {
+      const k = bodyLine.slice(0, sepIdx).trim();
+      const v = parseConfScalar(bodyLine.slice(sepIdx + 1));
+      if (currentTarget[k] === undefined) currentTarget[k] = v;
+      else if (Array.isArray(currentTarget[k])) currentTarget[k].push(v);
+      else currentTarget[k] = [currentTarget[k], v];
+    }
+  }
+  return { value: root, dialect: "ini-conf" };
+}
+
+export function formatConfText(rawText, { indent = 2, sortKeys = false } = {}) {
+  const { value, dialect } = parseConfToStructure(rawText);
+  const src = String(rawText ?? "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  const lines = src.split("\n");
+
+  if (dialect === "nginx-conf") {
+    let depth = 0;
+    const out = [];
+    for (const rawLine of lines) {
+      const t = rawLine.trim();
+      if (!t) { out.push(""); continue; }
+      if (t.startsWith("}")) depth = Math.max(0, depth - 1);
+      out.push(" ".repeat(depth * indent) + t);
+      if (t.endsWith("{")) depth++;
+    }
+    return { formatted: out.join("\n"), value: sortKeys ? sortJsonDeep(value) : value, dialect };
+  }
+
+  // Normalize INI/TOML/ENV spacing while preserving comments & optional per-section key sort
+  const sections = [{ header: null, items: [] }];
+  for (const rawLine of lines) {
+    const t = rawLine.trim();
+    if (!t) continue;
+    if (/^\[+[^\]]+\]+\s*(?:[#;].*)?$/.test(t)) {
+      sections.push({ header: t, items: [] });
+    } else if (t.startsWith("#") || t.startsWith(";")) {
+      sections[sections.length - 1].items.push({ type: "comment", text: t });
+    } else {
+      const eqM = t.match(/^(export\s+)?([^=:\s][^=:]*?)\s*([=:])\s*(.*)$/);
+      if (eqM) {
+        const exp = eqM[1] || "";
+        const sep = eqM[3] === "=" ? (exp ? "=" : " = ") : ": ";
+        sections[sections.length - 1].items.push({ type: "kv", key: eqM[2].trim(), text: `${exp}${eqM[2].trim()}${sep}${eqM[4].trim()}` });
+      } else {
+        sections[sections.length - 1].items.push({ type: "raw", text: t });
+      }
+    }
+  }
+  const formattedBlocks = sections.filter(s => s.header || s.items.length > 0).map(s => {
+    const items = sortKeys
+      ? [
+          ...s.items.filter(i => i.type !== "kv"),
+          ...s.items.filter(i => i.type === "kv").sort((a, b) => a.key.localeCompare(b.key))
+        ]
+      : s.items;
+    return [s.header, ...items.map(i => i.text)].filter(Boolean).join("\n");
+  });
+  return { formatted: formattedBlocks.join("\n\n"), value: sortKeys ? sortJsonDeep(value) : value, dialect };
+}
+
+export function highlightConfToHtml(rawText) {
+  return String(rawText ?? "").split("\n").map(line => {
+    const t = line.trim();
+    if (!t) return "";
+    if (t.startsWith("#") || t.startsWith(";")) return `<span class="code-comment">${escapeXml(line)}</span>`;
+    if (/^\[+[^\]]+\]+/.test(t)) return `<span class="json-bool">${escapeXml(line)}</span>`;
+    const braceM = line.match(/^(\s*)([^{#\n]+?)(\s*\{\s*)(#.*)?$/);
+    if (braceM) {
+      const c = braceM[4] ? `<span class="code-comment">${escapeXml(braceM[4])}</span>` : "";
+      return `${escapeXml(braceM[1])}<span class="json-key">${escapeXml(braceM[2])}</span><span class="json-punct">${escapeXml(braceM[3])}</span>${c}`;
+    }
+    if (t === "}" || t === "};") return `<span class="json-punct">${escapeXml(line)}</span>`;
+    const kvM = line.match(/^(\s*)(export\s+)?([^=:\s][^=:\n]*?)(\s*[=:]\s*)(.*)$/);
+    if (kvM) {
+      return `${escapeXml(kvM[1])}<span class="json-bool">${escapeXml(kvM[2] || "")}</span><span class="json-key">${escapeXml(kvM[3])}</span><span class="json-punct">${escapeXml(kvM[4])}</span>${highlightInlineConfigValue(kvM[5], "#;")}`;
+    }
+    const dirM = line.match(/^(\s*)([A-Za-z_][\w.-]*)(\s+)(.+?)(;?)(\s*#.*)?$/);
+    if (dirM) {
+      const c = dirM[6] ? `<span class="code-comment">${escapeXml(dirM[6])}</span>` : "";
+      return `${escapeXml(dirM[1])}<span class="json-key">${escapeXml(dirM[2])}</span>${escapeXml(dirM[3])}${highlightInlineConfigValue(dirM[4], "#;")}<span class="json-punct">${escapeXml(dirM[5])}</span>${c}`;
+    }
+    return escapeXml(line);
+  }).join("\n");
+}
+
+/* --- Unified Non-Destructive Structured Analyzer (JSON / YAML / XML / CONF) --- */
+export function analyzeStructuredText(rawText, kind = "json", { indent = 2, sortKeys = false, minify = false } = {}) {
+  const k = ["json", "yaml", "xml", "conf"].includes(kind) ? kind : "json";
+  try {
+    if (k === "json") {
+      const { formatted, value, repaired, kind: subKind } = formatJsonText(rawText, { indent, sortKeys, minify });
+      const stats = extractJsonStatsAndOutline(value);
+      return {
+        ok: true, kind: "json", subKind, repaired, value,
+        prettyText: formatted,
+        highlightedHtml: highlightJsonToHtml(formatted),
+        treeHtml: renderStructuredTreeHtml(value, Array.isArray(value) ? "JSON Array" : "JSON Root"),
+        stats
+      };
+    }
+    if (k === "yaml") {
+      const { formatted, value } = formatYamlText(rawText, { indent, sortKeys });
+      const stats = extractJsonStatsAndOutline(value);
+      return {
+        ok: true, kind: "yaml", subKind: "yaml", repaired: false, value,
+        prettyText: formatted,
+        highlightedHtml: highlightYamlToHtml(rawText),
+        formattedHighlightedHtml: highlightYamlToHtml(formatted),
+        treeHtml: renderStructuredTreeHtml(value, "YAML Document"),
+        stats
+      };
+    }
+    if (k === "xml") {
+      const { formatted, ast } = formatXmlText(rawText, { indent, minify });
+      const stats = extractXmlStatsAndOutline(ast);
+      const value = xmlTreeToPlainObject(ast);
+      return {
+        ok: true, kind: "xml", subKind: "xml", repaired: false, value, xmlAst: ast,
+        prettyText: formatted,
+        highlightedHtml: highlightXmlToHtml(formatted),
+        treeHtml: renderXmlTreeHtml(ast),
+        stats
+      };
+    }
+    const { formatted, value, dialect } = formatConfText(rawText, { indent, sortKeys });
+    const stats = extractJsonStatsAndOutline(value);
+    return {
+      ok: true, kind: "conf", subKind: dialect, repaired: false, value,
+      prettyText: formatted,
+      highlightedHtml: highlightConfToHtml(rawText),
+      formattedHighlightedHtml: highlightConfToHtml(formatted),
+      treeHtml: renderStructuredTreeHtml(value, dialect === "nginx-conf" ? "CONF Blocks" : "CONF Sections"),
+      stats
+    };
+  } catch (error) {
+    return { ok: false, kind: k, error };
+  }
+}
+
 /* ---------- 6. Adaptive Multi-Format File Type Detector (Magic Bytes + Content Sniffing) ---------- */
 export async function detectAdaptiveFileType(file) {
   const name = (file?.name || "").toLowerCase();
@@ -848,7 +1632,18 @@ export async function detectAdaptiveFileType(file) {
     }
   }
 
-  // 4. Explicit or sniffed Spreadsheet CSV / TSV
+  // 4. Explicit Structured Config / Markup Formats: YAML / XML / CONF / INI / TOML / ENV / PROPERTIES
+  if ([".yml", ".yaml"].includes(ext)) {
+    return { kind: "yaml", module: "word", label: "YAML 配置文件", text, buffer: buf };
+  }
+  if ([".xml", ".plist", ".xhtml", ".xaml", ".csproj", ".pom", ".svg"].includes(ext)) {
+    return { kind: "xml", module: "word", label: "XML 结构化文档", text, buffer: buf };
+  }
+  if ([".conf", ".cfg", ".ini", ".toml", ".env", ".properties", ".cnf"].includes(ext) || name === ".env" || name.startsWith(".env.")) {
+    return { kind: "conf", module: "word", label: "CONF / 配置文档", text, buffer: buf };
+  }
+
+  // 5. Explicit Spreadsheet / Slide Formats
   if (ext === ".csv" || ext === ".tsv") {
     return { kind: ext.slice(1), module: "excel", label: ext === ".tsv" ? "TSV 制表符表格" : "CSV 表格", text, buffer: buf };
   }
@@ -856,32 +1651,58 @@ export async function detectAdaptiveFileType(file) {
   if (ext === ".pptx" || ext === ".odp") return { kind: ext.slice(1), module: "ppt", label: "演示文稿", buffer: buf };
   if (name.endsWith(".slides.md")) return { kind: "slides-md", module: "ppt", label: "Markdown 演示文稿", text, buffer: buf };
 
-  // 5. Explicit HTML or sniffed HTML document
+  // 6. Explicit HTML or sniffed HTML document
   if (ext === ".html" || ext === ".htm" || /^<!doctype\s+html|^<html[\s>]/i.test(trimmed)) {
     return { kind: "html", module: "word", label: "HTML 网页文档", text, buffer: buf };
   }
 
-  // 6. Explicit Markdown or sniffed Markdown / CSV in .txt / extensionless files
+  // 7. Sniffed XML (even inside .txt or extensionless files!)
+  if (/^<\?xml\b/i.test(trimmed) || (/^<([A-Za-z_][\w:.-]*)(?:\s[^>]*)?>[\s\S]*<\/\1>\s*$/.test(trimmed) && !/^<(?:html|div|p|span|h[1-6])\b/i.test(trimmed))) {
+    return { kind: "xml", module: "word", label: "自适应识别为 XML", text, buffer: buf };
+  }
+
+  // 8. Explicit Markdown
   if (ext === ".md" || ext === ".markdown") {
     return { kind: "md", module: "word", label: "Markdown 文档", text, buffer: buf };
   }
 
-  const sampleLines = trimmed.split(/\r?\n/).filter(l => l.trim()).slice(0, 8);
+  // 9. Sniffed CSV / TSV in .txt / extensionless files
+  const sampleLines = trimmed.split(/\r?\n/).filter(l => l.trim()).slice(0, 12);
   if (sampleLines.length >= 3) {
-    const commaCounts = sampleLines.map(l => (l.match(/,/g) || []).length);
+    const commaCounts = sampleLines.slice(0, 8).map(l => (l.match(/,/g) || []).length);
     if (commaCounts[0] >= 2 && commaCounts.every(c => c === commaCounts[0])) {
       return { kind: "csv", module: "excel", label: "自适应识别为 CSV 表格", text, buffer: buf };
     }
-    const tabCounts = sampleLines.map(l => (l.match(/\t/g) || []).length);
+    const tabCounts = sampleLines.slice(0, 8).map(l => (l.match(/\t/g) || []).length);
     if (tabCounts[0] >= 2 && tabCounts.every(c => c === tabCounts[0])) {
       return { kind: "tsv", module: "excel", label: "自适应识别为 TSV 表格", text, buffer: buf };
     }
   }
 
-  if (/^#{1,4}\s+.+/m.test(trimmed) || /^```/m.test(trimmed) || /^\|.+\|$/m.test(trimmed)) {
+  // 10. Sniffed CONF (Nginx brace blocks, INI/TOML sections, or .env KEY=VALUE pairs)
+  const nonCommentLines = sampleLines.filter(l => !/^\s*[#;]/.test(l));
+  const looksNginxConf = nonCommentLines.some(l => /^\s*[A-Za-z_][\w./:-]*(?:\s+[^{;\n]+)?\s*\{/.test(l)) && nonCommentLines.some(l => /;\s*$/.test(l));
+  const looksIniConf = nonCommentLines.some(l => /^\[[^\]]+\]$/.test(l.trim())) && nonCommentLines.some(l => /^[A-Za-z_][\w.-]*\s*=/.test(l.trim()));
+  const kvEqCount = nonCommentLines.filter(l => /^(?:export\s+)?[A-Za-z_][\w.-]*\s*=\s*.+/.test(l.trim())).length;
+  if (looksNginxConf || looksIniConf || (nonCommentLines.length >= 2 && kvEqCount >= 2 && kvEqCount >= nonCommentLines.length * 0.6)) {
+    return { kind: "conf", module: "word", label: "自适应识别为 CONF 配置", text, buffer: buf };
+  }
+
+  // 11. Sniffed YAML (key: value pairs with nested hierarchy; allow YAML '# comment' lines without confusing them for Markdown H1!)
+  const hasStrongMdSignals = /^#{2,4}\s+.+/m.test(trimmed) || /^```/m.test(trimmed) || /^\|.+\|$/m.test(trimmed);
+  if (!hasStrongMdSignals && nonCommentLines.length >= 2) {
+    const yamlKvCount = nonCommentLines.filter(l => /^\s*(?:-\s+)?[A-Za-z0-9_.-]+:\s*(?:.+)?$/.test(l)).length;
+    if (yamlKvCount >= 2 && yamlKvCount >= nonCommentLines.length * 0.6) {
+      return { kind: "yaml", module: "word", label: "自适应识别为 YAML 配置", text, buffer: buf };
+    }
+  }
+
+  // 12. Sniffed Markdown
+  if (hasStrongMdSignals || /^#\s+.+/m.test(trimmed)) {
     return { kind: "md", module: "word", label: "自适应识别为 Markdown", text, buffer: buf };
   }
 
   return { kind: "txt", module: "word", label: "纯文本 / 代码文档", text, buffer: buf };
 }
+
 

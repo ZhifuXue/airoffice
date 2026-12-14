@@ -28,7 +28,14 @@ import {
   formatJsonText,
   highlightJsonToHtml,
   extractJsonStatsAndOutline,
-  detectAdaptiveFileType
+  detectAdaptiveFileType,
+  parseYaml,
+  formatYamlText,
+  parseXmlToTree,
+  formatXmlText,
+  parseConfToStructure,
+  formatConfText,
+  analyzeStructuredText
 } from "../web/js/core/formats.js";
 
 import {
@@ -205,4 +212,91 @@ test("6. JSON/JSONC/JSONL auto-formatting, highlighting, outline & content-adapt
   assert.equal(detMd.kind, "md");
   assert.equal(detMd.module, "word");
 });
+
+test("7. Structured YAML, XML, and CONF (Nginx brace-blocks & INI/TOML/ENV) parsers & adaptive detection", async () => {
+  // YAML with nested map, sequence of objects, inline flow array & comments
+  const sampleYaml = [
+    "# Service manifest",
+    "app: AirOffice",
+    "version: 1.3",
+    "services:",
+    "  - name: gateway",
+    "    port: 8080",
+    "    tls: true",
+    "  - name: worker",
+    "    ports: [9001, 9002]"
+  ].join("\n");
+  const yParsed = parseYaml(sampleYaml);
+  assert.equal(yParsed.app, "AirOffice");
+  assert.equal(yParsed.services[0].name, "gateway");
+  assert.equal(yParsed.services[0].port, 8080);
+  assert.equal(yParsed.services[0].tls, true);
+  assert.deepEqual(yParsed.services[1].ports, [9001, 9002]);
+  const yFmt = formatYamlText(sampleYaml, { indent: 2, sortKeys: true });
+  assert.ok(yFmt.formatted.indexOf("app:") < yFmt.formatted.indexOf("version:"));
+  const yAnalyzed = analyzeStructuredText(sampleYaml, "yaml");
+  assert.equal(yAnalyzed.ok, true);
+  assert.match(yAnalyzed.treeHtml, /structured-tree/);
+
+  // XML with prolog, attributes, comments, nested children
+  const sampleXml = `<?xml version="1.0" encoding="UTF-8"?><config env="prod"><!-- main --><server host="127.0.0.1"><port>8443</port></server></config>`;
+  const xAst = parseXmlToTree(sampleXml);
+  assert.equal(xAst.root.tag, "config");
+  assert.equal(xAst.root.attrs[0].name, "env");
+  assert.equal(xAst.root.attrs[0].value, "prod");
+  const xPretty = formatXmlText(sampleXml, { indent: 2 });
+  assert.match(xPretty.formatted, /\n  <server host="127\.0\.0\.1">/);
+  const xAnalyzed = analyzeStructuredText(sampleXml, "xml");
+  assert.equal(xAnalyzed.ok, true);
+  assert.match(xAnalyzed.treeHtml, /xml-attr-pill/);
+  assert.equal(analyzeStructuredText("<root><unclosed></root>", "xml").ok, false);
+
+  // Nginx brace-block CONF
+  const nginxConf = [
+    "worker_processes auto;",
+    "http {",
+    "  server {",
+    "    listen 80;",
+    "    location /api {",
+    "      proxy_pass http://127.0.0.1:8080;",
+    "    }",
+    "  }",
+    "}"
+  ].join("\n");
+  const nParsed = parseConfToStructure(nginxConf);
+  assert.equal(nParsed.dialect, "nginx-conf");
+  assert.equal(nParsed.value.worker_processes, "auto");
+  assert.equal(nParsed.value.http.server.listen, 80);
+  assert.equal(nParsed.value.http.server["location /api"].proxy_pass, "http://127.0.0.1:8080");
+  assert.equal(analyzeStructuredText(nginxConf, "conf").ok, true);
+
+  // INI / TOML / ENV CONF
+  const iniConf = "# DB Config\n[database]\nhost = 127.0.0.1\nport = 5432\nssl = true\n";
+  const iParsed = parseConfToStructure(iniConf);
+  assert.equal(iParsed.dialect, "ini-conf");
+  assert.equal(iParsed.value.database.host, "127.0.0.1");
+  assert.equal(iParsed.value.database.port, 5432);
+  assert.equal(iParsed.value.database.ssl, true);
+  const iFmt = formatConfText(iniConf, { sortKeys: true });
+  assert.match(iFmt.formatted, /\[database\]/);
+
+  // Adaptive detection for .yml/.xml/.conf AND extensionless/misnamed content sniffing
+  const makeMockFile = (name, data) => ({
+    name,
+    async arrayBuffer() {
+      const u8 = new TextEncoder().encode(String(data));
+      return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+    }
+  });
+  assert.equal((await detectAdaptiveFileType(makeMockFile("deploy.yaml", sampleYaml))).kind, "yaml");
+  assert.equal((await detectAdaptiveFileType(makeMockFile("app.yml", sampleYaml))).kind, "yaml");
+  assert.equal((await detectAdaptiveFileType(makeMockFile("pom.xml", sampleXml))).kind, "xml");
+  assert.equal((await detectAdaptiveFileType(makeMockFile("nginx.conf", nginxConf))).kind, "conf");
+  assert.equal((await detectAdaptiveFileType(makeMockFile("settings.ini", iniConf))).kind, "conf");
+  assert.equal((await detectAdaptiveFileType(makeMockFile("no_ext_xml", sampleXml))).kind, "xml");
+  assert.equal((await detectAdaptiveFileType(makeMockFile("no_ext_nginx", nginxConf))).kind, "conf");
+  assert.equal((await detectAdaptiveFileType(makeMockFile("no_ext_ini", iniConf))).kind, "conf");
+  assert.equal((await detectAdaptiveFileType(makeMockFile("no_ext_yaml", sampleYaml))).kind, "yaml");
+});
+
 
