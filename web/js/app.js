@@ -72,6 +72,11 @@ export const AirOfficeApp = {
           if (pill) {
             pill.textContent = `● AirOffice ${osLabel} v${info.version} · 原生磁盘直存 · 零联网零广告`;
           }
+          const updBtn = document.getElementById("btn-cloud-update");
+          if (updBtn && info.version) {
+            updBtn.textContent = `v${info.version} · 云端更新`;
+          }
+          this.initCloudUpdater();
         }
       })
       .catch(() => {});
@@ -79,6 +84,130 @@ export const AirOfficeApp = {
     window.addEventListener("airoffice:native-saved", (e) => {
       const savedPath = e.detail?.savedPath || e.detail?.filename || "";
       showToast(`已保存到本地磁盘：${savedPath}`);
+    });
+  },
+
+  initCloudUpdater() {
+    const refresh = () => {
+      fetch("/api/update/status")
+        .then(r => (r.ok ? r.json() : null))
+        .then(st => {
+          if (!st) return;
+          this._lastUpdateStatus = st;
+          const btn = document.getElementById("btn-cloud-update");
+          if (!btn) return;
+          if (st.hasUpdate && st.latestManifest) {
+            btn.textContent = `✦ 发现新版 v${st.latestManifest.version} · 无感升级`;
+            btn.style.background = "hsla(156, 72%, 40%, 0.14)";
+            btn.style.borderColor = "hsla(156, 72%, 40%, 0.45)";
+            btn.style.color = "var(--status-ok)";
+            btn.style.fontWeight = "600";
+          } else {
+            btn.textContent = `v${st.localVersion || "1.3.0"} · 已是最新`;
+          }
+        })
+        .catch(() => {});
+    };
+    setTimeout(refresh, 9500);
+    setInterval(refresh, 60 * 60 * 1000);
+  },
+
+  async openCloudUpdateModal() {
+    let st = this._lastUpdateStatus || null;
+    if (window.__airNativeDesktop) {
+      try {
+        const r = await fetch("/api/update/check", { method: "POST" });
+        if (r.ok) st = await r.json();
+      } catch (_) {}
+    }
+    this._lastUpdateStatus = st;
+
+    const localVer = st?.localVersion || "1.3.0";
+    const remoteVer = st?.latestManifest?.version || localVer;
+    const hasUpdate = !!st?.hasUpdate;
+    const cacheBytes = Number(st?.updateCacheBytes || 0);
+    const cleanedItems = Number(st?.cleanedItemsTotal || 0);
+    const cleanedBytes = Number(st?.cleanedBytesTotal || 0);
+    const fmtSize = (b) => b >= 1024 * 1024 ? `${(b / 1048576).toFixed(2)} MB` : b >= 1024 ? `${(b / 1024).toFixed(1)} KB` : `${b} B`;
+
+    const statusBanner = !window.__airNativeDesktop
+      ? `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">当前为静态预览模式；安装本地桌面端（Windows <code>.exe</code> / macOS <code>.zip/.dmg</code>）后，将自动启用每小时双校验巡检与<strong>一键无感覆盖升级 + 旧包与安装包零残留清理</strong>。</div>`
+      : hasUpdate
+        ? `<div style="padding:10px 12px;border-radius:8px;background:hsla(156,72%,40%,0.12);border:1px solid hsla(156,72%,40%,0.35);font-size:12.5px;color:var(--ink-primary);"><strong>发现云端新版 v${escapeXml(remoteVer)}</strong>（${st.reason === "newer_build_timestamp" ? "同版本号新构建补丁" : "新版本发布"}）<div style="margin-top:4px;color:var(--ink-secondary);">${escapeXml(st.latestManifest?.notes || "")}</div></div>`
+        : `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">${st?.checkError ? `离线提示：${escapeXml(st.checkError)}` : `✓ 当前已是最新云端构建（v${escapeXml(localVer)}），后台每小时静默巡检。`}</div>`;
+
+    openModal({
+      title: "AirOffice 云端无感升级 & 零残留空间管理",
+      bodyHtml: `
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          ${statusBanner}
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;">
+            <div style="padding:10px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);">
+              <div style="color:var(--ink-tertiary);">当前本地版本</div>
+              <div style="font-family:var(--font-mono);font-weight:700;margin-top:2px;">v${escapeXml(localVer)}</div>
+            </div>
+            <div style="padding:10px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);">
+              <div style="color:var(--ink-tertiary);">更新残留占用（旧包/安装包）</div>
+              <div id="upd-cache-metric" style="font-family:var(--font-mono);font-weight:700;margin-top:2px;color:var(--status-ok);">${fmtSize(cacheBytes)}（已累计清理 ${cleanedItems} 项 / ${fmtSize(cleanedBytes)}）</div>
+            </div>
+          </div>
+          <div style="font-size:12px;color:var(--ink-secondary);line-height:1.6;">
+            <strong>零膨胀无感升级保障：</strong>升级时下载包仅落盘至受控临时区并执行 <code>SHA-256</code> 校验；原子替换完成后<strong>立即删除旧程序包、删除新下载的安装包与临时脚本</strong>并自动重启，升级再多次也绝不多占用户磁盘空间。
+          </div>
+          <div id="upd-progress-row" style="display:none;font-size:12px;font-family:var(--font-mono);color:var(--mod-word);">正在拉取并校验更新包...</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${window.__airNativeDesktop ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">${hasUpdate ? `立即无感升级至 v${escapeXml(remoteVer)}` : "强制重新拉取并无感覆盖最新包"}</button>` : ""}
+            ${window.__airNativeDesktop ? `<button type="button" class="btn btn-sm" id="btn-purge-upd-cache">立即清理更新临时包</button>` : ""}
+            <a class="btn btn-sm" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener">打开官方下载主页 ↗</a>
+          </div>
+        </div>
+      `,
+      hideFooter: true,
+      onMount: (body, close) => {
+        body.querySelector("#btn-purge-upd-cache")?.addEventListener("click", async () => {
+          const r = await fetch("/api/update/cleanup", { method: "POST" });
+          const j = await r.json();
+          const el = body.querySelector("#upd-cache-metric");
+          if (el) el.textContent = `${fmtSize(j.updateCacheBytes || 0)}（本次已释放 ${fmtSize(j.freedBytes || 0)}）`;
+          showToast(`已彻底清理 ${j.removed || 0} 项更新临时文件，释放 ${fmtSize(j.freedBytes || 0)}！`);
+        });
+        body.querySelector("#btn-run-seamless-upd")?.addEventListener("click", async (ev) => {
+          const runBtn = ev.currentTarget;
+          runBtn.disabled = true;
+          runBtn.textContent = "正在静默下载与 SHA-256 校验...";
+          const prog = body.querySelector("#upd-progress-row");
+          if (prog) prog.style.display = "block";
+          const poll = setInterval(async () => {
+            try {
+              const sr = await fetch("/api/update/status");
+              const s = await sr.json();
+              if (prog && s.progressPct) {
+                prog.textContent = `无感升级进度：${s.progressPct}%（状态：${s.downloadState}，替换后自动删除旧包与安装包）`;
+              }
+            } catch (_) {}
+          }, 350);
+          try {
+            const resp = await fetch("/api/update/seamless", { method: "POST" });
+            const res = await resp.json();
+            clearInterval(poll);
+            if (res && res.ok) {
+              if (prog) prog.textContent = res.message || "正在原子替换旧包、清理安装包并自动重启...";
+              showToast(res.message || "无感升级已启动，正在自动清理旧包并重启！");
+              setTimeout(() => close(), 1200);
+            } else {
+              runBtn.disabled = false;
+              runBtn.textContent = "重试无感升级";
+              if (prog) prog.textContent = `升级失败：${res?.error || "网络异常"}`;
+              showToast(`云端升级失败：${res?.error || "请检查网络"}`, "!");
+            }
+          } catch (err) {
+            clearInterval(poll);
+            runBtn.disabled = false;
+            runBtn.textContent = "重试无感升级";
+            showToast("无法连接本地升级服务", "!");
+          }
+        });
+      }
     });
   },
 
@@ -175,11 +304,15 @@ export const AirOfficeApp = {
 
     document.getElementById("btn-painpoints-hub")?.addEventListener("click", () => this.openPainPointsHub());
     document.getElementById("btn-time-machine")?.addEventListener("click", () => this.openTimeMachineModal());
+    document.getElementById("btn-cloud-update")?.addEventListener("click", () => this.openCloudUpdateModal());
 
-    document.getElementById("btn-clean-cache")?.addEventListener("click", () => {
+    document.getElementById("btn-clean-cache")?.addEventListener("click", async () => {
       const n = Vault.clearVaultCache();
+      if (window.__airNativeDesktop) {
+        try { await fetch("/api/update/cleanup", { method: "POST" }); } catch (_) {}
+      }
       this.updateStorageTelemetry();
-      showToast(`已彻底清理 ${n} 项本地缓存快照，系统盘零残留！`);
+      showToast(`已彻底清理 ${n} 项本地缓存快照及更新残留包，系统盘零残留！`);
     });
 
     document.getElementById("btn-open-cmd")?.addEventListener("click", () => this.openCommandPalette());
@@ -464,7 +597,8 @@ export const AirOfficeApp = {
       { cat: "AirSlide", label: "启动全屏激光笔剧场放映", run: () => { this.switchModule("ppt"); PptStudio.startPresentation(); } },
       { cat: "AirPDF", label: "开启 PDF 原地直接改错别字模式", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-edit-text")?.click(); } },
       { cat: "AirPDF", label: "开启会议投屏纯净阅读视图（隐藏两侧边栏）", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-clean-view")?.click(); } },
-      { cat: "AirPDF", label: "PDF 一键免费无损转入 AirDoc 继续编辑", run: () => { this.switchModule("pdf"); PdfStudio.convertPdfToProse(); } }
+      { cat: "AirPDF", label: "PDF 一键免费无损转入 AirDoc 继续编辑", run: () => { this.switchModule("pdf"); PdfStudio.convertPdfToProse(); } },
+      { cat: "系统", label: "检查云端新版 / 一键桌面无感升级（自动删除旧包与安装包）", run: () => this.openCloudUpdateModal() }
     ];
   },
 

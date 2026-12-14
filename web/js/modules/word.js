@@ -263,12 +263,23 @@ export const WordStudio = {
 
     this.mdTextarea.addEventListener("input", () => {
       this.editor.innerHTML = markdownToHtml(this.mdTextarea.value);
+      this.repairBrokenImages();
       this.refreshOutlineAndStats();
       this.notifyChanged();
     });
 
-    // Detect table click -> reveal Smart Table Quick-Bar; detect Smart Figure button click
+    // Detect table click -> reveal Smart Table Quick-Bar; detect Smart Figure & Mermaid toggle button clicks
     this.editor.addEventListener("click", (e) => {
+      const mermaidToggle = e.target.closest("[data-toggle-mermaid-src]");
+      if (mermaidToggle) {
+        const card = mermaidToggle.closest(".mermaid-diagram-card");
+        if (card) {
+          const showingSrc = card.classList.toggle("show-src");
+          mermaidToggle.textContent = showingSrc ? "渲染流程图" : "查看源码";
+        }
+        return;
+      }
+
       const cell = e.target.closest("td, th");
       const tbl = e.target.closest("table");
       if (tbl) {
@@ -389,7 +400,9 @@ export const WordStudio = {
       : "检测完毕：文档干干净净，无末尾幽灵空白页或多余空段落");
   },
 
-  /* Solves Rant #18: Predictable, reversible multi-level section numbering (1 / 1.1 / 1.1.1)! */
+  /* Solves Rant #18: Predictable, reversible multi-level section numbering (1 / 1.1 / 1.1.1)!
+     Smartly strips existing Chinese/numeric prefixes (e.g. 一、 / 1、 / 6.1 / 第1章) so it NEVER produces
+     doubled headings like "1 一、" or "6.1 6.1", and restores exact original text when toggled off. */
   toggleDeterministicNumbering() {
     const headings = Array.from(this.editor.querySelectorAll("h1, h2, h3"));
     if (headings.length === 0) {
@@ -401,14 +414,31 @@ export const WordStudio = {
     document.getElementById("word-btn-auto-number")?.classList.toggle("active", this.state.autoNumbered);
 
     let c1 = 0, c2 = 0, c3 = 0;
-    const stripPrefix = (txt) => txt.replace(/^\d+(?:\.\d+)*\s+/, "").trim();
+    const prefixRe = /^\s*(?:第[一二三四五六七八九十百千万0-9]+[章节条部分篇]\s*|[（(][一二三四五六七八九十0-9]+[）)]\s*|[一二三四五六七八九十]+[、.．]\s*|\d+(?:\.\d+)*[、.．)）]\s*|\d+(?:\.\d+)*\s+)/;
+    const stripExistingPrefix = (txt) => {
+      let cur = String(txt || "").trim();
+      for (let k = 0; k < 2; k++) {
+        const next = cur.replace(prefixRe, "").trim();
+        if (!next || next === cur) break;
+        cur = next;
+      }
+      return cur;
+    };
 
     for (const h of headings) {
       if (h.closest(".red-header-banner")) continue;
-      const base = stripPrefix(h.textContent || "");
       if (!this.state.autoNumbered) {
-        h.textContent = base;
+        if (h.dataset.origHeading !== undefined) {
+          h.textContent = h.dataset.origHeading;
+          delete h.dataset.origHeading;
+        } else {
+          h.textContent = stripExistingPrefix(h.textContent || "");
+        }
       } else {
+        if (h.dataset.origHeading === undefined) {
+          h.dataset.origHeading = (h.textContent || "").trim();
+        }
+        const base = stripExistingPrefix(h.dataset.origHeading);
         const tag = h.tagName.toLowerCase();
         if (tag === "h1") { c1++; c2 = 0; c3 = 0; h.textContent = `${c1} ${base}`; }
         else if (tag === "h2") { if (c1 === 0) c1 = 1; c2++; c3 = 0; h.textContent = `${c1}.${c2} ${base}`; }
@@ -418,8 +448,8 @@ export const WordStudio = {
 
     this.syncFromWysiwyg();
     showToast(this.state.autoNumbered
-      ? "已一键生成纯净多级标题编号 (1 / 1.1 / 1.1.1)，绝不劫持回车键，再次点击可无损撤销"
-      : "已一键还原无编号纯粹标题");
+      ? "已一键生成纯净多级标题编号（自动去重原有序号），再次点击可 100% 原样还原"
+      : "已无损还原原始标题文字");
   },
 
   /* Solves Rant #19: Effortless 1-click Table Row/Col/AutoFit/Style manipulation! */
@@ -500,7 +530,7 @@ export const WordStudio = {
     if (mode === "split-md") {
       this.mdTextarea.value = htmlToMarkdown(this.editor);
       this.mdSplitPane.style.display = "flex";
-      this.paperEl.parentElement.style.display = "flex";
+      this.paperEl.parentElement.style.display = "block";
       showToast("已开启 Markdown ⇄ 富文本双栏实时编辑预览");
     } else if (mode === "raw-md") {
       this.mdTextarea.value = htmlToMarkdown(this.editor);
@@ -511,10 +541,11 @@ export const WordStudio = {
     } else {
       if (this.mdSplitPane.style.display !== "none") {
         this.editor.innerHTML = markdownToHtml(this.mdTextarea.value);
+        this.repairBrokenImages();
       }
       this.mdSplitPane.style.display = "none";
       this.mdSplitPane.style.flex = "";
-      this.paperEl.parentElement.style.display = "flex";
+      this.paperEl.parentElement.style.display = "block";
     }
     this.refreshOutlineAndStats();
   },
@@ -764,6 +795,41 @@ export const WordStudio = {
     }
   },
 
+  repairBrokenImages() {
+    if (!this.editor) return;
+    const replaceWithFallback = (img) => {
+      if (!img || !img.parentNode) return;
+      const alt = (img.getAttribute("alt") || "").trim();
+      const parentText = (img.parentNode.textContent || "").trim();
+      const isInlineIcon = parentText.length > 0 || (img.width > 0 && img.width <= 36) || /icon|doc|file|link/i.test(img.getAttribute("src") || alt);
+      const chip = document.createElement("span");
+      chip.className = "inline-doc-chip";
+      chip.title = alt || "关联文档";
+      chip.textContent = "📄";
+      if (isInlineIcon) {
+        img.replaceWith(chip);
+      } else {
+        const note = document.createElement("span");
+        note.style.cssText = "display:inline-block;padding:4px 10px;border-radius:6px;background:var(--bg-subtle);color:var(--ink-tertiary);font-size:12px;";
+        note.textContent = `[外部图片离线不可访问${alt ? `：${alt}` : ""}]`;
+        img.replaceWith(note);
+      }
+    };
+
+    this.editor.querySelectorAll("img").forEach(img => {
+      const src = (img.getAttribute("src") || "").trim();
+      if (!src || (!src.startsWith("data:") && !src.startsWith("http://") && !src.startsWith("https://") && !src.startsWith("blob:"))) {
+        replaceWithFallback(img);
+        return;
+      }
+      if (img.complete && img.naturalWidth === 0) {
+        replaceWithFallback(img);
+      } else {
+        img.addEventListener("error", () => replaceWithFallback(img), { once: true });
+      }
+    });
+  },
+
   loadTemplatePayload(payload) {
     this.state.title = payload.title || "未命名文档";
     this.state.coverSkipPageNum = !!payload.coverSkipPageNum;
@@ -772,6 +838,7 @@ export const WordStudio = {
     this.state.headerLeft = payload.headerLeft || "AIROFFICE · AIRDOC";
     this.state.headerRight = payload.headerRight || "2027";
     this.editor.innerHTML = payload.html || "<p></p>";
+    this.repairBrokenImages();
     this.editor.classList.toggle("indent-2em", this.state.indent2em);
     document.getElementById("word-btn-indent2em")?.classList.toggle("active", this.state.indent2em);
     document.getElementById("word-btn-cover-skip")?.classList.toggle("active", this.state.coverSkipPageNum);
@@ -837,6 +904,8 @@ export const WordStudio = {
 
   async importFile(file) {
     const name = file.name.toLowerCase();
+    this.state.autoNumbered = false;
+    document.getElementById("word-btn-auto-number")?.classList.remove("active");
     if (name.endsWith(".docx")) this.editor.innerHTML = await importDocxBuffer(await file.arrayBuffer());
     else if (name.endsWith(".odt")) this.editor.innerHTML = await importOdtBuffer(await file.arrayBuffer());
     else if (name.endsWith(".rtf")) this.editor.innerHTML = parseRtfToHtml(await file.text());
@@ -852,6 +921,7 @@ export const WordStudio = {
       const txt = await file.text();
       this.editor.innerHTML = txt.split(/\n+/).filter(Boolean).map(p => `<p>${escapeXml(p)}</p>`).join("");
     }
+    this.repairBrokenImages();
     this.state.title = file.name.replace(/\.[^.]+$/, "");
     if (this.state.mode !== "wysiwyg") this.mdTextarea.value = htmlToMarkdown(this.editor);
     this.refreshOutlineAndStats();

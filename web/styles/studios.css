@@ -97,23 +97,25 @@
 .word-canvas-scroll {
   flex: 1;
   overflow-y: auto;
-  padding: 32px 24px 80px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  padding: 28px 24px 96px;
+  display: block;
   position: relative;
 }
 
 .word-paper {
   width: 794px;
   max-width: 100%;
+  height: auto;
   min-height: 1123px;
+  margin: 0 auto;
+  display: flow-root;
+  flex-shrink: 0;
   background: var(--paper-bg);
   color: var(--paper-ink);
   box-shadow: var(--shadow-sheet);
   border: 1px solid var(--border-hairline);
   border-radius: 3px;
-  padding: 64px 76px 76px;
+  padding: 64px 76px 88px;
   position: relative;
   transition: width var(--transition-med), padding var(--transition-med);
 }
@@ -122,6 +124,76 @@
   width: 940px;
   min-height: calc(100vh - 180px);
   border-radius: var(--radius-md);
+}
+
+/* Offline Mermaid Flowchart Container & Inline Missing-Icon Chip */
+.mermaid-diagram-card {
+  margin: 18px 0;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid hsla(24, 12%, 50%, 0.2);
+  background: hsla(36, 25%, 96%, 0.65);
+  overflow-x: auto;
+}
+[data-theme="obsidian"] .mermaid-diagram-card {
+  background: hsla(220, 18%, 16%, 0.72);
+}
+.mermaid-card-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--ink-tertiary);
+  margin-bottom: 10px;
+  user-select: none;
+}
+.mermaid-card-bar button {
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  font-size: 11px;
+  color: var(--ink-secondary);
+}
+.mermaid-svg-wrap {
+  display: flex;
+  justify-content: center;
+  overflow-x: auto;
+}
+.mermaid-svg-wrap svg {
+  max-width: 100%;
+  height: auto;
+}
+.mermaid-raw-code {
+  display: none;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: hsla(24, 12%, 50%, 0.08);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.mermaid-diagram-card.show-src .mermaid-raw-code {
+  display: block;
+}
+.mermaid-diagram-card.show-src .mermaid-svg-wrap {
+  display: none;
+}
+.inline-doc-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+  margin: 0 3px;
+  border-radius: 3px;
+  background: var(--mod-word-soft);
+  color: var(--mod-word);
+  font-size: 11px;
+  line-height: 1;
 }
 
 .app-shell.zen-mode .nav-rail,

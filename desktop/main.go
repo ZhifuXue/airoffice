@@ -16,8 +16,6 @@ import (
 	"time"
 )
 
-const AppVersion = "1.2.1"
-
 //go:embed all:embedded_web
 var embeddedWeb embed.FS
 
@@ -43,6 +41,15 @@ func main() {
 
 	homeDir, _ := os.UserHomeDir()
 	defaultDocsDir := filepath.Join(homeDir, "Documents")
+	appDataDir := filepath.Join(homeDir, ".airoffice")
+	_ = os.MkdirAll(appDataDir, 0o755)
+
+	updMgr := NewUpdateManager(appDataDir, func() {
+		os.Exit(0)
+	})
+	if !*headlessCheck {
+		updMgr.StartHourlyAutoCheck(time.Hour)
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
@@ -59,12 +66,57 @@ func main() {
 
 	mux.HandleFunc("/api/desktop-info", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		st := updMgr.Status()
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"isNativeDesktop": true,
-			"os":              runtime.GOOS,
-			"arch":            runtime.GOARCH,
-			"version":         AppVersion,
-			"defaultDir":      defaultDocsDir,
+			"isNativeDesktop":   true,
+			"os":                runtime.GOOS,
+			"arch":              runtime.GOARCH,
+			"version":           AppVersion,
+			"buildTimestamp":    st.LocalBuildTimestamp,
+			"defaultDir":        defaultDocsDir,
+			"updateCacheBytes":  st.UpdateCacheBytes,
+			"cleanedItemsTotal": st.CleanedItemsTotal,
+			"cleanedBytesTotal": st.CleanedBytesTotal,
+		})
+	})
+
+	mux.HandleFunc("/api/update/status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(updMgr.Status())
+	})
+
+	mux.HandleFunc("/api/update/check", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		st, _ := updMgr.CheckNow("")
+		_ = json.NewEncoder(w).Encode(st)
+	})
+
+	mux.HandleFunc("/api/update/seamless", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if _, err := updMgr.DownloadPackage(""); err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error(), "status": updMgr.Status()})
+			return
+		}
+		res, err := updMgr.Apply(false)
+		if err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error(), "status": updMgr.Status()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(res)
+	})
+
+	mux.HandleFunc("/api/update/cleanup", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		removed, freed := updMgr.CleanupStaleArtifacts()
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok":               true,
+			"removed":          removed,
+			"freedBytes":       freed,
+			"updateCacheBytes": updMgr.Status().UpdateCacheBytes,
 		})
 	})
 

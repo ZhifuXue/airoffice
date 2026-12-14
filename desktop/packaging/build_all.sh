@@ -5,7 +5,9 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DIST_DIR="${ROOT_DIR}/dist/installers"
 WORK_DIR="$(mktemp -d)"
 ICON_WORK_DIR="${WORK_DIR}/icons"
-VERSION="1.2.1"
+VERSION="1.3.0"
+BUILD_TS="$(date -u +%s)"
+BUILD_COMMIT="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo 'release')"
 
 cleanup() {
   rm -rf "${WORK_DIR}"
@@ -14,7 +16,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "==> [AirOffice v${VERSION}] Preparing native local desktop packaging workspace..."
+echo "==> [AirOffice v${VERSION}] Preparing native local desktop packaging workspace (ts=${BUILD_TS}, commit=${BUILD_COMMIT})..."
 rm -rf "${DIST_DIR}"
 mkdir -p "${DIST_DIR}" "${ICON_WORK_DIR}"
 
@@ -37,8 +39,9 @@ build_go_bin() {
   local goarch="$2"
   local ldflags="$3"
   local out="$4"
+  local meta_flags="-X main.AppVersion=${VERSION} -X main.BuildTimestampStr=${BUILD_TS} -X main.BuildCommit=${BUILD_COMMIT}"
   echo "  -> Compiling native offline desktop binary (${goos}/${goarch})..."
-  (cd "${ROOT_DIR}/desktop" && CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" go build -trimpath -ldflags="${ldflags}" -o "${out}" .)
+  (cd "${ROOT_DIR}/desktop" && CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" go build -trimpath -ldflags="${ldflags} ${meta_flags}" -o "${out}" .)
 }
 
 # 1. Linux Native Desktop Binaries + Self-Check + .deb Installers + Portable .tar.gz

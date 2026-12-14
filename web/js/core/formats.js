@@ -6,6 +6,207 @@
 
 import { readZip, escapeXml, unescapeXml } from "./codecs.js";
 
+/* ---------- 0. Pure-JS 100% Offline Mermaid Flowchart SVG Renderer ---------- */
+export function renderMermaidFlowchartSvg(rawCode) {
+  const src = String(rawCode || "").replace(/\r\n/g, "\n").trim();
+  const lines = src.split("\n").map(l => l.trim()).filter(l => l && !l.startsWith("%%"));
+  if (lines.length === 0) return null;
+  const header = lines[0];
+  const dirMatch = header.match(/^(?:flowchart|graph)\s+(TD|TB|BT|LR|RL)\b/i);
+  if (!dirMatch) return null;
+  const dir = dirMatch[1].toUpperCase();
+  const horizontal = dir === "LR" || dir === "RL";
+
+  const nodes = new Map(); // id -> { id, label, shape }
+  const edges = [];        // { from, to, label, dashed }
+
+  const registerNode = (rawToken) => {
+    const t = rawToken.trim();
+    if (!t) return null;
+    // Patterns: id([label]), id((label)), id[label], id{label}, id(label), or bare id
+    const patterns = [
+      { shape: "stadium", re: /^([A-Za-z0-9_\u4e00-\u9fa5-]+)\s*\(\[([\s\S]*?)\]\)$/ },
+      { shape: "circle",  re: /^([A-Za-z0-9_\u4e00-\u9fa5-]+)\s*\(\(([\s\S]*?)\)\)$/ },
+      { shape: "diamond", re: /^([A-Za-z0-9_\u4e00-\u9fa5-]+)\s*\{([\s\S]*?)\}$/ },
+      { shape: "rect",    re: /^([A-Za-z0-9_\u4e00-\u9fa5-]+)\s*\[([\s\S]*?)\]$/ },
+      { shape: "round",   re: /^([A-Za-z0-9_\u4e00-\u9fa5-]+)\s*\(([\s\S]*?)\)$/ },
+      { shape: "rect",    re: /^([A-Za-z0-9_\u4e00-\u9fa5-]+)$/ }
+    ];
+    for (const p of patterns) {
+      const m = t.match(p.re);
+      if (m) {
+        const id = m[1];
+        const label = (m[2] !== undefined ? m[2] : id).replace(/^["']|["']$/g, "").trim();
+        if (!nodes.has(id) || (m[2] !== undefined && nodes.get(id).label === id)) {
+          nodes.set(id, { id, label: label || id, shape: p.shape });
+        }
+        return id;
+      }
+    }
+    return null;
+  };
+
+  for (let i = 1; i < lines.length; i++) {
+    const ln = lines[i];
+    if (/^(?:subgraph|end|style|classDef|class|click|linkStyle)\b/i.test(ln)) continue;
+    // Match edges like A[foo] -->|label| B{bar}, A -.-> B, A -- label --> B
+    const edgeRe = /^(.+?)\s*(-->|-\.->|==>|--)\s*(?:\|([^|]*)\|\s*|([^-=>\s][^->]*?)\s*-->\s*)?(.+)$/;
+    const m = ln.match(edgeRe);
+    if (m) {
+      const fromId = registerNode(m[1]);
+      const toId = registerNode(m[5]);
+      const edgeLabel = (m[3] || m[4] || "").trim();
+      if (fromId && toId) {
+        edges.push({ from: fromId, to: toId, label: edgeLabel, dashed: m[2] === "-.->" });
+      }
+    } else {
+      registerNode(ln);
+    }
+  }
+
+  if (nodes.size === 0) return null;
+
+  // Topological BFS layering
+  const inDeg = new Map();
+  const adj = new Map();
+  for (const id of nodes.keys()) { inDeg.set(id, 0); adj.set(id, []); }
+  for (const e of edges) {
+    adj.get(e.from)?.push(e.to);
+    inDeg.set(e.to, (inDeg.get(e.to) || 0) + 1);
+  }
+
+  const layer = new Map();
+  const queue = [];
+  for (const [id, deg] of inDeg.entries()) {
+    if (deg === 0) { layer.set(id, 0); queue.push(id); }
+  }
+  if (queue.length === 0) {
+    const firstId = nodes.keys().next().value;
+    layer.set(firstId, 0);
+    queue.push(firstId);
+  }
+  const visited = new Set(queue);
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    const curL = layer.get(cur) || 0;
+    for (const nxt of adj.get(cur) || []) {
+      const nextL = Math.max(layer.get(nxt) ?? 0, curL + 1);
+      layer.set(nxt, Math.min(nextL, 24));
+      if (!visited.has(nxt)) { visited.add(nxt); queue.push(nxt); }
+    }
+  }
+  for (const id of nodes.keys()) {
+    if (!layer.has(id)) layer.set(id, 0);
+  }
+
+  const layers = [];
+  for (const [id, l] of layer.entries()) {
+    if (!layers[l]) layers[l] = [];
+    layers[l].push(nodes.get(id));
+  }
+  const cleanLayers = layers.filter(Boolean);
+
+  const measureNode = (n) => {
+    const textLines = n.label.split(/<br\s*\/?>|\\n|\n/i).map(s => s.trim()).filter(Boolean);
+    const maxCols = Math.max(6, ...textLines.map(s => {
+      let w = 0;
+      for (const ch of s) w += /[\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef]/.test(ch) ? 1.85 : 1;
+      return w;
+    }));
+    const w = Math.min(280, Math.max(118, Math.round(maxCols * 7.6 + (n.shape === "diamond" ? 56 : 30))));
+    const h = Math.max(44, textLines.length * 18 + (n.shape === "diamond" ? 30 : 20));
+    return { textLines, w, h };
+  };
+
+  const pos = new Map();
+  const gapX = 40;
+  const gapY = 56;
+  const pad = 28;
+  let totalW = 360;
+  let totalH = 180;
+
+  if (!horizontal) {
+    const rowWidths = cleanLayers.map(row => row.reduce((acc, n) => acc + measureNode(n).w, 0) + (row.length - 1) * gapX);
+    totalW = Math.max(420, ...rowWidths) + pad * 2;
+    let y = pad;
+    cleanLayers.forEach((row, idx) => {
+      const dims = row.map(measureNode);
+      const rowH = Math.max(...dims.map(d => d.h));
+      let x = (totalW - rowWidths[idx]) / 2;
+      row.forEach((n, j) => {
+        const d = dims[j];
+        pos.set(n.id, { x, y: y + (rowH - d.h) / 2, w: d.w, h: d.h, cx: x + d.w / 2, cy: y + rowH / 2, textLines: d.textLines, shape: n.shape });
+        x += d.w + gapX;
+      });
+      y += rowH + gapY;
+    });
+    totalH = y - gapY + pad;
+  } else {
+    const colHeights = cleanLayers.map(col => col.reduce((acc, n) => acc + measureNode(n).h, 0) + (col.length - 1) * 30);
+    totalH = Math.max(220, ...colHeights) + pad * 2;
+    let x = pad;
+    cleanLayers.forEach((col, idx) => {
+      const dims = col.map(measureNode);
+      const colW = Math.max(...dims.map(d => d.w));
+      let y = (totalH - colHeights[idx]) / 2;
+      col.forEach((n, j) => {
+        const d = dims[j];
+        pos.set(n.id, { x: x + (colW - d.w) / 2, y, w: d.w, h: d.h, cx: x + colW / 2, cy: y + d.h / 2, textLines: d.textLines, shape: n.shape });
+        y += d.h + 30;
+      });
+      x += colW + 64;
+    });
+    totalW = x - 64 + pad;
+  }
+
+  const edgeSvg = edges.map(e => {
+    const a = pos.get(e.from);
+    const b = pos.get(e.to);
+    if (!a || !b) return "";
+    let x1, y1, x2, y2, pathD;
+    if (!horizontal) {
+      x1 = a.cx; y1 = a.y + a.h;
+      x2 = b.cx; y2 = b.y;
+      const midY = (y1 + y2) / 2;
+      pathD = `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2 - 4}`;
+    } else {
+      x1 = a.x + a.w; y1 = a.cy;
+      x2 = b.x; y2 = b.cy;
+      const midX = (x1 + x2) / 2;
+      pathD = `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2 - 4} ${y2}`;
+    }
+    const lx = (x1 + x2) / 2;
+    const ly = (y1 + y2) / 2;
+    const dash = e.dashed ? ` stroke-dasharray="5,4"` : "";
+    const lbl = e.label
+      ? `<rect x="${lx - Math.max(18, e.label.length * 7 + 8)}" y="${ly - 10}" width="${Math.max(36, e.label.length * 14 + 16)}" height="20" rx="10" fill="#ffffff" stroke="#d6d3d1" stroke-width="1"/><text x="${lx}" y="${ly + 4}" text-anchor="middle" font-size="11" font-weight="600" fill="#57534e">${escapeXml(e.label)}</text>`
+      : "";
+    return `<path d="${pathD}" fill="none" stroke="#78716c" stroke-width="1.6"${dash} marker-end="url(#mmd-arrow)"/>${lbl}`;
+  }).join("");
+
+  const nodeSvg = Array.from(pos.values()).map(n => {
+    let shapeEl;
+    if (n.shape === "diamond") {
+      const pts = `${n.cx},${n.y} ${n.x + n.w},${n.cy} ${n.cx},${n.y + n.h} ${n.x},${n.cy}`;
+      shapeEl = `<polygon points="${pts}" fill="#fef9ee" stroke="#c28b2c" stroke-width="1.5"/>`;
+    } else if (n.shape === "stadium" || n.shape === "round") {
+      shapeEl = `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${Math.round(n.h / 2)}" fill="#f0f9ff" stroke="#0284c7" stroke-width="1.5"/>`;
+    } else {
+      shapeEl = `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="8" fill="#ffffff" stroke="#44403c" stroke-width="1.4"/>`;
+    }
+    const startY = n.cy - ((n.textLines.length - 1) * 16) / 2 + 4;
+    const textEl = n.textLines
+      .map((t, idx) => `<tspan x="${n.cx}" y="${startY + idx * 16}">${escapeXml(t)}</tspan>`)
+      .join("");
+    return `${shapeEl}<text text-anchor="middle" font-size="12.5" font-weight="500" fill="#1c1917">${textEl}</text>`;
+  }).join("");
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.ceil(totalW)} ${Math.ceil(totalH)}" width="${Math.ceil(totalW)}" height="${Math.ceil(totalH)}">
+    <defs><marker id="mmd-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#78716c"/></marker></defs>
+    ${edgeSvg}${nodeSvg}
+  </svg>`;
+}
+
 /* ---------- 1. GFM Markdown -> Rich Semantic HTML ---------- */
 export function markdownToHtml(md) {
   const lines = String(md ?? "").replace(/\r\n/g, "\n").split("\n");
@@ -28,7 +229,6 @@ export function markdownToHtml(md) {
     const rows = tableBuf.map(r =>
       r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(c => c.trim())
     );
-    // Check if row 1 is GFM alignment separator |---|---|
     const hasSep = rows.length >= 2 && rows[1].every(c => /^:?-{2,}:?$/.test(c));
     let html = `<table>`;
     if (hasSep) {
@@ -45,6 +245,20 @@ export function markdownToHtml(md) {
     tableBuf = [];
   };
 
+  const emitCodeBlock = (lang, buf) => {
+    const rawCode = buf.join("\n");
+    const isMermaid = /^mermaid$/i.test(lang) || (!lang && /^\s*(?:flowchart|graph)\s+(?:TD|TB|BT|LR|RL)\b/i.test(rawCode));
+    if (isMermaid) {
+      const svg = renderMermaidFlowchartSvg(rawCode);
+      if (svg) {
+        out.push(`<div class="mermaid-diagram-card" contenteditable="false" data-mermaid-src="${escapeXml(rawCode)}"><div class="mermaid-card-bar"><span>❖ Mermaid 矢量流程图（100% 离线实时渲染）</span><button type="button" data-toggle-mermaid-src="1">查看源码</button></div><div class="mermaid-svg-wrap">${svg}</div><pre class="mermaid-raw-code"><code>${escapeXml(rawCode)}</code></pre></div>`);
+        return;
+      }
+    }
+    const langBadge = lang ? `<div style="font-size:11px;color:var(--ink-tertiary);margin-bottom:4px;font-family:var(--font-mono);">${escapeXml(lang)}</div>` : "";
+    out.push(`<pre style="background:hsla(24,12%,50%,0.08);padding:12px 14px;border-radius:8px;overflow-x:auto;font-family:var(--font-mono);font-size:13px;line-height:1.55;margin:14px 0;">${langBadge}<code>${escapeXml(rawCode)}</code></pre>`);
+  };
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
@@ -58,8 +272,7 @@ export function markdownToHtml(md) {
         codeBuf = [];
       } else {
         inCode = false;
-        const langBadge = codeLang ? `<div style="font-size:11px;color:var(--ink-tertiary);margin-bottom:4px;font-family:var(--font-mono);">${escapeXml(codeLang)}</div>` : "";
-        out.push(`<pre style="background:hsla(24,12%,50%,0.08);padding:12px 14px;border-radius:8px;overflow-x:auto;font-family:var(--font-mono);font-size:13px;line-height:1.55;margin:14px 0;">${langBadge}<code>${escapeXml(codeBuf.join("\n"))}</code></pre>`);
+        emitCodeBlock(codeLang, codeBuf);
       }
       continue;
     }
@@ -138,7 +351,7 @@ export function markdownToHtml(md) {
   closeList();
   flushTable();
   if (inCode && codeBuf.length) {
-    out.push(`<pre><code>${escapeXml(codeBuf.join("\n"))}</code></pre>`);
+    emitCodeBlock(codeLang, codeBuf);
   }
   return out.join("\n") || "<p></p>";
 }
@@ -147,6 +360,13 @@ export function formatInlineMd(text) {
   let s = escapeXml(text);
   // Inline code
   s = s.replace(/`([^`]+)`/g, `<code style="background:hsla(24,12%,50%,0.1);padding:1px 5px;border-radius:4px;font-family:var(--font-mono);font-size:0.9em;">$1</code>`);
+  // Markdown Images ![alt](url)
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, src) => {
+    if (/^(?:data:image\/|https?:\/\/)/i.test(src)) {
+      return `<img src="${src}" alt="${alt}" style="max-width:100%;height:auto;border-radius:6px;vertical-align:middle;"/>`;
+    }
+    return `<span class="inline-doc-chip" title="${alt || "文档附件"}">📄</span>`;
+  });
   // Bold + Italic
   s = s.replace(/\*\*\*([^*]+)\*\*\*/g, "<strong><em>$1</em></strong>");
   s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
@@ -176,6 +396,7 @@ function inlineNodeToMd(node) {
   if (node.nodeType !== 1) return "";
   const tag = node.tagName.toLowerCase();
   if (tag === "input" && node.type === "checkbox") return "";
+  if (node.classList?.contains("inline-doc-chip")) return "";
   const inner = Array.from(node.childNodes).map(inlineNodeToMd).join("");
   if (tag === "strong" || tag === "b") return `**${inner.trim()}**`;
   if (tag === "em" || tag === "i") return `*${inner.trim()}*`;
@@ -191,6 +412,11 @@ function domNodesToMarkdown(container) {
   for (const child of Array.from(container.children)) {
     const tag = child.tagName.toLowerCase();
     if (child.classList && (child.classList.contains("word-toc-box") || child.classList.contains("smart-figure-bar"))) {
+      continue;
+    }
+    if (child.classList && child.classList.contains("mermaid-diagram-card")) {
+      const rawMermaid = child.getAttribute("data-mermaid-src") || child.querySelector("code")?.textContent || "";
+      blocks.push("```mermaid\n" + rawMermaid.trim() + "\n```");
       continue;
     }
     if (tag === "h1") blocks.push(`# ${inlineNodeToMd(child).trim()}`);

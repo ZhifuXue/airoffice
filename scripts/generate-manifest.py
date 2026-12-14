@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -20,8 +20,9 @@ PACKAGE_SPECS = [
     ("mac-dmg-arm64", f"AirOffice-Installer-{VERSION}-macOS-AppleSilicon-arm64.dmg", "1fapv5OHe8z52ydxAj0Es3JXrRZBID-cV", "mac-dmg-arm64"),
     ("mac-dmg-x64", f"AirOffice-Installer-{VERSION}-macOS-Intel-x64.dmg", "1wVjtNwGhjcTz-HOuUsIEuckLanjYBTeG", "mac-dmg-x64"),
     ("mac-dmg-universal", f"AirOffice-Installer-{VERSION}-macOS-Universal.dmg", "1crk1rQa-x92ovzT1-W9u68AJLA6CgMoa", "mac-dmg-universal"),
-    ("macos-installer-script", "Install-macOS.command", "", "macos-installer"),
+    ("macos-installer-script", "Install-macOS.command", "1slpgT-J_uNg7YILQiaMaUs9QECJs6TCK", "macos-installer"),
     ("linux-deb", f"AirOffice-{VERSION}-Linux-amd64.deb", "1ZTWAzAwmtZjYYC5321oqG_QmZ4-QMZIJ", "linux-deb"),
+    ("linux-portable", f"AirOffice-{VERSION}-Linux-x86_64-Portable.tar.gz", "124RDs1Xeb5IquEpHyYeJFjOSaODhJb2d", "linux-portable"),
 ]
 
 
@@ -65,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "100% 本地离线独立桌面办公套件（AirDoc 文字/Markdown · AirSheet 表格 · AirSlide 演示 · AirPDF 版式），仅 2.5~2.7 MB、零广告、零会员墙，内置 25 套高定模板并系统性根治 28 项 Office & WPS 痛点；v1.2.1 修复 macOS 原生 Cocoa WKWebView 启动与本地 ATS 权限并新增终端一键解禁安装命令。",
+        "notes": "v1.3.0 重磅升级：新增云端无感自动热更新（每小时版本号+构建时间戳双校验，SHA-256 校验后原子替换、立即删除旧程序包与新安装包，零空间残留）；修复长文档 A4 白纸截断、多级标题重复编号、破损图标自动替换为矢量微标，并新增 100% 离线 Mermaid 流程图实时渲染。",
         "packages": packages,
     }
 

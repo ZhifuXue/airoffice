@@ -190,8 +190,8 @@ async function run() {
   await page.click("#pdf-btn-to-word");
   await page.waitForSelector("#studio-word.active");
 
-  // 6. Global Systems & Multi-Format File Uploads
-  console.log("[E2E] 6/6 Testing ⌘K Command Palette, 28 Pain-Points Hub, Time Machine & Multi-Format Uploads...");
+  // 6. Global Systems, Cloud Seamless Update Modal & Multi-Format File Uploads
+  console.log("[E2E] 6/7 Testing ⌘K Command Palette, 28 Pain-Points Hub, Time Machine, Cloud Update & Uploads...");
   await page.click("#btn-open-cmd");
   await page.fill("#cmd-search-input", "斩空白页");
   await page.keyboard.press("Enter");
@@ -199,6 +199,9 @@ async function run() {
   await page.click("#btn-painpoints-hub");
   await page.click("#universal-modal-close");
   await page.click("#btn-time-machine");
+  await page.click("#universal-modal-close");
+  await page.click("#btn-cloud-update");
+  assert.match(await page.locator("#universal-modal-title").innerText(), /云端无感升级/);
   await page.click("#universal-modal-close");
 
   const fileInp = page.locator("#global-file-input");
@@ -211,11 +214,60 @@ async function run() {
   await fileInp.setInputFiles(path.join(TMP_DIR, "sample.pdf"));
   await page.waitForSelector("#studio-pdf.active");
 
+  // 7. Real-World Long Chinese PRD Regression Gate (A4 White Paper Non-Cutoff, Deduped Numbering, Broken Icon Chip, Mermaid SVG)
+  console.log("[E2E] 7/7 Verifying Real-World Long PRD Regression Fixes (Paper Height, Heading Dedup, Icons, Mermaid)...");
+  const longPrdMd = [
+    "# 一、文档修订记录",
+    "参考文档：![doc](broken/local-icon.png) 【BRD】8月-新增满元加赠总价促销",
+    "# 三、产品功能",
+    "## 1、产品用户",
+    ...Array.from({ length: 40 }, (_, i) => `业务段落 ${i + 1}：满额赠与买赠组合订单拆分规则详细说明与库存校验逻辑。`),
+    "## 6.1 联动报备",
+    "```mermaid",
+    "flowchart TD",
+    "    A[主赠订单进入二次拆分<br/>满额赠/买赠/现有链路主赠] --> B{识别主赠关系}",
+    "    B -->|否| C[走现有组合赠品拆分<br/>主赠同单优先]",
+    "    B -->|是| D{主品与赠品是否同仓?}",
+    "```"
+  ].join("\n\n");
+  fs.writeFileSync(path.join(TMP_DIR, "long_prd.md"), longPrdMd, "utf8");
+  await fileInp.setInputFiles(path.join(TMP_DIR, "long_prd.md"));
+  await page.waitForSelector("#studio-word.active");
+  await page.waitForTimeout(120);
+
+  // Assert A4 white paper strictly wraps the entire tall PRD (NEVER cuts off halfway!)
+  const paperRect = await page.locator("#word-paper").boundingBox();
+  const editorRect = await page.locator("#word-editor").boundingBox();
+  assert.ok(paperRect.height > 1800, `Expected tall PRD paper > 1800px, got ${paperRect.height}`);
+  assert.ok(paperRect.height >= editorRect.height + 80, `White paper (${paperRect.height}) cut off shorter than editor (${editorRect.height})!`);
+
+  // Assert zero broken <img> tags and clean .inline-doc-chip replacement
+  const brokenImgs = await page.evaluate(() => Array.from(document.querySelectorAll("#word-editor img")).filter(i => i.naturalWidth === 0).length);
+  assert.equal(brokenImgs, 0, "Should have zero broken <img> elements!");
+  assert.ok(await page.locator("#word-editor .inline-doc-chip").count() >= 1, "Broken inline icon should become crisp doc chip!");
+
+  // Assert offline Mermaid Flowchart SVG rendered cleanly & toggle works
+  assert.equal(await page.locator("#word-editor .mermaid-diagram-card svg").count(), 1, "Mermaid flowchart must render as offline SVG!");
+  await page.click("#word-editor [data-toggle-mermaid-src]");
+  assert.equal(await page.locator("#word-editor .mermaid-diagram-card.show-src").count(), 1);
+  await page.click("#word-editor [data-toggle-mermaid-src]");
+
+  // Assert Multi-Level Numbering deduplicates existing Chinese/numeric prefixes & restores cleanly!
+  await page.click("#word-btn-auto-number");
+  const numberedHeadings = await page.locator("#word-editor h1, #word-editor h2").allInnerTexts();
+  assert.ok(numberedHeadings.includes("1 文档修订记录"), `Expected deduped '1 文档修订记录', got ${JSON.stringify(numberedHeadings)}`);
+  assert.ok(numberedHeadings.includes("2.1 产品用户"), `Expected deduped '2.1 产品用户', got ${JSON.stringify(numberedHeadings)}`);
+  assert.ok(numberedHeadings.includes("2.2 联动报备"), `Expected deduped '2.2 联动报备', got ${JSON.stringify(numberedHeadings)}`);
+  await page.click("#word-btn-auto-number");
+  const restoredHeadings = await page.locator("#word-editor h1, #word-editor h2").allInnerTexts();
+  assert.ok(restoredHeadings.includes("一、文档修订记录"), `Expected lossless restore, got ${JSON.stringify(restoredHeadings)}`);
+  assert.ok(restoredHeadings.includes("6.1 联动报备"), `Expected lossless restore, got ${JSON.stringify(restoredHeadings)}`);
+
   assert.deepEqual(pageErrors, [], `Expected 0 pageerrors, got: ${pageErrors.join("; ")}`);
   assert.deepEqual(consoleErrors, [], `Expected 0 console errors, got: ${consoleErrors.join("; ")}`);
 
   await browser.close();
-  console.log("✅ ALL 75+ SIMULATED UI CLICKS & 28 PAIN-POINT OPTIMIZATION TESTS PASSED WITH ZERO BUGS!");
+  console.log("✅ ALL 85+ SIMULATED UI CLICKS, LONG-PRD FIXES, MERMAID & CLOUD UPDATE TESTS PASSED WITH ZERO BUGS!");
 }
 
 run().catch((err) => {

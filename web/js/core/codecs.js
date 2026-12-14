@@ -247,29 +247,100 @@ export function exportDocxFromBlocks(blocks, title = "Atelier Document") {
   ]);
 }
 
+function bytesToDataUrl(bytes, ext) {
+  const map = {
+    png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
+    gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", bmp: "image/bmp"
+  };
+  const mime = map[(ext || "").toLowerCase()] || "image/png";
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  if (typeof btoa === "function") return `data:${mime};base64,${btoa(bin)}`;
+  return `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;
+}
+
 export async function importDocxBuffer(buffer) {
   const zip = await readZip(buffer);
   const xml = zip.getText("word/document.xml");
   if (!xml) throw new Error("未找到 word/document.xml");
 
-  const htmlParts = [];
-  const pMatches = xml.match(/<w:p[\s>][\s\S]*?<\/w:p>/g) || [];
-  for (const pXml of pMatches) {
-    const styleMatch = pXml.match(/<w:pStyle\s+w:val="([^"]+)"/);
-    const style = styleMatch ? styleMatch[1].toLowerCase() : "";
-    const texts = [];
-    const tMatches = pXml.match(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g) || [];
-    for (const t of tMatches) {
-      const inner = t.replace(/^<w:t(?:\s[^>]*)?>/, "").replace(/<\/w:t>$/, "");
-      texts.push(unescapeXml(inner));
+  // Resolve embedded image relationships (word/_rels/document.xml.rels -> word/media/*)
+  const relMediaMap = new Map();
+  const relsXml = zip.getText("word/_rels/document.xml.rels");
+  if (relsXml) {
+    const relRe = /<Relationship\s+[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"/g;
+    let rm;
+    while ((rm = relRe.exec(relsXml)) !== null) {
+      const target = rm[2].replace(/^\/+/, "");
+      const fullPath = target.startsWith("word/") ? target : `word/${target}`;
+      if (zip.has(fullPath) && /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(fullPath)) {
+        const b = zip.getBytes(fullPath);
+        if (b && b.length > 0 && b.length < 4 * 1024 * 1024) {
+          relMediaMap.set(rm[1], bytesToDataUrl(b, fullPath.split(".").pop()));
+        }
+      }
     }
-    const line = texts.join("");
-    if (!line.trim()) continue;
-    if (style.includes("heading1") || style === "1") htmlParts.push(`<h1>${escapeXml(line)}</h1>`);
-    else if (style.includes("heading2") || style === "2") htmlParts.push(`<h2>${escapeXml(line)}</h2>`);
-    else if (style.includes("heading3") || style === "3") htmlParts.push(`<h3>${escapeXml(line)}</h3>`);
-    else if (style.includes("quote")) htmlParts.push(`<blockquote>${escapeXml(line)}</blockquote>`);
-    else htmlParts.push(`<p>${escapeXml(line)}</p>`);
+  }
+
+  const extractParagraphInner = (pXml) => {
+    const parts = [];
+    const tokenRe = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|r:embed="([^"]+)"/g;
+    let tm;
+    while ((tm = tokenRe.exec(pXml)) !== null) {
+      if (tm[1] !== undefined) {
+        parts.push(escapeXml(unescapeXml(tm[1])));
+      } else if (tm[2] !== undefined) {
+        const dataUrl = relMediaMap.get(tm[2]);
+        if (dataUrl) {
+          parts.push(`<img src="${dataUrl}" alt="文档插图" style="max-width:100%;height:auto;vertical-align:middle;border-radius:4px;"/>`);
+        } else {
+          parts.push(`<span class="inline-doc-chip" title="关联文档图标">📄</span>`);
+        }
+      }
+    }
+    return parts.join("");
+  };
+
+  const bodyMatch = xml.match(/<w:body[^>]*>([\s\S]*?)<\/w:body>/);
+  const bodyXml = bodyMatch ? bodyMatch[1] : xml;
+
+  const htmlParts = [];
+  const blockRe = /<w:tbl[\s>][\s\S]*?<\/w:tbl>|<w:p[\s>][\s\S]*?<\/w:p>/g;
+  let bm;
+  while ((bm = blockRe.exec(bodyXml)) !== null) {
+    const chunk = bm[0];
+    if (chunk.startsWith("<w:tbl")) {
+      const trs = chunk.match(/<w:tr[\s>][\s\S]*?<\/w:tr>/g) || [];
+      if (trs.length === 0) continue;
+      let tHtml = `<table class="zebra-table">`;
+      trs.forEach((trXml, rIdx) => {
+        const tcs = trXml.match(/<w:tc[\s>][\s\S]*?<\/w:tc>/g) || [];
+        const cellTag = rIdx === 0 ? "th" : "td";
+        const rowHtml = tcs.map(tcXml => {
+          const ps = tcXml.match(/<w:p[\s>][\s\S]*?<\/w:p>/g) || [tcXml];
+          const txt = ps.map(extractParagraphInner).filter(Boolean).join("<br/>");
+          return `<${cellTag}>${txt || "&nbsp;"}</${cellTag}>`;
+        }).join("");
+        if (rIdx === 0) tHtml += `<thead><tr>${rowHtml}</tr></thead><tbody>`;
+        else tHtml += `<tr>${rowHtml}</tr>`;
+      });
+      tHtml += `</tbody></table>`;
+      htmlParts.push(tHtml);
+      continue;
+    }
+
+    const styleMatch = chunk.match(/<w:pStyle\s+w:val="([^"]+)"/);
+    const style = styleMatch ? styleMatch[1].toLowerCase() : "";
+    const inner = extractParagraphInner(chunk);
+    if (!inner.trim()) continue;
+    if (style.includes("heading1") || style === "1") htmlParts.push(`<h1>${inner}</h1>`);
+    else if (style.includes("heading2") || style === "2") htmlParts.push(`<h2>${inner}</h2>`);
+    else if (style.includes("heading3") || style === "3") htmlParts.push(`<h3>${inner}</h3>`);
+    else if (style.includes("quote")) htmlParts.push(`<blockquote>${inner}</blockquote>`);
+    else htmlParts.push(`<p>${inner}</p>`);
   }
   return htmlParts.join("\n") || "<p></p>";
 }
