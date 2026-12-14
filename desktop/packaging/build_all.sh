@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DIST_DIR="${ROOT_DIR}/dist/installers"
 WORK_DIR="$(mktemp -d)"
 ICON_WORK_DIR="${WORK_DIR}/icons"
-VERSION="1.2.0"
+VERSION="1.2.1"
 
 cleanup() {
   rm -rf "${WORK_DIR}"
@@ -158,6 +158,11 @@ package_macos_dmg() {
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key><true/>
+    <key>NSAllowsArbitraryLoads</key><true/>
+  </dict>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>
@@ -179,24 +184,13 @@ package_macos_dmg() {
 </plist>
 EOF
 
-  cat > "${stage_dir}/双击一键安装AirOffice.command" <<'EOF'
-#!/bin/bash
-set -e
-DIR="$(cd "$(dirname "$0")" && pwd)"
-echo "==> 正在安装 AirOffice (轻氧办公) 本地离线桌面版到 /Applications ..."
-rm -rf "/Applications/AirOffice.app"
-cp -R "${DIR}/AirOffice.app" "/Applications/AirOffice.app"
-xattr -cr "/Applications/AirOffice.app" 2>/dev/null || true
-chmod +x "/Applications/AirOffice.app/Contents/MacOS/AirOffice"
-echo "✅ AirOffice 安装成功！正在为您启动独立桌面窗口..."
-open "/Applications/AirOffice.app"
-EOF
-  chmod 0755 "${stage_dir}/双击一键安装AirOffice.command"
+  cp "${ROOT_DIR}/desktop/packaging/Install-macOS.command" "${stage_dir}/Install-macOS.command"
+  chmod 0755 "${stage_dir}/Install-macOS.command"
 
   # Also package Finder-native .zip bundle (never grayed-out by Chrome DMG download hold!)
   (
     cd "${stage_dir}"
-    zip -qry "${DIST_DIR}/AirOffice-Mac-${VERSION}-${label}.zip" "AirOffice.app" "双击一键安装AirOffice.command"
+    zip -qry "${DIST_DIR}/AirOffice-Mac-${VERSION}-${label}.zip" "AirOffice.app" "Install-macOS.command"
   )
 
   ln -s /Applications "${stage_dir}/Applications"
@@ -211,12 +205,15 @@ package_macos_dmg "${MAC_UNIV_RAW}" "Universal"
 package_macos_dmg "${MAC_ARM64_RAW}" "AppleSilicon-arm64"
 package_macos_dmg "${MAC_AMD64_RAW}" "Intel-x64"
 
+cp "${ROOT_DIR}/desktop/packaging/Install-macOS.command" "${DIST_DIR}/Install-macOS.command"
+chmod 0755 "${DIST_DIR}/Install-macOS.command"
+
 # 4. Zero-Install Single-File Offline Backup HTML
 echo "  -> Building Standalone Offline Single-File Backup (.html)..."
 node "${ROOT_DIR}/desktop/packaging/bundle_singlefile.mjs" "${DIST_DIR}/AirOffice-${VERSION}-Offline-Portable-SingleFile.html"
 
 # 5. Generate SHA-256 Checksums
-(cd "${DIST_DIR}" && sha256sum AirOffice-* > SHA256SUMS.txt)
+(cd "${DIST_DIR}" && sha256sum AirOffice-* Install-macOS.command > SHA256SUMS.txt)
 
 echo "==> All AirOffice v${VERSION} local native installers (.exe & .dmg) built successfully in ${DIST_DIR}:"
 ls -lh "${DIST_DIR}"

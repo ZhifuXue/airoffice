@@ -1,0 +1,123 @@
+{
+  "cleanUrls": true,
+  "headers": [
+    {
+      "source": "/masterbrain/(.*)\\.json",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Cache-Control", "value": "public, max-age=60, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/airoffice/(.*)\\.json",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Cache-Control", "value": "public, max-age=60, must-revalidate" }
+      ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/masterbrain/download/win-setup",
+      "destination": "https://drive.usercontent.google.com/download?id=1rRKbrDUPBU59tLBkpO0sM8J-7EyDKra2&export=download&confirm=t",
+      "permanent": false
+    },
+    {
+      "source": "/masterbrain/download/win-zip",
+      "destination": "https://drive.usercontent.google.com/download?id=1Ve9EO_7lAMqDNCjd0clr9bJT7iQRwGY5&export=download&confirm=t",
+      "permanent": false
+    },
+    {
+      "source": "/masterbrain/download/mac-arm64",
+      "destination": "https://drive.usercontent.google.com/download?id=1NNWR_HqkNJTPrP3pa14nZxY-BcVdjhUj&export=download&confirm=t",
+      "permanent": false
+    },
+    {
+      "source": "/masterbrain/download/mac-x64",
+      "destination": "https://drive.usercontent.google.com/download?id=10Yq62q_0nIPeCkO6rY57iYMAOXGTiRcX&export=download&confirm=t",
+      "permanent": false
+    },
+    {
+      "source": "/masterbrain/download/macos-installer",
+      "destination": "https://drive.usercontent.google.com/download?id=14X0eMQqB8dv0GDciDvrLA7Ju6uEFHbP7&export=download&confirm=t",
+      "permanent": false
+    },
+    {
+      "source": "/masterbrain/download/source",
+      "destination": "https://drive.usercontent.google.com/download?id=1A6xwW2LIU_JmBbQLkWenmbQw2yD3SXQu&export=download&confirm=t",
+      "permanent": false
+    },
+    {
+      "source": "/airoffice/download/win-setup",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.2.1-Windows-x64.exe",
+      "permanent": false
+    },
+    {
+      "source": "/airoffice/download/win-portable",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.2.1-Windows-x64.exe",
+      "permanent": false
+    },
+    {
+      "source": "/airoffice/download/mac-arm64",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.2.1-AppleSilicon-arm64.zip",
+      "permanent": false
+    },
+    {
+      "source": "/airoffice/download/mac-x64",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.2.1-Intel-x64.zip",
+      "permanent": false
+    },
+    {
+      "source": "/airoffice/download/mac-universal",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.2.1-Universal.zip",
+      "permanent": false
+    },
+    {
+      "source": "/airoffice/download/mac-dmg-arm64",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.2.1-macOS-AppleSilicon-arm64.dmg",
+      "permanent": false
+    },
+    {
+      "source": "/airoffice/download/mac-dmg-x64",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.2.1-macOS-Intel-x64.dmg",
+      "permanent": false
+    },
+    {
+      "source": "/airoffice/download/mac-dmg-universal",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.2.1-macOS-Universal.dmg",
+      "permanent": false
+    },
+    {
+      "source": "/airoffice/download/macos-installer",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/Install-macOS.command",
+      "permanent": false
+    },
+    {
+      "source": "/airoffice/download/linux-deb",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.2.1-Linux-amd64.deb",
+      "permanent": false
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/masterbrain/live-manifest.json",
+      "destination": "https://raw.githubusercontent.com/ZhifuXue/MASTERBRAIN/main/release-manifest.json"
+    },
+    {
+      "source": "/airoffice/live-manifest.json",
+      "destination": "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json"
+    },
+    {
+      "source": "/v1/chat/completions",
+      "destination": "/api/chat"
+    },
+    {
+      "source": "/api/colab-relay",
+      "destination": "/api/colab-relay"
+    },
+    {
+      "source": "/((?!api/chat|api/colab-relay|masterbrain(?:/|$)|airoffice(?:/|$)).*)",
+      "destination": "https://evergreen-8b.jueshixiaotiancai.workers.dev/$1"
+    }
+  ]
+}
