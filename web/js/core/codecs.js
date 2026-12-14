@@ -799,7 +799,29 @@ export function parsePdfBuffer(buffer) {
   return { title: "导入的 PDF 文档", pages };
 }
 
-/* ---------- 6. Browser Download Trigger Helper ---------- */
+/* ---------- 6. Native Desktop Disk Save & Fallback Download Helper ---------- */
+async function blobToBase64(blob) {
+  const buf = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function browserAnchorDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
+}
+
 export function triggerDownload(filename, content, mimeType = "application/octet-stream") {
   const blob = content instanceof Blob
     ? content
@@ -812,15 +834,34 @@ export function triggerDownload(filename, content, mimeType = "application/octet
       mimeType,
       timestamp: Date.now()
     };
+
+    if (window.__airNativeDesktop) {
+      blobToBase64(blob)
+        .then(base64Data => fetch("/api/native-save", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filename, base64Data })
+        }))
+        .then(r => r.json())
+        .then(res => {
+          if (res && res.ok && res.savedPath) {
+            window.dispatchEvent(new CustomEvent("airoffice:native-saved", {
+              detail: { filename, savedPath: res.savedPath, bytes: res.bytes }
+            }));
+          } else if (res && res.canceled) {
+            window.dispatchEvent(new CustomEvent("airoffice:native-save-canceled", {
+              detail: { filename }
+            }));
+          }
+        })
+        .catch(() => {
+          browserAnchorDownload(blob, filename);
+        });
+      return blob.size;
+    }
   }
 
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 3000);
+  browserAnchorDownload(blob, filename);
   return blob.size;
 }
+

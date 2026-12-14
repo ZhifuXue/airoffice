@@ -1,12 +1,24 @@
-# AirOffice · 轻氧办公
+# AirOffice · 轻氧办公（本地离线桌面版 v1.2.0）
 
-> **给办公一口纯净氧气** — 安装包仅 **2.9 MB**、毫秒级瞬启、永久零广告、零套娃会员墙，系统性根治全网 **28 项 Microsoft Office 与 WPS 高频反人类痛点** 的新一代极简高定 Office 套件。
+> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.5 MB**，macOS 原生磁盘镜像 `.dmg` 仅 **6.6 MB**（M 芯片专版）/ **14 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，直接调用系统本地磁盘「打开 / 另存为」对话框，断网飞行模式下 100% 离线运行，永久零广告、零套娃会员墙，系统性根治全网 **28 项 Microsoft Office 与 WPS 高频反人类痛点**。
+
+---
+
+## 立即下载本地小安装包（`.exe` & `.dmg`）
+
+| 操作系统 | 安装包文件（点击一键下载） | 体积 | 原生桌面架构与特性 |
+| :--- | :--- | :--- | :--- |
+| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.2.0-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.2.0-Windows-x64.exe) | **2.5 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地磁盘保存框 + Per-Monitor V2 4K 高分屏清单 + 免管理员权限秒装向导 + 桌面快捷方式 + 零残留卸载器） |
+| **macOS 全机型通用 (`arm64` + `x86_64`)** | [**AirOffice-Installer-1.2.0-macOS-Universal.dmg**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.2.0-macOS-Universal.dmg) | **14.0 MB** | 原生 Cocoa `NSWindow` + `WKWebView` 独立应用（`0xCAFEBABE` 双架构 Universal Fat Binary + Retina 高清 `AppIcon.icns` + 原生菜单栏 `⌘Q/⌘C/⌘V/⌘Z` + Finder 拖入 `Applications` 即用） |
+| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Installer-1.2.0-macOS-AppleSilicon-arm64.dmg**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.2.0-macOS-AppleSilicon-arm64.dmg) | **6.6 MB** | Apple M 系列芯片超轻量原生 `.dmg`（内置 Go 原生 Ad-hoc 代码签名 `LC_CODE_SIGNATURE`） |
+| **macOS Intel 芯片专版 (x64)** | [**AirOffice-Installer-1.2.0-macOS-Intel-x64.dmg**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.2.0-macOS-Intel-x64.dmg) | **7.0 MB** | Intel Mac 超轻量原生 `.dmg` |
+| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.2.0-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.2.0-Linux-amd64.deb) | **2.4 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
 
 ---
 
 ## 一、 为什么叫「AirOffice（轻氧办公）」？
 
-就像轻薄本用 *Air* 重新定义了笨重的传统电脑，**AirOffice（轻氧办公）** 让人一听即懂这是一套纯正的 **Office 生产力套件**，同时旗帜鲜明地宣告与“4GB 臃肿体积、几十 GB C 盘后台缓存、满屏 VIP 续费弹窗和 30 年历史包袱的反人类交互”彻底决裂：
+就像轻薄本用 *Air* 重新定义了笨重的传统电脑，**AirOffice（轻氧办公）** 让人一听即懂这是一套纯正的 **本地离线 Office 生产力桌面软件**，同时旗帜鲜明地宣告与“4GB 臃肿体积、几十 GB C 盘后台缓存、满屏 VIP 续费弹窗和 30 年历史包袱的反人类交互”彻底决裂：
 
 | 核心组件 | 对标传统场景 | 原生无缝读写格式 | 一句话体验升级 |
 | :--- | :--- | :--- | :--- |
@@ -25,7 +37,7 @@
 
 1. **【槽点 01】安装包重达 4GB+，后台偷偷吃掉 C 盘几十 GB 空间**
    - *真实吐槽*：MS Office 动辄占 4~8GB；WPS 云缓存与备份长期驻留 C 盘吃掉 20~50GB，杀掉后台进程还会导致打开文档卡顿。
-   - **AirOffice 优化**：采用原生 Go 内嵌单二进制 + 零第三方臃肿框架架构，Windows 安装向导仅 **2.9 MB**、Linux `.deb` 仅 **2.3 MB**、离线单 HTML 版仅 **385 KB**；**0 后台常驻守护进程**，底部状态栏实时透明显示本地缓存字节数并提供「一键清空缓存」。
+   - **AirOffice 优化**：采用原生 Go 内嵌离线内核 + 原生系统窗口（Win32 WebView2 / macOS Cocoa `WKWebView`）架构，Windows `.exe` 安装包仅 **2.5 MB**、macOS M 芯片 `.dmg` 仅 **6.6 MB**（双架构通用 `.dmg` **14.0 MB**）、Linux `.deb` 仅 **2.4 MB**；**0 后台常驻守护进程**，关闭窗口进程即刻 100% 退出，底部状态栏实时透明显示本地缓存字节数并提供「一键清空缓存」。
 2. **【槽点 02】开了会员还弹续费广告、“普通会员+稻壳+超级会员+AI限免”连环套娃，或订阅过期直接锁死只读**
    - *真实吐槽*：免费功能越缩越窄，连关闭看图都要弹广告；订阅制一旦过期直接禁止编辑本地文档。
    - **AirOffice 优化**：**永久零广告 · 零营销弹窗 · 零会员付费墙 · 零强制登录**，断网离线环境下 100% 功能完整可用。
@@ -119,30 +131,33 @@
 
 ---
 
-## 三、 全平台原生轻量安装包矩阵
+## 三、 全平台本地离线原生桌面安装包架构（`.exe` & `.dmg`）
 
-运行 `npm run build:packages`（即 `bash desktop/packaging/build_all.sh`）一键产出全平台安装包：
+运行 `npm run build:packages`（即 `bash desktop/packaging/build_all.sh`）一键交叉编译并打包全平台本地离线安装包：
 
-- **Windows**：`AirOffice-1.1.0-Windows-x64-Setup.exe`（**2.9 MB** NSIS 图形安装向导，含桌面快捷方式与卸载器）、`Windows-x64-Portable.exe`、`Windows-arm64-Portable.exe`
-- **macOS**：`AirOffice-1.1.0-macOS-AppleSilicon-arm64.dmg`（M 系列芯片原生）、`AirOffice-1.1.0-macOS-Intel-x64.dmg`
-- **Linux**：`AirOffice-1.1.0-Linux-amd64.deb`（**2.3 MB** Ubuntu/Debian 标准包）、`Linux-arm64.deb`、`Linux-x86_64-Portable.tar.gz`
-- **全平台离线单文件应急版 & PWA**：`AirOffice-1.1.0-Universal-Offline-SingleFile.html`（**~390 KB** 零依赖单 HTML，任意电脑/平板双击即用）、`AirOffice-1.1.0-PWA-Web-Bundle.zip`
+- **Windows 原生桌面版（`.exe`）**：
+  - `AirOffice-Setup-1.2.0-Windows-x64.exe`（**2.5 MB** LZMA 固实压缩 NSIS 中文安装向导：免 UAC 管理员弹窗秒装、内嵌多尺寸高清 `AirOffice.ico` 与 Windows 11 Per-Monitor V2 4K HiDPI 清单、自动创建桌面与开始菜单快捷方式、配备零残留卸载器）
+  - `AirOffice-Portable-1.2.0-Windows-x64.exe`（**7.3 MB** 绿色免安装单文件 `.exe`，双击即开独立原生 Win32 + WebView2 桌面窗口，调用 `comdlg32.dll` 原生本地磁盘打开/保存窗口）
+  - `AirOffice-Portable-1.2.0-Windows-arm64.exe`（**6.7 MB** Windows on ARM 原生单文件版）
+- **macOS 原生桌面版（`.dmg`）**：
+  - `AirOffice-Installer-1.2.0-macOS-Universal.dmg`（**14.0 MB** Apple Silicon `arm64` + Intel `x86_64` 双架构 `0xCAFEBABE` Universal Fat Binary 通用磁盘镜像，含 Retina `AppIcon.icns`、原生 Cocoa `NSWindow` + `WKWebView` 独立窗口、原生 macOS 顶栏菜单与 `Applications` 拖拽安装软链）
+  - `AirOffice-Installer-1.2.0-macOS-AppleSilicon-arm64.dmg`（**6.6 MB** Apple M1/M2/M3/M4 专版超轻量 `.dmg`）
+  - `AirOffice-Installer-1.2.0-macOS-Intel-x64.dmg`（**7.0 MB** Intel Mac 专版超轻量 `.dmg`）
+- **Linux 原生桌面版（`.deb` / `.tar.gz`）**：
+  - `AirOffice-1.2.0-Linux-amd64.deb`（**2.4 MB** Ubuntu/Debian 标准安装包）、`AirOffice-1.2.0-Linux-arm64.deb`（**2.2 MB**）、`AirOffice-1.2.0-Linux-x86_64-Portable.tar.gz`
 
 ---
 
-## 四、 本地运行与自动化全功能模拟点击测试
+## 四、 源码构建与自动化全功能模拟点击回归验证
 
 ```bash
-# 启动本地极速开发服务 (http://127.0.0.1:4173)
-npm run dev
-
 # 运行单元测试（46项公式、18位身份证与123E45护盾、括号配平、全格式二进制往返、25套模板校验）
 npm run test:unit
 
 # 运行真实 Chrome 75+ 项全功能模拟点击端到端测试（断言 0 异常 & 0 控制台报错）
 npm run test:e2e
 
-# 一键交叉编译并打包 Windows / macOS / Linux / 离线单文件全套安装包
+# 一键交叉编译并打包 Windows (.exe) / macOS (.dmg) / Linux (.deb) 全套本地离线安装包
 npm run build:packages
 ```
 

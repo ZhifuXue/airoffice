@@ -4,17 +4,31 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DIST_DIR="${ROOT_DIR}/dist/installers"
 WORK_DIR="$(mktemp -d)"
-VERSION="1.1.0"
+ICON_WORK_DIR="${WORK_DIR}/icons"
+VERSION="1.2.0"
 
 cleanup() {
   rm -rf "${WORK_DIR}"
   rm -rf "${ROOT_DIR}/desktop/embedded_web"
+  rm -f "${ROOT_DIR}/desktop/rsrc_windows_amd64.syso"
 }
 trap cleanup EXIT
 
-echo "==> [AirOffice v${VERSION}] Preparing multi-platform build workspace..."
+echo "==> [AirOffice v${VERSION}] Preparing native local desktop packaging workspace..."
 rm -rf "${DIST_DIR}"
-mkdir -p "${DIST_DIR}"
+mkdir -p "${DIST_DIR}" "${ICON_WORK_DIR}"
+
+# 0. Build Multi-Resolution Windows .ico, macOS Retina .icns & Win32 HiDPI Resource (.syso)
+echo "  -> Generating native Windows .ico & macOS Retina AppIcon.icns..."
+python3 "${ROOT_DIR}/desktop/packaging/gen_icons_and_universal.py" \
+  --icons "${ROOT_DIR}/web/assets/icon.svg" "${ICON_WORK_DIR}"
+
+cp "${ROOT_DIR}/desktop/packaging/airoffice.rc" "${ICON_WORK_DIR}/airoffice.rc"
+cp "${ROOT_DIR}/desktop/packaging/airoffice.manifest" "${ICON_WORK_DIR}/airoffice.manifest"
+(
+  cd "${ICON_WORK_DIR}"
+  x86_64-w64-mingw32-windres -i airoffice.rc -O coff -o "${ROOT_DIR}/desktop/rsrc_windows_amd64.syso"
+)
 
 cp -r "${ROOT_DIR}/web" "${ROOT_DIR}/desktop/embedded_web"
 
@@ -23,11 +37,11 @@ build_go_bin() {
   local goarch="$2"
   local ldflags="$3"
   local out="$4"
-  echo "  -> Compiling native binary (${goos}/${goarch})..."
+  echo "  -> Compiling native offline desktop binary (${goos}/${goarch})..."
   (cd "${ROOT_DIR}/desktop" && CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" go build -trimpath -ldflags="${ldflags}" -o "${out}" .)
 }
 
-# 1. Linux Binaries + Self-Check + .deb Installers + Portable .tar.gz
+# 1. Linux Native Desktop Binaries + Self-Check + .deb Installers + Portable .tar.gz
 LINUX_AMD64_BIN="${WORK_DIR}/airoffice-linux-amd64"
 LINUX_ARM64_BIN="${WORK_DIR}/airoffice-linux-arm64"
 build_go_bin linux amd64 "-s -w" "${LINUX_AMD64_BIN}"
@@ -43,16 +57,18 @@ make_deb() {
   mkdir -p "${deb_root}/DEBIAN" \
            "${deb_root}/usr/bin" \
            "${deb_root}/usr/share/applications" \
-           "${deb_root}/usr/share/icons/hicolor/scalable/apps"
+           "${deb_root}/usr/share/icons/hicolor/scalable/apps" \
+           "${deb_root}/usr/share/icons/hicolor/256x256/apps"
 
   cp "${bin_src}" "${deb_root}/usr/bin/airoffice"
   chmod 0755 "${deb_root}/usr/bin/airoffice"
   cp "${ROOT_DIR}/web/assets/icon.svg" "${deb_root}/usr/share/icons/hicolor/scalable/apps/airoffice.svg"
+  cp "${ICON_WORK_DIR}/icon_256.png" "${deb_root}/usr/share/icons/hicolor/256x256/apps/airoffice.png"
 
   cat > "${deb_root}/usr/share/applications/airoffice.desktop" <<EOF
 [Desktop Entry]
 Name=AirOffice (轻氧办公)
-Comment=Featherlight Zero-Ad Modern Office Suite (AirDoc, AirSheet, AirSlide & AirPDF)
+Comment=Native Offline Featherlight Office Suite (AirDoc, AirSheet, AirSlide & AirPDF)
 Exec=/usr/bin/airoffice
 Icon=airoffice
 Terminal=false
@@ -67,8 +83,8 @@ Section: editors
 Priority: optional
 Architecture: ${arch}
 Maintainer: AirOffice Open Craft <craft@airoffice.app>
-Description: AirOffice (轻氧办公) - Featherlight Zero-Ad Office Suite
- Ultra-lightweight (~2.9MB) modern Office workspace for AirDoc (DOCX/MD),
+Description: AirOffice (轻氧办公) - Native Offline Zero-Ad Office Suite
+ Featherlight (~3MB) native offline desktop Office suite for AirDoc (DOCX/MD),
  AirSheet (XLSX/CSV), AirSlide (PPTX), and AirPDF (Zero-Paywall PDF).
 EOF
 
@@ -81,35 +97,50 @@ make_deb arm64 "${LINUX_ARM64_BIN}"
 PORTABLE_LINUX_DIR="${WORK_DIR}/AirOffice-${VERSION}-Linux-x86_64"
 mkdir -p "${PORTABLE_LINUX_DIR}"
 cp "${LINUX_AMD64_BIN}" "${PORTABLE_LINUX_DIR}/airoffice"
-cp "${ROOT_DIR}/web/assets/icon.svg" "${PORTABLE_LINUX_DIR}/icon.svg"
+cp "${ICON_WORK_DIR}/icon_256.png" "${PORTABLE_LINUX_DIR}/icon.png"
 cp "${ROOT_DIR}/README.md" "${PORTABLE_LINUX_DIR}/README.md"
 tar -C "${WORK_DIR}" -czf "${DIST_DIR}/AirOffice-${VERSION}-Linux-x86_64-Portable.tar.gz" "AirOffice-${VERSION}-Linux-x86_64"
 
-# 2. Windows Native GUI Executables + NSIS Setup.exe Wizard
-WIN_X64_BIN="${DIST_DIR}/AirOffice-${VERSION}-Windows-x64-Portable.exe"
-WIN_ARM64_BIN="${DIST_DIR}/AirOffice-${VERSION}-Windows-arm64-Portable.exe"
+# 2. Windows Native Win32/WebView2 GUI Executables + NSIS Setup Wizard (.exe)
+WIN_X64_BIN="${DIST_DIR}/AirOffice-Portable-${VERSION}-Windows-x64.exe"
+WIN_ARM64_BIN="${DIST_DIR}/AirOffice-Portable-${VERSION}-Windows-arm64.exe"
 build_go_bin windows amd64 "-s -w -H=windowsgui" "${WIN_X64_BIN}"
 build_go_bin windows arm64 "-s -w -H=windowsgui" "${WIN_ARM64_BIN}"
 
 cp "${WIN_X64_BIN}" "${WORK_DIR}/AirOffice.exe"
-echo "  -> Packaging Windows GUI Setup Wizard (.exe via NSIS)..."
+echo "  -> Packaging Windows Native GUI Setup Wizard (.exe via NSIS LZMA)..."
 makensis -V2 \
-  -DOUT_FILE="${DIST_DIR}/AirOffice-${VERSION}-Windows-x64-Setup.exe" \
+  -DAPP_VERSION="${VERSION}" \
+  -DICO_FILE="${ICON_WORK_DIR}/AirOffice.ico" \
+  -DOUT_FILE="${DIST_DIR}/AirOffice-Setup-${VERSION}-Windows-x64.exe" \
   -DBIN_FILE="${WORK_DIR}/AirOffice.exe" \
   -DREADME_FILE="${ROOT_DIR}/README.md" \
   "${ROOT_DIR}/desktop/packaging/windows_installer.nsi"
 
-# 3. macOS Native .app Bundles & .dmg Disk Images (Apple Silicon arm64 & Intel x64)
-make_macos_dmg() {
-  local goarch="$1"
+# 3. macOS Native Cocoa/WKWebView .app Bundles & HFS+ Hybrid .dmg Installers
+MAC_ARM64_RAW="${WORK_DIR}/airoffice-darwin-arm64"
+MAC_AMD64_RAW="${WORK_DIR}/airoffice-darwin-amd64"
+MAC_UNIV_RAW="${WORK_DIR}/airoffice-darwin-universal"
+
+build_go_bin darwin arm64 "-s -w" "${MAC_ARM64_RAW}"
+build_go_bin darwin amd64 "-s -w" "${MAC_AMD64_RAW}"
+
+echo "  -> Assembling macOS Universal Fat Binary (Apple Silicon arm64 + Intel x86_64)..."
+python3 "${ROOT_DIR}/desktop/packaging/gen_icons_and_universal.py" \
+  --lipo "${MAC_ARM64_RAW}" "${MAC_AMD64_RAW}" "${MAC_UNIV_RAW}"
+
+package_macos_dmg() {
+  local bin_src="$1"
   local label="$2"
+  local out_dmg="${DIST_DIR}/AirOffice-Installer-${VERSION}-macOS-${label}.dmg"
   local stage_dir="${WORK_DIR}/dmg_${label}"
   local app_dir="${stage_dir}/AirOffice.app/Contents"
   mkdir -p "${app_dir}/MacOS" "${app_dir}/Resources"
 
-  build_go_bin darwin "${goarch}" "-s -w" "${app_dir}/MacOS/AirOffice"
+  cp "${bin_src}" "${app_dir}/MacOS/AirOffice"
   chmod 0755 "${app_dir}/MacOS/AirOffice"
-  cp "${ROOT_DIR}/web/assets/icon.svg" "${app_dir}/Resources/AppIcon.svg"
+  cp "${ICON_WORK_DIR}/AppIcon.icns" "${app_dir}/Resources/AppIcon.icns"
+  printf "APPL????" > "${app_dir}/PkgInfo"
 
   cat > "${app_dir}/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -118,31 +149,53 @@ make_macos_dmg() {
 <dict>
   <key>CFBundleDisplayName</key><string>AirOffice (轻氧办公)</string>
   <key>CFBundleExecutable</key><string>AirOffice</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIdentifier</key><string>app.airoffice.desktop</string>
   <key>CFBundleName</key><string>AirOffice</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
   <key>CFBundleVersion</key><string>${VERSION}</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Office &amp; Markdown Documents</string>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>docx</string>
+        <string>xlsx</string>
+        <string>pptx</string>
+        <string>pdf</string>
+        <string>md</string>
+        <string>csv</string>
+        <string>rtf</string>
+      </array>
+    </dict>
+  </array>
 </dict>
 </plist>
 EOF
 
   ln -s /Applications "${stage_dir}/Applications"
-  echo "  -> Creating macOS Disk Image (${label} .dmg)..."
-  genisoimage -quiet -V "AirOffice" -D -R -apple -no-pad -o "${DIST_DIR}/AirOffice-${VERSION}-macOS-${label}.dmg" "${stage_dir}"
+  echo "  -> Creating macOS HFS+ Hybrid Disk Image (${label} .dmg)..."
+  if ! genisoimage -quiet -V "AirOffice" -D -R -apple -hfs -part -no-pad -o "${out_dmg}" "${stage_dir}" 2>/dev/null; then
+    genisoimage -quiet -V "AirOffice" -D -R -apple -no-pad -o "${out_dmg}" "${stage_dir}"
+  fi
 }
 
-make_macos_dmg arm64 "AppleSilicon-arm64"
-make_macos_dmg amd64 "Intel-x64"
+package_macos_dmg "${MAC_UNIV_RAW}" "Universal"
+package_macos_dmg "${MAC_ARM64_RAW}" "AppleSilicon-arm64"
+package_macos_dmg "${MAC_AMD64_RAW}" "Intel-x64"
 
-# 4. Universal Offline Zero-Install Single-File HTML & Installable PWA Web Bundle
-echo "  -> Building Universal Offline Single-File HTML & PWA Bundle..."
-node "${ROOT_DIR}/desktop/packaging/bundle_singlefile.mjs" "${DIST_DIR}/AirOffice-${VERSION}-Universal-Offline-SingleFile.html"
-(cd "${ROOT_DIR}/web" && zip -qr "${DIST_DIR}/AirOffice-${VERSION}-PWA-Web-Bundle.zip" .)
+# 4. Zero-Install Single-File Offline Backup HTML
+echo "  -> Building Standalone Offline Single-File Backup (.html)..."
+node "${ROOT_DIR}/desktop/packaging/bundle_singlefile.mjs" "${DIST_DIR}/AirOffice-${VERSION}-Offline-Portable-SingleFile.html"
 
 # 5. Generate SHA-256 Checksums
 (cd "${DIST_DIR}" && sha256sum AirOffice-* > SHA256SUMS.txt)
 
-echo "==> All 10 AirOffice v${VERSION} platform installers & packages built successfully in ${DIST_DIR}:"
+echo "==> All AirOffice v${VERSION} local native installers (.exe & .dmg) built successfully in ${DIST_DIR}:"
 ls -lh "${DIST_DIR}"

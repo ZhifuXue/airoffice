@@ -42,10 +42,61 @@ export const AirOfficeApp = {
     PptStudio.loadTemplatePayload(DESIGNER_TEMPLATES.find(t => t.id === "p_obsidian_pitch").payload);
     PdfStudio.loadTemplatePayload(DESIGNER_TEMPLATES.find(t => t.id === "f_nda_contract").payload);
 
+    this.initNativeDesktopBridge();
     this.bindShellControls();
     this.renderGallery();
     this.updateStorageTelemetry();
     this.switchModule("templates");
+  },
+
+  initNativeDesktopBridge() {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search || "");
+    const hasNativeFlag = params.get("nativeDesktop") === "1" || document.cookie.includes("airoffice_native=1");
+    if (!hasNativeFlag) return;
+
+    window.__airNativeDesktop = { isNativeDesktop: true };
+    const pill = document.querySelector(".zero-bloat-pill");
+    if (pill) {
+      pill.textContent = "● AirOffice 本地离线桌面版 · 原生磁盘直存 · 零联网零广告";
+    }
+
+    fetch("/api/desktop-info")
+      .then(r => (r.ok ? r.json() : null))
+      .then(info => {
+        if (info && info.isNativeDesktop) {
+          window.__airNativeDesktop = info;
+          const osLabel = info.os === "windows" ? "Windows 原生离线桌面版"
+            : info.os === "darwin" ? "macOS 原生离线桌面版"
+            : "Linux 原生离线桌面版";
+          if (pill) {
+            pill.textContent = `● AirOffice ${osLabel} v${info.version} · 原生磁盘直存 · 零联网零广告`;
+          }
+        }
+      })
+      .catch(() => {});
+
+    window.addEventListener("airoffice:native-saved", (e) => {
+      const savedPath = e.detail?.savedPath || e.detail?.filename || "";
+      showToast(`已保存到本地磁盘：${savedPath}`);
+    });
+  },
+
+  async openViaNativeDialog() {
+    try {
+      const resp = await fetch("/api/native-open", { method: "POST" });
+      const res = await resp.json();
+      if (!res || !res.ok || res.canceled || !res.base64Data) return;
+      const binStr = atob(res.base64Data);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) {
+        bytes[i] = binStr.charCodeAt(i);
+      }
+      const file = new File([bytes], res.filename || "document.docx");
+      await this.routeImportedFile(file);
+    } catch (_) {
+      document.getElementById("global-file-input")?.click();
+    }
   },
 
   bindShellControls() {
@@ -99,7 +150,13 @@ export const AirOfficeApp = {
     });
 
     const fileInput = document.getElementById("global-file-input");
-    document.getElementById("btn-open-file")?.addEventListener("click", () => fileInput?.click());
+    document.getElementById("btn-open-file")?.addEventListener("click", () => {
+      if (window.__airNativeDesktop) {
+        this.openViaNativeDialog();
+      } else {
+        fileInput?.click();
+      }
+    });
     if (fileInput) {
       fileInput.onchange = async (e) => {
         const f = e.target.files?.[0];

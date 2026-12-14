@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -10,118 +11,154 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"time"
 )
 
-const AppVersion = "1.1.0"
+const AppVersion = "1.2.0"
 
 //go:embed all:embedded_web
 var embeddedWeb embed.FS
 
+type saveRequest struct {
+	Filename   string `json:"filename"`
+	Base64Data string `json:"base64Data"`
+}
+
 func main() {
-	showVersion := flag.Bool("version", false, "Print AirOffice version")
-	headlessCheck := flag.Bool("headless-check", false, "Verify embedded assets and HTTP engine startup, then exit 0")
-	portFlag := flag.Int("port", 0, "Optional TCP port (default: auto-select free loopback port)")
+	showVersion := flag.Bool("version", false, "Print AirOffice Desktop version")
+	headlessCheck := flag.Bool("headless-check", false, "Verify embedded offline engine and exit 0")
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Printf("AirOffice (轻氧办公) Desktop v%s (%s/%s)\n", AppVersion, runtime.GOOS, runtime.GOARCH)
+		fmt.Printf("AirOffice (轻氧办公) Native Desktop v%s (%s/%s)\n", AppVersion, runtime.GOOS, runtime.GOARCH)
 		return
 	}
 
 	webRoot, err := fs.Sub(embeddedWeb, "embedded_web")
 	if err != nil {
-		log.Fatalf("failed to mount embedded web workspace: %v", err)
+		log.Fatalf("failed to mount embedded offline assets: %v", err)
 	}
+
+	homeDir, _ := os.UserHomeDir()
+	defaultDocsDir := filepath.Join(homeDir, "Documents")
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"app":      "AirOffice (轻氧办公)",
-			"version":  AppVersion,
-			"platform": runtime.GOOS + "/" + runtime.GOARCH,
-			"status":   "ok",
+			"app":             "AirOffice (轻氧办公)",
+			"version":         AppVersion,
+			"platform":        runtime.GOOS + "/" + runtime.GOARCH,
+			"isNativeDesktop": true,
+			"offline":         true,
+			"status":          "ok",
 		})
 	})
-	mux.Handle("/", http.FileServer(http.FS(webRoot)))
 
-	addr := fmt.Sprintf("127.0.0.1:%d", *portFlag)
-	ln, err := net.Listen("tcp", addr)
+	mux.HandleFunc("/api/desktop-info", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"isNativeDesktop": true,
+			"os":              runtime.GOOS,
+			"arch":            runtime.GOARCH,
+			"version":         AppVersion,
+			"defaultDir":      defaultDocsDir,
+		})
+	})
+
+	mux.HandleFunc("/api/native-save", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req saveRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		rawBytes, err := base64.StdEncoding.DecodeString(req.Base64Data)
+		if err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "invalid base64 payload"})
+			return
+		}
+		chosenPath, canceled, err := platformSaveFileDialog(req.Filename, defaultDocsDir)
+		if canceled {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "canceled": true})
+			return
+		}
+		if err != nil || chosenPath == "" {
+			// Fallback directly to ~/Documents/<filename>
+			_ = os.MkdirAll(defaultDocsDir, 0755)
+			chosenPath = filepath.Join(defaultDocsDir, filepath.Base(req.Filename))
+		}
+		if writeErr := os.WriteFile(chosenPath, rawBytes, 0644); writeErr != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": writeErr.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok":        true,
+			"savedPath": chosenPath,
+			"bytes":     len(rawBytes),
+		})
+	})
+
+	mux.HandleFunc("/api/native-open", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		chosenPath, canceled, err := platformOpenFileDialog(defaultDocsDir)
+		if canceled || err != nil || chosenPath == "" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "canceled": true})
+			return
+		}
+		data, readErr := os.ReadFile(chosenPath)
+		if readErr != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": readErr.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok":         true,
+			"filename":   filepath.Base(chosenPath),
+			"fullPath":   chosenPath,
+			"base64Data": base64.StdEncoding.EncodeToString(data),
+		})
+	})
+
+	fileServer := http.FileServer(http.FS(webRoot))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{
+			Name:  "airoffice_native",
+			Value: "1",
+			Path:  "/",
+		})
+		fileServer.ServeHTTP(w, r)
+	})
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		log.Fatalf("failed to bind local engine: %v", err)
+		log.Fatalf("failed to start local memory engine: %v", err)
 	}
-	url := fmt.Sprintf("http://%s", ln.Addr().String())
+	baseOrigin := fmt.Sprintf("http://%s", ln.Addr().String())
+	localURL := baseOrigin + "/?nativeDesktop=1"
 
 	srv := &http.Server{
 		Handler:           mux,
-		ReadHeaderTimeout: 5 * time.Second,
+		ReadHeaderTimeout: 10 * time.Second,
 	}
-
 	go func() {
-		if serveErr := srv.Serve(ln); serveErr != nil && serveErr != http.ErrServerClosed {
-			log.Fatalf("server error: %v", serveErr)
-		}
+		_ = srv.Serve(ln)
 	}()
 
 	if *headlessCheck {
-		resp, err := http.Get(url + "/api/health")
+		resp, err := http.Get(baseOrigin + "/api/desktop-info")
 		if err != nil || resp.StatusCode != 200 {
 			log.Fatalf("headless self-check failed: %v", err)
 		}
 		_ = resp.Body.Close()
-		fmt.Printf("OK: AirOffice v%s embedded engine verified at %s\n", AppVersion, url)
+		fmt.Printf("OK: AirOffice Native Desktop v%s offline engine verified\n", AppVersion)
 		return
 	}
 
-	launchNativeWindow(url)
-	select {}
-}
-
-func launchNativeWindow(url string) {
-	appArg := "--app=" + url
-	switch runtime.GOOS {
-	case "windows":
-		candidates := []string{
-			filepath.Join(os.Getenv("ProgramFiles(x86)"), "Microsoft", "Edge", "Application", "msedge.exe"),
-			filepath.Join(os.Getenv("ProgramFiles"), "Microsoft", "Edge", "Application", "msedge.exe"),
-			filepath.Join(os.Getenv("ProgramFiles"), "Google", "Chrome", "Application", "chrome.exe"),
-		}
-		for _, bin := range candidates {
-			if bin != "" {
-				if _, err := os.Stat(bin); err == nil {
-					_ = exec.Command(bin, appArg, "--window-size=1440,920").Start()
-					return
-				}
-			}
-		}
-		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
-
-	case "darwin":
-		macApps := []string{
-			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-			"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-			"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-		}
-		for _, bin := range macApps {
-			if _, err := os.Stat(bin); err == nil {
-				_ = exec.Command(bin, appArg, "--window-size=1440,920").Start()
-				return
-			}
-		}
-		_ = exec.Command("open", url).Start()
-
-	default:
-		linuxBins := []string{"google-chrome", "chromium", "chromium-browser", "microsoft-edge"}
-		for _, name := range linuxBins {
-			if path, err := exec.LookPath(name); err == nil {
-				_ = exec.Command(path, appArg, "--window-size=1440,920").Start()
-				return
-			}
-		}
-		_ = exec.Command("xdg-open", url).Start()
-	}
+	runPlatformNativeWindow(localURL)
 }

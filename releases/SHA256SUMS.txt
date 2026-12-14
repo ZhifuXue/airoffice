@@ -1,0 +1,10 @@
+6757186143bc4bc71177b91f06041972e9726a7333c9fee660e21023bba21543  AirOffice-1.2.0-Linux-amd64.deb
+3e83edaa9fee36d387b953b42b8553516e648c237ec13cc755167e0ec9e9ef13  AirOffice-1.2.0-Linux-arm64.deb
+b9cca1e5a162c314048f7484dd0e13a8921fd147aeff91886fc50781d2af6710  AirOffice-1.2.0-Linux-x86_64-Portable.tar.gz
+9d202be3cd0fc73786e4715d954653ea512372e9ea9fdc3a304fe2b1ae005ab0  AirOffice-1.2.0-Offline-Portable-SingleFile.html
+3e639dbe719639c8f979635ba43125c6379e68620cca6c8f8dc421e529768598  AirOffice-Installer-1.2.0-macOS-AppleSilicon-arm64.dmg
+218e9ee3575247f913916e531dbf4c4e2f5730c1f0ae2b72c69d91b52f4464cc  AirOffice-Installer-1.2.0-macOS-Intel-x64.dmg
+92eb875e3d5137e1909be2d958157d6ccf0f3927ff1042d7c7d9f4a1f4b1975f  AirOffice-Installer-1.2.0-macOS-Universal.dmg
+627af5d39ed96cd9f14872ba72175b503ee5de334844410e2282ca686884fe28  AirOffice-Portable-1.2.0-Windows-arm64.exe
+4aa3b9df2d03ca513a153636b4531445eafd2b4eaeb1d28d4f86687c23e12112  AirOffice-Portable-1.2.0-Windows-x64.exe
+4b5157844d319b240f5b714f166f51d3a8cd8d070a9b29ac6edc92a575f0fec4  AirOffice-Setup-1.2.0-Windows-x64.exe

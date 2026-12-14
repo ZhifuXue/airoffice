@@ -1,7 +1,7 @@
 {
   "name": "airoffice",
-  "version": "1.1.0",
-  "description": "AirOffice (轻氧办公) — Featherlight 2.9MB zero-ad Office suite (AirDoc, AirSheet, AirSlide & AirPDF) solving 28 real-world Office & WPS pain points.",
+  "version": "1.2.0",
+  "description": "AirOffice (轻氧办公) — Featherlight 2.5MB native offline desktop Office suite (.exe & .dmg) solving 28 real-world Office & WPS pain points.",
   "type": "module",
   "license": "MIT",
   "scripts": {
