@@ -659,7 +659,7 @@ export const WordStudio = {
     this.syncFromWysiwyg();
   },
 
-  setMode(mode, { silent = false } = {}) {
+  setMode(mode, { silent = false, skipRender = false, allowEmpty = false } = {}) {
     const prevMode = this.state.mode;
     this.state.mode = mode;
     const studioEl = document.getElementById("studio-word");
@@ -688,17 +688,17 @@ export const WordStudio = {
       };
       if (paneHeaderTitle) paneHeaderTitle.textContent = kindLabels[this.state.structuredKind] || kindLabels.json;
       if (paneHeaderSub) paneHeaderSub.textContent = "⇄ 拖动中间竖线可左右缩放 · 右侧只读结构化预览";
-      const seed = (this.state.jsonSource && this.state.jsonSource.length > 0)
-        ? this.state.jsonSource
+      const seed = (allowEmpty || (this.state.jsonSource && this.state.jsonSource.length > 0))
+        ? (this.state.jsonSource ?? "")
         : (prevMode === "wysiwyg" && /^\s*[\[{]/.test(this.editor.innerText || "") ? this.editor.innerText.trim() : JSON.stringify({
             app: "AirOffice 轻氧办公",
-            version: "1.3.2",
+            version: "1.3.3",
             supportedStructured: ["JSON / JSONC / JSONL", "YAML / YML", "XML / PLIST / SVG", "CONF / INI / TOML / ENV"],
             guarantees: { nonDestructivePreview: true, draggableSplitResizer: true, rightPaneFullscreen: true }
           }, null, 2));
       this.mdTextarea.value = seed;
       this.state.jsonSource = seed;
-      if (!this.state.originalSource) {
+      if (!allowEmpty && !this.state.originalSource) {
         this.state.originalSource = seed;
         this.state.sourceDirty = false;
       }
@@ -709,7 +709,9 @@ export const WordStudio = {
       const kindSel = document.getElementById("struct-kind-select");
       if (kindSel) kindSel.value = this.state.structuredKind;
       // CRITICAL: NEVER auto-overwrite original text when entering structured preview!
-      this.renderStructuredPreview(seed, { applyToTextarea: false });
+      if (!skipRender) {
+        this.renderStructuredPreview(seed, { applyToTextarea: false });
+      }
       if (!silent) showToast("已开启结构化无损预览（支持 JSON / YAML / XML / CONF，拖动中线缩放，点击全屏放大右侧）");
     } else if (mode === "split-md") {
       if (paneHeaderTitle) paneHeaderTitle.textContent = "GFM Markdown 实时源码编辑器";
@@ -956,20 +958,21 @@ export const WordStudio = {
 
   importStructuredText(rawText, title = "未命名配置", kind = "json", ext = null) {
     const defaultExtMap = { json: ".json", yaml: ".yaml", xml: ".xml", conf: ".conf" };
+    const safeText = typeof rawText === "string" ? rawText : "";
     this.state.title = title;
     this.state.structuredKind = ["json", "yaml", "xml", "conf"].includes(kind) ? kind : "json";
     this.state.structuredExt = ext || defaultExtMap[this.state.structuredKind] || ".json";
-    this.state.originalSource = rawText;
-    this.state.jsonSource = rawText;
+    this.state.originalSource = safeText;
+    this.state.jsonSource = safeText;
     this.state.sourceDirty = false;
-    this.setMode("json", { silent: true });
+    this.setMode("json", { silent: true, skipRender: true, allowEmpty: true });
     // Strictly preserve rawText verbatim in the editor while displaying structured tree on the right!
-    this.mdTextarea.value = rawText;
-    const res = this.renderStructuredPreview(rawText, { applyToTextarea: false });
+    this.mdTextarea.value = safeText;
+    const res = this.renderStructuredPreview(safeText, { applyToTextarea: false });
     const kindName = this.state.structuredKind.toUpperCase();
     showToast(res.ok
       ? `已自适应识别为 ${kindName} 并开启只读结构化预览（原文件内容 100% 未改动）`
-      : `已打开 ${kindName} 文件（检测到语法提示，原文未改动）`, res.ok ? "✓" : "!");
+      : `已打开 ${kindName} 文件（${res.error?.message || "检测到语法提示"}，原文未改动）`, res.ok ? "✓" : "!");
   },
 
   importJsonText(rawText, title = "未命名JSON") {
@@ -1387,6 +1390,11 @@ export const WordStudio = {
   },
 
   getSerializableState() {
+    if (this.state.mode === "json") {
+      // Never dump bloated generated syntax-highlight/tree DOM or duplicate originalSource into localStorage!
+      const { originalSource, ...rest } = this.state;
+      return { ...rest, html: "" };
+    }
     return { ...this.state, html: this.editor ? this.editor.innerHTML : "" };
   },
 

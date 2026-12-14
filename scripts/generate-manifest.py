@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.3.2"
+VERSION = "1.3.3"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "v1.3.2 体验升级：新增右侧结构化全屏预览（Esc退出）、中间分隔线自由拖拽左右放大缩小（双击还原）、全面支持 CONF/INI/TOML/ENV/XML/YAML/YML/JSON 只读折叠结构树与高亮预览，并严格保证结构化展示绝不改动原文件内容（除非用户手动编辑，且支持一键还原原文）。",
+        "notes": "v1.3.3 稳定性强化：彻底修复打开 JSON 时的 6 类静默异常（原生打开框错误透传与 0 字节文件支持、字符串安全 JSONC 解析、O(N) 零回溯高亮扫描器、UTF-16 BOM 解码、slides 字段防误路由及大文件缓存零超限）；完整包含右侧结构化全屏、中间分隔条自由拖拽、YAML/XML/CONF/JSON 只读无损预览与云端零残留升级。",
         "packages": packages,
     }
 

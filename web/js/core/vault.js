@@ -19,10 +19,17 @@ export const Vault = {
           updatedAt: new Date().toISOString(),
           data: statePayload
         };
-        localStorage.setItem(`${VAULT_PREFIX}doc_${moduleName}`, JSON.stringify(record));
-        if (onSaved) onSaved(record);
+        const serialized = JSON.stringify(record);
+        // Avoid tripping 5MB WebKit/Chrome localStorage quota on huge JSON/config files
+        if (serialized.length > 1_200_000) {
+          if (onSaved) onSaved(record, { skippedLarge: true });
+          return;
+        }
+        localStorage.setItem(`${VAULT_PREFIX}doc_${moduleName}`, serialized);
+        if (onSaved) onSaved(record, { skippedLarge: false });
       } catch (e) {
         console.warn("Vault autosave skipped:", e);
+        if (onSaved) onSaved(null, { skippedLarge: true, error: e });
       }
     }, 180);
   },
@@ -48,7 +55,13 @@ export const Vault = {
     };
     list.unshift(snap);
     const trimmed = list.slice(0, 20); // Strictly bounded: zero C-drive bloat!
-    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(trimmed));
+    try {
+      localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(trimmed));
+    } catch (_) {
+      try {
+        localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(trimmed.slice(0, 5)));
+      } catch (__) { /* large document: keep in-memory session only */ }
+    }
     return snap;
   },
 

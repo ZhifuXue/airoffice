@@ -2982,7 +2982,7 @@ body.resizing-split {
         <span id="status-metric-primary">精选 25 套原创高定模板</span>
       </div>
       <div class="status-cluster">
-        <button type="button" id="btn-cloud-update" title="检查云端新版与桌面端无感热更新（自动删除旧包与清理安装包）" style="padding:1px 8px;border-radius:999px;background:var(--bg-subtle);border:1px solid var(--border-hairline);color:var(--ink-secondary);font-size:11px;font-family:var(--font-mono);">v1.3.2 · 云端更新</button>
+        <button type="button" id="btn-cloud-update" title="检查云端新版与桌面端无感热更新（自动删除旧包与清理安装包）" style="padding:1px 8px;border-radius:999px;background:var(--bg-subtle);border:1px solid var(--border-hairline);color:var(--ink-secondary);font-size:11px;font-family:var(--font-mono);">v1.3.3 · 云端更新</button>
         <span id="status-storage-pill">零膨胀监控：本地缓存仅 0.0 KB</span>
         <button type="button" id="btn-clean-cache" style="color:var(--ink-secondary);text-decoration:underline;font-size:11px;">一键清空缓存</button>
       </div>
@@ -4611,29 +4611,27 @@ function jsonToSheetCells(jsonData) {
 
 /* ---------- 5. JSON / JSONC / JSONL Auto-Formatting, Sorting, Highlighting & Outline ---------- */
 function stripJsonCommentsAndTrailingCommas(src) {
-  let out = "";
+  let noComments = "";
   let inStr = false;
-  let quote = '"';
   let escaped = false;
   for (let i = 0; i < src.length; i++) {
     const ch = src[i];
     const nxt = src[i + 1];
     if (inStr) {
-      out += ch;
+      noComments += ch;
       if (escaped) escaped = false;
       else if (ch === "\\") escaped = true;
-      else if (ch === quote) inStr = false;
+      else if (ch === '"') inStr = false;
       continue;
     }
     if (ch === '"') {
       inStr = true;
-      quote = ch;
-      out += ch;
+      noComments += ch;
       continue;
     }
     if (ch === "/" && nxt === "/") {
       while (i < src.length && src[i] !== "\n") i++;
-      out += "\n";
+      if (i < src.length) noComments += "\n";
       continue;
     }
     if (ch === "/" && nxt === "*") {
@@ -4642,10 +4640,37 @@ function stripJsonCommentsAndTrailingCommas(src) {
       i++;
       continue;
     }
+    noComments += ch;
+  }
+
+  // String-aware trailing comma removal (NEVER mutates ",}" or ",]" inside string literals!)
+  let out = "";
+  inStr = false;
+  escaped = false;
+  for (let i = 0; i < noComments.length; i++) {
+    const ch = noComments[i];
+    if (inStr) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ",") {
+      let j = i + 1;
+      while (j < noComments.length && /\s/.test(noComments[j])) j++;
+      if (noComments[j] === "}" || noComments[j] === "]") {
+        continue; // Skip trailing comma outside string
+      }
+    }
     out += ch;
   }
-  // Remove trailing commas before } or ]
-  return out.replace(/,(\s*[}\]])/g, "$1");
+  return out;
 }
 function parseTolerantJson(rawText) {
   const trimmed = String(rawText ?? "").replace(/^\uFEFF/, "").trim();
@@ -4653,17 +4678,17 @@ function parseTolerantJson(rawText) {
   try {
     return { value: JSON.parse(trimmed), repaired: false, kind: "json" };
   } catch (strictErr) {
-    // Try JSONC (comments + trailing commas)
+    // Try JSONC (comments + trailing commas outside strings)
     const cleaned = stripJsonCommentsAndTrailingCommas(trimmed);
     try {
       return { value: JSON.parse(cleaned), repaired: true, kind: "jsonc" };
     } catch (_) {}
 
-    // Try JSONL / NDJSON (newline-delimited JSON objects)
-    const lines = trimmed.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    // Try JSONL / NDJSON (newline-delimited JSON / JSONC objects)
+    const lines = trimmed.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith("//"));
     if (lines.length >= 2) {
       try {
-        const items = lines.map(l => JSON.parse(l));
+        const items = lines.map(l => JSON.parse(stripJsonCommentsAndTrailingCommas(l)));
         return { value: items, repaired: true, kind: "jsonl" };
       } catch (_) {}
     }
@@ -4687,20 +4712,65 @@ function formatJsonText(rawText, { indent = 2, sortKeys = false, minify = false 
   const formatted = minify ? JSON.stringify(target) : JSON.stringify(target, null, indent);
   return { formatted, value: target, repaired, kind };
 }
+
+// Zero-backtracking O(N) linear JSON syntax highlighter (safe on huge files, arbitrary escapes & unclosed strings)
 function highlightJsonToHtml(prettyJson) {
-  const escaped = escapeXml(String(prettyJson ?? ""));
-  const tokenRe = /(&quot;(?:\\.|[^&]|&(?!quot;))*?&quot;)(\s*:)?|\b(true|false)\b|\b(null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([{}\[\],:])/g;
-  return escaped.replace(tokenRe, (m, strTok, colon, boolTok, nullTok, numTok, punct) => {
-    if (strTok) {
-      if (colon) return `<span class="json-key">${strTok}</span><span class="json-punct">${colon}</span>`;
-      return `<span class="json-str">${strTok}</span>`;
+  const s = String(prettyJson ?? "");
+  const out = [];
+  let i = 0;
+  const n = s.length;
+  while (i < n) {
+    const ch = s[i];
+    if (ch === '"') {
+      let j = i + 1;
+      let esc = false;
+      while (j < n) {
+        const c = s[j];
+        if (esc) esc = false;
+        else if (c === "\\") esc = true;
+        else if (c === '"') { j++; break; }
+        j++;
+      }
+      const rawStr = s.slice(i, j);
+      let k = j;
+      while (k < n && (s[k] === " " || s[k] === "\t")) k++;
+      const isKey = s[k] === ":";
+      out.push(`<span class="${isKey ? "json-key" : "json-str"}">${escapeXml(rawStr)}</span>`);
+      i = j;
+      continue;
     }
-    if (boolTok) return `<span class="json-bool">${boolTok}</span>`;
-    if (nullTok) return `<span class="json-null">${nullTok}</span>`;
-    if (numTok) return `<span class="json-num">${numTok}</span>`;
-    if (punct) return `<span class="json-punct">${punct}</span>`;
-    return m;
-  });
+    if (ch === "{" || ch === "}" || ch === "[" || ch === "]" || ch === "," || ch === ":") {
+      out.push(`<span class="json-punct">${ch}</span>`);
+      i++;
+      continue;
+    }
+    if (ch === "-" || (ch >= "0" && ch <= "9")) {
+      const m = s.slice(i).match(/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/);
+      if (m) {
+        out.push(`<span class="json-num">${m[0]}</span>`);
+        i += m[0].length;
+        continue;
+      }
+    }
+    if (s.startsWith("true", i) && !/[A-Za-z0-9_$]/.test(s[i + 4] || "")) {
+      out.push(`<span class="json-bool">true</span>`);
+      i += 4;
+      continue;
+    }
+    if (s.startsWith("false", i) && !/[A-Za-z0-9_$]/.test(s[i + 5] || "")) {
+      out.push(`<span class="json-bool">false</span>`);
+      i += 5;
+      continue;
+    }
+    if (s.startsWith("null", i) && !/[A-Za-z0-9_$]/.test(s[i + 4] || "")) {
+      out.push(`<span class="json-null">null</span>`);
+      i += 4;
+      continue;
+    }
+    out.push(escapeXml(ch));
+    i++;
+  }
+  return out.join("");
 }
 function extractJsonStatsAndOutline(value) {
   let keys = 0;
@@ -5515,10 +5585,29 @@ function analyzeStructuredText(rawText, kind = "json", { indent = 2, sortKeys = 
 }
 
 /* ---------- 6. Adaptive Multi-Format File Type Detector (Magic Bytes + Content Sniffing) ---------- */
+function readFileBufferSafe(file) {
+  if (typeof file?.arrayBuffer === "function") return file.arrayBuffer();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error("读取文件内容失败"));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+function decodeTextBytesSmart(bytes) {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    try { return new TextDecoder("utf-16le", { fatal: false }).decode(bytes.subarray(2)); } catch (_) {}
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    try { return new TextDecoder("utf-16be", { fatal: false }).decode(bytes.subarray(2)); } catch (_) {}
+  }
+  return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+}
 async function detectAdaptiveFileType(file) {
   const name = (file?.name || "").toLowerCase();
   const ext = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "";
-  const buf = await file.arrayBuffer();
+  const buf = await readFileBufferSafe(file);
   const bytes = new Uint8Array(buf);
 
   // 1. Magic-byte binary detection (resilient even if extension is missing or misnamed!)
@@ -5538,7 +5627,7 @@ async function detectAdaptiveFileType(file) {
     } catch (_) {}
   }
 
-  const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  const text = decodeTextBytesSmart(bytes);
   const trimmed = text.replace(/^\uFEFF/, "").trim();
 
   // 2. RTF header
@@ -5553,7 +5642,12 @@ async function detectAdaptiveFileType(file) {
   if (looksJsonExt || looksJsonBody) {
     try {
       const parsed = parseTolerantJson(trimmed);
-      if (parsed.value && !Array.isArray(parsed.value) && Array.isArray(parsed.value.slides)) {
+      const isRealAirSlideDeck = parsed.value
+        && !Array.isArray(parsed.value)
+        && Array.isArray(parsed.value.slides)
+        && parsed.value.slides.length > 0
+        && parsed.value.slides.every(s => s && typeof s === "object" && Array.isArray(s.elements));
+      if (isRealAirSlideDeck) {
         return { kind: "ppt-json", module: "ppt", label: "AirSlide 演示 JSON", text, parsed: parsed.value, buffer: buf };
       }
       return { kind: "json", module: "word", label: parsed.kind === "jsonl" ? "JSONL 数据流" : "JSON 数据文档", text, parsed: parsed.value, buffer: buf };
@@ -5661,10 +5755,17 @@ const Vault = {
           updatedAt: new Date().toISOString(),
           data: statePayload
         };
-        localStorage.setItem(`${VAULT_PREFIX}doc_${moduleName}`, JSON.stringify(record));
-        if (onSaved) onSaved(record);
+        const serialized = JSON.stringify(record);
+        // Avoid tripping 5MB WebKit/Chrome localStorage quota on huge JSON/config files
+        if (serialized.length > 1_200_000) {
+          if (onSaved) onSaved(record, { skippedLarge: true });
+          return;
+        }
+        localStorage.setItem(`${VAULT_PREFIX}doc_${moduleName}`, serialized);
+        if (onSaved) onSaved(record, { skippedLarge: false });
       } catch (e) {
         console.warn("Vault autosave skipped:", e);
+        if (onSaved) onSaved(null, { skippedLarge: true, error: e });
       }
     }, 180);
   },
@@ -5690,7 +5791,13 @@ const Vault = {
     };
     list.unshift(snap);
     const trimmed = list.slice(0, 20); // Strictly bounded: zero C-drive bloat!
-    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(trimmed));
+    try {
+      localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(trimmed));
+    } catch (_) {
+      try {
+        localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(trimmed.slice(0, 5)));
+      } catch (__) { /* large document: keep in-memory session only */ }
+    }
     return snap;
   },
 
@@ -7575,7 +7682,7 @@ const WordStudio = {
     this.syncFromWysiwyg();
   },
 
-  setMode(mode, { silent = false } = {}) {
+  setMode(mode, { silent = false, skipRender = false, allowEmpty = false } = {}) {
     const prevMode = this.state.mode;
     this.state.mode = mode;
     const studioEl = document.getElementById("studio-word");
@@ -7604,17 +7711,17 @@ const WordStudio = {
       };
       if (paneHeaderTitle) paneHeaderTitle.textContent = kindLabels[this.state.structuredKind] || kindLabels.json;
       if (paneHeaderSub) paneHeaderSub.textContent = "⇄ 拖动中间竖线可左右缩放 · 右侧只读结构化预览";
-      const seed = (this.state.jsonSource && this.state.jsonSource.length > 0)
-        ? this.state.jsonSource
+      const seed = (allowEmpty || (this.state.jsonSource && this.state.jsonSource.length > 0))
+        ? (this.state.jsonSource ?? "")
         : (prevMode === "wysiwyg" && /^\s*[\[{]/.test(this.editor.innerText || "") ? this.editor.innerText.trim() : JSON.stringify({
             app: "AirOffice 轻氧办公",
-            version: "1.3.2",
+            version: "1.3.3",
             supportedStructured: ["JSON / JSONC / JSONL", "YAML / YML", "XML / PLIST / SVG", "CONF / INI / TOML / ENV"],
             guarantees: { nonDestructivePreview: true, draggableSplitResizer: true, rightPaneFullscreen: true }
           }, null, 2));
       this.mdTextarea.value = seed;
       this.state.jsonSource = seed;
-      if (!this.state.originalSource) {
+      if (!allowEmpty && !this.state.originalSource) {
         this.state.originalSource = seed;
         this.state.sourceDirty = false;
       }
@@ -7625,7 +7732,9 @@ const WordStudio = {
       const kindSel = document.getElementById("struct-kind-select");
       if (kindSel) kindSel.value = this.state.structuredKind;
       // CRITICAL: NEVER auto-overwrite original text when entering structured preview!
-      this.renderStructuredPreview(seed, { applyToTextarea: false });
+      if (!skipRender) {
+        this.renderStructuredPreview(seed, { applyToTextarea: false });
+      }
       if (!silent) showToast("已开启结构化无损预览（支持 JSON / YAML / XML / CONF，拖动中线缩放，点击全屏放大右侧）");
     } else if (mode === "split-md") {
       if (paneHeaderTitle) paneHeaderTitle.textContent = "GFM Markdown 实时源码编辑器";
@@ -7872,20 +7981,21 @@ const WordStudio = {
 
   importStructuredText(rawText, title = "未命名配置", kind = "json", ext = null) {
     const defaultExtMap = { json: ".json", yaml: ".yaml", xml: ".xml", conf: ".conf" };
+    const safeText = typeof rawText === "string" ? rawText : "";
     this.state.title = title;
     this.state.structuredKind = ["json", "yaml", "xml", "conf"].includes(kind) ? kind : "json";
     this.state.structuredExt = ext || defaultExtMap[this.state.structuredKind] || ".json";
-    this.state.originalSource = rawText;
-    this.state.jsonSource = rawText;
+    this.state.originalSource = safeText;
+    this.state.jsonSource = safeText;
     this.state.sourceDirty = false;
-    this.setMode("json", { silent: true });
+    this.setMode("json", { silent: true, skipRender: true, allowEmpty: true });
     // Strictly preserve rawText verbatim in the editor while displaying structured tree on the right!
-    this.mdTextarea.value = rawText;
-    const res = this.renderStructuredPreview(rawText, { applyToTextarea: false });
+    this.mdTextarea.value = safeText;
+    const res = this.renderStructuredPreview(safeText, { applyToTextarea: false });
     const kindName = this.state.structuredKind.toUpperCase();
     showToast(res.ok
       ? `已自适应识别为 ${kindName} 并开启只读结构化预览（原文件内容 100% 未改动）`
-      : `已打开 ${kindName} 文件（检测到语法提示，原文未改动）`, res.ok ? "✓" : "!");
+      : `已打开 ${kindName} 文件（${res.error?.message || "检测到语法提示"}，原文未改动）`, res.ok ? "✓" : "!");
   },
 
   importJsonText(rawText, title = "未命名JSON") {
@@ -8303,6 +8413,11 @@ const WordStudio = {
   },
 
   getSerializableState() {
+    if (this.state.mode === "json") {
+      // Never dump bloated generated syntax-highlight/tree DOM or duplicate originalSource into localStorage!
+      const { originalSource, ...rest } = this.state;
+      return { ...rest, html: "" };
+    }
     return { ...this.state, html: this.editor ? this.editor.innerHTML : "" };
   },
 
@@ -11184,7 +11299,7 @@ const AirOfficeApp = {
             btn.style.color = "var(--status-ok)";
             btn.style.fontWeight = "600";
           } else {
-            btn.textContent = `v${st.localVersion || "1.3.2"} · 已是最新`;
+            btn.textContent = `v${st.localVersion || "1.3.3"} · 已是最新`;
           }
         })
         .catch(() => {});
@@ -11203,7 +11318,7 @@ const AirOfficeApp = {
     }
     this._lastUpdateStatus = st;
 
-    const localVer = st?.localVersion || "1.3.2";
+    const localVer = st?.localVersion || "1.3.3";
     const remoteVer = st?.latestManifest?.version || localVer;
     const hasUpdate = !!st?.hasUpdate;
     const cacheBytes = Number(st?.updateCacheBytes || 0);
@@ -11293,19 +11408,38 @@ const AirOfficeApp = {
   },
 
   async openViaNativeDialog() {
+    let res;
     try {
       const resp = await fetch("/api/native-open", { method: "POST" });
-      const res = await resp.json();
-      if (!res || !res.ok || res.canceled || !res.base64Data) return;
-      const binStr = atob(res.base64Data);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      res = await resp.json();
+    } catch (netErr) {
+      if (!window.__airNativeDesktop) {
+        document.getElementById("global-file-input")?.click();
+      } else {
+        showToast(`无法唤起本地文件选择器：${netErr.message}`, "!");
+      }
+      return;
+    }
+    if (!res || res.canceled) return;
+    if (!res.ok) {
+      showToast(`打开本地文件失败：${res.error || "未知读取错误"}`, "!");
+      return;
+    }
+    if (typeof res.base64Data !== "string") {
+      showToast("读取本地文件内容失败（返回数据为空）", "!");
+      return;
+    }
+    try {
+      const binStr = res.base64Data ? atob(res.base64Data) : "";
       const bytes = new Uint8Array(binStr.length);
       for (let i = 0; i < binStr.length; i++) {
         bytes[i] = binStr.charCodeAt(i);
       }
-      const file = new File([bytes], res.filename || "document.docx");
+      const file = new File([bytes], res.filename || "document.txt");
       await this.routeImportedFile(file);
-    } catch (_) {
-      document.getElementById("global-file-input")?.click();
+    } catch (err) {
+      showToast(`解码或解析本地文件失败：${err.message}`, "!");
     }
   },
 
@@ -11570,8 +11704,8 @@ const AirOfficeApp = {
   handleAutosave(mod, title, statePayload) {
     const statusEl = document.getElementById("vault-status-text");
     if (statusEl) statusEl.textContent = "保存中...";
-    Vault.scheduleSave(mod, title, statePayload, () => {
-      if (statusEl) statusEl.textContent = "毫秒级本地已存";
+    Vault.scheduleSave(mod, title, statePayload, (_rec, meta) => {
+      if (statusEl) statusEl.textContent = meta?.skippedLarge ? "大文件内存直读" : "毫秒级本地已存";
       this.updateStorageTelemetry();
     });
   },

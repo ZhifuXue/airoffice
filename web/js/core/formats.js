@@ -661,29 +661,27 @@ export function jsonToSheetCells(jsonData) {
 
 /* ---------- 5. JSON / JSONC / JSONL Auto-Formatting, Sorting, Highlighting & Outline ---------- */
 function stripJsonCommentsAndTrailingCommas(src) {
-  let out = "";
+  let noComments = "";
   let inStr = false;
-  let quote = '"';
   let escaped = false;
   for (let i = 0; i < src.length; i++) {
     const ch = src[i];
     const nxt = src[i + 1];
     if (inStr) {
-      out += ch;
+      noComments += ch;
       if (escaped) escaped = false;
       else if (ch === "\\") escaped = true;
-      else if (ch === quote) inStr = false;
+      else if (ch === '"') inStr = false;
       continue;
     }
     if (ch === '"') {
       inStr = true;
-      quote = ch;
-      out += ch;
+      noComments += ch;
       continue;
     }
     if (ch === "/" && nxt === "/") {
       while (i < src.length && src[i] !== "\n") i++;
-      out += "\n";
+      if (i < src.length) noComments += "\n";
       continue;
     }
     if (ch === "/" && nxt === "*") {
@@ -692,10 +690,37 @@ function stripJsonCommentsAndTrailingCommas(src) {
       i++;
       continue;
     }
+    noComments += ch;
+  }
+
+  // String-aware trailing comma removal (NEVER mutates ",}" or ",]" inside string literals!)
+  let out = "";
+  inStr = false;
+  escaped = false;
+  for (let i = 0; i < noComments.length; i++) {
+    const ch = noComments[i];
+    if (inStr) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ",") {
+      let j = i + 1;
+      while (j < noComments.length && /\s/.test(noComments[j])) j++;
+      if (noComments[j] === "}" || noComments[j] === "]") {
+        continue; // Skip trailing comma outside string
+      }
+    }
     out += ch;
   }
-  // Remove trailing commas before } or ]
-  return out.replace(/,(\s*[}\]])/g, "$1");
+  return out;
 }
 
 export function parseTolerantJson(rawText) {
@@ -704,17 +729,17 @@ export function parseTolerantJson(rawText) {
   try {
     return { value: JSON.parse(trimmed), repaired: false, kind: "json" };
   } catch (strictErr) {
-    // Try JSONC (comments + trailing commas)
+    // Try JSONC (comments + trailing commas outside strings)
     const cleaned = stripJsonCommentsAndTrailingCommas(trimmed);
     try {
       return { value: JSON.parse(cleaned), repaired: true, kind: "jsonc" };
     } catch (_) {}
 
-    // Try JSONL / NDJSON (newline-delimited JSON objects)
-    const lines = trimmed.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    // Try JSONL / NDJSON (newline-delimited JSON / JSONC objects)
+    const lines = trimmed.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith("//"));
     if (lines.length >= 2) {
       try {
-        const items = lines.map(l => JSON.parse(l));
+        const items = lines.map(l => JSON.parse(stripJsonCommentsAndTrailingCommas(l)));
         return { value: items, repaired: true, kind: "jsonl" };
       } catch (_) {}
     }
@@ -741,20 +766,64 @@ export function formatJsonText(rawText, { indent = 2, sortKeys = false, minify =
   return { formatted, value: target, repaired, kind };
 }
 
+// Zero-backtracking O(N) linear JSON syntax highlighter (safe on huge files, arbitrary escapes & unclosed strings)
 export function highlightJsonToHtml(prettyJson) {
-  const escaped = escapeXml(String(prettyJson ?? ""));
-  const tokenRe = /(&quot;(?:\\.|[^&]|&(?!quot;))*?&quot;)(\s*:)?|\b(true|false)\b|\b(null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([{}\[\],:])/g;
-  return escaped.replace(tokenRe, (m, strTok, colon, boolTok, nullTok, numTok, punct) => {
-    if (strTok) {
-      if (colon) return `<span class="json-key">${strTok}</span><span class="json-punct">${colon}</span>`;
-      return `<span class="json-str">${strTok}</span>`;
+  const s = String(prettyJson ?? "");
+  const out = [];
+  let i = 0;
+  const n = s.length;
+  while (i < n) {
+    const ch = s[i];
+    if (ch === '"') {
+      let j = i + 1;
+      let esc = false;
+      while (j < n) {
+        const c = s[j];
+        if (esc) esc = false;
+        else if (c === "\\") esc = true;
+        else if (c === '"') { j++; break; }
+        j++;
+      }
+      const rawStr = s.slice(i, j);
+      let k = j;
+      while (k < n && (s[k] === " " || s[k] === "\t")) k++;
+      const isKey = s[k] === ":";
+      out.push(`<span class="${isKey ? "json-key" : "json-str"}">${escapeXml(rawStr)}</span>`);
+      i = j;
+      continue;
     }
-    if (boolTok) return `<span class="json-bool">${boolTok}</span>`;
-    if (nullTok) return `<span class="json-null">${nullTok}</span>`;
-    if (numTok) return `<span class="json-num">${numTok}</span>`;
-    if (punct) return `<span class="json-punct">${punct}</span>`;
-    return m;
-  });
+    if (ch === "{" || ch === "}" || ch === "[" || ch === "]" || ch === "," || ch === ":") {
+      out.push(`<span class="json-punct">${ch}</span>`);
+      i++;
+      continue;
+    }
+    if (ch === "-" || (ch >= "0" && ch <= "9")) {
+      const m = s.slice(i).match(/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/);
+      if (m) {
+        out.push(`<span class="json-num">${m[0]}</span>`);
+        i += m[0].length;
+        continue;
+      }
+    }
+    if (s.startsWith("true", i) && !/[A-Za-z0-9_$]/.test(s[i + 4] || "")) {
+      out.push(`<span class="json-bool">true</span>`);
+      i += 4;
+      continue;
+    }
+    if (s.startsWith("false", i) && !/[A-Za-z0-9_$]/.test(s[i + 5] || "")) {
+      out.push(`<span class="json-bool">false</span>`);
+      i += 5;
+      continue;
+    }
+    if (s.startsWith("null", i) && !/[A-Za-z0-9_$]/.test(s[i + 4] || "")) {
+      out.push(`<span class="json-null">null</span>`);
+      i += 4;
+      continue;
+    }
+    out.push(escapeXml(ch));
+    i++;
+  }
+  return out.join("");
 }
 
 export function extractJsonStatsAndOutline(value) {
@@ -1583,10 +1652,30 @@ export function analyzeStructuredText(rawText, kind = "json", { indent = 2, sort
 }
 
 /* ---------- 6. Adaptive Multi-Format File Type Detector (Magic Bytes + Content Sniffing) ---------- */
+function readFileBufferSafe(file) {
+  if (typeof file?.arrayBuffer === "function") return file.arrayBuffer();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error("读取文件内容失败"));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+function decodeTextBytesSmart(bytes) {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    try { return new TextDecoder("utf-16le", { fatal: false }).decode(bytes.subarray(2)); } catch (_) {}
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    try { return new TextDecoder("utf-16be", { fatal: false }).decode(bytes.subarray(2)); } catch (_) {}
+  }
+  return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+}
+
 export async function detectAdaptiveFileType(file) {
   const name = (file?.name || "").toLowerCase();
   const ext = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "";
-  const buf = await file.arrayBuffer();
+  const buf = await readFileBufferSafe(file);
   const bytes = new Uint8Array(buf);
 
   // 1. Magic-byte binary detection (resilient even if extension is missing or misnamed!)
@@ -1606,7 +1695,7 @@ export async function detectAdaptiveFileType(file) {
     } catch (_) {}
   }
 
-  const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  const text = decodeTextBytesSmart(bytes);
   const trimmed = text.replace(/^\uFEFF/, "").trim();
 
   // 2. RTF header
@@ -1621,7 +1710,12 @@ export async function detectAdaptiveFileType(file) {
   if (looksJsonExt || looksJsonBody) {
     try {
       const parsed = parseTolerantJson(trimmed);
-      if (parsed.value && !Array.isArray(parsed.value) && Array.isArray(parsed.value.slides)) {
+      const isRealAirSlideDeck = parsed.value
+        && !Array.isArray(parsed.value)
+        && Array.isArray(parsed.value.slides)
+        && parsed.value.slides.length > 0
+        && parsed.value.slides.every(s => s && typeof s === "object" && Array.isArray(s.elements));
+      if (isRealAirSlideDeck) {
         return { kind: "ppt-json", module: "ppt", label: "AirSlide 演示 JSON", text, parsed: parsed.value, buffer: buf };
       }
       return { kind: "json", module: "word", label: parsed.kind === "jsonl" ? "JSONL 数据流" : "JSON 数据文档", text, parsed: parsed.value, buffer: buf };

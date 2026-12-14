@@ -122,18 +122,26 @@ func runPlatformNativeWindow(localURL string) {
 func platformSaveFileDialog(defaultFilename string, initialDir string) (string, bool, error) {
 	safeName := strings.ReplaceAll(defaultFilename, `"`, "")
 	appleScript := fmt.Sprintf(`POSIX path of (choose file name with prompt "AirOffice 另存到本地磁盘:" default name "%s")`, safeName)
-	out, err := exec.Command("/usr/bin/osascript", "-e", appleScript).Output()
+	out, err := exec.Command("/usr/bin/osascript", "-e", appleScript).CombinedOutput()
 	if err != nil {
-		return "", true, nil
+		msg := strings.TrimSpace(string(out))
+		if strings.Contains(msg, "-128") || strings.Contains(strings.ToLower(msg), "cancel") {
+			return "", true, nil
+		}
+		return "", false, fmt.Errorf("macOS 保存框调用失败: %s", msg)
 	}
 	return strings.TrimSpace(string(out)), false, nil
 }
 
 func platformOpenFileDialog(initialDir string) (string, bool, error) {
 	appleScript := `POSIX path of (choose file with prompt "选择要打开的本地办公文档 (AirOffice):")`
-	out, err := exec.Command("/usr/bin/osascript", "-e", appleScript).Output()
+	out, err := exec.Command("/usr/bin/osascript", "-e", appleScript).CombinedOutput()
 	if err != nil {
-		return "", true, nil
+		msg := strings.TrimSpace(string(out))
+		if strings.Contains(msg, "-128") || strings.Contains(strings.ToLower(msg), "cancel") {
+			return "", true, nil
+		}
+		return "", false, fmt.Errorf("macOS 打开框调用失败: %s", msg)
 	}
 	return strings.TrimSpace(string(out)), false, nil
 }

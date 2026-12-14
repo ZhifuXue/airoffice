@@ -110,7 +110,7 @@ export const AirOfficeApp = {
             btn.style.color = "var(--status-ok)";
             btn.style.fontWeight = "600";
           } else {
-            btn.textContent = `v${st.localVersion || "1.3.2"} · 已是最新`;
+            btn.textContent = `v${st.localVersion || "1.3.3"} · 已是最新`;
           }
         })
         .catch(() => {});
@@ -129,7 +129,7 @@ export const AirOfficeApp = {
     }
     this._lastUpdateStatus = st;
 
-    const localVer = st?.localVersion || "1.3.2";
+    const localVer = st?.localVersion || "1.3.3";
     const remoteVer = st?.latestManifest?.version || localVer;
     const hasUpdate = !!st?.hasUpdate;
     const cacheBytes = Number(st?.updateCacheBytes || 0);
@@ -219,19 +219,38 @@ export const AirOfficeApp = {
   },
 
   async openViaNativeDialog() {
+    let res;
     try {
       const resp = await fetch("/api/native-open", { method: "POST" });
-      const res = await resp.json();
-      if (!res || !res.ok || res.canceled || !res.base64Data) return;
-      const binStr = atob(res.base64Data);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      res = await resp.json();
+    } catch (netErr) {
+      if (!window.__airNativeDesktop) {
+        document.getElementById("global-file-input")?.click();
+      } else {
+        showToast(`无法唤起本地文件选择器：${netErr.message}`, "!");
+      }
+      return;
+    }
+    if (!res || res.canceled) return;
+    if (!res.ok) {
+      showToast(`打开本地文件失败：${res.error || "未知读取错误"}`, "!");
+      return;
+    }
+    if (typeof res.base64Data !== "string") {
+      showToast("读取本地文件内容失败（返回数据为空）", "!");
+      return;
+    }
+    try {
+      const binStr = res.base64Data ? atob(res.base64Data) : "";
       const bytes = new Uint8Array(binStr.length);
       for (let i = 0; i < binStr.length; i++) {
         bytes[i] = binStr.charCodeAt(i);
       }
-      const file = new File([bytes], res.filename || "document.docx");
+      const file = new File([bytes], res.filename || "document.txt");
       await this.routeImportedFile(file);
-    } catch (_) {
-      document.getElementById("global-file-input")?.click();
+    } catch (err) {
+      showToast(`解码或解析本地文件失败：${err.message}`, "!");
     }
   },
 
@@ -496,8 +515,8 @@ export const AirOfficeApp = {
   handleAutosave(mod, title, statePayload) {
     const statusEl = document.getElementById("vault-status-text");
     if (statusEl) statusEl.textContent = "保存中...";
-    Vault.scheduleSave(mod, title, statePayload, () => {
-      if (statusEl) statusEl.textContent = "毫秒级本地已存";
+    Vault.scheduleSave(mod, title, statePayload, (_rec, meta) => {
+      if (statusEl) statusEl.textContent = meta?.skippedLarge ? "大文件内存直读" : "毫秒级本地已存";
       this.updateStorageTelemetry();
     });
   },

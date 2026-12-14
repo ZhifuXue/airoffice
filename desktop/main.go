@@ -160,8 +160,16 @@ func main() {
 	mux.HandleFunc("/api/native-open", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		chosenPath, canceled, err := platformOpenFileDialog(defaultDocsDir)
-		if canceled || err != nil || chosenPath == "" {
+		if canceled {
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "canceled": true})
+			return
+		}
+		if err != nil || chosenPath == "" {
+			msg := "未选择文件"
+			if err != nil {
+				msg = err.Error()
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "canceled": false, "error": msg})
 			return
 		}
 		data, readErr := os.ReadFile(chosenPath)

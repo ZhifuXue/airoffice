@@ -299,4 +299,44 @@ test("7. Structured YAML, XML, and CONF (Nginx brace-blocks & INI/TOML/ENV) pars
   assert.equal((await detectAdaptiveFileType(makeMockFile("no_ext_yaml", sampleYaml))).kind, "yaml");
 });
 
+test("8. JSON silent-error regression guards: string-safe JSONC, O(N) highlighter, UTF-16 BOM & non-PPT slides", async () => {
+  // 8a. Trailing comma stripping MUST NOT corrupt ",}" or ",]" inside string literals
+  const trickyJsonc = `// note\n{"pattern": "keep, } and [1, ] intact", "url": "https://a.b/c",}`;
+  const parsedTricky = formatJsonText(trickyJsonc);
+  assert.equal(parsedTricky.value.pattern, "keep, } and [1, ] intact");
+  assert.equal(parsedTricky.value.url, "https://a.b/c");
+
+  // 8b. O(N) highlighter handles 40 repeated backslashes in unclosed string in <50ms (zero regex backtracking)
+  const evil = `{"x": "` + "\\".repeat(40);
+  const t0 = Date.now();
+  const hl = highlightJsonToHtml(evil);
+  assert.ok(Date.now() - t0 < 100, "Highlighter must be linear-time O(N)");
+  assert.match(hl, /class="json-key"/);
+
+  // 8c. UTF-16 LE BOM JSON file decodes cleanly without NUL-byte corruption
+  const utf16Src = '{"hello":"世界"}';
+  const utf16Bytes = new Uint8Array(2 + utf16Src.length * 2);
+  utf16Bytes[0] = 0xff;
+  utf16Bytes[1] = 0xfe;
+  for (let i = 0; i < utf16Src.length; i++) {
+    const code = utf16Src.charCodeAt(i);
+    utf16Bytes[2 + i * 2] = code & 0xff;
+    utf16Bytes[2 + i * 2 + 1] = code >> 8;
+  }
+  const makeBinFile = (name, u8) => ({
+    name,
+    async arrayBuffer() { return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength); }
+  });
+  const detUtf16 = await detectAdaptiveFileType(makeBinFile("win_ps.json", utf16Bytes));
+  assert.equal(detUtf16.kind, "json");
+  assert.equal(detUtf16.parsed.hello, "世界");
+
+  // 8d. Normal JSON containing a "slides" array of strings/banners MUST stay in AirDoc JSON (NOT hijacked to PPT!)
+  const bannerJson = new TextEncoder().encode(JSON.stringify({ slides: ["banner1.png", "banner2.png"] }));
+  const detBanner = await detectAdaptiveFileType(makeBinFile("banners.json", bannerJson));
+  assert.equal(detBanner.kind, "json");
+  assert.equal(detBanner.module, "word");
+});
+
+
 

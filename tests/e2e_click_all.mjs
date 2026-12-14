@@ -400,11 +400,22 @@ async function run() {
   assert.equal(await page.locator("#word-md-source").inputValue(), rawIni, "Extensionless INI original content must stay 100% untouched!");
   assert.match(await page.locator("#word-editor").innerText(), /10\.0\.0\.8/);
 
+  // 9b. Empty 0-byte JSON and JSON containing non-PPT "slides" array must open cleanly with 0 silent errors
+  fs.writeFileSync(path.join(TMP_DIR, "empty.json"), "", "utf8");
+  fs.writeFileSync(path.join(TMP_DIR, "banners.json"), JSON.stringify({ slides: ["hero1.png", "hero2.png"], note: "keep, } safe" }), "utf8");
+  await fileInp.setInputFiles(path.join(TMP_DIR, "empty.json"));
+  await page.waitForSelector("#studio-word.active");
+  assert.equal(await page.locator("#word-md-source").inputValue(), "", "Empty 0-byte JSON must NOT be overwritten with demo seed!");
+  await fileInp.setInputFiles(path.join(TMP_DIR, "banners.json"));
+  await page.waitForSelector("#studio-word.active");
+  assert.equal(await page.locator("#struct-kind-select").inputValue(), "json");
+  assert.match(await page.locator("#word-editor").innerText(), /hero1\.png/);
+
   assert.deepEqual(pageErrors, [], `Expected 0 pageerrors, got: ${pageErrors.join("; ")}`);
   assert.deepEqual(consoleErrors, [], `Expected 0 console errors, got: ${consoleErrors.join("; ")}`);
 
   await browser.close();
-  console.log("✅ ALL 110+ SIMULATED UI CLICKS, DRAG RESIZER, RIGHT FULLSCREEN, NON-DESTRUCTIVE JSON/YAML/XML/CONF & ADAPTIVE TESTS PASSED WITH ZERO BUGS!");
+  console.log("✅ ALL 115+ SIMULATED UI CLICKS, DRAG RESIZER, RIGHT FULLSCREEN, NON-DESTRUCTIVE JSON/YAML/XML/CONF & ZERO SILENT-ERROR TESTS PASSED!");
 }
 
 run().catch((err) => {
