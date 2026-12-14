@@ -6,17 +6,67 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/jchv/go-webview2"
 )
 
 var (
+	winActiveMu       sync.Mutex
+	winActiveWebView  webview2.WebView
+	winFallbackCmd    *exec.Cmd
 	comdlg32          = syscall.NewLazyDLL("comdlg32.dll")
 	procGetSaveFileW  = comdlg32.NewProc("GetSaveFileNameW")
 	procGetOpenFileW  = comdlg32.NewProc("GetOpenFileNameW")
 )
+
+func closePlatformNativeWindow() {
+	winActiveMu.Lock()
+	w := winActiveWebView
+	cmd := winFallbackCmd
+	winActiveWebView = nil
+	winFallbackCmd = nil
+	winActiveMu.Unlock()
+
+	if w != nil {
+		w.Dispatch(func() {
+			w.Terminate()
+		})
+	}
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Kill()
+	}
+}
+
+func terminatePlatformStaleInstances() {
+	cmd := exec.Command("tasklist", "/FI", "IMAGENAME eq AirOffice.exe", "/FO", "CSV", "/NH")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	out, err := cmd.Output()
+	if err != nil {
+		return
+	}
+	myPID := os.Getpid()
+	killedAny := false
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Split(strings.TrimSpace(line), ",")
+		if len(fields) < 2 {
+			continue
+		}
+		pidStr := strings.Trim(fields[1], "\" ")
+		if pid, perr := strconv.Atoi(pidStr); perr == nil && pid > 1 && pid != myPID {
+			killProcessByPID(pid)
+			killedAny = true
+		}
+	}
+	if killedAny {
+		time.Sleep(180 * time.Millisecond)
+	}
+}
 
 const (
 	ofnOverwritePrompt = 0x00000002
@@ -47,7 +97,7 @@ type openFilenameW struct {
 	lCustData         uintptr
 	lpfnHook          uintptr
 	lpTemplateName    *uint16
-	pvReserved         unsafe.Pointer
+	pvReserved        unsafe.Pointer
 	dwReserved        uint32
 	flagsEx           uint32
 }
@@ -76,7 +126,15 @@ func runPlatformNativeWindow(localURL string) {
 		},
 	})
 	if w != nil {
-		defer w.Destroy()
+		winActiveMu.Lock()
+		winActiveWebView = w
+		winActiveMu.Unlock()
+		defer func() {
+			winActiveMu.Lock()
+			winActiveWebView = nil
+			winActiveMu.Unlock()
+			w.Destroy()
+		}()
 		w.Navigate(localURL)
 		w.Run()
 		return
@@ -92,8 +150,17 @@ func runPlatformNativeWindow(localURL string) {
 		if bin != "" {
 			if _, err := os.Stat(bin); err == nil {
 				cmd := exec.Command(bin, "--app="+localURL, "--window-size=1420,900")
-				_ = cmd.Run()
-				return
+				if err := cmd.Start(); err == nil {
+					winActiveMu.Lock()
+					winFallbackCmd = cmd
+					winActiveMu.Unlock()
+					updateRunningWindowPID(cmd.Process.Pid)
+					_ = cmd.Wait()
+					winActiveMu.Lock()
+					winFallbackCmd = nil
+					winActiveMu.Unlock()
+					return
+				}
 			}
 		}
 	}

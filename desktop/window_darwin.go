@@ -6,8 +6,62 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
+	"sync"
+	"syscall"
+	"time"
 )
+
+var (
+	darwinWinMu  sync.Mutex
+	darwinWinCmd *exec.Cmd
+)
+
+func setDarwinActiveWindow(cmd *exec.Cmd) {
+	darwinWinMu.Lock()
+	darwinWinCmd = cmd
+	darwinWinMu.Unlock()
+	if cmd != nil && cmd.Process != nil {
+		updateRunningWindowPID(cmd.Process.Pid)
+	} else {
+		updateRunningWindowPID(0)
+	}
+}
+
+func closePlatformNativeWindow() {
+	darwinWinMu.Lock()
+	cmd := darwinWinCmd
+	darwinWinCmd = nil
+	darwinWinMu.Unlock()
+
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+		time.Sleep(120 * time.Millisecond)
+		_ = cmd.Process.Kill()
+	}
+}
+
+func terminatePlatformStaleInstances() {
+	killedAny := false
+	// Close any orphaned macOS Cocoa JXA window left behind by earlier versions (e.g. v1.3.3 / v1.3.4)
+	if err := exec.Command("/usr/bin/pkill", "-f", "[A]irOfficeAppDelegate").Run(); err == nil {
+		killedAny = true
+	}
+	// Close any other running AirOffice backend processes (excluding our own PID)
+	if out, err := exec.Command("/usr/bin/pgrep", "-x", "AirOffice").Output(); err == nil {
+		myPID := os.Getpid()
+		for _, field := range strings.Fields(string(out)) {
+			if pid, perr := strconv.Atoi(field); perr == nil && pid > 1 && pid != myPID {
+				killProcessByPID(pid)
+				killedAny = true
+			}
+		}
+	}
+	if killedAny {
+		time.Sleep(180 * time.Millisecond)
+	}
+}
 
 // Native macOS Cocoa NSWindow + WKWebView Application via built-in /usr/bin/osascript JXA Objective-C Bridge.
 // Runs 100% natively on every Mac (macOS 11..15+, Apple Silicon & Intel) without opening Safari/Chrome
@@ -101,22 +155,34 @@ function run(argv) {
 
 func runPlatformNativeWindow(localURL string) {
 	cmd := exec.Command("/usr/bin/osascript", "-l", "JavaScript", "-e", macCocoaWebKitScript, localURL)
-	if err := cmd.Run(); err != nil {
-		// Fallback to Chrome/Edge standalone app window if JXA/WebKit is restricted
-		macBrowsers := []string{
-			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-			"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-			"/Applications/Chromium.app/Contents/MacOS/Chromium",
+	if err := cmd.Start(); err == nil {
+		setDarwinActiveWindow(cmd)
+		waitErr := cmd.Wait()
+		setDarwinActiveWindow(nil)
+		if waitErr == nil {
+			return
 		}
-		for _, bin := range macBrowsers {
-			if _, statErr := os.Stat(bin); statErr == nil {
-				_ = exec.Command(bin, "--app="+localURL, "--window-size=1400,880").Run()
+	}
+
+	// Fallback to Chrome/Edge standalone app window if JXA/WebKit is restricted
+	macBrowsers := []string{
+		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+		"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+		"/Applications/Chromium.app/Contents/MacOS/Chromium",
+	}
+	for _, bin := range macBrowsers {
+		if _, statErr := os.Stat(bin); statErr == nil {
+			bCmd := exec.Command(bin, "--app="+localURL, "--window-size=1400,880")
+			if err := bCmd.Start(); err == nil {
+				setDarwinActiveWindow(bCmd)
+				_ = bCmd.Wait()
+				setDarwinActiveWindow(nil)
 				return
 			}
 		}
-		_ = exec.Command("open", localURL).Start()
-		select {}
 	}
+	_ = exec.Command("open", localURL).Start()
+	select {}
 }
 
 func platformSaveFileDialog(defaultFilename string, initialDir string) (string, bool, error) {

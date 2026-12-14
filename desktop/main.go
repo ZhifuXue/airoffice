@@ -13,8 +13,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"time"
 )
 
@@ -46,10 +48,26 @@ func main() {
 	appDataDir := filepath.Join(homeDir, ".airoffice")
 	_ = os.MkdirAll(appDataDir, 0o755)
 
-	updMgr := NewUpdateManager(appDataDir, func() {
+	shutdownApp := func() {
+		closePlatformNativeWindow()
+		clearRunningInstance()
+		time.Sleep(150 * time.Millisecond)
 		os.Exit(0)
-	})
+	}
+
+	updMgr := NewUpdateManager(appDataDir, shutdownApp)
 	if !*headlessCheck {
+		initInstanceTracking(appDataDir)
+		defer func() {
+			closePlatformNativeWindow()
+			clearRunningInstance()
+		}()
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+		go func() {
+			<-sigCh
+			shutdownApp()
+		}()
 		updMgr.StartHourlyAutoCheck(time.Hour)
 	}
 

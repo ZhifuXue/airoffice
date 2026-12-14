@@ -911,7 +911,7 @@ export const WordStudio = {
         ? (this.state.jsonSource ?? "")
         : (prevMode === "wysiwyg" && /^\s*[\[{]/.test(this.editor.innerText || "") ? this.editor.innerText.trim() : JSON.stringify({
             app: "AirOffice 轻氧办公",
-            version: "1.3.4",
+            version: "1.3.5",
             supportedStructured: ["JSON / JSONC / JSONL", "YAML / YML", "XML / PLIST / SVG", "CONF / INI / TOML / ENV"],
             guarantees: { nonDestructivePreview: true, draggableSplitResizer: true, rightPaneFullscreen: true }
           }, null, 2));

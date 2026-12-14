@@ -42,6 +42,10 @@ VIAddVersionKey /LANG=${LANG_SIMPCHINESE} "FileVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=${LANG_SIMPCHINESE} "LegalCopyright" "MIT License - AirOffice Open Craft"
 
 Section "AirOffice Native Desktop" SecCore
+  nsExec::ExecToStack 'taskkill /F /IM AirOffice.exe'
+  Pop $0
+  Pop $1
+  Sleep 400
   SetOutPath "$INSTDIR"
   File "${BIN_FILE}"
   File "${ICO_FILE}"
@@ -66,6 +70,10 @@ Section "AirOffice Native Desktop" SecCore
 SectionEnd
 
 Section "Uninstall"
+  nsExec::ExecToStack 'taskkill /F /IM AirOffice.exe'
+  Pop $0
+  Pop $1
+  Sleep 400
   Delete "$INSTDIR\AirOffice.exe"
   Delete "$INSTDIR\AirOffice.ico"
   Delete "$INSTDIR\README.md"

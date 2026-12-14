@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCompareBuildsDualCheck(t *testing.T) {
@@ -132,5 +134,66 @@ func TestCloudUpdaterDownloadVerifyAndZeroResidueCleanup(t *testing.T) {
 	mgr.CleanupStaleArtifacts()
 	if remaining := dirSizeBytes(mgr.updatesDir); remaining != 0 {
 		t.Fatalf("final cleanup must leave 0 bytes in updatesDir, got %d", remaining)
+	}
+}
+
+func TestInstanceHandoffAndUpdaterCloseScripts(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	// 1. Spawn a real dummy child process simulating an orphaned old AirOffice window,
+	//    record its PID in running-instance.json, and verify initInstanceTracking terminates it!
+	dummy := exec.Command("sleep", "30")
+	if err := dummy.Start(); err != nil {
+		t.Fatalf("failed to start dummy child process: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- dummy.Wait() }()
+
+	staleRec, _ := json.Marshal(runningInstanceRecord{PID: 0, WindowPID: dummy.Process.Pid, Version: "1.3.4"})
+	if err := os.WriteFile(filepath.Join(tmpDir, "running-instance.json"), staleRec, 0o644); err != nil {
+		t.Fatalf("failed to write stale instance file: %v", err)
+	}
+
+	initInstanceTracking(tmpDir)
+	defer clearRunningInstance()
+
+	select {
+	case <-done:
+		// Old child window process terminated immediately!
+	case <-time.After(2 * time.Second):
+		_ = dummy.Process.Kill()
+		t.Fatalf("initInstanceTracking failed to terminate stale child window PID %d", dummy.Process.Pid)
+	}
+
+	// 2. Verify macOS and Windows updater scripts cleanly kill both app & Cocoa window processes
+	mgr := NewUpdateManager(tmpDir, nil)
+	macZip := filepath.Join(mgr.updatesDir, "AirOffice-Mac-1.3.5-AppleSilicon-arm64.zip")
+	winExe := filepath.Join(mgr.updatesDir, "AirOffice-Setup-1.3.5-Windows-x64.exe")
+	_ = os.WriteFile(macZip, []byte("zip"), 0o644)
+	_ = os.WriteFile(winExe, []byte("exe"), 0o644)
+
+	macRes, err := mgr.applyDarwin(macZip, true)
+	if err != nil {
+		t.Fatalf("applyDarwin dryRun failed: %v", err)
+	}
+	macScript, _ := os.ReadFile(macRes.ScriptPath)
+	macStr := string(macScript)
+	if !strings.Contains(macStr, `[A]irOfficeAppDelegate`) {
+		t.Fatalf("macOS updater script must terminate Cocoa WKWebView child process ([A]irOfficeAppDelegate)")
+	}
+	if !strings.Contains(macStr, "/usr/bin/xattr") {
+		t.Fatalf("macOS updater script must use absolute /usr/bin/xattr")
+	}
+	if strings.Contains(macStr, "/usr/bin/open -n") {
+		t.Fatalf("macOS updater script must NOT force duplicate instance with open -n")
+	}
+
+	winRes, err := mgr.applyWindows(winExe, true)
+	if err != nil {
+		t.Fatalf("applyWindows dryRun failed: %v", err)
+	}
+	winScript, _ := os.ReadFile(winRes.ScriptPath)
+	if !strings.Contains(string(winScript), "taskkill /F /IM AirOffice.exe") {
+		t.Fatalf("Windows updater script must force-close old AirOffice.exe before silent Setup overwrite")
 	}
 }

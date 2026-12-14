@@ -19,9 +19,9 @@ import (
 )
 
 // Compile-time injectable build identity:
-// -ldflags "-X main.AppVersion=1.3.4 -X main.BuildTimestampStr=... -X main.BuildCommit=..."
+// -ldflags "-X main.AppVersion=1.3.5 -X main.BuildTimestampStr=... -X main.BuildCommit=..."
 var (
-	AppVersion        = "1.3.4"
+	AppVersion        = "1.3.5"
 	BuildTimestampStr = "0"
 	BuildCommit       = ""
 	DefaultPortalURL  = "https://zhifuxue.github.io/airoffice/"
@@ -157,7 +157,7 @@ func NewUpdateManager(dataDir string, onExitApp func()) *UpdateManager {
 func resolveLocalBuildIdentity() (string, int64, string) {
 	ver := strings.TrimSpace(AppVersion)
 	if ver == "" {
-		ver = "1.3.4"
+		ver = "1.3.5"
 	}
 	ts, _ := strconv.ParseInt(strings.TrimSpace(BuildTimestampStr), 10, 64)
 	commit := strings.TrimSpace(BuildCommit)
@@ -633,15 +633,15 @@ func (m *UpdateManager) applyWindows(dlPath string, dryRun bool) (*ApplyResult, 
 	scriptPath := filepath.Join(m.updatesDir, "apply-seamless-update.cmd")
 	var script string
 	if strings.Contains(strings.ToLower(filepath.Base(dlPath)), "setup") {
-		// Silent NSIS overwrite -> delete downloaded installer -> delete any .old/.part -> relaunch -> self-delete script
+		// Force-close any lingering old AirOffice.exe -> silent NSIS overwrite -> delete downloaded installer -> relaunch -> self-delete
 		script = fmt.Sprintf(
-			"@echo off\r\nping 127.0.0.1 -n 2 > nul\r\nstart /wait \"\" \"%s\" /S\r\ndel /f /q \"%s\" > nul 2>&1\r\ndel /f /q \"%s\\*.old\" \"%s\\*.part\" \"%s\\*.exe\" \"%s\\*.zip\" > nul 2>&1\r\nif exist \"%s\" start \"\" \"%s\"\r\n(goto) 2>nul & del /f /q \"%%~f0\"\r\n",
+			"@echo off\r\nping 127.0.0.1 -n 2 > nul\r\ntaskkill /F /IM AirOffice.exe > nul 2>&1\r\nping 127.0.0.1 -n 2 > nul\r\nstart /wait \"\" \"%s\" /S\r\ndel /f /q \"%s\" > nul 2>&1\r\ndel /f /q \"%s\\*.old\" \"%s\\*.part\" \"%s\\*.exe\" \"%s\\*.zip\" > nul 2>&1\r\nif exist \"%s\" start \"\" \"%s\"\r\n(goto) 2>nul & del /f /q \"%%~f0\"\r\n",
 			dlPath, dlPath, installDir, m.updatesDir, m.updatesDir, m.updatesDir, relaunchExe, relaunchExe,
 		)
 	} else {
-		// Portable single-exe atomic swap -> delete old exe -> delete downloaded installer -> relaunch -> self-delete
+		// Force-close lingering old exe -> Portable single-exe atomic swap -> delete old exe & installer -> relaunch -> self-delete
 		script = fmt.Sprintf(
-			"@echo off\r\nping 127.0.0.1 -n 2 > nul\r\nmove /y \"%s\" \"%s.old\" > nul 2>&1\r\nmove /y \"%s\" \"%s\" > nul 2>&1\r\ndel /f /q \"%s.old\" \"%s\\*.part\" \"%s\\*.exe\" > nul 2>&1\r\nstart \"\" \"%s\"\r\n(goto) 2>nul & del /f /q \"%%~f0\"\r\n",
+			"@echo off\r\nping 127.0.0.1 -n 2 > nul\r\ntaskkill /F /IM AirOffice.exe > nul 2>&1\r\nping 127.0.0.1 -n 2 > nul\r\nmove /y \"%s\" \"%s.old\" > nul 2>&1\r\nmove /y \"%s\" \"%s\" > nul 2>&1\r\ndel /f /q \"%s.old\" \"%s\\*.part\" \"%s\\*.exe\" > nul 2>&1\r\nstart \"\" \"%s\"\r\n(goto) 2>nul & del /f /q \"%%~f0\"\r\n",
 			exePath, exePath, dlPath, exePath, exePath, m.updatesDir, m.updatesDir, exePath,
 		)
 	}
@@ -671,7 +671,7 @@ func (m *UpdateManager) applyWindows(dlPath string, dryRun bool) (*ApplyResult, 
 		ScriptPath:       scriptPath,
 		OldBundleRemoved: true,
 		InstallerCleaned: true,
-		Message:          "Windows 无感升级已启动：静默覆盖旧程序、立即删除新安装包与临时脚本并自动重启（零磁盘残留）。",
+		Message:          "Windows 无感升级已启动：自动关闭旧版窗口、静默覆盖新版、立即删除旧包与安装包并重启（零磁盘残留）。",
 	}, nil
 }
 
@@ -700,15 +700,19 @@ cleanup_all() {
 }
 trap cleanup_all EXIT
 
-# 1. Wait cleanly for running AirOffice process to exit (up to 6s)
+# 1. Wait cleanly for running AirOffice AND its Cocoa WKWebView window (AirOfficeAppDelegate) to exit
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-  if ! pgrep -x "AirOffice" >/dev/null 2>&1; then
+  if ! pgrep -x "AirOffice" >/dev/null 2>&1 && ! pgrep -f "[A]irOfficeAppDelegate" >/dev/null 2>&1; then
     break
   fi
-  sleep 0.5
+  sleep 0.4
 done
+pkill -f "[A]irOfficeAppDelegate" >/dev/null 2>&1 || true
 pkill -x "AirOffice" >/dev/null 2>&1 || true
-sleep 0.4
+sleep 0.3
+pkill -9 -f "[A]irOfficeAppDelegate" >/dev/null 2>&1 || true
+pkill -9 -x "AirOffice" >/dev/null 2>&1 || true
+sleep 0.2
 
 # 2. Extract new bundle, clear quarantine with system /usr/bin/xattr, and ad-hoc sign
 mkdir -p "$STAGE_DIR"
@@ -746,7 +750,7 @@ if [ "$APP_DST" = "/Applications/AirOffice.app" ] && [ -d "$HOME/Applications/Ai
   rm -rf "$HOME/Applications/AirOffice.app" 2>/dev/null || true
 fi
 
-/usr/bin/open -n "$APP_DST"
+/usr/bin/open "$APP_DST"
 rm -f "$LOG" "$0" 2>/dev/null || true
 `, appDst, dlPath, m.updatesDir)
 

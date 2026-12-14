@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DIST_DIR="${ROOT_DIR}/dist/installers"
 WORK_DIR="$(mktemp -d)"
 ICON_WORK_DIR="${WORK_DIR}/icons"
-VERSION="1.3.4"
+VERSION="1.3.5"
 BUILD_TS="$(date -u +%s)"
 BUILD_COMMIT="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo 'release')"
 

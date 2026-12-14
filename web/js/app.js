@@ -110,7 +110,7 @@ export const AirOfficeApp = {
             btn.style.color = "var(--status-ok)";
             btn.style.fontWeight = "600";
           } else {
-            btn.textContent = `v${st.localVersion || "1.3.4"} · 已是最新`;
+            btn.textContent = `v${st.localVersion || "1.3.5"} · 已是最新`;
           }
         })
         .catch(() => {});
@@ -129,7 +129,7 @@ export const AirOfficeApp = {
     }
     this._lastUpdateStatus = st;
 
-    const localVer = st?.localVersion || "1.3.4";
+    const localVer = st?.localVersion || "1.3.5";
     const remoteVer = st?.latestManifest?.version || localVer;
     const hasUpdate = !!st?.hasUpdate;
     const cacheBytes = Number(st?.updateCacheBytes || 0);

@@ -6,7 +6,29 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
+	"time"
 )
+
+var (
+	linuxWinMu  sync.Mutex
+	linuxWinCmd *exec.Cmd
+)
+
+func closePlatformNativeWindow() {
+	linuxWinMu.Lock()
+	cmd := linuxWinCmd
+	linuxWinCmd = nil
+	linuxWinMu.Unlock()
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+		time.Sleep(100 * time.Millisecond)
+		_ = cmd.Process.Kill()
+	}
+}
+
+func terminatePlatformStaleInstances() {}
 
 func runPlatformNativeWindow(localURL string) {
 	appArg := "--app=" + localURL
@@ -14,8 +36,17 @@ func runPlatformNativeWindow(localURL string) {
 	for _, name := range linuxBins {
 		if path, err := exec.LookPath(name); err == nil {
 			cmd := exec.Command(path, appArg, "--window-size=1420,900")
-			_ = cmd.Run()
-			return
+			if err := cmd.Start(); err == nil {
+				linuxWinMu.Lock()
+				linuxWinCmd = cmd
+				linuxWinMu.Unlock()
+				updateRunningWindowPID(cmd.Process.Pid)
+				_ = cmd.Wait()
+				linuxWinMu.Lock()
+				linuxWinCmd = nil
+				linuxWinMu.Unlock()
+				return
+			}
 		}
 	}
 	_ = exec.Command("xdg-open", localURL).Run()
