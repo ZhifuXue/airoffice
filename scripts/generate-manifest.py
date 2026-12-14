@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.3.3"
+VERSION = "1.3.4"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "v1.3.3 稳定性强化：彻底修复打开 JSON 时的 6 类静默异常（原生打开框错误透传与 0 字节文件支持、字符串安全 JSONC 解析、O(N) 零回溯高亮扫描器、UTF-16 BOM 解码、slides 字段防误路由及大文件缓存零超限）；完整包含右侧结构化全屏、中间分隔条自由拖拽、YAML/XML/CONF/JSON 只读无损预览与云端零残留升级。",
+        "notes": "v1.3.4 大文件与超大复制粘贴极速零卡顿大升级：原生 Go 零拷贝流式打开 (/api/native-open-raw)、JSON/XML/YAML/CONF 全局 DOM 预算懒加载与分片语法高亮（2MB+ JSON 秒开仅 204 个初始节点）、编辑器大段粘贴 DocumentFragment 极速直写（150KB 粘贴仅 6ms）与自适应防抖、大文档分段加载与 content-visibility 虚拟滚动、AirSheet 动态扩容与 200 行极速分页视窗（2,000 行 CSV 与 500 行批量粘贴零卡顿零截断），以及全套件懒序列化防阻塞保存。",
         "packages": packages,
     }
 

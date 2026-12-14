@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -183,6 +185,40 @@ func main() {
 			"fullPath":   chosenPath,
 			"base64Data": base64.StdEncoding.EncodeToString(data),
 		})
+	})
+
+	// High-speed zero-copy binary file opener for large files (eliminates Base64 + JSON + JS byte-copy overhead!)
+	mux.HandleFunc("/api/native-open-raw", func(w http.ResponseWriter, r *http.Request) {
+		chosenPath, canceled, err := platformOpenFileDialog(defaultDocsDir)
+		if canceled {
+			w.Header().Set("X-AirOffice-Status", "canceled")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if err != nil || chosenPath == "" {
+			msg := "未选择文件"
+			if err != nil {
+				msg = err.Error()
+			}
+			w.Header().Set("X-AirOffice-Status", "error")
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(msg))
+			return
+		}
+		f, openErr := os.Open(chosenPath)
+		if openErr != nil {
+			w.Header().Set("X-AirOffice-Status", "error")
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(openErr.Error()))
+			return
+		}
+		defer f.Close()
+		w.Header().Set("X-AirOffice-Status", "ok")
+		w.Header().Set("X-AirOffice-Filename", url.PathEscape(filepath.Base(chosenPath)))
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = io.Copy(w, f)
 	})
 
 	fileServer := http.FileServer(http.FS(webRoot))

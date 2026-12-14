@@ -13,6 +13,7 @@ import {
   exportRtfFromText,
   importOdtBuffer,
   analyzeStructuredText,
+  hydrateLazyTreeEntry,
   jsonToSheetCells
 } from "../core/formats.js";
 import { showToast, openModal } from "../core/vault.js";
@@ -45,6 +46,15 @@ export const WordStudio = {
   activeCellEl: null,
   onChangeCallback: null,
   onSendToExcelCallback: null,
+  _lazyStore: [],
+  _prettyLimit: 120_000,
+  _parsedCache: null,
+  _sourceVersion: 0,
+  _lastStructuredSig: "",
+  _lastStructuredStatusText: "",
+  _mdInputTimer: null,
+  _wysiwygInputTimer: null,
+  _largeDocState: null,
 
   init(onChange, onSendToExcel = null) {
     this.onChangeCallback = onChange;
@@ -374,24 +384,123 @@ export const WordStudio = {
   },
 
   bindEditorEvents() {
-    this.editor.addEventListener("input", () => this.syncFromWysiwyg());
+    this.editor.addEventListener("input", () => {
+      const approxNodes = this.editor.childElementCount || 0;
+      const delay = approxNodes < 120 ? 0 : approxNodes < 600 ? 140 : 280;
+      if (this._wysiwygInputTimer) clearTimeout(this._wysiwygInputTimer);
+      if (delay === 0) {
+        this.syncFromWysiwyg();
+      } else {
+        this._wysiwygInputTimer = setTimeout(() => {
+          this._wysiwygInputTimer = null;
+          this.syncFromWysiwyg();
+        }, delay);
+      }
+    });
 
-    this.mdTextarea.addEventListener("input", () => {
+    const flushMdSourceChange = () => {
+      const val = this.mdTextarea.value;
       if (this.state.mode === "json") {
-        this.state.jsonSource = this.mdTextarea.value;
-        this.state.sourceDirty = this.mdTextarea.value !== this.state.originalSource;
-        this.renderStructuredPreview(this.mdTextarea.value, { applyToTextarea: false });
+        this.state.jsonSource = val;
+        this.state.sourceDirty = val !== this.state.originalSource;
+        this.renderStructuredPreview(val, { applyToTextarea: false });
         this.notifyChanged();
         return;
       }
-      this.editor.innerHTML = markdownToHtml(this.mdTextarea.value);
-      this.repairBrokenImages();
+      if (this.state.mode === "raw-md") {
+        this._largeDocState = val.length > 250_000 ? { kind: "md", fullText: val, renderedChars: 0 } : null;
+        this.refreshOutlineAndStats();
+        this.notifyChanged();
+        return;
+      }
+      if (val.length > 250_000) {
+        this.renderLargeDocumentChunked("md", val, 120_000);
+      } else {
+        this._largeDocState = null;
+        this.editor.innerHTML = markdownToHtml(val);
+        this.repairBrokenImages();
+      }
       this.refreshOutlineAndStats();
       this.notifyChanged();
+    };
+
+    this.mdTextarea.addEventListener("input", () => {
+      this._sourceVersion++;
+      this._parsedCache = null;
+      this._prettyLimit = 120_000;
+      const len = this.mdTextarea.value.length;
+      const delay = len < 8_000 ? 0 : len < 100_000 ? 120 : 280;
+      if (this._mdInputTimer) clearTimeout(this._mdInputTimer);
+      if (delay === 0) {
+        flushMdSourceChange();
+      } else {
+        const badge = document.getElementById("json-status-badge");
+        if (this.state.mode === "json" && badge) {
+          badge.style.color = "var(--ink-secondary)";
+          badge.textContent = `⚡ 大文本极速同步中（${(len / 1024).toFixed(0)} KB）...`;
+        }
+        this._mdInputTimer = setTimeout(() => {
+          this._mdInputTimer = null;
+          flushMdSourceChange();
+        }, delay);
+      }
     });
 
-    // Detect table click, Smart Figure, Mermaid toggle, and Structured Preview header actions
+    // Large paste into textarea: avoid blocking paste commit frame!
+    this.mdTextarea.addEventListener("paste", (e) => {
+      const txt = e.clipboardData?.getData("text/plain") || "";
+      if (txt.length > 50_000) {
+        const badge = document.getElementById("json-status-badge");
+        if (this.state.mode === "json" && badge) {
+          badge.style.color = "var(--ink-secondary)";
+          badge.textContent = `⚡ 正在极速载入 ${(txt.length / 1024).toFixed(0)} KB 粘贴内容...`;
+        }
+      }
+    });
+
+    // True on-demand hydration when user expands a deferred <details class="st-node st-lazy">
+    this.editor.addEventListener("toggle", (e) => {
+      const details = e.target;
+      if (!details || details.tagName !== "DETAILS" || !details.open) return;
+      const lazyAttr = details.getAttribute("data-st-lazy");
+      if (lazyAttr === null) return;
+      const id = Number(lazyAttr);
+      details.removeAttribute("data-st-lazy");
+      details.classList.remove("st-lazy");
+      details.querySelector(":scope > summary > .st-lazy-hint")?.remove();
+      const container = details.querySelector(":scope > .st-children");
+      if (container) {
+        container.innerHTML = hydrateLazyTreeEntry(this._lazyStore, id);
+      }
+    }, true);
+
+    // Detect table click, Smart Figure, Mermaid toggle, Lazy Tree Load-More, and Structured Preview header actions
     this.editor.addEventListener("click", (e) => {
+      const moreBtn = e.target.closest("[data-st-more]");
+      if (moreBtn) {
+        const id = Number(moreBtn.getAttribute("data-st-more"));
+        const html = hydrateLazyTreeEntry(this._lazyStore, id);
+        const holder = moreBtn.closest(".st-leaf") || moreBtn;
+        holder.insertAdjacentHTML("beforebegin", html);
+        holder.remove();
+        return;
+      }
+      const prettyMoreBtn = e.target.closest("[data-pretty-more]");
+      if (prettyMoreBtn) {
+        const action = prettyMoreBtn.getAttribute("data-pretty-more");
+        this._prettyLimit = action === "all" ? Infinity : (this._prettyLimit + 250_000);
+        this.renderStructuredPreview(this.mdTextarea.value, { applyToTextarea: false });
+        return;
+      }
+      const largeDocBtn = e.target.closest("[data-large-doc-more]");
+      if (largeDocBtn && this._largeDocState) {
+        const action = largeDocBtn.getAttribute("data-large-doc-more");
+        const nextChars = action === "all" ? this._largeDocState.fullText.length : (this._largeDocState.renderedChars + 250_000);
+        this.renderLargeDocumentChunked(this._largeDocState.kind, this._largeDocState.fullText, nextChars);
+        this.refreshOutlineAndStats();
+        return;
+      }
+
       const structFsBtn = e.target.closest("[data-toggle-struct-fs]");
       if (structFsBtn) {
         this.toggleStructuredFullscreen();
@@ -405,7 +514,27 @@ export const WordStudio = {
       const treeExpBtn = e.target.closest("[data-tree-expand]");
       if (treeExpBtn) {
         const expand = treeExpBtn.getAttribute("data-tree-expand") === "all";
-        this.editor.querySelectorAll("details.st-node").forEach(d => { d.open = expand; });
+        if (expand) {
+          // Budgeted expand so massive multi-MB trees never freeze the browser
+          const lazyNodes = Array.from(this.editor.querySelectorAll("details.st-lazy"));
+          let hydrated = 0;
+          for (const d of lazyNodes) {
+            if (hydrated >= 120) break;
+            const id = Number(d.getAttribute("data-st-lazy"));
+            d.removeAttribute("data-st-lazy");
+            d.classList.remove("st-lazy");
+            d.querySelector(":scope > summary > .st-lazy-hint")?.remove();
+            const container = d.querySelector(":scope > .st-children");
+            if (container) container.innerHTML = hydrateLazyTreeEntry(this._lazyStore, id, { maxTotalNodes: 60 });
+            hydrated++;
+          }
+          this.editor.querySelectorAll("details.st-node").forEach(d => { d.open = true; });
+          if (lazyNodes.length > 120) {
+            showToast(`大文件已安全展开当前层（共 ${lazyNodes.length} 个深层分支，其余节点点击即可瞬时展开）`);
+          }
+        } else {
+          this.editor.querySelectorAll("details.st-node").forEach(d => { d.open = false; });
+        }
         return;
       }
 
@@ -466,15 +595,105 @@ export const WordStudio = {
       }
     });
 
-    // Smart Clean Paste (also fixes Outlook/Web/List trailing item formatting loss!)
+    // Smart Clean & Zero-Freeze Large Paste (handles huge plain text, bloated Word/Web HTML & Markdown!)
     this.editor.addEventListener("paste", (e) => {
-      const text = e.clipboardData?.getData("text/plain");
-      if (text && text.includes("# ") && (text.includes("\n## ") || text.includes("| --- |"))) {
+      if (this.state.mode === "json") return;
+      const text = e.clipboardData?.getData("text/plain") || "";
+      const html = e.clipboardData?.getData("text/html") || "";
+      const hasInlineImg = /<img\b/i.test(html);
+
+      // 1. Markdown auto-render on moderate pastes
+      if (text && text.length <= 250_000 && text.includes("# ") && (text.includes("\n## ") || text.includes("| --- |"))) {
         e.preventDefault();
         this.insertHtmlAtEndOrSelection(markdownToHtml(text));
         showToast("检测到 Markdown 语法，已自动渲染为高定排版");
+        return;
+      }
+
+      // 2. Large paste fast-path (> 12KB plain text or > 40KB dirty HTML without images): bypass slow contenteditable parser!
+      if (text.length > 12_000 || (html.length > 40_000 && !hasInlineImg && text.length > 0)) {
+        e.preventDefault();
+        if (text.length > 250_000 && (this.editor.textContent || "").trim().length < 200) {
+          this.renderLargeDocumentChunked("txt", text, 120_000);
+          this.refreshOutlineAndStats();
+          this.notifyChanged();
+          showToast(`⚡ 已极速分段粘贴 ${(text.length / 1024).toFixed(0)} KB 大文本（零卡顿，导出保留 100% 完整内容）`);
+          return;
+        }
+        this.insertLargePlainTextFast(text);
+        showToast(`⚡ 已极速无损粘贴 ${(text.length / 1024).toFixed(1)} KB 大文本（已自动清除冗余富文本垃圾标签）`);
       }
     });
+  },
+
+  insertLargePlainTextFast(text) {
+    const lines = String(text ?? "").replace(/\r\n/g, "\n").split(/\n+/);
+    const frag = document.createDocumentFragment();
+    // Group into clean lightweight <p> blocks (max 4000 nodes per paste; merge excess cleanly if needed)
+    const MAX_PARAS = 3500;
+    const limit = Math.min(lines.length, MAX_PARAS);
+    for (let i = 0; i < limit; i++) {
+      const line = lines[i];
+      if (!line) continue;
+      const p = document.createElement("p");
+      p.textContent = line;
+      frag.appendChild(p);
+    }
+    if (lines.length > MAX_PARAS) {
+      const tailPre = document.createElement("pre");
+      tailPre.style.cssText = "white-space:pre-wrap;font-family:inherit;margin:0 0 12px;";
+      tailPre.textContent = lines.slice(MAX_PARAS).join("\n");
+      frag.appendChild(tailPre);
+    }
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && this.editor.contains(sel.anchorNode)) {
+      const range = sel.getRangeAt(0);
+      range.deleteContents();
+      range.insertNode(frag);
+      range.collapse(false);
+    } else {
+      this.editor.appendChild(frag);
+    }
+    if (this._wysiwygInputTimer) clearTimeout(this._wysiwygInputTimer);
+    this._wysiwygInputTimer = setTimeout(() => {
+      this._wysiwygInputTimer = null;
+      this.syncFromWysiwyg();
+    }, 180);
+  },
+
+  renderLargeDocumentChunked(kind, fullText, limitChars = 120_000) {
+    const safeLimit = Math.min(fullText.length, Math.max(40_000, limitChars));
+    let cut = safeLimit;
+    if (cut < fullText.length) {
+      const nl = fullText.indexOf("\n", cut);
+      if (nl !== -1 && nl < cut + 4000) cut = nl;
+    }
+    const slice = fullText.slice(0, cut);
+    const hasMore = cut < fullText.length;
+    this._largeDocState = hasMore ? { kind, fullText, renderedChars: cut } : null;
+
+    let bodyHtml;
+    if (kind === "md") {
+      bodyHtml = markdownToHtml(slice);
+    } else {
+      const lines = slice.replace(/\r\n/g, "\n").split(/\n+/).filter(Boolean);
+      const parts = [];
+      for (let i = 0; i < lines.length; i++) {
+        parts.push(`<p>${escapeXml(lines[i])}</p>`);
+      }
+      bodyHtml = parts.join("");
+    }
+    const banner = hasMore
+      ? `<div class="large-chunk-banner" contenteditable="false">
+          <span>⚡ 大文档极速分段渲染：已加载前 ${cut.toLocaleString()} / ${fullText.length.toLocaleString()} 字符（导出完整保留 100% 原文）</span>
+          <span>
+            <button type="button" class="struct-pill-btn active" data-large-doc-more="chunk">继续加载 +250 KB</button>
+            <button type="button" class="struct-pill-btn" data-large-doc-more="all">全部展开</button>
+          </span>
+        </div>`
+      : "";
+    this.editor.innerHTML = bodyHtml + banner;
+    if (kind === "md") this.repairBrokenImages();
   },
 
   /* Solves Rant: High-res image paste causing Word to hang & crash! */
@@ -692,7 +911,7 @@ export const WordStudio = {
         ? (this.state.jsonSource ?? "")
         : (prevMode === "wysiwyg" && /^\s*[\[{]/.test(this.editor.innerText || "") ? this.editor.innerText.trim() : JSON.stringify({
             app: "AirOffice 轻氧办公",
-            version: "1.3.3",
+            version: "1.3.4",
             supportedStructured: ["JSON / JSONC / JSONL", "YAML / YML", "XML / PLIST / SVG", "CONF / INI / TOML / ENV"],
             guarantees: { nonDestructivePreview: true, draggableSplitResizer: true, rightPaneFullscreen: true }
           }, null, 2));
@@ -716,7 +935,9 @@ export const WordStudio = {
     } else if (mode === "split-md") {
       if (paneHeaderTitle) paneHeaderTitle.textContent = "GFM Markdown 实时源码编辑器";
       if (paneHeaderSub) paneHeaderSub.textContent = "⇄ 拖动中间竖线可左右缩放";
-      if (prevMode !== "json") this.mdTextarea.value = htmlToMarkdown(this.editor);
+      if (prevMode !== "json") {
+        this.mdTextarea.value = this._largeDocState?.fullText ?? htmlToMarkdown(this.editor);
+      }
       this.mdSplitPane.style.display = "flex";
       this.mdSplitPane.style.flex = "0 0 auto";
       this.mdSplitPane.style.width = this.state.splitWidthPx > 0 ? `${this.state.splitWidthPx}px` : "46%";
@@ -725,7 +946,9 @@ export const WordStudio = {
     } else if (mode === "raw-md") {
       if (paneHeaderTitle) paneHeaderTitle.textContent = "GFM Markdown 纯源码模式";
       if (paneHeaderSub) paneHeaderSub.textContent = "极速专注编写";
-      if (prevMode !== "json") this.mdTextarea.value = htmlToMarkdown(this.editor);
+      if (prevMode !== "json") {
+        this.mdTextarea.value = this._largeDocState?.fullText ?? htmlToMarkdown(this.editor);
+      }
       this.mdSplitPane.style.display = "flex";
       this.mdSplitPane.style.flex = "1 1 auto";
       this.mdSplitPane.style.width = "";
@@ -733,8 +956,14 @@ export const WordStudio = {
       if (!silent) showToast("已切换至纯 Markdown 源码专注模式");
     } else {
       if (prevMode === "split-md" || prevMode === "raw-md") {
-        this.editor.innerHTML = markdownToHtml(this.mdTextarea.value);
-        this.repairBrokenImages();
+        const mdVal = this.mdTextarea.value;
+        if (mdVal.length > 250_000) {
+          this.renderLargeDocumentChunked("md", mdVal, 120_000);
+        } else {
+          this._largeDocState = null;
+          this.editor.innerHTML = markdownToHtml(mdVal);
+          this.repairBrokenImages();
+        }
       }
       this.mdSplitPane.style.display = "none";
       this.mdSplitPane.style.flex = "0 0 auto";
@@ -768,6 +997,9 @@ export const WordStudio = {
 
   restoreOriginalSource() {
     if (!this.state.originalSource && this.state.originalSource !== "") return;
+    this._sourceVersion++;
+    this._parsedCache = null;
+    this._prettyLimit = 120_000;
     this.mdTextarea.value = this.state.originalSource;
     this.state.jsonSource = this.state.originalSource;
     this.state.sourceDirty = false;
@@ -812,16 +1044,45 @@ export const WordStudio = {
     const kindSel = document.getElementById("struct-kind-select");
     if (kindSel && kindSel.value !== kind) kindSel.value = kind;
 
-    const res = analyzeStructuredText(rawText, kind, { indent, sortKeys, minify });
+    const isTree = this.state.structuredView === "tree";
+    const lazyStore = isTree ? [] : null;
+    const canReuseCache = this._parsedCache
+      && this._parsedCache.kind === kind
+      && this._parsedCache.sourceVersion === this._sourceVersion
+      && !sortKeys && !minify && !applyToTextarea;
+
+    const res = analyzeStructuredText(rawText, kind, {
+      indent,
+      sortKeys,
+      minify,
+      view: isTree ? "tree" : "pretty",
+      needPrettyText: applyToTextarea,
+      maxHighlightChars: this._prettyLimit,
+      lazyStore,
+      preParsed: canReuseCache ? this._parsedCache.parsed : null
+    });
+
     if (res.ok) {
+      this._lazyStore = lazyStore || [];
       if (applyToTextarea) {
+        this._sourceVersion++;
+        this._prettyLimit = 120_000;
         this.mdTextarea.value = res.prettyText;
         this.state.jsonSource = res.prettyText;
         this.state.sourceDirty = res.prettyText !== this.state.originalSource;
       }
+      // Cache parsed AST/value so toggling Tree <-> Pretty or clicking Load More is instant (<15ms)!
+      this._parsedCache = {
+        kind,
+        sourceVersion: this._sourceVersion,
+        parsed: kind === "xml"
+          ? { kind: "xml", xmlAst: res.xmlAst }
+          : kind === "conf"
+            ? { kind: "conf", value: res.value, dialect: res.subKind }
+            : { kind, value: res.value, repaired: res.repaired, subKind: res.subKind }
+      };
 
       const { keys, maxDepth, outline } = res.stats;
-      const isTree = this.state.structuredView === "tree";
       const fsLabel = this.state.structuredFullscreen ? "⤢ 退出全屏" : "⛶ 全屏预览";
       const treeControls = isTree
         ? `<button type="button" class="struct-pill-btn" data-tree-expand="all">展开全部</button><button type="button" class="struct-pill-btn" data-tree-expand="none">全部折叠</button>`
@@ -839,18 +1100,31 @@ export const WordStudio = {
         </div>
       </div>`;
 
+      const prettyMoreBar = !isTree && res.highlightTruncated
+        ? `<div class="large-chunk-banner" contenteditable="false">
+            <span>⚡ 大文件极速高亮：当前显示前 ${res.highlightedChars.toLocaleString()} / ${res.totalHighlightChars.toLocaleString()} 字符（左侧原文 100% 完整）</span>
+            <span>
+              <button type="button" class="struct-pill-btn active" data-pretty-more="chunk">继续加载 +250 KB</button>
+              <button type="button" class="struct-pill-btn" data-pretty-more="all">加载全部高亮</button>
+            </span>
+          </div>`
+        : "";
+
       const bodyHtml = isTree
         ? res.treeHtml
-        : `<pre class="json-pretty-pre" contenteditable="false">${res.highlightedHtml}</pre>`;
+        : `<pre class="json-pretty-pre" contenteditable="false">${res.highlightedHtml}</pre>${prettyMoreBar}`;
       this.editor.innerHTML = headerHtml + bodyHtml;
 
+      const lazyNote = isTree && this._lazyStore.length > 0 ? " · ⚡ 按需懒加载" : "";
       if (badge) {
         badge.style.color = "var(--status-ok)";
-        badge.textContent = `✓ ${res.subKind.toUpperCase()} 有效${res.repaired ? "（预览已容错解析注释/尾逗号）" : ""} · ${keys} 个节点 · 深度 ${maxDepth} 层`;
+        badge.textContent = `✓ ${res.subKind.toUpperCase()} 有效${res.repaired ? "（预览已容错解析注释/尾逗号）" : ""} · ${keys} 个节点 · 深度 ${maxDepth} 层${lazyNote}`;
       }
+      const kb = (rawText.length / 1024).toFixed(1);
+      this._lastStructuredStatusText = `${res.subKind.toUpperCase()} 结构化预览  ·  ${keys} 节点  ·  深度 ${maxDepth} 层  ·  原文件 ${kb} KB${this.state.sourceDirty ? " (已修改)" : " (原文未改动)"}`;
+      this._lastStructuredSig = `${this._sourceVersion}|${kind}|${this.state.structuredView}|${this._prettyLimit}|${this.state.sourceDirty}`;
       if (statEl && document.getElementById("studio-word")?.classList.contains("active")) {
-        const kb = (new Blob([rawText]).size / 1024).toFixed(1);
-        statEl.textContent = `${res.subKind.toUpperCase()} 结构化预览  ·  ${keys} 节点  ·  深度 ${maxDepth} 层  ·  原文件 ${kb} KB${this.state.sourceDirty ? " (已修改)" : " (原文未改动)"}`;
+        statEl.textContent = this._lastStructuredStatusText;
       }
       if (this.outlineEl) {
         this.outlineEl.innerHTML = outline.length === 0
@@ -881,11 +1155,14 @@ export const WordStudio = {
       return { ok: true, formatted: res.prettyText, value: res.value, repaired: res.repaired, subKind: res.subKind };
     }
 
+    this._lazyStore = [];
+    this._lastStructuredSig = "";
     if (badge) {
       badge.style.color = "var(--status-danger)";
       badge.textContent = `✕ ${kind.toUpperCase()} 语法提示：${res.error.message}`;
     }
-    this.editor.innerHTML = `<div class="struct-preview-header" contenteditable="false"><strong style="color:var(--status-danger);">✕ ${escapeXml(kind.toUpperCase())} 语法待检查：${escapeXml(res.error.message)}</strong><button type="button" class="struct-pill-btn active" data-toggle-struct-fs="1">${this.state.structuredFullscreen ? "⤢ 退出全屏" : "⛶ 全屏预览"}</button></div><pre class="json-pretty-pre" contenteditable="false">${escapeXml(rawText)}</pre>`;
+    const errPreview = rawText.length > 120_000 ? `${rawText.slice(0, 120_000)}\n\n…（其余 ${(rawText.length - 120_000).toLocaleString()} 字符已省略预览，左侧源码保持完整）` : rawText;
+    this.editor.innerHTML = `<div class="struct-preview-header" contenteditable="false"><strong style="color:var(--status-danger);">✕ ${escapeXml(kind.toUpperCase())} 语法待检查：${escapeXml(res.error.message)}</strong><button type="button" class="struct-pill-btn active" data-toggle-struct-fs="1">${this.state.structuredFullscreen ? "⤢ 退出全屏" : "⛶ 全屏预览"}</button></div><pre class="json-pretty-pre" contenteditable="false">${escapeXml(errPreview)}</pre>`;
     this.updateStructuredDirtyIndicators();
     return { ok: false, error: res.error };
   },
@@ -916,8 +1193,8 @@ export const WordStudio = {
 
   sendJsonToExcel() {
     try {
-      const src = this.state.mode === "json" ? this.mdTextarea.value : (this.state.jsonSource || this.editor.innerText);
-      const res = analyzeStructuredText(src, this.state.structuredKind || "json");
+      const src = this.state.mode === "json" ? this.mdTextarea.value : (this.state.jsonSource || this.editor.textContent || "");
+      const res = analyzeStructuredText(src, this.state.structuredKind || "json", { view: "tree", needPrettyText: true });
       if (!res.ok) throw res.error;
       const cells = jsonToSheetCells(res.value);
       if (this.onSendToExcelCallback) {
@@ -956,22 +1233,34 @@ export const WordStudio = {
       : `已原样无损导出原始文件 (${this.state.title}${ext}，未做任何改动)`);
   },
 
-  importStructuredText(rawText, title = "未命名配置", kind = "json", ext = null) {
+  importStructuredText(rawText, title = "未命名配置", kind = "json", ext = null, preParsedMeta = null) {
     const defaultExtMap = { json: ".json", yaml: ".yaml", xml: ".xml", conf: ".conf" };
     const safeText = typeof rawText === "string" ? rawText : "";
+    this._sourceVersion++;
+    this._prettyLimit = 120_000;
+    this._largeDocState = null;
+    this._lastStructuredSig = "";
     this.state.title = title;
     this.state.structuredKind = ["json", "yaml", "xml", "conf"].includes(kind) ? kind : "json";
     this.state.structuredExt = ext || defaultExtMap[this.state.structuredKind] || ".json";
     this.state.originalSource = safeText;
     this.state.jsonSource = safeText;
     this.state.sourceDirty = false;
+    this._parsedCache = (preParsedMeta && this.state.structuredKind === "json")
+      ? {
+          kind: "json",
+          sourceVersion: this._sourceVersion,
+          parsed: { kind: "json", value: preParsedMeta.value, repaired: preParsedMeta.repaired, subKind: preParsedMeta.kind }
+        }
+      : null;
     this.setMode("json", { silent: true, skipRender: true, allowEmpty: true });
     // Strictly preserve rawText verbatim in the editor while displaying structured tree on the right!
     this.mdTextarea.value = safeText;
     const res = this.renderStructuredPreview(safeText, { applyToTextarea: false });
     const kindName = this.state.structuredKind.toUpperCase();
+    const kbLabel = safeText.length > 200_000 ? `（${(safeText.length / 1024).toFixed(0)} KB 极速懒加载）` : "";
     showToast(res.ok
-      ? `已自适应识别为 ${kindName} 并开启只读结构化预览（原文件内容 100% 未改动）`
+      ? `已自适应识别为 ${kindName} 并开启只读结构化预览${kbLabel}（原文件内容 100% 未改动）`
       : `已打开 ${kindName} 文件（${res.error?.message || "检测到语法提示"}，原文未改动）`, res.ok ? "✓" : "!");
   },
 
@@ -1194,6 +1483,14 @@ export const WordStudio = {
   refreshOutlineAndStats() {
     if (!this.editor) return;
     if (this.state.mode === "json") {
+      const expectedSig = `${this._sourceVersion}|${this.state.structuredKind || "json"}|${this.state.structuredView}|${this._prettyLimit}|${this.state.sourceDirty}`;
+      if (this._lastStructuredSig === expectedSig && this._lastStructuredStatusText) {
+        const statEl = document.getElementById("status-metric-primary");
+        if (statEl && document.getElementById("studio-word")?.classList.contains("active")) {
+          statEl.textContent = this._lastStructuredStatusText;
+        }
+        return;
+      }
       this.renderJsonPreview(this.mdTextarea?.value ?? this.state.jsonSource ?? "", { autoFormatTextarea: false });
       return;
     }
@@ -1202,7 +1499,8 @@ export const WordStudio = {
       if (headings.length === 0) {
         this.outlineEl.innerHTML = `<div style="font-size:12px;color:var(--ink-tertiary);padding:6px;">输入一级/二级标题后自动生成实时导航大纲</div>`;
       } else {
-        this.outlineEl.innerHTML = headings.map((h, i) => {
+        const shownHeadings = headings.slice(0, 200);
+        this.outlineEl.innerHTML = shownHeadings.map((h, i) => {
           const lvl = h.tagName.slice(1);
           h.id = `word-h-${i}`;
           return `<button type="button" class="word-outline-item lvl-${lvl}" data-goto-h="word-h-${i}">${escapeXml(h.textContent.trim() || "未命名标题")}</button>`;
@@ -1215,16 +1513,36 @@ export const WordStudio = {
       }
     }
 
-    const rawText = this.editor.innerText || "";
-    const charsNoSpace = rawText.replace(/\s+/g, "").length;
-    const cjkChars = (rawText.match(/[\u4e00-\u9fa5]/g) || []).length;
-    const latinWords = (rawText.replace(/[\u4e00-\u9fa5]/g, " ").trim().match(/\S+/g) || []).length;
+    // Use textContent (zero synchronous layout reflow!) and O(N) single-pass counter (zero giant regex match arrays!)
+    const rawText = this._largeDocState?.fullText ?? (this.state.mode === "raw-md" ? this.mdTextarea.value : (this.editor.textContent || ""));
+    let charsNoSpace = 0;
+    let cjkChars = 0;
+    let latinWords = 0;
+    let inLatinWord = false;
+    for (let i = 0; i < rawText.length; i++) {
+      const code = rawText.charCodeAt(i);
+      const isWs = code <= 32 || code === 160 || code === 0x3000;
+      if (isWs) {
+        inLatinWord = false;
+        continue;
+      }
+      charsNoSpace++;
+      if (code >= 0x4e00 && code <= 0x9fa5) {
+        cjkChars++;
+        inLatinWord = false;
+      } else {
+        if (!inLatinWord) {
+          latinWords++;
+          inLatinWord = true;
+        }
+      }
+    }
     const wordCount = cjkChars + latinWords;
     const readMin = Math.max(1, Math.ceil(wordCount / 350));
 
     const statEl = document.getElementById("status-metric-primary");
     if (statEl && document.getElementById("studio-word")?.classList.contains("active")) {
-      statEl.textContent = `字数 ${wordCount}  ·  字符 ${charsNoSpace}  ·  标题 ${headings.length}  ·  预计阅读 ${readMin} 分钟`;
+      statEl.textContent = `字数 ${wordCount.toLocaleString()}  ·  字符 ${charsNoSpace.toLocaleString()}  ·  标题 ${headings.length}  ·  预计阅读 ${readMin} 分钟`;
     }
   },
 
@@ -1265,6 +1583,8 @@ export const WordStudio = {
 
   loadTemplatePayload(payload) {
     if (this.state.mode === "json") this.setMode("wysiwyg", { silent: true });
+    this._largeDocState = null;
+    this._lastStructuredSig = "";
     this.state.title = payload.title || "未命名文档";
     this.state.coverSkipPageNum = !!payload.coverSkipPageNum;
     this.state.indent2em = !!payload.indent2em;
@@ -1289,22 +1609,26 @@ export const WordStudio = {
   },
 
   extractBlocksForExport() {
+    if (this._largeDocState?.fullText) {
+      return this._largeDocState.fullText.replace(/\r\n/g, "\n").split(/\n+/).filter(Boolean).map(t => ({ type: "p", text: t }));
+    }
     const blocks = [];
     for (const el of Array.from(this.editor.children)) {
+      if (el.classList?.contains("large-chunk-banner")) continue;
       const tag = el.tagName.toLowerCase();
       if (tag === "h1" || tag === "h2" || tag === "h3") {
-        blocks.push({ type: tag, text: el.innerText.trim(), bold: true });
+        blocks.push({ type: tag, text: (el.textContent || "").trim(), bold: true });
       } else if (tag === "blockquote") {
-        blocks.push({ type: "quote", text: el.innerText.trim() });
+        blocks.push({ type: "quote", text: (el.textContent || "").trim() });
       } else if (tag === "ul" || tag === "ol") {
-        el.querySelectorAll("li").forEach(li => blocks.push({ type: "li", text: li.innerText.trim() }));
+        el.querySelectorAll("li").forEach(li => blocks.push({ type: "li", text: (li.textContent || "").trim() }));
       } else if (tag === "table") {
         const rows = Array.from(el.querySelectorAll("tr")).map(tr =>
-          Array.from(tr.querySelectorAll("th,td")).map(c => c.innerText.trim())
+          Array.from(tr.querySelectorAll("th,td")).map(c => (c.textContent || "").trim())
         );
         blocks.push({ type: "table", rows });
       } else {
-        const txt = el.innerText?.trim();
+        const txt = (el.textContent || "").trim();
         if (txt) blocks.push({ type: "p", text: txt });
       }
     }
@@ -1318,7 +1642,7 @@ export const WordStudio = {
   },
 
   exportMarkdown() {
-    const md = this.state.mode === "wysiwyg" ? htmlToMarkdown(this.editor) : this.mdTextarea.value;
+    const md = this._largeDocState?.fullText ?? (this.state.mode === "wysiwyg" ? htmlToMarkdown(this.editor) : this.mdTextarea.value);
     triggerDownload(`${this.state.title}.md`, md, "text/markdown;charset=utf-8");
     showToast(`已导出 GFM Markdown 文档 (${this.state.title}.md)`);
   },
@@ -1356,11 +1680,12 @@ export const WordStudio = {
       const txt = detected?.text ?? await file.text();
       const defaultExt = { json: ".json", yaml: ".yaml", xml: ".xml", conf: ".conf" }[structuredKind];
       const exportExt = extKindMap[rawExt] ? rawExt : defaultExt;
-      this.importStructuredText(txt, baseTitle, structuredKind, exportExt);
+      this.importStructuredText(txt, baseTitle, structuredKind, exportExt, detected?.parsedMeta || null);
       return;
     }
 
     if (this.state.mode === "json") this.setMode("wysiwyg", { silent: true });
+    this._largeDocState = null;
     this.state.autoNumbered = false;
     document.getElementById("word-btn-auto-number")?.classList.remove("active");
 
@@ -1373,18 +1698,26 @@ export const WordStudio = {
     } else if (kind === "md" || name.endsWith(".md") || name.endsWith(".markdown")) {
       const md = detected?.text ?? await file.text();
       this.mdTextarea.value = md;
-      this.editor.innerHTML = markdownToHtml(md);
+      if (md.length > 250_000) {
+        this.renderLargeDocumentChunked("md", md, 120_000);
+      } else {
+        this.editor.innerHTML = markdownToHtml(md);
+      }
     } else if (kind === "html" || name.endsWith(".html") || name.endsWith(".htm")) {
       const raw = detected?.text ?? await file.text();
       const bodyMatch = raw.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
       this.editor.innerHTML = bodyMatch ? bodyMatch[1] : raw;
     } else {
       const txt = detected?.text ?? await file.text();
-      this.editor.innerHTML = txt.split(/\n+/).filter(Boolean).map(p => `<p>${escapeXml(p)}</p>`).join("");
+      if (txt.length > 250_000) {
+        this.renderLargeDocumentChunked("txt", txt, 120_000);
+      } else {
+        this.editor.innerHTML = txt.split(/\n+/).filter(Boolean).map(p => `<p>${escapeXml(p)}</p>`).join("");
+      }
     }
     this.repairBrokenImages();
     this.state.title = baseTitle;
-    if (this.state.mode !== "wysiwyg") this.mdTextarea.value = htmlToMarkdown(this.editor);
+    if (this.state.mode !== "wysiwyg" && !this._largeDocState) this.mdTextarea.value = htmlToMarkdown(this.editor);
     this.refreshOutlineAndStats();
     showToast(`已自适应识别并无损导入${detected?.label ? `（${detected.label}）` : ""}：${file.name}`);
   },
@@ -1395,10 +1728,14 @@ export const WordStudio = {
       const { originalSource, ...rest } = this.state;
       return { ...rest, html: "" };
     }
+    if (this._largeDocState?.fullText && this._largeDocState.fullText.length > 500_000) {
+      // Skip serializing huge DOM into localStorage on autosave (Vault also caps >1.8MB)
+      return { ...this.state, html: "" };
+    }
     return { ...this.state, html: this.editor ? this.editor.innerHTML : "" };
   },
 
   notifyChanged() {
-    if (this.onChangeCallback) this.onChangeCallback(this.getSerializableState());
+    if (this.onChangeCallback) this.onChangeCallback();
   }
 };

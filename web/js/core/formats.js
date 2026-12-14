@@ -661,14 +661,15 @@ export function jsonToSheetCells(jsonData) {
 
 /* ---------- 5. JSON / JSONC / JSONL Auto-Formatting, Sorting, Highlighting & Outline ---------- */
 function stripJsonCommentsAndTrailingCommas(src) {
-  let noComments = "";
+  // Fast chunked slice buffering — O(N) even on 10MB+ JSONC files
+  const ncParts = [];
+  let segStart = 0;
   let inStr = false;
   let escaped = false;
-  for (let i = 0; i < src.length; i++) {
+  const n = src.length;
+  for (let i = 0; i < n; i++) {
     const ch = src[i];
-    const nxt = src[i + 1];
     if (inStr) {
-      noComments += ch;
       if (escaped) escaped = false;
       else if (ch === "\\") escaped = true;
       else if (ch === '"') inStr = false;
@@ -676,31 +677,39 @@ function stripJsonCommentsAndTrailingCommas(src) {
     }
     if (ch === '"') {
       inStr = true;
-      noComments += ch;
       continue;
     }
-    if (ch === "/" && nxt === "/") {
-      while (i < src.length && src[i] !== "\n") i++;
-      if (i < src.length) noComments += "\n";
-      continue;
+    if (ch === "/") {
+      const nxt = src[i + 1];
+      if (nxt === "/") {
+        if (i > segStart) ncParts.push(src.slice(segStart, i));
+        i += 2;
+        while (i < n && src[i] !== "\n") i++;
+        segStart = i; // Keep newline if present
+        continue;
+      }
+      if (nxt === "*") {
+        if (i > segStart) ncParts.push(src.slice(segStart, i));
+        i += 2;
+        while (i < n && !(src[i] === "*" && src[i + 1] === "/")) i++;
+        i++; // Advance to '/'
+        segStart = i + 1;
+        continue;
+      }
     }
-    if (ch === "/" && nxt === "*") {
-      i += 2;
-      while (i < src.length && !(src[i] === "*" && src[i + 1] === "/")) i++;
-      i++;
-      continue;
-    }
-    noComments += ch;
   }
+  if (segStart < n) ncParts.push(src.slice(segStart));
+  const noComments = ncParts.length === 1 ? ncParts[0] : ncParts.join("");
 
   // String-aware trailing comma removal (NEVER mutates ",}" or ",]" inside string literals!)
-  let out = "";
+  const outParts = [];
+  segStart = 0;
   inStr = false;
   escaped = false;
-  for (let i = 0; i < noComments.length; i++) {
+  const m = noComments.length;
+  for (let i = 0; i < m; i++) {
     const ch = noComments[i];
     if (inStr) {
-      out += ch;
       if (escaped) escaped = false;
       else if (ch === "\\") escaped = true;
       else if (ch === '"') inStr = false;
@@ -708,19 +717,19 @@ function stripJsonCommentsAndTrailingCommas(src) {
     }
     if (ch === '"') {
       inStr = true;
-      out += ch;
       continue;
     }
     if (ch === ",") {
       let j = i + 1;
-      while (j < noComments.length && /\s/.test(noComments[j])) j++;
+      while (j < m && (noComments[j] === " " || noComments[j] === "\t" || noComments[j] === "\n" || noComments[j] === "\r")) j++;
       if (noComments[j] === "}" || noComments[j] === "]") {
-        continue; // Skip trailing comma outside string
+        if (i > segStart) outParts.push(noComments.slice(segStart, i));
+        segStart = i + 1;
       }
     }
-    out += ch;
   }
-  return out;
+  if (segStart < m) outParts.push(noComments.slice(segStart));
+  return outParts.length === 1 ? outParts[0] : outParts.join("");
 }
 
 export function parseTolerantJson(rawText) {
@@ -766,7 +775,7 @@ export function formatJsonText(rawText, { indent = 2, sortKeys = false, minify =
   return { formatted, value: target, repaired, kind };
 }
 
-// Zero-backtracking O(N) linear JSON syntax highlighter (safe on huge files, arbitrary escapes & unclosed strings)
+// Strict O(N) zero-backtracking, zero-rest-slice JSON syntax highlighter
 export function highlightJsonToHtml(prettyJson) {
   const s = String(prettyJson ?? "");
   const out = [];
@@ -798,26 +807,48 @@ export function highlightJsonToHtml(prettyJson) {
       continue;
     }
     if (ch === "-" || (ch >= "0" && ch <= "9")) {
-      const m = s.slice(i).match(/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/);
-      if (m) {
-        out.push(`<span class="json-num">${m[0]}</span>`);
-        i += m[0].length;
+      let j = i;
+      if (s[j] === "-") j++;
+      const intStart = j;
+      while (j < n && s[j] >= "0" && s[j] <= "9") j++;
+      if (j > intStart) {
+        if (j < n && s[j] === ".") {
+          j++;
+          while (j < n && s[j] >= "0" && s[j] <= "9") j++;
+        }
+        if (j < n && (s[j] === "e" || s[j] === "E")) {
+          let e = j + 1;
+          if (e < n && (s[e] === "+" || s[e] === "-")) e++;
+          const expStart = e;
+          while (e < n && s[e] >= "0" && s[e] <= "9") e++;
+          if (e > expStart) j = e;
+        }
+        out.push(`<span class="json-num">${s.slice(i, j)}</span>`);
+        i = j;
         continue;
       }
     }
-    if (s.startsWith("true", i) && !/[A-Za-z0-9_$]/.test(s[i + 4] || "")) {
+    if (ch === "t" && s.startsWith("true", i) && !/[A-Za-z0-9_$]/.test(s[i + 4] || "")) {
       out.push(`<span class="json-bool">true</span>`);
       i += 4;
       continue;
     }
-    if (s.startsWith("false", i) && !/[A-Za-z0-9_$]/.test(s[i + 5] || "")) {
+    if (ch === "f" && s.startsWith("false", i) && !/[A-Za-z0-9_$]/.test(s[i + 5] || "")) {
       out.push(`<span class="json-bool">false</span>`);
       i += 5;
       continue;
     }
-    if (s.startsWith("null", i) && !/[A-Za-z0-9_$]/.test(s[i + 4] || "")) {
+    if (ch === "n" && s.startsWith("null", i) && !/[A-Za-z0-9_$]/.test(s[i + 4] || "")) {
       out.push(`<span class="json-null">null</span>`);
       i += 4;
+      continue;
+    }
+    // Batch plain whitespace runs for fewer array pushes
+    if (ch === " " || ch === "\n" || ch === "\r" || ch === "\t") {
+      let j = i + 1;
+      while (j < n && (s[j] === " " || s[j] === "\n" || s[j] === "\r" || s[j] === "\t")) j++;
+      out.push(s.slice(i, j));
+      i = j;
       continue;
     }
     out.push(escapeXml(ch));
@@ -872,48 +903,130 @@ function formatPrimitiveSpan(val) {
   if (val === null || val === undefined) return `<span class="json-null">null</span>`;
   if (typeof val === "boolean") return `<span class="json-bool">${val}</span>`;
   if (typeof val === "number") return `<span class="json-num">${val}</span>`;
-  return `<span class="json-str">&quot;${escapeXml(String(val))}&quot;</span>`;
+  const s = String(val);
+  if (s.length > 2000) {
+    return `<span class="json-str">&quot;${escapeXml(s.slice(0, 2000))}…&quot;</span> <span class="st-badge">共 ${s.length.toLocaleString()} 字符</span>`;
+  }
+  return `<span class="json-str">&quot;${escapeXml(s)}&quot;</span>`;
 }
 
-export function renderStructuredTreeHtml(value, rootLabel = "root", maxDepth = 14) {
-  const renderNode = (val, keyLabel, depth, isRoot = false) => {
-    const keyHtml = keyLabel !== null
-      ? `<span class="json-key">${escapeXml(String(keyLabel))}</span><span class="json-punct">: </span>`
-      : "";
-    if (Array.isArray(val)) {
-      if (val.length === 0) {
-        return `<div class="st-leaf">${keyHtml}<span class="json-punct">[]</span> <span class="st-badge">空数组</span></div>`;
-      }
-      if (depth >= maxDepth) {
-        return `<div class="st-leaf">${keyHtml}<span class="st-badge">Array [${val.length}]</span></div>`;
-      }
-      const openAttr = depth < 4 ? " open" : "";
-      const items = val.slice(0, 400).map((item, idx) => renderNode(item, `[${idx}]`, depth + 1)).join("");
-      const more = val.length > 400 ? `<div class="st-leaf"><span class="json-null">… 其余 ${val.length - 400} 项已折叠</span></div>` : "";
-      return `<details class="st-node${isRoot ? " st-root" : ""}"${openAttr}>
-        <summary class="st-summary">${keyHtml}<span class="st-badge st-arr">Array [${val.length}]</span></summary>
-        <div class="st-children">${items}${more}</div>
+function renderStructuredChildrenChunk(entries, startIdx, depth, maxDepth, state) {
+  const { pageSize, maxTotalNodes, budget, lazyStore } = state;
+  const endIdx = Math.min(entries.length, startIdx + pageSize);
+  const parts = [];
+  for (let i = startIdx; i < endIdx; i++) {
+    const [k, v] = entries[i];
+    parts.push(renderStructuredNodeInternal(v, k, depth, maxDepth, state, false));
+  }
+  if (endIdx < entries.length) {
+    const rem = entries.length - endIdx;
+    const nextBatch = Math.min(pageSize, rem);
+    if (lazyStore) {
+      const moreId = lazyStore.length;
+      lazyStore.push({ kind: "more-struct", entries, startIdx: endIdx, depth, maxDepth });
+      parts.push(`<div class="st-leaf"><button type="button" class="struct-pill-btn st-load-more-btn" data-st-more="${moreId}">⚡ 继续加载下 ${nextBatch} 项（剩余 ${rem.toLocaleString()} 项）</button></div>`);
+    } else {
+      parts.push(`<div class="st-leaf"><span class="json-null">… 其余 ${rem.toLocaleString()} 项已折叠</span></div>`);
+    }
+  }
+  return parts.join("");
+}
+
+function renderStructuredNodeInternal(val, keyLabel, depth, maxDepth, state, isRoot = false) {
+  const { budget, maxTotalNodes, lazyStore } = state;
+  budget.count++;
+  const keyHtml = keyLabel !== null
+    ? `<span class="json-key">${escapeXml(String(keyLabel))}</span><span class="json-punct">: </span>`
+    : "";
+
+  if (Array.isArray(val)) {
+    if (val.length === 0) {
+      return `<div class="st-leaf">${keyHtml}<span class="json-punct">[]</span> <span class="st-badge">空数组</span></div>`;
+    }
+    if (depth >= maxDepth) {
+      return `<div class="st-leaf">${keyHtml}<span class="st-badge">Array [${val.length}]</span></div>`;
+    }
+    const shouldDefer = !isRoot && (depth >= 4 || budget.count >= maxTotalNodes);
+    if (shouldDefer && lazyStore) {
+      const lazyId = lazyStore.length;
+      lazyStore.push({ kind: "lazy-struct", val, depth: depth + 1, maxDepth });
+      return `<details class="st-node st-lazy" data-st-lazy="${lazyId}">
+        <summary class="st-summary">${keyHtml}<span class="st-badge st-arr">Array [${val.length}]</span> <span class="st-lazy-hint">点击按需展开</span></summary>
+        <div class="st-children"></div>
       </details>`;
     }
-    if (val && typeof val === "object") {
-      const entries = Object.entries(val);
-      if (entries.length === 0) {
-        return `<div class="st-leaf">${keyHtml}<span class="json-punct">{}</span> <span class="st-badge">空对象</span></div>`;
-      }
-      if (depth >= maxDepth) {
-        return `<div class="st-leaf">${keyHtml}<span class="st-badge">Object {${entries.length}}</span></div>`;
-      }
-      const openAttr = depth < 4 ? " open" : "";
-      const children = entries.slice(0, 400).map(([k, v]) => renderNode(v, k, depth + 1)).join("");
-      const more = entries.length > 400 ? `<div class="st-leaf"><span class="json-null">… 其余 ${entries.length - 400} 项已折叠</span></div>` : "";
-      return `<details class="st-node${isRoot ? " st-root" : ""}"${openAttr}>
-        <summary class="st-summary">${keyHtml}<span class="st-badge st-obj">Object {${entries.length}}</span></summary>
-        <div class="st-children">${children}${more}</div>
+    const entries = val.map((item, idx) => [`[${idx}]`, item]);
+    const openAttr = depth < 4 && budget.count < maxTotalNodes ? " open" : "";
+    const inner = renderStructuredChildrenChunk(entries, 0, depth + 1, maxDepth, state);
+    return `<details class="st-node${isRoot ? " st-root" : ""}"${openAttr}>
+      <summary class="st-summary">${keyHtml}<span class="st-badge st-arr">Array [${val.length}]</span></summary>
+      <div class="st-children">${inner}</div>
+    </details>`;
+  }
+
+  if (val && typeof val === "object") {
+    const entries = Object.entries(val);
+    if (entries.length === 0) {
+      return `<div class="st-leaf">${keyHtml}<span class="json-punct">{}</span> <span class="st-badge">空对象</span></div>`;
+    }
+    if (depth >= maxDepth) {
+      return `<div class="st-leaf">${keyHtml}<span class="st-badge">Object {${entries.length}}</span></div>`;
+    }
+    const shouldDefer = !isRoot && (depth >= 4 || budget.count >= maxTotalNodes);
+    if (shouldDefer && lazyStore) {
+      const lazyId = lazyStore.length;
+      lazyStore.push({ kind: "lazy-struct", val, depth: depth + 1, maxDepth });
+      return `<details class="st-node st-lazy" data-st-lazy="${lazyId}">
+        <summary class="st-summary">${keyHtml}<span class="st-badge st-obj">Object {${entries.length}}</span> <span class="st-lazy-hint">点击按需展开</span></summary>
+        <div class="st-children"></div>
       </details>`;
     }
-    return `<div class="st-leaf">${keyHtml}${formatPrimitiveSpan(val)}</div>`;
+    const openAttr = depth < 4 && budget.count < maxTotalNodes ? " open" : "";
+    const inner = renderStructuredChildrenChunk(entries, 0, depth + 1, maxDepth, state);
+    return `<details class="st-node${isRoot ? " st-root" : ""}"${openAttr}>
+      <summary class="st-summary">${keyHtml}<span class="st-badge st-obj">Object {${entries.length}}</span></summary>
+      <div class="st-children">${inner}</div>
+    </details>`;
+  }
+
+  return `<div class="st-leaf">${keyHtml}${formatPrimitiveSpan(val)}</div>`;
+}
+
+export function renderStructuredTreeHtml(value, rootLabel = "root", maxDepth = 14, opts = {}) {
+  const state = {
+    pageSize: opts.pageSize || 80,
+    maxTotalNodes: opts.maxTotalNodes || 550,
+    budget: { count: 0 },
+    lazyStore: opts.lazyStore || null
   };
-  return `<div class="structured-tree">${renderNode(value, rootLabel, 0, true)}</div>`;
+  return `<div class="structured-tree">${renderStructuredNodeInternal(value, rootLabel, 0, maxDepth, state, true)}</div>`;
+}
+
+export function hydrateLazyTreeEntry(lazyStore, id, opts = {}) {
+  const entry = lazyStore?.[id];
+  if (!entry) return "";
+  const state = {
+    pageSize: opts.pageSize || 80,
+    maxTotalNodes: opts.maxTotalNodes || 350,
+    budget: { count: 0 },
+    lazyStore
+  };
+  if (entry.kind === "lazy-struct") {
+    const entries = Array.isArray(entry.val)
+      ? entry.val.map((item, idx) => [`[${idx}]`, item])
+      : Object.entries(entry.val);
+    return renderStructuredChildrenChunk(entries, 0, entry.depth, entry.maxDepth, state);
+  }
+  if (entry.kind === "more-struct") {
+    return renderStructuredChildrenChunk(entry.entries, entry.startIdx, entry.depth, entry.maxDepth, state);
+  }
+  if (entry.kind === "lazy-xml") {
+    return renderXmlChildrenChunk(entry.children, 0, entry.depth, state);
+  }
+  if (entry.kind === "more-xml") {
+    return renderXmlChildrenChunk(entry.children, entry.startIdx, entry.depth, state);
+  }
+  return "";
 }
 
 /* --- YAML (.yml / .yaml) Parser, Serializer & Highlighter --- */
@@ -1335,35 +1448,79 @@ export function highlightXmlToHtml(rawText) {
   return out;
 }
 
-export function renderXmlTreeHtml(ast) {
-  const renderEl = (node, depth, isRoot = false) => {
-    if (node.type === "comment") {
-      return `<div class="st-leaf"><span class="code-comment">&lt;!-- ${escapeXml(node.text)} --&gt;</span></div>`;
-    }
-    if (node.type === "cdata") {
-      return `<div class="st-leaf"><span class="st-badge">CDATA</span> <span class="json-str">${escapeXml(node.text)}</span></div>`;
-    }
-    if (node.type === "text") {
-      return `<div class="st-leaf"><span class="json-str">${escapeXml(node.text)}</span></div>`;
-    }
-    const attrsHtml = (node.attrs || []).map(a =>
-      ` <span class="xml-attr-pill"><span class="json-num">${escapeXml(a.name)}</span>=<span class="json-str">&quot;${escapeXml(a.value)}&quot;</span></span>`
-    ).join("");
-    const tagBadge = `<span class="json-punct">&lt;</span><span class="json-key">${escapeXml(node.tag)}</span>${attrsHtml}<span class="json-punct">&gt;</span>`;
-    if (!node.children || node.children.length === 0) {
-      return `<div class="st-leaf">${tagBadge} <span class="st-badge">空标签</span></div>`;
-    }
-    if (node.children.length === 1 && node.children[0].type === "text") {
-      return `<div class="st-leaf">${tagBadge} <span class="json-str">${escapeXml(node.children[0].text)}</span></div>`;
-    }
-    const openAttr = depth < 3 ? " open" : "";
-    const kids = node.children.slice(0, 300).map(c => renderEl(c, depth + 1)).join("");
-    return `<details class="st-node${isRoot ? " st-root" : ""}"${openAttr}>
-      <summary class="st-summary">${tagBadge} <span class="st-badge st-obj">${node.children.length} 子节点</span></summary>
-      <div class="st-children">${kids}</div>
+function renderXmlNodeInternal(node, depth, state, isRoot = false) {
+  const { budget, maxTotalNodes, lazyStore } = state;
+  budget.count++;
+  if (node.type === "comment") {
+    const txt = node.text.length > 2000 ? `${node.text.slice(0, 2000)}…` : node.text;
+    return `<div class="st-leaf"><span class="code-comment">&lt;!-- ${escapeXml(txt)} --&gt;</span></div>`;
+  }
+  if (node.type === "cdata") {
+    const txt = node.text.length > 2000 ? `${node.text.slice(0, 2000)}…` : node.text;
+    return `<div class="st-leaf"><span class="st-badge">CDATA</span> <span class="json-str">${escapeXml(txt)}</span></div>`;
+  }
+  if (node.type === "text") {
+    const txt = node.text.length > 2000 ? `${node.text.slice(0, 2000)}…` : node.text;
+    return `<div class="st-leaf"><span class="json-str">${escapeXml(txt)}</span></div>`;
+  }
+  const attrsHtml = (node.attrs || []).map(a =>
+    ` <span class="xml-attr-pill"><span class="json-num">${escapeXml(a.name)}</span>=<span class="json-str">&quot;${escapeXml(a.value)}&quot;</span></span>`
+  ).join("");
+  const tagBadge = `<span class="json-punct">&lt;</span><span class="json-key">${escapeXml(node.tag)}</span>${attrsHtml}<span class="json-punct">&gt;</span>`;
+  if (!node.children || node.children.length === 0) {
+    return `<div class="st-leaf">${tagBadge} <span class="st-badge">空标签</span></div>`;
+  }
+  if (node.children.length === 1 && node.children[0].type === "text") {
+    const t = node.children[0].text;
+    const shown = t.length > 2000 ? `${t.slice(0, 2000)}…` : t;
+    return `<div class="st-leaf">${tagBadge} <span class="json-str">${escapeXml(shown)}</span></div>`;
+  }
+  const shouldDefer = !isRoot && (depth >= 3 || budget.count >= maxTotalNodes);
+  if (shouldDefer && lazyStore) {
+    const lazyId = lazyStore.length;
+    lazyStore.push({ kind: "lazy-xml", children: node.children, depth: depth + 1 });
+    return `<details class="st-node st-lazy" data-st-lazy="${lazyId}">
+      <summary class="st-summary">${tagBadge} <span class="st-badge st-obj">${node.children.length} 子节点</span> <span class="st-lazy-hint">点击按需展开</span></summary>
+      <div class="st-children"></div>
     </details>`;
+  }
+  const openAttr = depth < 3 && budget.count < maxTotalNodes ? " open" : "";
+  const kids = renderXmlChildrenChunk(node.children, 0, depth + 1, state);
+  return `<details class="st-node${isRoot ? " st-root" : ""}"${openAttr}>
+    <summary class="st-summary">${tagBadge} <span class="st-badge st-obj">${node.children.length} 子节点</span></summary>
+    <div class="st-children">${kids}</div>
+  </details>`;
+}
+
+function renderXmlChildrenChunk(children, startIdx, depth, state) {
+  const { pageSize, lazyStore } = state;
+  const endIdx = Math.min(children.length, startIdx + pageSize);
+  const parts = [];
+  for (let i = startIdx; i < endIdx; i++) {
+    parts.push(renderXmlNodeInternal(children[i], depth, state, false));
+  }
+  if (endIdx < children.length) {
+    const rem = children.length - endIdx;
+    const nextBatch = Math.min(pageSize, rem);
+    if (lazyStore) {
+      const moreId = lazyStore.length;
+      lazyStore.push({ kind: "more-xml", children, startIdx: endIdx, depth });
+      parts.push(`<div class="st-leaf"><button type="button" class="struct-pill-btn st-load-more-btn" data-st-more="${moreId}">⚡ 继续加载下 ${nextBatch} 个节点（剩余 ${rem.toLocaleString()} 个）</button></div>`);
+    } else {
+      parts.push(`<div class="st-leaf"><span class="json-null">… 其余 ${rem.toLocaleString()} 个子节点已折叠</span></div>`);
+    }
+  }
+  return parts.join("");
+}
+
+export function renderXmlTreeHtml(ast, opts = {}) {
+  const state = {
+    pageSize: opts.pageSize || 80,
+    maxTotalNodes: opts.maxTotalNodes || 550,
+    budget: { count: 0 },
+    lazyStore: opts.lazyStore || null
   };
-  return `<div class="structured-tree">${ast.children.map((c, i) => renderEl(c, 0, i === 0)).join("")}</div>`;
+  return `<div class="structured-tree">${(ast.children || []).map((c, i) => renderXmlNodeInternal(c, 0, state, i === 0)).join("")}</div>`;
 }
 
 export function extractXmlStatsAndOutline(ast) {
@@ -1597,53 +1754,133 @@ export function highlightConfToHtml(rawText) {
   }).join("\n");
 }
 
+function sliceAtLineBoundary(str, maxChars) {
+  const s = String(str ?? "");
+  if (!Number.isFinite(maxChars) || maxChars <= 0 || s.length <= maxChars) {
+    return { slice: s, truncated: false, shownChars: s.length, totalChars: s.length };
+  }
+  const nlIdx = s.indexOf("\n", maxChars);
+  const cut = nlIdx !== -1 && nlIdx < maxChars + 4000 ? nlIdx : maxChars;
+  return {
+    slice: s.slice(0, cut),
+    truncated: cut < s.length,
+    shownChars: cut,
+    totalChars: s.length
+  };
+}
+
 /* --- Unified Non-Destructive Structured Analyzer (JSON / YAML / XML / CONF) --- */
-export function analyzeStructuredText(rawText, kind = "json", { indent = 2, sortKeys = false, minify = false } = {}) {
+export function analyzeStructuredText(rawText, kind = "json", opts = {}) {
+  const {
+    indent = 2,
+    sortKeys = false,
+    minify = false,
+    view = "both",
+    needPrettyText = false,
+    maxHighlightChars = 120_000,
+    lazyStore = null,
+    preParsed = null
+  } = opts;
   const k = ["json", "yaml", "xml", "conf"].includes(kind) ? kind : "json";
+  const wantTree = view === "both" || view === "tree";
+  const wantPretty = view === "both" || view === "pretty" || needPrettyText;
+  const wantHighlight = view === "both" || view === "pretty";
+
   try {
     if (k === "json") {
-      const { formatted, value, repaired, kind: subKind } = formatJsonText(rawText, { indent, sortKeys, minify });
+      const parsed = preParsed && preParsed.kind === "json"
+        ? preParsed
+        : (() => {
+            const p = parseTolerantJson(rawText);
+            return { kind: "json", value: p.value, repaired: p.repaired, subKind: p.kind };
+          })();
+      const value = sortKeys ? sortJsonDeep(parsed.value) : parsed.value;
       const stats = extractJsonStatsAndOutline(value);
+      const prettyText = wantPretty
+        ? (minify ? JSON.stringify(value) : JSON.stringify(value, null, indent))
+        : "";
+      const chunk = wantHighlight ? sliceAtLineBoundary(prettyText, maxHighlightChars) : null;
       return {
-        ok: true, kind: "json", subKind, repaired, value,
-        prettyText: formatted,
-        highlightedHtml: highlightJsonToHtml(formatted),
-        treeHtml: renderStructuredTreeHtml(value, Array.isArray(value) ? "JSON Array" : "JSON Root"),
+        ok: true, kind: "json", subKind: parsed.subKind, repaired: parsed.repaired, value,
+        prettyText,
+        highlightedHtml: chunk ? highlightJsonToHtml(chunk.slice) : "",
+        highlightTruncated: chunk ? chunk.truncated : false,
+        highlightedChars: chunk ? chunk.shownChars : 0,
+        totalHighlightChars: chunk ? chunk.totalChars : 0,
+        treeHtml: wantTree ? renderStructuredTreeHtml(value, Array.isArray(value) ? "JSON Array" : "JSON Root", 14, { lazyStore }) : "",
         stats
       };
     }
     if (k === "yaml") {
-      const { formatted, value } = formatYamlText(rawText, { indent, sortKeys });
+      const rawValue = preParsed && preParsed.kind === "yaml" ? preParsed.value : parseYaml(rawText);
+      const value = sortKeys ? sortJsonDeep(rawValue) : rawValue;
       const stats = extractJsonStatsAndOutline(value);
+      const prettyText = wantPretty ? stringifyYaml(value, indent, 0) : "";
+      const rawChunk = wantHighlight ? sliceAtLineBoundary(rawText, maxHighlightChars) : null;
+      const fmtChunk = (view === "both") ? sliceAtLineBoundary(prettyText, maxHighlightChars) : null;
       return {
         ok: true, kind: "yaml", subKind: "yaml", repaired: false, value,
-        prettyText: formatted,
-        highlightedHtml: highlightYamlToHtml(rawText),
-        formattedHighlightedHtml: highlightYamlToHtml(formatted),
-        treeHtml: renderStructuredTreeHtml(value, "YAML Document"),
+        prettyText,
+        highlightedHtml: rawChunk ? highlightYamlToHtml(rawChunk.slice) : "",
+        formattedHighlightedHtml: fmtChunk ? highlightYamlToHtml(fmtChunk.slice) : "",
+        highlightTruncated: rawChunk ? rawChunk.truncated : false,
+        highlightedChars: rawChunk ? rawChunk.shownChars : 0,
+        totalHighlightChars: rawChunk ? rawChunk.totalChars : 0,
+        treeHtml: wantTree ? renderStructuredTreeHtml(value, "YAML Document", 14, { lazyStore }) : "",
         stats
       };
     }
     if (k === "xml") {
-      const { formatted, ast } = formatXmlText(rawText, { indent, minify });
+      const ast = preParsed && preParsed.kind === "xml" ? preParsed.xmlAst : parseXmlToTree(rawText);
       const stats = extractXmlStatsAndOutline(ast);
-      const value = xmlTreeToPlainObject(ast);
+      const value = (view === "both" || needPrettyText) ? xmlTreeToPlainObject(ast) : null;
+      let prettyText = "";
+      if (wantPretty) {
+        const renderAttrs = (attrs) => attrs.map(a => ` ${a.name}="${escapeXml(a.value)}"`).join("");
+        const serialize = (node, depth) => {
+          const pad = minify ? "" : " ".repeat(depth * indent);
+          const nl = minify ? "" : "\n";
+          if (node.type === "comment") return `${pad}<!-- ${node.text} -->`;
+          if (node.type === "cdata") return `${pad}<![CDATA[${node.text}]]>`;
+          if (node.type === "text") return `${pad}${escapeXml(node.text)}`;
+          const attrStr = renderAttrs(node.attrs || []);
+          if (!node.children || node.children.length === 0) return `${pad}<${node.tag}${attrStr}/>`;
+          if (node.children.length === 1 && node.children[0].type === "text") {
+            return `${pad}<${node.tag}${attrStr}>${escapeXml(node.children[0].text)}</${node.tag}>`;
+          }
+          const inner = node.children.map(c => serialize(c, depth + 1)).join(nl);
+          return `${pad}<${node.tag}${attrStr}>${nl}${inner}${nl}${pad}</${node.tag}>`;
+        };
+        prettyText = [...ast.prolog, ...ast.children.map(c => serialize(c, 0))].join(minify ? "" : "\n");
+      }
+      const chunk = wantHighlight ? sliceAtLineBoundary(prettyText, maxHighlightChars) : null;
       return {
         ok: true, kind: "xml", subKind: "xml", repaired: false, value, xmlAst: ast,
-        prettyText: formatted,
-        highlightedHtml: highlightXmlToHtml(formatted),
-        treeHtml: renderXmlTreeHtml(ast),
+        prettyText,
+        highlightedHtml: chunk ? highlightXmlToHtml(chunk.slice) : "",
+        highlightTruncated: chunk ? chunk.truncated : false,
+        highlightedChars: chunk ? chunk.shownChars : 0,
+        totalHighlightChars: chunk ? chunk.totalChars : 0,
+        treeHtml: wantTree ? renderXmlTreeHtml(ast, { lazyStore }) : "",
         stats
       };
     }
-    const { formatted, value, dialect } = formatConfText(rawText, { indent, sortKeys });
+    const parsedConf = preParsed && preParsed.kind === "conf" ? preParsed : parseConfToStructure(rawText);
+    const value = sortKeys ? sortJsonDeep(parsedConf.value) : parsedConf.value;
+    const dialect = parsedConf.dialect || parsedConf.subKind || "ini-conf";
     const stats = extractJsonStatsAndOutline(value);
+    const prettyText = wantPretty ? formatConfText(rawText, { indent, sortKeys }).formatted : "";
+    const rawChunk = wantHighlight ? sliceAtLineBoundary(rawText, maxHighlightChars) : null;
+    const fmtChunk = (view === "both") ? sliceAtLineBoundary(prettyText, maxHighlightChars) : null;
     return {
       ok: true, kind: "conf", subKind: dialect, repaired: false, value,
-      prettyText: formatted,
-      highlightedHtml: highlightConfToHtml(rawText),
-      formattedHighlightedHtml: highlightConfToHtml(formatted),
-      treeHtml: renderStructuredTreeHtml(value, dialect === "nginx-conf" ? "CONF Blocks" : "CONF Sections"),
+      prettyText,
+      highlightedHtml: rawChunk ? highlightConfToHtml(rawChunk.slice) : "",
+      formattedHighlightedHtml: fmtChunk ? highlightConfToHtml(fmtChunk.slice) : "",
+      highlightTruncated: rawChunk ? rawChunk.truncated : false,
+      highlightedChars: rawChunk ? rawChunk.shownChars : 0,
+      totalHighlightChars: rawChunk ? rawChunk.totalChars : 0,
+      treeHtml: wantTree ? renderStructuredTreeHtml(value, dialect === "nginx-conf" ? "CONF Blocks" : "CONF Sections", 14, { lazyStore }) : "",
       stats
     };
   } catch (error) {
@@ -1651,7 +1888,7 @@ export function analyzeStructuredText(rawText, kind = "json", { indent = 2, sort
   }
 }
 
-/* ---------- 6. Adaptive Multi-Format File Type Detector (Magic Bytes + Content Sniffing) ---------- */
+/* ---------- 6. Adaptive Multi-Format File Type Detector (Magic Bytes + Fast 8KB Sniffing) ---------- */
 function readFileBufferSafe(file) {
   if (typeof file?.arrayBuffer === "function") return file.arrayBuffer();
   return new Promise((resolve, reject) => {
@@ -1696,20 +1933,29 @@ export async function detectAdaptiveFileType(file) {
   }
 
   const text = decodeTextBytesSmart(bytes);
-  const trimmed = text.replace(/^\uFEFF/, "").trim();
+  // Sniff ONLY 8KB header + 4KB tail so 20MB+ text/JSON/CSV files detect in <1ms without full-string regexes!
+  const head = text.slice(0, 8192).replace(/^\uFEFF/, "").trimStart();
+  const tail = (text.length > 4096 ? text.slice(-4096) : head).trimEnd();
 
   // 2. RTF header
-  if (ext === ".rtf" || trimmed.startsWith("{\\rtf")) {
+  if (ext === ".rtf" || head.startsWith("{\\rtf")) {
     return { kind: "rtf", module: "word", label: "RTF 富文本", text, buffer: buf };
   }
 
   // 3. Explicit or sniffed JSON / JSONC / JSONL / GeoJSON
   const looksJsonExt = [".json", ".jsonc", ".jsonl", ".ndjson", ".geojson"].includes(ext);
-  const noLeadComments = trimmed.replace(/^(?:\s*(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)\s*)+/, "");
-  const looksJsonBody = (noLeadComments.startsWith("{") && noLeadComments.endsWith("}")) || (noLeadComments.startsWith("[") && noLeadComments.endsWith("]"));
+  const noLeadComments = head.replace(/^(?:\s*(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)\s*)+/, "");
+  const looksJsonBody = (noLeadComments.startsWith("{") && tail.endsWith("}")) || (noLeadComments.startsWith("[") && tail.endsWith("]"));
+
+  if (looksJsonExt && text.length > 200_000 && !(head.includes('"slides"') && head.includes('"elements"'))) {
+    // Fast-path for large JSON files: avoid double-parsing here (WordStudio parses once with lazy tree!)
+    const lbl = ext === ".jsonl" || ext === ".ndjson" ? "JSONL 大数据流" : "JSON 大文件（极速只读模式）";
+    return { kind: "json", module: "word", label: lbl, text, buffer: buf };
+  }
+
   if (looksJsonExt || looksJsonBody) {
     try {
-      const parsed = parseTolerantJson(trimmed);
+      const parsed = parseTolerantJson(text);
       const isRealAirSlideDeck = parsed.value
         && !Array.isArray(parsed.value)
         && Array.isArray(parsed.value.slides)
@@ -1718,7 +1964,7 @@ export async function detectAdaptiveFileType(file) {
       if (isRealAirSlideDeck) {
         return { kind: "ppt-json", module: "ppt", label: "AirSlide 演示 JSON", text, parsed: parsed.value, buffer: buf };
       }
-      return { kind: "json", module: "word", label: parsed.kind === "jsonl" ? "JSONL 数据流" : "JSON 数据文档", text, parsed: parsed.value, buffer: buf };
+      return { kind: "json", module: "word", label: parsed.kind === "jsonl" ? "JSONL 数据流" : "JSON 数据文档", text, parsed: parsed.value, parsedMeta: parsed, buffer: buf };
     } catch (_) {
       if (looksJsonExt) {
         return { kind: "json", module: "word", label: "JSON（待修复语法）", text, buffer: buf };
@@ -1746,12 +1992,13 @@ export async function detectAdaptiveFileType(file) {
   if (name.endsWith(".slides.md")) return { kind: "slides-md", module: "ppt", label: "Markdown 演示文稿", text, buffer: buf };
 
   // 6. Explicit HTML or sniffed HTML document
-  if (ext === ".html" || ext === ".htm" || /^<!doctype\s+html|^<html[\s>]/i.test(trimmed)) {
+  if (ext === ".html" || ext === ".htm" || /^<!doctype\s+html|^<html[\s>]/i.test(head)) {
     return { kind: "html", module: "word", label: "HTML 网页文档", text, buffer: buf };
   }
 
-  // 7. Sniffed XML (even inside .txt or extensionless files!)
-  if (/^<\?xml\b/i.test(trimmed) || (/^<([A-Za-z_][\w:.-]*)(?:\s[^>]*)?>[\s\S]*<\/\1>\s*$/.test(trimmed) && !/^<(?:html|div|p|span|h[1-6])\b/i.test(trimmed))) {
+  // 7. Sniffed XML (header + tail check, zero full-file backtracking!)
+  const xmlOpenM = head.match(/^<([A-Za-z_][\w:.-]*)(?:\s[^>]*)?>/);
+  if (/^<\?xml\b/i.test(head) || (xmlOpenM && !/^(?:html|div|p|span|h[1-6])$/i.test(xmlOpenM[1]) && tail.endsWith(`</${xmlOpenM[1]}>`))) {
     return { kind: "xml", module: "word", label: "自适应识别为 XML", text, buffer: buf };
   }
 
@@ -1760,8 +2007,8 @@ export async function detectAdaptiveFileType(file) {
     return { kind: "md", module: "word", label: "Markdown 文档", text, buffer: buf };
   }
 
-  // 9. Sniffed CSV / TSV in .txt / extensionless files
-  const sampleLines = trimmed.split(/\r?\n/).filter(l => l.trim()).slice(0, 12);
+  // 9. Sniffed CSV / TSV in .txt / extensionless files (only split 8KB head!)
+  const sampleLines = head.split(/\r?\n/).filter(l => l.trim()).slice(0, 12);
   if (sampleLines.length >= 3) {
     const commaCounts = sampleLines.slice(0, 8).map(l => (l.match(/,/g) || []).length);
     if (commaCounts[0] >= 2 && commaCounts.every(c => c === commaCounts[0])) {
@@ -1783,7 +2030,7 @@ export async function detectAdaptiveFileType(file) {
   }
 
   // 11. Sniffed YAML (key: value pairs with nested hierarchy; allow YAML '# comment' lines without confusing them for Markdown H1!)
-  const hasStrongMdSignals = /^#{2,4}\s+.+/m.test(trimmed) || /^```/m.test(trimmed) || /^\|.+\|$/m.test(trimmed);
+  const hasStrongMdSignals = /^#{2,4}\s+.+/m.test(head) || /^```/m.test(head) || /^\|.+\|$/m.test(head);
   if (!hasStrongMdSignals && nonCommentLines.length >= 2) {
     const yamlKvCount = nonCommentLines.filter(l => /^\s*(?:-\s+)?[A-Za-z0-9_.-]+:\s*(?:.+)?$/.test(l)).length;
     if (yamlKvCount >= 2 && yamlKvCount >= nonCommentLines.length * 0.6) {
@@ -1792,7 +2039,7 @@ export async function detectAdaptiveFileType(file) {
   }
 
   // 12. Sniffed Markdown
-  if (hasStrongMdSignals || /^#\s+.+/m.test(trimmed)) {
+  if (hasStrongMdSignals || /^#\s+.+/m.test(head)) {
     return { kind: "md", module: "word", label: "自适应识别为 Markdown", text, buffer: buf };
   }
 

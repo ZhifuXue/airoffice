@@ -9,10 +9,12 @@ const SNAPSHOT_KEY = `${VAULT_PREFIX}snapshots`;
 export const Vault = {
   saveTimer: null,
 
-  scheduleSave(moduleName, title, statePayload, onSaved) {
+  scheduleSave(moduleName, titleOrGetter, statePayloadOrGetter, onSaved) {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => {
       try {
+        const title = typeof titleOrGetter === "function" ? titleOrGetter() : titleOrGetter;
+        const statePayload = typeof statePayloadOrGetter === "function" ? statePayloadOrGetter() : statePayloadOrGetter;
         const record = {
           module: moduleName,
           title,
@@ -31,7 +33,7 @@ export const Vault = {
         console.warn("Vault autosave skipped:", e);
         if (onSaved) onSaved(null, { skippedLarge: true, error: e });
       }
-    }, 180);
+    }, 320);
   },
 
   loadModuleState(moduleName) {

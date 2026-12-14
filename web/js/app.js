@@ -28,16 +28,16 @@ export const AirOfficeApp = {
 
   init() {
     WordStudio.init(
-      (state) => this.handleAutosave("word", WordStudio.state.title, state),
+      () => this.handleAutosave("word", () => WordStudio.state.title, () => WordStudio.getSerializableState()),
       (excelPayload) => {
         ExcelStudio.loadTemplatePayload(excelPayload);
         this.switchModule("excel");
       }
     );
-    ExcelStudio.init((state) => this.handleAutosave("excel", ExcelStudio.state.title, state));
-    PptStudio.init((state) => this.handleAutosave("ppt", PptStudio.state.title, state));
+    ExcelStudio.init(() => this.handleAutosave("excel", () => ExcelStudio.state.title, () => ExcelStudio.getSerializableState()));
+    PptStudio.init(() => this.handleAutosave("ppt", () => PptStudio.state.title, () => PptStudio.getSerializableState()));
     PdfStudio.init({
-      onChange: (state) => this.handleAutosave("pdf", PdfStudio.state.title, state),
+      onChange: () => this.handleAutosave("pdf", () => PdfStudio.state.title, () => PdfStudio.getSerializableState()),
       onSendToProse: (prosePayload) => {
         WordStudio.loadTemplatePayload(prosePayload);
         this.switchModule("word");
@@ -110,7 +110,7 @@ export const AirOfficeApp = {
             btn.style.color = "var(--status-ok)";
             btn.style.fontWeight = "600";
           } else {
-            btn.textContent = `v${st.localVersion || "1.3.3"} · 已是最新`;
+            btn.textContent = `v${st.localVersion || "1.3.4"} · 已是最新`;
           }
         })
         .catch(() => {});
@@ -129,7 +129,7 @@ export const AirOfficeApp = {
     }
     this._lastUpdateStatus = st;
 
-    const localVer = st?.localVersion || "1.3.3";
+    const localVer = st?.localVersion || "1.3.4";
     const remoteVer = st?.latestManifest?.version || localVer;
     const hasUpdate = !!st?.hasUpdate;
     const cacheBytes = Number(st?.updateCacheBytes || 0);
@@ -219,11 +219,9 @@ export const AirOfficeApp = {
   },
 
   async openViaNativeDialog() {
-    let res;
+    let resp;
     try {
-      const resp = await fetch("/api/native-open", { method: "POST" });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      res = await resp.json();
+      resp = await fetch("/api/native-open-raw", { method: "POST" });
     } catch (netErr) {
       if (!window.__airNativeDesktop) {
         document.getElementById("global-file-input")?.click();
@@ -232,25 +230,22 @@ export const AirOfficeApp = {
       }
       return;
     }
-    if (!res || res.canceled) return;
-    if (!res.ok) {
-      showToast(`打开本地文件失败：${res.error || "未知读取错误"}`, "!");
-      return;
-    }
-    if (typeof res.base64Data !== "string") {
-      showToast("读取本地文件内容失败（返回数据为空）", "!");
+    const status = resp.headers.get("X-AirOffice-Status") || "";
+    if (status === "canceled" || resp.status === 204) return;
+    if (!resp.ok || status === "error") {
+      const errMsg = await resp.text().catch(() => `HTTP ${resp.status}`);
+      showToast(`打开本地文件失败：${errMsg || "未知读取错误"}`, "!");
       return;
     }
     try {
-      const binStr = res.base64Data ? atob(res.base64Data) : "";
-      const bytes = new Uint8Array(binStr.length);
-      for (let i = 0; i < binStr.length; i++) {
-        bytes[i] = binStr.charCodeAt(i);
-      }
-      const file = new File([bytes], res.filename || "document.txt");
+      const rawName = resp.headers.get("X-AirOffice-Filename") || "document.txt";
+      let filename = rawName;
+      try { filename = decodeURIComponent(rawName); } catch (_) {}
+      const buf = await resp.arrayBuffer();
+      const file = new File([buf], filename);
       await this.routeImportedFile(file);
     } catch (err) {
-      showToast(`解码或解析本地文件失败：${err.message}`, "!");
+      showToast(`读取或解析本地文件失败：${err.message}`, "!");
     }
   },
 

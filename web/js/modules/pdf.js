@@ -505,6 +505,6 @@ export const PdfStudio = {
   },
 
   notifyChanged() {
-    if (this.onChangeCallback) this.onChangeCallback(this.getSerializableState());
+    if (this.onChangeCallback) this.onChangeCallback();
   }
 };

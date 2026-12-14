@@ -411,11 +411,147 @@ async function run() {
   assert.equal(await page.locator("#struct-kind-select").inputValue(), "json");
   assert.match(await page.locator("#word-editor").innerText(), /hero1\.png/);
 
+  // 10. Large-File & Large Copy/Paste Performance Stress Tests (v1.3.4)
+  console.log("[E2E] 10/10 Stress-testing 2MB+ JSON, 300KB JSON paste, 400KB MD, 150KB paste & 2,000-row CSV/paste...");
+  // 10a. 2.0+ MB JSON (9,000 records) — must open fast with lazy DOM budget & zero freeze
+  const bigRecords = [];
+  for (let i = 0; i < 9000; i++) {
+    bigRecords.push({
+      id: i + 1,
+      user: `user_${i}`,
+      department: i % 2 === 0 ? "Engineering" : "Operations",
+      payload: `Record #${i} large structured payload text with details and metrics for performance validation`,
+      nested: { score: i * 1.5, active: i % 3 === 0, tags: ["alpha", "beta", `tag_${i}`] }
+    });
+  }
+  const bigJsonStr = JSON.stringify({ meta: { version: "1.3.4", count: bigRecords.length }, items: bigRecords });
+  assert.ok(bigJsonStr.length > 2_000_000, `Expected >2MB JSON, got ${bigJsonStr.length}`);
+  const bigJsonPath = path.join(TMP_DIR, "huge_2mb.json");
+  fs.writeFileSync(bigJsonPath, bigJsonStr, "utf8");
+
+  const tJsonStart = Date.now();
+  await fileInp.setInputFiles(bigJsonPath);
+  await page.waitForSelector("#studio-word.active");
+  await page.waitForFunction(() => document.querySelector("#word-editor .structured-tree") !== null);
+  const tJsonMs = Date.now() - tJsonStart;
+  const initialDetailsCount = await page.locator("#word-editor details.st-node").count();
+  const initialMoreBtnCount = await page.locator("#word-editor [data-st-more]").count();
+  console.log(`  -> ${(bigJsonStr.length / 1048576).toFixed(2)} MB JSON opened in ${tJsonMs} ms, initial <details> nodes: ${initialDetailsCount}`);
+  assert.ok(tJsonMs < 3500, `2MB+ JSON open too slow: ${tJsonMs}ms`);
+  assert.ok(initialDetailsCount < 650, `Expected budgeted initial <details> < 650, got ${initialDetailsCount}`);
+  assert.ok(initialMoreBtnCount >= 1, "Expected paginated Load More button for 9,000-item array");
+  // Verify clicking Load More appends next 80 items smoothly
+  await page.locator("#word-editor [data-st-more]").first().click();
+  const afterMoreDetails = await page.locator("#word-editor details.st-node").count();
+  assert.ok(afterMoreDetails > initialDetailsCount, "Clicking Load More must append more tree nodes");
+  // Verify lazy <details.st-lazy> hydrates on toggle
+  const lazyCountBefore = await page.locator("#word-editor details.st-lazy").count();
+  if (lazyCountBefore > 0) {
+    await page.locator("#word-editor details.st-lazy > summary").first().click();
+    const lazyCountAfter = await page.locator("#word-editor details.st-lazy").count();
+    assert.ok(lazyCountAfter < lazyCountBefore, "Expanding lazy node must hydrate its children");
+  }
+  // Verify switching to Pretty Syntax Highlight view is chunked & instant (uses cached AST)
+  const tPrettyStart = Date.now();
+  await page.click('#word-editor [data-struct-view="pretty"]');
+  await page.waitForSelector("#word-editor [data-pretty-more='chunk']");
+  const tPrettyMs = Date.now() - tPrettyStart;
+  console.log(`  -> 2MB+ JSON Pretty chunked highlight rendered in ${tPrettyMs} ms`);
+  assert.ok(tPrettyMs < 2000, `Chunked highlight too slow: ${tPrettyMs}ms`);
+  await page.click('#word-editor [data-pretty-more="chunk"]');
+
+  // Verify pasting 300 KB JSON directly into #word-md-source triggers debounced non-blocking sync
+  const pasteJsonMs = await page.evaluate(() => {
+    const ta = document.getElementById("word-md-source");
+    const items = Array.from({ length: 1800 }, (_, i) => ({ k: i, msg: "paste_perf_payload_" + i + "_extra_text_data_block" }));
+    const big = JSON.stringify({ pasted: true, count: items.length, items });
+    const t0 = performance.now();
+    ta.value = big;
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    return { syncMs: Math.round(performance.now() - t0), len: big.length };
+  });
+  console.log(`  -> ${(pasteJsonMs.len / 1024).toFixed(0)} KB JSON textarea input returned immediately in ${pasteJsonMs.syncMs} ms (debounced)`);
+  assert.ok(pasteJsonMs.syncMs < 150, `Large textarea input must return immediately without blocking UI, took ${pasteJsonMs.syncMs}ms`);
+  await page.waitForFunction(() => document.getElementById("json-status-badge")?.textContent.includes("有效"), { timeout: 5000 });
+
+  // 10b. 400 KB Markdown segmented loading + 150 KB direct paste into contenteditable
+  const bigMdLines = ["# 超大 Markdown 文档性能压测"];
+  for (let i = 0; i < 4500; i++) {
+    bigMdLines.push(`这是第 ${i + 1} 段用于验证 AirDoc 极速分段加载与 content-visibility 零卡顿滚动的正文内容，包含 English words 和数字 2026。`);
+  }
+  const bigMdPath = path.join(TMP_DIR, "large_doc.md");
+  fs.writeFileSync(bigMdPath, bigMdLines.join("\n\n"), "utf8");
+  const tMdStart = Date.now();
+  await fileInp.setInputFiles(bigMdPath);
+  await page.waitForSelector("#word-editor [data-large-doc-more='chunk']");
+  const tMdMs = Date.now() - tMdStart;
+  console.log(`  -> 400KB Markdown opened in ${tMdMs} ms with segmented banner`);
+  assert.ok(tMdMs < 2000, `400KB MD open too slow: ${tMdMs}ms`);
+
+  // Simulate 150 KB plain-text paste into #word-editor
+  await page.click('.rail-btn[data-module="templates"]');
+  await page.click('[data-blank-module="word"]');
+  await page.waitForSelector("#studio-word.active");
+  const pasteMs = await page.evaluate(() => {
+    const ed = document.getElementById("word-editor");
+    ed.focus();
+    const bigText = Array.from({ length: 1800 }, (_, i) => `粘贴大文本压测行 #${i + 1}: AirOffice 轻氧办公零卡顿极速粘贴引擎测试数据`).join("\n");
+    const dt = new DataTransfer();
+    dt.setData("text/plain", bigText);
+    const t0 = performance.now();
+    ed.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    return { ms: Math.round(performance.now() - t0), paras: ed.querySelectorAll("p").length };
+  });
+  console.log(`  -> 150KB contenteditable paste finished in ${pasteMs.ms} ms (${pasteMs.paras} <p> blocks)`);
+  assert.ok(pasteMs.ms < 1000, `150KB paste took too long: ${pasteMs.ms}ms`);
+  assert.ok(pasteMs.paras >= 1500, `Expected >=1500 pasted paragraphs, got ${pasteMs.paras}`);
+
+  // 10c. 2,000-row CSV windowed pagination + 500-row TSV paste in AirSheet
+  const csvRows = ["id,name,region,amount"];
+  for (let i = 1; i <= 2000; i++) {
+    csvRows.push(`${i},Item_${i},${i % 2 === 0 ? "华东" : "华北"},${(i * 13.5).toFixed(2)}`);
+  }
+  const bigCsvPath = path.join(TMP_DIR, "big_2000_rows.csv");
+  fs.writeFileSync(bigCsvPath, csvRows.join("\n"), "utf8");
+  const tCsvStart = Date.now();
+  await fileInp.setInputFiles(bigCsvPath);
+  await page.waitForSelector("#studio-excel.active");
+  await page.waitForSelector("#excel-pager-bar [data-excel-page='next']");
+  const tCsvMs = Date.now() - tCsvStart;
+  const domTrCount = await page.locator("#excel-grid-table tbody tr").count();
+  console.log(`  -> 2,000-row CSV opened in ${tCsvMs} ms, rendered DOM <tr> window: ${domTrCount}`);
+  assert.ok(tCsvMs < 2500, `2,000-row CSV open too slow: ${tCsvMs}ms`);
+  assert.ok(domTrCount <= 205, `Expected windowed DOM rows <= 205, got ${domTrCount}`);
+  await page.click("#excel-pager-bar [data-excel-page='next']");
+  const page2Text = await page.locator("#excel-grid-table tbody").innerText();
+  assert.match(page2Text, /Item_201/, "Page 2 of windowed CSV should display row 201 (Item_201)");
+
+  // Simulate 500-row x 4-col TSV matrix paste into blank AirSheet (verify zero 32-row truncation!)
+  await page.click('.rail-btn[data-module="templates"]');
+  await page.click('[data-blank-module="excel"]');
+  await page.waitForSelector("#studio-excel.active");
+  const sheetPaste = await page.evaluate(() => {
+    const tsv = Array.from({ length: 500 }, (_, i) => `R${i + 1}\tSKU${i}\t${i * 10}\tOK`).join("\n");
+    const dt = new DataTransfer();
+    dt.setData("text/plain", tsv);
+    const t0 = performance.now();
+    document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    return {
+      ms: Math.round(performance.now() - t0),
+      trCount: document.querySelectorAll("#excel-grid-table tbody tr").length,
+      pagerVisible: getComputedStyle(document.getElementById("excel-pager-bar")).display !== "none"
+    };
+  });
+  console.log(`  -> 500-row (2,000 cells) AirSheet paste finished in ${sheetPaste.ms} ms, pagerVisible=${sheetPaste.pagerVisible}, trCount=${sheetPaste.trCount}`);
+  assert.ok(sheetPaste.ms < 1500, `AirSheet 500-row paste too slow: ${sheetPaste.ms}ms`);
+  assert.equal(sheetPaste.pagerVisible, true, "500-row pasted sheet must auto-expand & enable windowed pager!");
+  assert.ok(sheetPaste.trCount <= 205, "500-row pasted sheet must stay windowed at <=205 DOM rows");
+
   assert.deepEqual(pageErrors, [], `Expected 0 pageerrors, got: ${pageErrors.join("; ")}`);
   assert.deepEqual(consoleErrors, [], `Expected 0 console errors, got: ${consoleErrors.join("; ")}`);
 
   await browser.close();
-  console.log("✅ ALL 115+ SIMULATED UI CLICKS, DRAG RESIZER, RIGHT FULLSCREEN, NON-DESTRUCTIVE JSON/YAML/XML/CONF & ZERO SILENT-ERROR TESTS PASSED!");
+  console.log("✅ ALL 125+ SIMULATED UI CLICKS, LARGE-FILE (2MB JSON / 400KB MD / 2,000-ROW CSV) & LARGE-PASTE STRESS TESTS PASSED!");
 }
 
 run().catch((err) => {

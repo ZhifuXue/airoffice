@@ -697,6 +697,6 @@ export const PptStudio = {
   },
 
   notifyChanged() {
-    if (this.onChangeCallback) this.onChangeCallback(this.getSerializableState());
+    if (this.onChangeCallback) this.onChangeCallback();
   }
 };

@@ -35,7 +35,8 @@ import {
   formatXmlText,
   parseConfToStructure,
   formatConfText,
-  analyzeStructuredText
+  analyzeStructuredText,
+  hydrateLazyTreeEntry
 } from "../web/js/core/formats.js";
 
 import {
@@ -336,6 +337,82 @@ test("8. JSON silent-error regression guards: string-safe JSONC, O(N) highlighte
   const detBanner = await detectAdaptiveFileType(makeBinFile("banners.json", bannerJson));
   assert.equal(detBanner.kind, "json");
   assert.equal(detBanner.module, "word");
+});
+
+test("9. Large-File Performance Benchmarks (3MB JSON Lazy Tree + Chunked Highlight + Large XML + 5,000-Row CSV)", async () => {
+  // 9a. 3MB+ JSON (6,000 nested records)
+  const records = [];
+  for (let i = 0; i < 6000; i++) {
+    records.push({
+      id: i + 1,
+      code: `SKU_${i}_123E45`,
+      desc: "Large enterprise payload record for AirOffice v1.3.4 zero-lag performance benchmark testing",
+      metrics: { cpu: (i % 100) * 0.75, mem: 1024 + i, ok: i % 2 === 0, tags: ["prod", "edge", `g${i % 10}`] }
+    });
+  }
+  const bigJson = JSON.stringify({ version: "1.3.4", total: records.length, items: records });
+  assert.ok(bigJson.length > 1_000_000, `Expected >1MB JSON, got ${bigJson.length}`);
+
+  const enc = new TextEncoder().encode(bigJson);
+  const tDet0 = Date.now();
+  const det = await detectAdaptiveFileType({
+    name: "massive_payload.json",
+    async arrayBuffer() { return enc.buffer.slice(enc.byteOffset, enc.byteOffset + enc.byteLength); }
+  });
+  const tDetMs = Date.now() - tDet0;
+  assert.equal(det.kind, "json");
+  assert.ok(tDetMs < 200, `Large JSON detection should skip redundant parse (<200ms), took ${tDetMs}ms`);
+
+  const lazyStore = [];
+  const tTree0 = Date.now();
+  const treeRes = analyzeStructuredText(bigJson, "json", { view: "tree", lazyStore });
+  const tTreeMs = Date.now() - tTree0;
+  assert.equal(treeRes.ok, true);
+  assert.equal(treeRes.highlightedHtml, "", "Tree view must skip syntax highlighting work");
+  assert.equal(treeRes.prettyText, "", "Tree view must skip JSON.stringify work");
+  assert.ok(tTreeMs < 500, `Large JSON lazy tree analysis should be <500ms, took ${tTreeMs}ms`);
+  assert.ok(lazyStore.length > 0, "Expected deferred lazyStore entries for 6,000 records");
+  const detailsMatches = treeRes.treeHtml.match(/<details\b/g) || [];
+  assert.ok(detailsMatches.length < 650, `Expected budgeted initial <details> < 650, got ${detailsMatches.length}`);
+  const hydrated = hydrateLazyTreeEntry(lazyStore, 0);
+  assert.ok(hydrated.length > 0, "Hydrating first lazy entry must return child HTML");
+
+  // 9b. Chunked Pretty Highlight on 1MB+ JSON reusing preParsed AST
+  const tPretty0 = Date.now();
+  const prettyRes = analyzeStructuredText(bigJson, "json", {
+    view: "pretty",
+    maxHighlightChars: 120_000,
+    preParsed: { kind: "json", value: treeRes.value, repaired: false, subKind: "json" }
+  });
+  const tPrettyMs = Date.now() - tPretty0;
+  assert.equal(prettyRes.ok, true);
+  assert.equal(prettyRes.highlightTruncated, true);
+  assert.ok(prettyRes.highlightedChars >= 120_000 && prettyRes.highlightedChars < bigJson.length);
+  assert.ok(tPrettyMs < 400, `Chunked JSON highlighting should be <400ms, took ${tPrettyMs}ms`);
+
+  // 9c. Large XML (2,500 nested elements) budgeted lazy tree
+  const xmlItems = [];
+  for (let i = 0; i < 2500; i++) {
+    xmlItems.push(`<item id="${i}"><name>Node ${i}</name><score>${i * 2}</score></item>`);
+  }
+  const bigXml = `<?xml version="1.0"?><catalog>${xmlItems.join("")}</catalog>`;
+  const xmlLazy = [];
+  const tXml0 = Date.now();
+  const xmlRes = analyzeStructuredText(bigXml, "xml", { view: "tree", lazyStore: xmlLazy });
+  const tXmlMs = Date.now() - tXml0;
+  assert.equal(xmlRes.ok, true);
+  assert.ok(tXmlMs < 600, `Large XML lazy tree should be <600ms, took ${tXmlMs}ms`);
+  assert.ok(xmlLazy.length > 0, "Large XML should create lazy/more entries");
+  assert.ok(hydrateLazyTreeEntry(xmlLazy, 0).includes("Node"), "Hydrating lazy XML chunk should render nodes");
+
+  // 9d. 5,000-row CSV parsing speed
+  const csvLines = ["id,name,region,amount"];
+  for (let i = 1; i <= 5000; i++) csvLines.push(`${i},Row_${i},APAC,${i * 10}`);
+  const tCsv0 = Date.now();
+  const parsedCsv = parseCsv(csvLines.join("\n"));
+  const tCsvMs = Date.now() - tCsv0;
+  assert.equal(parsedCsv.length, 5001);
+  assert.ok(tCsvMs < 300, `5,000-row CSV parse should be <300ms, took ${tCsvMs}ms`);
 });
 
 
