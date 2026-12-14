@@ -622,7 +622,7 @@
               <span>⚡ 方式 1：已下载/解压过？1 行立刻解禁并打开</span>
               <button type="button" class="mac-cmd-copy" id="copy-quick-unlock">复制解禁指令</button>
             </div>
-            <pre class="mac-cmd-pre" id="quick-unlock-code">sudo xattr -cr /Applications/AirOffice.app ~/Downloads/AirOffice* 2&gt;/dev/null; [ -d ~/Downloads/AirOffice.app ] &amp;&amp; sudo rm -rf /Applications/AirOffice.app &amp;&amp; sudo ditto ~/Downloads/AirOffice.app /Applications/AirOffice.app; sudo xattr -rd com.apple.quarantine /Applications/AirOffice.app 2&gt;/dev/null; sudo codesign --force --deep --sign - /Applications/AirOffice.app &amp;&amp; open /Applications/AirOffice.app</pre>
+            <pre class="mac-cmd-pre" id="quick-unlock-code">sudo /usr/bin/xattr -cr /Applications/AirOffice.app ~/Downloads/AirOffice* 2&gt;/dev/null; [ -d ~/Downloads/AirOffice.app ] &amp;&amp; sudo rm -rf /Applications/AirOffice.app &amp;&amp; sudo ditto ~/Downloads/AirOffice.app /Applications/AirOffice.app; sudo /usr/bin/xattr -rd com.apple.quarantine /Applications/AirOffice.app 2&gt;/dev/null; sudo codesign --force --deep --sign - /Applications/AirOffice.app &amp;&amp; open /Applications/AirOffice.app</pre>
           </div>
 
           <div class="mac-cmd-box">
@@ -660,8 +660,8 @@ else
   rm -rf /Applications/AirOffice.app &amp;&amp; ditto -x -k "$ZIP" /Applications
 fi
 chown -R "$U":staff /Applications/AirOffice.app 2&gt;/dev/null || true
-xattr -cr /Applications/AirOffice.app
-xattr -rd com.apple.quarantine /Applications/AirOffice.app 2&gt;/dev/null || true
+/usr/bin/xattr -cr /Applications/AirOffice.app
+/usr/bin/xattr -rd com.apple.quarantine /Applications/AirOffice.app 2&gt;/dev/null || true
 chmod +x /Applications/AirOffice.app/Contents/MacOS/AirOffice
 codesign --force --deep --sign - /Applications/AirOffice.app
 ' &amp;&amp; open /Applications/AirOffice.app</pre>
@@ -726,7 +726,7 @@ codesign --force --deep --sign - /Applications/AirOffice.app
               <span>💻 M 芯片 macOS 终端一键安装 &amp; 解禁命令（自动放行不报损坏）</span>
               <button type="button" class="mac-cmd-copy">复制命令</button>
             </div>
-            <pre class="mac-cmd-pre">curl -fL "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.2.1-AppleSilicon-arm64.zip" -o ~/Downloads/AirOffice-arm64.zip &amp;&amp; sudo rm -rf /Applications/AirOffice.app &amp;&amp; sudo ditto -x -k ~/Downloads/AirOffice-arm64.zip /Applications &amp;&amp; sudo xattr -cr /Applications/AirOffice.app &amp;&amp; sudo codesign --force --deep --sign - /Applications/AirOffice.app &amp;&amp; open /Applications/AirOffice.app</pre>
+            <pre class="mac-cmd-pre">curl -fL "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.2.1-AppleSilicon-arm64.zip" -o ~/Downloads/AirOffice-arm64.zip &amp;&amp; sudo rm -rf /Applications/AirOffice.app &amp;&amp; sudo ditto -x -k ~/Downloads/AirOffice-arm64.zip /Applications &amp;&amp; sudo /usr/bin/xattr -cr /Applications/AirOffice.app &amp;&amp; sudo codesign --force --deep --sign - /Applications/AirOffice.app &amp;&amp; open /Applications/AirOffice.app</pre>
           </div>
         </div>
       </div>
@@ -790,7 +790,7 @@ codesign --force --deep --sign - /Applications/AirOffice.app
               <span>💻 Intel Mac 终端一键安装 &amp; 解禁命令</span>
               <button type="button" class="mac-cmd-copy">复制命令</button>
             </div>
-            <pre class="mac-cmd-pre">curl -fL "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.2.1-Intel-x64.zip" -o ~/Downloads/AirOffice-x64.zip &amp;&amp; sudo rm -rf /Applications/AirOffice.app &amp;&amp; sudo ditto -x -k ~/Downloads/AirOffice-x64.zip /Applications &amp;&amp; sudo xattr -cr /Applications/AirOffice.app &amp;&amp; sudo codesign --force --deep --sign - /Applications/AirOffice.app &amp;&amp; open /Applications/AirOffice.app</pre>
+            <pre class="mac-cmd-pre">curl -fL "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.2.1-Intel-x64.zip" -o ~/Downloads/AirOffice-x64.zip &amp;&amp; sudo rm -rf /Applications/AirOffice.app &amp;&amp; sudo ditto -x -k ~/Downloads/AirOffice-x64.zip /Applications &amp;&amp; sudo /usr/bin/xattr -cr /Applications/AirOffice.app &amp;&amp; sudo codesign --force --deep --sign - /Applications/AirOffice.app &amp;&amp; open /Applications/AirOffice.app</pre>
           </div>
         </div>
       </div>

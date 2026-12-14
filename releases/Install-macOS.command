@@ -115,8 +115,8 @@ if [ "$APP_SRC" != "$APP_DST" ]; then
 fi
 
 echo "3) 正在解除 macOS「已损坏/无法打开」安全隔离属性并补全本机签名..."
-xattr -cr "$APP_DST" 2>/dev/null || sudo xattr -cr "$APP_DST" 2>/dev/null || true
-xattr -rd com.apple.quarantine "$APP_DST" 2>/dev/null || sudo xattr -rd com.apple.quarantine "$APP_DST" 2>/dev/null || true
+/usr/bin/xattr -cr "$APP_DST" 2>/dev/null || sudo /usr/bin/xattr -cr "$APP_DST" 2>/dev/null || true
+/usr/bin/xattr -rd com.apple.quarantine "$APP_DST" 2>/dev/null || sudo /usr/bin/xattr -rd com.apple.quarantine "$APP_DST" 2>/dev/null || true
 chmod +x "$APP_DST/Contents/MacOS/AirOffice"
 codesign --force --deep --sign - "$APP_DST" >/dev/null 2>&1 || true
 
