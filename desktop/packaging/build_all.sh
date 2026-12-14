@@ -179,11 +179,32 @@ package_macos_dmg() {
 </plist>
 EOF
 
+  cat > "${stage_dir}/双击一键安装AirOffice.command" <<'EOF'
+#!/bin/bash
+set -e
+DIR="$(cd "$(dirname "$0")" && pwd)"
+echo "==> 正在安装 AirOffice (轻氧办公) 本地离线桌面版到 /Applications ..."
+rm -rf "/Applications/AirOffice.app"
+cp -R "${DIR}/AirOffice.app" "/Applications/AirOffice.app"
+xattr -cr "/Applications/AirOffice.app" 2>/dev/null || true
+chmod +x "/Applications/AirOffice.app/Contents/MacOS/AirOffice"
+echo "✅ AirOffice 安装成功！正在为您启动独立桌面窗口..."
+open "/Applications/AirOffice.app"
+EOF
+  chmod 0755 "${stage_dir}/双击一键安装AirOffice.command"
+
+  # Also package Finder-native .zip bundle (never grayed-out by Chrome DMG download hold!)
+  (
+    cd "${stage_dir}"
+    zip -qry "${DIST_DIR}/AirOffice-Mac-${VERSION}-${label}.zip" "AirOffice.app" "双击一键安装AirOffice.command"
+  )
+
   ln -s /Applications "${stage_dir}/Applications"
-  echo "  -> Creating macOS HFS+ Hybrid Disk Image (${label} .dmg)..."
-  if ! genisoimage -quiet -V "AirOffice" -D -R -apple -hfs -part -no-pad -o "${out_dmg}" "${stage_dir}" 2>/dev/null; then
-    genisoimage -quiet -V "AirOffice" -D -R -apple -no-pad -o "${out_dmg}" "${stage_dir}"
-  fi
+  echo "  -> Creating Apple UDIF UDZO Compressed HFS+ Disk Image (${label} .dmg)..."
+  local raw_hfs="${WORK_DIR}/raw_${label}.img"
+  genisoimage -quiet -V "AirOffice" -D -R -hfs -part -o "${raw_hfs}" "${stage_dir}" 2>/dev/null
+  python3 "${ROOT_DIR}/desktop/packaging/gen_icons_and_universal.py" --udzo "${raw_hfs}" "${out_dmg}"
+  rm -f "${raw_hfs}"
 }
 
 package_macos_dmg "${MAC_UNIV_RAW}" "Universal"
