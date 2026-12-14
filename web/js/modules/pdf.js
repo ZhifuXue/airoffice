@@ -491,13 +491,13 @@ export const PdfStudio = {
     this.renderAll();
   },
 
-  async importFile(file) {
-    const parsed = parsePdfBuffer(await file.arrayBuffer());
+  async importFile(file, detected = null) {
+    const parsed = parsePdfBuffer(detected?.buffer ?? await file.arrayBuffer());
     this.state.title = file.name.replace(/\.pdf$/i, "") || parsed.title;
     this.state.activePageIdx = 0;
     this.state.pages = parsed.pages.map(p => ({ ...p, rotation: 0, annotations: p.annotations || [] }));
     this.renderAll();
-    showToast(`已在本地安全打开 PDF：${file.name}（共 ${this.state.pages.length} 页）`);
+    showToast(`已自适应识别并在本地安全打开 PDF：${file.name}（共 ${this.state.pages.length} 页）`);
   },
 
   getSerializableState() {

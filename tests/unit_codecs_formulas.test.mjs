@@ -24,7 +24,11 @@ import {
   importOdpBuffer,
   markdownSlidesToDeck,
   deckToMarkdownSlides,
-  jsonToSheetCells
+  jsonToSheetCells,
+  formatJsonText,
+  highlightJsonToHtml,
+  extractJsonStatsAndOutline,
+  detectAdaptiveFileType
 } from "../web/js/core/formats.js";
 
 import {
@@ -134,3 +138,71 @@ test("4. Multi-format interoperability: GFM Markdown, CSV, RTF, ODT/ODS/ODP, JSO
 test("5. All 25 curated designer templates pass strict schema & SVG integrity", () => {
   assert.equal(DESIGNER_TEMPLATES.length, 25);
 });
+
+test("6. JSON/JSONC/JSONL auto-formatting, highlighting, outline & content-adaptive file type detector", async () => {
+  // Tolerant JSONC with leading comment, inline block comment & trailing comma
+  const messyJsonc = `// 配置注释\n{"z":1,/* block */"a":[{"name":"AirOffice","ok":true,},],}`;
+  const pretty = formatJsonText(messyJsonc, { indent: 2, sortKeys: true });
+  assert.equal(pretty.repaired, true);
+  assert.equal(pretty.kind, "jsonc");
+  assert.ok(pretty.formatted.indexOf('"a"') < pretty.formatted.indexOf('"z"'), "Keys should be sorted A->Z");
+
+  const minified = formatJsonText(messyJsonc, { minify: true });
+  assert.equal(minified.formatted.includes("\n"), false);
+
+  // JSONL / NDJSON multi-line support
+  const jsonl = formatJsonText('{"id":1,"v":"x"}\n{"id":2,"v":"y"}');
+  assert.equal(jsonl.kind, "jsonl");
+  assert.equal(Array.isArray(jsonl.value), true);
+  assert.equal(jsonl.value.length, 2);
+
+  // Syntax highlight tokens & outline
+  const html = highlightJsonToHtml(pretty.formatted);
+  assert.match(html, /class="json-key"/);
+  assert.match(html, /class="json-str"/);
+  assert.match(html, /class="json-bool"/);
+  assert.match(html, /class="json-num"/);
+  const stats = extractJsonStatsAndOutline(pretty.value);
+  assert.ok(stats.keys >= 4);
+  assert.ok(stats.maxDepth >= 3);
+  assert.ok(stats.outline.length >= 2);
+
+  // Nested API wrapper { code: 200, data: [...] } tabularizes primary array
+  const apiCells = jsonToSheetCells({ code: 200, data: [{ product: "AirOffice", mb: 2.5 }] });
+  assert.equal(apiCells["0,0"].raw, "product");
+  assert.equal(apiCells["1,0"].raw, "AirOffice");
+
+  // Adaptive content-based file type detection (misnamed / extensionless files)
+  const makeMockFile = (name, data) => ({
+    name,
+    async arrayBuffer() {
+      const u8 = data instanceof Uint8Array ? data : new TextEncoder().encode(String(data));
+      return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+    }
+  });
+
+  const detPdf = await detectAdaptiveFileType(makeMockFile("mystery_no_ext", buildPdfBinary([{ title: "T", textLines: ["Hi"] }], "T")));
+  assert.equal(detPdf.kind, "pdf");
+  assert.equal(detPdf.module, "pdf");
+
+  const detXlsx = await detectAdaptiveFileType(makeMockFile("renamed_sheet.bin", exportXlsx([{ name: "S1", cells: { "0,0": { raw: "A", value: "A" } } }])));
+  assert.equal(detXlsx.kind, "xlsx");
+  assert.equal(detXlsx.module, "excel");
+
+  const detDocx = await detectAdaptiveFileType(makeMockFile("renamed_doc.dat", exportDocxFromBlocks([{ type: "h1", text: "Hello" }], "H")));
+  assert.equal(detDocx.kind, "docx");
+  assert.equal(detDocx.module, "word");
+
+  const detJsonc = await detectAdaptiveFileType(makeMockFile("payload.txt", messyJsonc));
+  assert.equal(detJsonc.kind, "json");
+  assert.equal(detJsonc.module, "word");
+
+  const detCsv = await detectAdaptiveFileType(makeMockFile("raw_export.txt", "id,name,score\n1,Alice,98\n2,Bob,92\n"));
+  assert.equal(detCsv.kind, "csv");
+  assert.equal(detCsv.module, "excel");
+
+  const detMd = await detectAdaptiveFileType(makeMockFile("notes.txt", "# Weekly Notes\n\n- Item A\n- Item B\n"));
+  assert.equal(detMd.kind, "md");
+  assert.equal(detMd.module, "word");
+});
+

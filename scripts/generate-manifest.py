@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -35,7 +35,7 @@ def sha256_file(path: str) -> str:
 
 
 def main() -> None:
-    ts = int(time.time())
+    ts = int(os.environ.get("BUILD_TS") or int(time.time()))
     iso = datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
         commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True).strip()
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "v1.3.0 重磅升级：新增云端无感自动热更新（每小时版本号+构建时间戳双校验，SHA-256 校验后原子替换、立即删除旧程序包与新安装包，零空间残留）；修复长文档 A4 白纸截断、多级标题重复编号、破损图标自动替换为矢量微标，并新增 100% 离线 Mermaid 流程图实时渲染。",
+        "notes": "v1.3.1 重磅升级：新增 JSON/JSONC/JSONL 智能整理排版工作台（2/4空格美化、单行压缩、键名 A→Z 排序、语法高亮、实时结构大纲、自动去注释修尾逗号、一键转 AirSheet 表格）；升级全文件魔数+内容自适应类型路由（无后缀或错后缀文件也能自动打开对应套件）；完整包含云端无感热更新零残留清理与长 PRD 排版/Mermaid 离线渲染修复。",
         "packages": packages,
     }
 

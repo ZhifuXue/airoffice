@@ -11,6 +11,7 @@ import { PptStudio } from "./modules/ppt.js";
 import { PdfStudio } from "./modules/pdf.js";
 import { Vault, showToast, openModal } from "./core/vault.js";
 import { escapeXml } from "./core/codecs.js";
+import { detectAdaptiveFileType } from "./core/formats.js";
 
 const MODULE_META = {
   templates: { label: "高定模板馆", cls: "templates" },
@@ -26,7 +27,13 @@ export const AirOfficeApp = {
   galleryQuery: "",
 
   init() {
-    WordStudio.init((state) => this.handleAutosave("word", WordStudio.state.title, state));
+    WordStudio.init(
+      (state) => this.handleAutosave("word", WordStudio.state.title, state),
+      (excelPayload) => {
+        ExcelStudio.loadTemplatePayload(excelPayload);
+        this.switchModule("excel");
+      }
+    );
     ExcelStudio.init((state) => this.handleAutosave("excel", ExcelStudio.state.title, state));
     PptStudio.init((state) => this.handleAutosave("ppt", PptStudio.state.title, state));
     PdfStudio.init({
@@ -103,7 +110,7 @@ export const AirOfficeApp = {
             btn.style.color = "var(--status-ok)";
             btn.style.fontWeight = "600";
           } else {
-            btn.textContent = `v${st.localVersion || "1.3.0"} · 已是最新`;
+            btn.textContent = `v${st.localVersion || "1.3.1"} · 已是最新`;
           }
         })
         .catch(() => {});
@@ -122,7 +129,7 @@ export const AirOfficeApp = {
     }
     this._lastUpdateStatus = st;
 
-    const localVer = st?.localVersion || "1.3.0";
+    const localVer = st?.localVersion || "1.3.1";
     const remoteVer = st?.latestManifest?.version || localVer;
     const hasUpdate = !!st?.hasUpdate;
     const cacheBytes = Number(st?.updateCacheBytes || 0);
@@ -460,24 +467,19 @@ export const AirOfficeApp = {
   },
 
   async routeImportedFile(file) {
-    const n = file.name.toLowerCase();
     try {
-      if (n.endsWith(".xlsx") || n.endsWith(".csv") || n.endsWith(".tsv") || n.endsWith(".ods")) {
-        await ExcelStudio.importFile(file);
+      const detected = await detectAdaptiveFileType(file);
+      if (detected.module === "excel") {
+        await ExcelStudio.importFile(file, detected);
         this.switchModule("excel");
-      } else if (n.endsWith(".pptx") || n.endsWith(".odp") || n.endsWith(".slides.md")) {
-        await PptStudio.importFile(file);
+      } else if (detected.module === "ppt") {
+        await PptStudio.importFile(file, detected);
         this.switchModule("ppt");
-      } else if (n.endsWith(".pdf")) {
-        await PdfStudio.importFile(file);
+      } else if (detected.module === "pdf") {
+        await PdfStudio.importFile(file, detected);
         this.switchModule("pdf");
-      } else if (n.endsWith(".json")) {
-        const parsed = JSON.parse(await file.clone().text());
-        if (Array.isArray(parsed)) { await ExcelStudio.importFile(file); this.switchModule("excel"); }
-        else if (Array.isArray(parsed.slides)) { await PptStudio.importFile(file); this.switchModule("ppt"); }
-        else { await WordStudio.importFile(file); this.switchModule("word"); }
       } else {
-        await WordStudio.importFile(file);
+        await WordStudio.importFile(file, detected);
         this.switchModule("word");
       }
     } catch (err) {
@@ -585,6 +587,8 @@ export const AirOfficeApp = {
       { cat: "AirDoc", label: "斩杀文档末尾幽灵空白页与多余空行", run: () => { this.switchModule("word"); WordStudio.killGhostBlankPages(); } },
       { cat: "AirDoc", label: "一键生成/撤销纯净多级标题编号 (1 / 1.1 / 1.1.1)", run: () => { this.switchModule("word"); WordStudio.toggleDeterministicNumbering(); } },
       { cat: "AirDoc", label: "开启 Markdown ⇄ 富文本左右分屏实时预览", run: () => { this.switchModule("word"); WordStudio.setMode("split-md"); } },
+      { cat: "AirDoc", label: "打开 JSON 智能整理排版工作台（自动格式化/压缩/排序/转表格）", run: () => { this.switchModule("word"); WordStudio.setMode("json"); } },
+      { cat: "AirDoc", label: "JSON 一键自动整理排版（去注释/修复尾逗号）", run: () => { this.switchModule("word"); WordStudio.formatCurrentJson({ indent: 2 }); } },
       { cat: "AirDoc", label: "一键净排 + 中英文自动盘古留白", run: () => { this.switchModule("word"); WordStudio.oneClickCleanTypography(); } },
       { cat: "AirDoc", label: "插入标准学术三线表并展开智能表格操控条", run: () => { this.switchModule("word"); WordStudio.insertTable(true); } },
       { cat: "AirSheet", label: "一键自适应全部列宽（彻底消灭 ### 截断）", run: () => { this.switchModule("excel"); ExcelStudio.autoFitAllColumns(); } },

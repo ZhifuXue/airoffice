@@ -1,18 +1,26 @@
-# AirOffice · 轻氧办公（本地离线桌面版 v1.2.0）
+# AirOffice · 轻氧办公（本地离线桌面版 v1.3.1）
 
-> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.5 MB**，macOS 原生磁盘镜像 `.dmg` 仅 **6.6 MB**（M 芯片专版）/ **14 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，直接调用系统本地磁盘「打开 / 另存为」对话框，断网飞行模式下 100% 离线运行，永久零广告、零套娃会员墙，系统性根治全网 **28 项 Microsoft Office 与 WPS 高频反人类痛点**。
+> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.5 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **2.7 MB**（M 芯片专版）/ **5.5 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，直接调用系统本地磁盘「打开 / 另存为」对话框，**按文件真实内容与魔数自适应打开对应套件**，内置 **JSON/JSONC/JSONL 自动整理排版工作台**、**100% 离线 Mermaid 流程图渲染** 与 **云端无感热更新（替换后秒删旧包与安装包，零空间残留）**，永久零广告、零会员墙，根治全网 **28 项 Microsoft Office 与 WPS 反人类痛点**。
+
+- **🌐 官方下载主页（含 macOS「已损坏」1 秒解禁命令一键复制）**：[https://zhifuxue.github.io/airoffice/](https://zhifuxue.github.io/airoffice/)
+- **☁️ Google 云盘全平台镜像**：[AirOffice 本地离线小安装包云盘目录](https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t)
 
 ---
 
-## 立即下载本地小安装包（`.exe` & `.dmg`）
+## 立即下载本地小安装包（`.exe` & `.zip` / `.dmg`）
 
 | 操作系统 | 安装包文件（点击一键下载） | 体积 | 原生桌面架构与特性 |
 | :--- | :--- | :--- | :--- |
-| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.2.0-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.2.0-Windows-x64.exe) | **2.5 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地磁盘保存框 + Per-Monitor V2 4K 高分屏清单 + 免管理员权限秒装向导 + 桌面快捷方式 + 零残留卸载器） |
-| **macOS 全机型通用 (`arm64` + `x86_64`)** | [**AirOffice-Installer-1.2.0-macOS-Universal.dmg**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.2.0-macOS-Universal.dmg) | **14.0 MB** | 原生 Cocoa `NSWindow` + `WKWebView` 独立应用（`0xCAFEBABE` 双架构 Universal Fat Binary + Retina 高清 `AppIcon.icns` + 原生菜单栏 `⌘Q/⌘C/⌘V/⌘Z` + Finder 拖入 `Applications` 即用） |
-| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Installer-1.2.0-macOS-AppleSilicon-arm64.dmg**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.2.0-macOS-AppleSilicon-arm64.dmg) | **6.6 MB** | Apple M 系列芯片超轻量原生 `.dmg`（内置 Go 原生 Ad-hoc 代码签名 `LC_CODE_SIGNATURE`） |
-| **macOS Intel 芯片专版 (x64)** | [**AirOffice-Installer-1.2.0-macOS-Intel-x64.dmg**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.2.0-macOS-Intel-x64.dmg) | **7.0 MB** | Intel Mac 超轻量原生 `.dmg` |
-| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.2.0-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.2.0-Linux-amd64.deb) | **2.4 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.3.1-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.3.1-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.3.1-macOS-AppleSilicon-arm64.dmg) | **2.7 MB** | Apple M 芯片免置灰直装包 + Apple UDIF 高压缩 `.dmg`（原生 Cocoa `WKWebView` + 离线 Mermaid + 云端零残留无感升级） |
+| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.3.1-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.3.1-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.3.1-Windows-x64.exe) | **2.5 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地磁盘保存框 + 4K HiDPI + 免管理员权限秒装向导 + 静默无感升级） |
+| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.3.1-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.3.1-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.3.1-macOS-Universal.dmg) | **2.9 MB / 5.5 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
+| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.3.1-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.3.1-Linux-amd64.deb) | **2.4 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+
+### ✨ v1.3.x 新增大师级特性
+- **JSON / JSONC / JSONL 智能整理排版工作台**：自动美化（2/4 空格缩进）、单行压缩、键名 A→Z 递归排序、自动清除 `//` `/* */` 注释与尾逗号、4 主题语法高亮、左侧可点击结构大纲，并支持 **一键转入 AirSheet 电子表格**（自动解包 `{ code, data: [...] }` 接口数组）。
+- **全格式内容自适应路由（Magic Bytes + 内容嗅探）**：打开任意文件时自动读取文件头魔数（`%PDF` / OOXML ZIP 内核 / ODF / `{\rtf`）与文本结构（JSON / JSONC / JSONL / CSV / TSV / HTML / Markdown），即使**无后缀或错改后缀名**也能精准匹配并打开对应工作台。
+- **云端无感热更新 + 零磁盘残留**：后台每小时静默执行版本号 + 构建时间戳双校验；点击状态栏「云端更新」自动下载并验证 `SHA-256`，原子覆盖旧程序后**立即彻底删除旧包、新下载的安装包与临时脚本**，升级 100 次也不多占 1 字节磁盘。
+- **长文档与 PRD 专治修复**：根治长文档 A4 白纸半路截断、多级标题重复编号（智能去重 `一、` / `1、` / `6.1` 并支持 100% 原样还原）、失效外链小图标自动转为精致文档微标，并内置 **100% 离线 Mermaid 流程图矢量渲染**。
 
 ---
 
@@ -22,7 +30,7 @@
 
 | 核心组件 | 对标传统场景 | 原生无缝读写格式 | 一句话体验升级 |
 | :--- | :--- | :--- | :--- |
-| **AirDoc · 轻氧文字** | Word + Markdown | `.docx` `.md` `.rtf` `.odt` `.html` `.txt` `.pdf` | 同一画布无缝切换**富文本排版**与 **GFM Markdown 左右分屏实时预览**；图不乱飞、表不难调、末尾无幽灵空白页。 |
+| **AirDoc · 轻氧文字** | Word + Markdown + JSON | `.docx` `.md` `.json` `.jsonc` `.jsonl` `.rtf` `.odt` `.html` `.txt` `.pdf` | 同一画布无缝切换**富文本排版**、**GFM Markdown 分屏预览（含离线 Mermaid）**与 **JSON 智能整理排版**；图不乱飞、表不难调、末尾无幽灵空白页。 |
 | **AirSheet · 轻氧表格** | Excel 数据分析 | `.xlsx` `.csv` `.tsv` `.ods` `.json` `.pdf` | 内置 **46 项高频函数**、**18 位身份证与 `123E45` 产品编码防乱码护盾**、一键锁定表头、一键自适应列宽与实时联动图表。 |
 | **AirSlide · 轻氧演示** | PowerPoint 演示 | `.pptx` `.odp` `.slides.md` `.deck.html` `.pdf` | 告别“单击添加标题”虚线框与丑模板；内置 **8 套多页高定 Deck**、磁吸对齐、**底层遮挡图层透视树**与激光笔放映。 |
 | **AirPDF · 轻氧版式** | Acrobat / WPS PDF | `.pdf` ⇄ `.docx` / `.md` | **100% 本地零付费墙**：支持 **PDF 原地直接改错别字**、会议投屏纯净视图、无损合并拆分、手写电子签名、红章与转 Word。 |

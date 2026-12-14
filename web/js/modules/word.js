@@ -6,13 +6,23 @@
    ========================================================================== */
 
 import { exportDocxFromBlocks, importDocxBuffer, buildPdfBinary, triggerDownload, escapeXml } from "../core/codecs.js";
-import { markdownToHtml, htmlToMarkdown, parseRtfToHtml, exportRtfFromText, importOdtBuffer } from "../core/formats.js";
+import {
+  markdownToHtml,
+  htmlToMarkdown,
+  parseRtfToHtml,
+  exportRtfFromText,
+  importOdtBuffer,
+  formatJsonText,
+  highlightJsonToHtml,
+  extractJsonStatsAndOutline,
+  jsonToSheetCells
+} from "../core/formats.js";
 import { showToast, openModal } from "../core/vault.js";
 
 export const WordStudio = {
   state: {
     title: "未命名轻氧文档",
-    mode: "wysiwyg", // 'wysiwyg' | 'split-md' | 'raw-md'
+    mode: "wysiwyg", // 'wysiwyg' | 'split-md' | 'raw-md' | 'json'
     fluidLayout: false,
     indent2em: false,
     coverSkipPageNum: false,
@@ -22,15 +32,18 @@ export const WordStudio = {
     headerLeft: "AIROFFICE · AIRDOC",
     headerRight: "2027 EDITION",
     comments: [],
-    painterStyle: null
+    painterStyle: null,
+    jsonSource: ""
   },
 
   activeTableEl: null,
   activeCellEl: null,
   onChangeCallback: null,
+  onSendToExcelCallback: null,
 
-  init(onChange) {
+  init(onChange, onSendToExcel = null) {
     this.onChangeCallback = onChange;
+    this.onSendToExcelCallback = onSendToExcel;
     this.editor = document.getElementById("word-editor");
     this.mdTextarea = document.getElementById("word-md-source");
     this.mdSplitPane = document.getElementById("word-md-pane");
@@ -40,6 +53,7 @@ export const WordStudio = {
     this.watermarkEl = document.getElementById("word-watermark-layer");
     this.floatingPill = document.getElementById("word-floating-pill");
     this.tableBarEl = document.getElementById("word-table-quickbar");
+    this.jsonBarEl = document.getElementById("word-json-quickbar");
 
     this.bindToolbar();
     this.bindEditorEvents();
@@ -254,14 +268,38 @@ export const WordStudio = {
 
     document.getElementById("word-export-docx")?.addEventListener("click", () => this.exportDocx());
     document.getElementById("word-export-md")?.addEventListener("click", () => this.exportMarkdown());
+    document.getElementById("word-export-json")?.addEventListener("click", () => this.exportJson());
     document.getElementById("word-export-pdf")?.addEventListener("click", () => this.exportPdf());
     document.getElementById("word-export-rtf")?.addEventListener("click", () => this.exportRtf());
+
+    // JSON Smart Auto-Formatting Quick-Bar Controls
+    document.getElementById("json-btn-pretty2")?.addEventListener("click", () => this.formatCurrentJson({ indent: 2 }));
+    document.getElementById("json-btn-pretty4")?.addEventListener("click", () => this.formatCurrentJson({ indent: 4 }));
+    document.getElementById("json-btn-minify")?.addEventListener("click", () => this.formatCurrentJson({ minify: true }));
+    document.getElementById("json-btn-sort-keys")?.addEventListener("click", () => this.formatCurrentJson({ indent: 2, sortKeys: true }));
+    document.getElementById("json-btn-export")?.addEventListener("click", () => this.exportJson());
+    document.getElementById("json-btn-copy")?.addEventListener("click", async () => {
+      const txt = this.state.mode === "json" ? this.mdTextarea.value : (this.state.jsonSource || this.editor.innerText);
+      try {
+        await navigator.clipboard.writeText(txt);
+        showToast("已复制整理后的纯净 JSON 到剪贴板");
+      } catch (_) {
+        showToast("已选中 JSON 文本，请按 ⌘C / Ctrl+C 复制");
+      }
+    });
+    document.getElementById("json-btn-to-excel")?.addEventListener("click", () => this.sendJsonToExcel());
   },
 
   bindEditorEvents() {
     this.editor.addEventListener("input", () => this.syncFromWysiwyg());
 
     this.mdTextarea.addEventListener("input", () => {
+      if (this.state.mode === "json") {
+        this.state.jsonSource = this.mdTextarea.value;
+        this.renderJsonPreview(this.mdTextarea.value, { autoFormatTextarea: false });
+        this.notifyChanged();
+        return;
+      }
       this.editor.innerHTML = markdownToHtml(this.mdTextarea.value);
       this.repairBrokenImages();
       this.refreshOutlineAndStats();
@@ -520,26 +558,54 @@ export const WordStudio = {
     this.syncFromWysiwyg();
   },
 
-  setMode(mode) {
+  setMode(mode, { silent = false } = {}) {
+    const prevMode = this.state.mode;
     this.state.mode = mode;
     document.getElementById("studio-word")?.classList.toggle("split-md-active", mode === "split-md");
     document.querySelectorAll("[data-word-mode]").forEach(b => {
       b.classList.toggle("active", b.getAttribute("data-word-mode") === mode);
     });
+    this.jsonBarEl?.classList.toggle("open", mode === "json");
 
-    if (mode === "split-md") {
-      this.mdTextarea.value = htmlToMarkdown(this.editor);
+    const paneHeaderTitle = this.mdSplitPane?.querySelector(".pane-header span:first-child");
+    const paneHeaderSub = this.mdSplitPane?.querySelector(".pane-header span:last-child");
+
+    if (mode === "json") {
+      if (paneHeaderTitle) paneHeaderTitle.textContent = "JSON / JSONC / JSONL 实时源码编辑器";
+      if (paneHeaderSub) paneHeaderSub.textContent = "⇄ 右侧自动语法高亮与结构化排版";
+      const seed = (this.state.jsonSource && this.state.jsonSource.trim())
+        || (prevMode === "wysiwyg" && /^\s*[\[{]/.test(this.editor.innerText || "") ? this.editor.innerText.trim() : "")
+        || JSON.stringify({
+          app: "AirOffice 轻氧办公",
+          version: "1.3.1",
+          features: ["JSON 自动整理排版", "JSONC 去注释修复", "按键名排序", "一键转 AirSheet 表格"],
+          config: { offline: true, zeroAds: true, autoCleanup: true }
+        }, null, 2);
+      this.mdTextarea.value = seed;
+      this.state.jsonSource = seed;
       this.mdSplitPane.style.display = "flex";
+      this.mdSplitPane.style.flex = "";
       this.paperEl.parentElement.style.display = "block";
-      showToast("已开启 Markdown ⇄ 富文本双栏实时编辑预览");
+      this.renderJsonPreview(seed, { autoFormatTextarea: true });
+      if (!silent) showToast("已开启 JSON 智能整理排版工作台（支持自动美化、压缩、排序与转表格）");
+    } else if (mode === "split-md") {
+      if (paneHeaderTitle) paneHeaderTitle.textContent = "GFM Markdown 实时源码编辑器";
+      if (paneHeaderSub) paneHeaderSub.textContent = "⇄ 右侧画布零延迟同步渲染";
+      if (prevMode !== "json") this.mdTextarea.value = htmlToMarkdown(this.editor);
+      this.mdSplitPane.style.display = "flex";
+      this.mdSplitPane.style.flex = "";
+      this.paperEl.parentElement.style.display = "block";
+      if (!silent) showToast("已开启 Markdown ⇄ 富文本双栏实时编辑预览");
     } else if (mode === "raw-md") {
-      this.mdTextarea.value = htmlToMarkdown(this.editor);
+      if (paneHeaderTitle) paneHeaderTitle.textContent = "GFM Markdown 纯源码模式";
+      if (paneHeaderSub) paneHeaderSub.textContent = "极速专注编写";
+      if (prevMode !== "json") this.mdTextarea.value = htmlToMarkdown(this.editor);
       this.mdSplitPane.style.display = "flex";
       this.mdSplitPane.style.flex = "1";
       this.paperEl.parentElement.style.display = "none";
-      showToast("已切换至纯 Markdown 源码专注模式");
+      if (!silent) showToast("已切换至纯 Markdown 源码专注模式");
     } else {
-      if (this.mdSplitPane.style.display !== "none") {
+      if (prevMode === "split-md" || prevMode === "raw-md") {
         this.editor.innerHTML = markdownToHtml(this.mdTextarea.value);
         this.repairBrokenImages();
       }
@@ -547,7 +613,109 @@ export const WordStudio = {
       this.mdSplitPane.style.flex = "";
       this.paperEl.parentElement.style.display = "block";
     }
-    this.refreshOutlineAndStats();
+    if (mode !== "json") this.refreshOutlineAndStats();
+  },
+
+  renderJsonPreview(rawText, { indent = 2, sortKeys = false, minify = false, autoFormatTextarea = false } = {}) {
+    const badge = document.getElementById("json-status-badge");
+    const statEl = document.getElementById("status-metric-primary");
+    try {
+      const { formatted, value, repaired, kind } = formatJsonText(rawText, { indent, sortKeys, minify });
+      if (autoFormatTextarea) {
+        this.mdTextarea.value = formatted;
+        this.state.jsonSource = formatted;
+      }
+      const { keys, maxDepth, outline } = extractJsonStatsAndOutline(value);
+      const highlighted = highlightJsonToHtml(formatted);
+      this.editor.innerHTML = `<pre class="json-pretty-pre" contenteditable="false">${highlighted}</pre>`;
+
+      if (badge) {
+        badge.style.color = "var(--status-ok)";
+        badge.textContent = `✓ ${kind.toUpperCase()} 有效${repaired ? "（已自动修复注释/尾逗号）" : ""} · ${keys} 个键 · 深度 ${maxDepth} 层`;
+      }
+      if (statEl && document.getElementById("studio-word")?.classList.contains("active")) {
+        const kb = (new Blob([formatted]).size / 1024).toFixed(1);
+        statEl.textContent = `JSON 智能排版  ·  ${keys} 个键  ·  嵌套 ${maxDepth} 层  ·  ${kb} KB`;
+      }
+      if (this.outlineEl) {
+        this.outlineEl.innerHTML = outline.length === 0
+          ? `<div style="font-size:12px;color:var(--ink-tertiary);padding:6px;">空 JSON 对象</div>`
+          : outline.map(item => `<button type="button" class="word-outline-item lvl-${item.level}" data-json-key="${escapeXml(item.key)}">${escapeXml(item.label)}</button>`).join("");
+        this.outlineEl.querySelectorAll("[data-json-key]").forEach(btn => {
+          btn.onclick = () => {
+            const k = btn.getAttribute("data-json-key");
+            if (!k) return;
+            const idx = this.mdTextarea.value.indexOf(`"${k}"`);
+            if (idx >= 0) {
+              this.mdTextarea.focus();
+              this.mdTextarea.setSelectionRange(idx, idx + k.length + 2);
+            }
+          };
+        });
+      }
+      return { ok: true, formatted, value, repaired };
+    } catch (err) {
+      if (badge) {
+        badge.style.color = "var(--status-danger)";
+        badge.textContent = `✕ JSON 语法错误：${err.message}`;
+      }
+      this.editor.innerHTML = `<div style="padding:14px 16px;border-radius:8px;background:hsla(0,72%,50%,0.08);border:1px solid hsla(0,72%,50%,0.25);color:var(--status-danger);font-family:var(--font-mono);font-size:12.5px;margin-bottom:14px;">✕ JSON 语法待修复：${escapeXml(err.message)}</div><pre class="json-pretty-pre" contenteditable="false">${escapeXml(rawText)}</pre>`;
+      return { ok: false, error: err };
+    }
+  },
+
+  formatCurrentJson({ indent = 2, sortKeys = false, minify = false } = {}) {
+    if (this.state.mode !== "json") this.setMode("json", { silent: true });
+    const res = this.renderJsonPreview(this.mdTextarea.value, { indent, sortKeys, minify, autoFormatTextarea: true });
+    if (res.ok) {
+      this.notifyChanged();
+      showToast(
+        minify ? "已一键压缩为单行紧凑 JSON"
+          : sortKeys ? "已按所有键名 A→Z 递归排序并完成整理排版"
+          : `已完成 JSON 自动整理排版（${indent} 空格缩进${res.repaired ? "，已自动清除注释与尾逗号" : ""}）`
+      );
+    } else {
+      showToast(`JSON 整理失败：${res.error.message}`, "!");
+    }
+  },
+
+  sendJsonToExcel() {
+    try {
+      const src = this.state.mode === "json" ? this.mdTextarea.value : (this.state.jsonSource || this.editor.innerText);
+      const cells = jsonToSheetCells(src);
+      if (this.onSendToExcelCallback) {
+        this.onSendToExcelCallback({
+          title: `${this.state.title} (JSON 数据表)`,
+          showChart: false,
+          sheets: [{ name: "JSON数据表", cells }]
+        });
+        showToast("已一键将 JSON 结构化转换为 AirSheet 电子表格！");
+      }
+    } catch (err) {
+      showToast(`转换表格失败：${err.message}`, "!");
+    }
+  },
+
+  exportJson() {
+    const raw = this.state.mode === "json"
+      ? this.mdTextarea.value
+      : (this.state.jsonSource || JSON.stringify({ title: this.state.title, blocks: this.extractBlocksForExport() }, null, 2));
+    let out = raw;
+    try {
+      out = formatJsonText(raw, { indent: 2 }).formatted;
+    } catch (_) {}
+    triggerDownload(`${this.state.title}.json`, out, "application/json;charset=utf-8");
+    showToast(`已导出标准化排版 JSON (${this.state.title}.json)`);
+  },
+
+  importJsonText(rawText, title = "未命名JSON") {
+    this.state.title = title;
+    this.state.jsonSource = rawText;
+    this.setMode("json", { silent: true });
+    const res = this.renderJsonPreview(rawText, { indent: 2, autoFormatTextarea: true });
+    showToast(res.ok
+      ? `已自适应识别为 JSON 并完成自动整理排版：${title}.json`
+      : `已打开 JSON 文件（检测到语法问题，请查看红色提示行）：${title}.json`, res.ok ? "✓" : "!");
   },
 
   syncFromWysiwyg() {
@@ -764,6 +932,10 @@ export const WordStudio = {
 
   refreshOutlineAndStats() {
     if (!this.editor) return;
+    if (this.state.mode === "json") {
+      this.renderJsonPreview(this.mdTextarea?.value ?? this.state.jsonSource ?? "", { autoFormatTextarea: false });
+      return;
+    }
     const headings = Array.from(this.editor.querySelectorAll("h1, h2, h3"));
     if (this.outlineEl) {
       if (headings.length === 0) {
@@ -831,6 +1003,7 @@ export const WordStudio = {
   },
 
   loadTemplatePayload(payload) {
+    if (this.state.mode === "json") this.setMode("wysiwyg", { silent: true });
     this.state.title = payload.title || "未命名文档";
     this.state.coverSkipPageNum = !!payload.coverSkipPageNum;
     this.state.indent2em = !!payload.indent2em;
@@ -902,30 +1075,44 @@ export const WordStudio = {
     showToast(`已零付费墙直出高清 PDF (${this.state.title}.pdf)`);
   },
 
-  async importFile(file) {
+  async importFile(file, detected = null) {
     const name = file.name.toLowerCase();
+    const kind = detected?.kind || "";
+    const baseTitle = file.name.replace(/\.[^.]+$/, "") || "未命名文档";
+
+    if (kind === "json" || name.endsWith(".json") || name.endsWith(".jsonc") || name.endsWith(".jsonl") || name.endsWith(".geojson")) {
+      const txt = detected?.text ?? await file.text();
+      this.importJsonText(txt, baseTitle);
+      return;
+    }
+
+    if (this.state.mode === "json") this.setMode("wysiwyg", { silent: true });
     this.state.autoNumbered = false;
     document.getElementById("word-btn-auto-number")?.classList.remove("active");
-    if (name.endsWith(".docx")) this.editor.innerHTML = await importDocxBuffer(await file.arrayBuffer());
-    else if (name.endsWith(".odt")) this.editor.innerHTML = await importOdtBuffer(await file.arrayBuffer());
-    else if (name.endsWith(".rtf")) this.editor.innerHTML = parseRtfToHtml(await file.text());
-    else if (name.endsWith(".md") || name.endsWith(".markdown")) {
-      const md = await file.text();
+
+    if (kind === "docx" || name.endsWith(".docx")) {
+      this.editor.innerHTML = await importDocxBuffer(detected?.buffer ?? await file.arrayBuffer());
+    } else if (kind === "odt" || name.endsWith(".odt")) {
+      this.editor.innerHTML = await importOdtBuffer(detected?.buffer ?? await file.arrayBuffer());
+    } else if (kind === "rtf" || name.endsWith(".rtf")) {
+      this.editor.innerHTML = parseRtfToHtml(detected?.text ?? await file.text());
+    } else if (kind === "md" || name.endsWith(".md") || name.endsWith(".markdown")) {
+      const md = detected?.text ?? await file.text();
       this.mdTextarea.value = md;
       this.editor.innerHTML = markdownToHtml(md);
-    } else if (name.endsWith(".html") || name.endsWith(".htm")) {
-      const raw = await file.text();
+    } else if (kind === "html" || name.endsWith(".html") || name.endsWith(".htm")) {
+      const raw = detected?.text ?? await file.text();
       const bodyMatch = raw.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
       this.editor.innerHTML = bodyMatch ? bodyMatch[1] : raw;
     } else {
-      const txt = await file.text();
+      const txt = detected?.text ?? await file.text();
       this.editor.innerHTML = txt.split(/\n+/).filter(Boolean).map(p => `<p>${escapeXml(p)}</p>`).join("");
     }
     this.repairBrokenImages();
-    this.state.title = file.name.replace(/\.[^.]+$/, "");
+    this.state.title = baseTitle;
     if (this.state.mode !== "wysiwyg") this.mdTextarea.value = htmlToMarkdown(this.editor);
     this.refreshOutlineAndStats();
-    showToast(`已无损导入文档：${file.name}`);
+    showToast(`已自适应识别并无损导入${detected?.label ? `（${detected.label}）` : ""}：${file.name}`);
   },
 
   getSerializableState() {

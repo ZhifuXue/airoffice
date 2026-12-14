@@ -1533,17 +1533,19 @@ export const ExcelStudio = {
     showToast(`已导出表格报表 PDF (${this.state.title}.pdf)`);
   },
 
-  async importFile(file) {
+  async importFile(file, detected = null) {
     const name = file.name.toLowerCase();
-    if (name.endsWith(".xlsx")) {
-      this.state.sheets = (await importXlsxBuffer(await file.arrayBuffer())).map(s => ({ ...s, merges: [] }));
-    } else if (name.endsWith(".ods")) {
-      this.state.sheets = (await importOdsBuffer(await file.arrayBuffer())).map(s => ({ ...s, merges: [] }));
-    } else if (name.endsWith(".json")) {
-      this.state.sheets = [{ name: "JSON数据表", merges: [], cells: jsonToSheetCells(await file.text()) }];
+    const kind = detected?.kind || "";
+    if (kind === "xlsx" || name.endsWith(".xlsx")) {
+      this.state.sheets = (await importXlsxBuffer(detected?.buffer ?? await file.arrayBuffer())).map(s => ({ ...s, merges: [] }));
+    } else if (kind === "ods" || name.endsWith(".ods")) {
+      this.state.sheets = (await importOdsBuffer(detected?.buffer ?? await file.arrayBuffer())).map(s => ({ ...s, merges: [] }));
+    } else if (kind === "json" || name.endsWith(".json")) {
+      this.state.sheets = [{ name: "JSON数据表", merges: [], cells: jsonToSheetCells(detected?.text ?? await file.text()) }];
     } else {
-      const text = await file.text();
-      const rows = parseCsv(name.endsWith(".tsv") ? text.replace(/\t/g, ",") : text);
+      const text = detected?.text ?? await file.text();
+      const isTsv = kind === "tsv" || name.endsWith(".tsv");
+      const rows = parseCsv(isTsv ? text.replace(/\t/g, ",") : text);
       const cells = {};
       rows.forEach((row, r) => {
         row.forEach((val, c) => { if (val !== "") cells[`${r},${c}`] = { raw: val, bold: r === 0 }; });
@@ -1551,9 +1553,9 @@ export const ExcelStudio = {
       this.state.sheets = [{ name: "导入数据", merges: [], cells }];
     }
     this.state.activeSheetIdx = 0;
-    this.state.title = file.name.replace(/\.[^.]+$/, "");
+    this.state.title = file.name.replace(/\.[^.]+$/, "") || "导入数据表";
     this.recalcAndRender();
-    showToast(`已无损载入数据表：${file.name}`);
+    showToast(`已自适应识别并无损载入${detected?.label ? `（${detected.label}）` : "数据表"}：${file.name}`);
   },
 
   getSerializableState() {

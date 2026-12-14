@@ -75,8 +75,8 @@
       </button>
 
       <div class="header-actions">
-        <input type="file" id="global-file-input" accept=".docx,.doc,.md,.markdown,.txt,.rtf,.odt,.html,.htm,.xlsx,.csv,.tsv,.ods,.json,.pptx,.odp,.pdf" style="display:none;" />
-        <button type="button" class="btn btn-sm" id="btn-open-file" title="支持拖入或打开 DOCX/XLSX/PPTX/PDF/MD/CSV/RTF/ODT/ODS/ODP/JSON">打开多格式文件</button>
+        <input type="file" id="global-file-input" accept=".docx,.doc,.md,.markdown,.txt,.rtf,.odt,.html,.htm,.xlsx,.csv,.tsv,.ods,.json,.jsonc,.jsonl,.ndjson,.geojson,.xml,.yaml,.yml,.log,.pptx,.odp,.pdf" style="display:none;" />
+        <button type="button" class="btn btn-sm" id="btn-open-file" title="自动识别文件类型：支持 DOCX/XLSX/PPTX/PDF/MD/JSON/JSONC/JSONL/CSV/TSV/RTF/ODT/ODS/ODP/HTML/TXT">打开多格式文件</button>
 
         <select class="tool-select" id="theme-switcher-select" aria-label="界面主题切换">
           <option value="ivory">宣纸暖白 · Ivory</option>
@@ -130,6 +130,7 @@
             <button type="button" class="tool-chip active" data-word-mode="wysiwyg" id="word-mode-wysiwyg">富文本排版</button>
             <button type="button" class="tool-chip highlight-solve" data-word-mode="split-md" id="word-mode-split">MD 分屏实时预览</button>
             <button type="button" class="tool-chip" data-word-mode="raw-md" id="word-mode-raw">纯 MD 源码</button>
+            <button type="button" class="tool-chip highlight-solve" data-word-mode="json" id="word-mode-json" title="自动整理排版、语法高亮、压缩、按键名排序与转表格">JSON 整理排版</button>
           </div>
 
           <div class="tool-cluster">
@@ -197,6 +198,7 @@
           <div class="tool-cluster">
             <button type="button" class="btn btn-sm btn-primary" id="word-export-docx">导出 .docx</button>
             <button type="button" class="btn btn-sm" id="word-export-md">导出 .md</button>
+            <button type="button" class="btn btn-sm" id="word-export-json">.json</button>
             <button type="button" class="btn btn-sm" id="word-export-rtf">.rtf</button>
             <button type="button" class="btn btn-sm" id="word-export-pdf">直出 .pdf</button>
           </div>
@@ -211,6 +213,19 @@
           <button type="button" class="btn btn-sm" id="word-tbl-autofit">一键均分自适应列宽</button>
           <button type="button" class="btn btn-sm" id="word-tbl-style">切换三线表 / 斑马纹</button>
           <button type="button" class="btn btn-sm btn-ghost" id="word-tbl-close">收起</button>
+        </div>
+
+        <!-- Smart JSON Auto-Formatting & Validation Quick-Bar -->
+        <div class="word-json-quickbar" id="word-json-quickbar">
+          <span style="font-size:12px;font-weight:600;color:var(--mod-word);">JSON 智能排版：</span>
+          <button type="button" class="btn btn-sm btn-primary" id="json-btn-pretty2">✨ 自动整理 (2空格)</button>
+          <button type="button" class="btn btn-sm" id="json-btn-pretty4">4空格排版</button>
+          <button type="button" class="btn btn-sm" id="json-btn-minify">⚡ 压缩单行</button>
+          <button type="button" class="btn btn-sm" id="json-btn-sort-keys">🔤 按键名 A-Z 排序</button>
+          <button type="button" class="btn btn-sm" id="json-btn-to-excel">📊 转表格 (AirSheet)</button>
+          <button type="button" class="btn btn-sm" id="json-btn-copy">📋 复制纯 JSON</button>
+          <button type="button" class="btn btn-sm" id="json-btn-export">⬇ 导出 .json</button>
+          <span id="json-status-badge" style="margin-left:auto;font-family:var(--font-mono);font-size:11.5px;color:var(--status-ok);"></span>
         </div>
 
         <div class="word-find-bar" id="word-find-bar">
@@ -502,7 +517,7 @@
         <span id="status-metric-primary">精选 25 套原创高定模板</span>
       </div>
       <div class="status-cluster">
-        <button type="button" id="btn-cloud-update" title="检查云端新版与桌面端无感热更新（自动删除旧包与清理安装包）" style="padding:1px 8px;border-radius:999px;background:var(--bg-subtle);border:1px solid var(--border-hairline);color:var(--ink-secondary);font-size:11px;font-family:var(--font-mono);">v1.3.0 · 云端更新</button>
+        <button type="button" id="btn-cloud-update" title="检查云端新版与桌面端无感热更新（自动删除旧包与清理安装包）" style="padding:1px 8px;border-radius:999px;background:var(--bg-subtle);border:1px solid var(--border-hairline);color:var(--ink-secondary);font-size:11px;font-family:var(--font-mono);">v1.3.1 · 云端更新</button>
         <span id="status-storage-pill">零膨胀监控：本地缓存仅 0.0 KB</span>
         <button type="button" id="btn-clean-cache" style="color:var(--ink-secondary);text-decoration:underline;font-size:11px;">一键清空缓存</button>
       </div>

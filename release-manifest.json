@@ -1,78 +1,78 @@
 {
   "app": "AirOffice (轻氧办公)",
-  "version": "1.3.0",
-  "buildTimestamp": 1797241250,
-  "buildTimeISO": "2026-12-14T09:40:50Z",
-  "commit": "8b81abc",
+  "version": "1.3.1",
+  "buildTimestamp": 1797241915,
+  "buildTimeISO": "2026-12-14T09:51:55Z",
+  "commit": "0d0949d",
   "portalUrl": "https://evergreen-8b.vercel.app/airoffice",
   "pagesUrl": "https://zhifuxue.github.io/airoffice/",
   "githubUrl": "https://github.com/ZhifuXue/airoffice",
   "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-  "notes": "v1.3.0 重磅升级：新增云端无感自动热更新（每小时版本号+构建时间戳双校验，SHA-256 校验后原子替换、立即删除旧程序包与新安装包，零空间残留）；修复长文档 A4 白纸截断、多级标题重复编号、破损图标自动替换为矢量微标，并新增 100% 离线 Mermaid 流程图实时渲染。",
+  "notes": "v1.3.1 重磅升级：新增 JSON/JSONC/JSONL 智能整理排版工作台（2/4空格美化、单行压缩、键名 A→Z 排序、语法高亮、实时结构大纲、自动去注释修尾逗号、一键转 AirSheet 表格）；升级全文件魔数+内容自适应类型路由（无后缀或错后缀文件也能自动打开对应套件）；完整包含云端无感热更新零残留清理与长 PRD 排版/Mermaid 离线渲染修复。",
   "packages": {
     "win-x64-setup": {
-      "name": "AirOffice-Setup-1.3.0-Windows-x64.exe",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.3.0-Windows-x64.exe",
+      "name": "AirOffice-Setup-1.3.1-Windows-x64.exe",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.3.1-Windows-x64.exe",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/win-setup",
       "driveViewUrl": "https://drive.google.com/file/d/15ITzkTKHTnMf7TIm7iubtntlj0knIAR7/view",
-      "sizeBytes": 2637407,
-      "sha256": "47a4742a0b7abaae0e84cdbbea8069952ae948336eab172a6c92169edd17b781"
+      "sizeBytes": 2644652,
+      "sha256": "5f6e88cd4373346f8cc9e4367d922bfeaa449d0b8b17c3f83186105298796c25"
     },
     "win-x64-portable": {
-      "name": "AirOffice-Portable-1.3.0-Windows-x64.exe",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.3.0-Windows-x64.exe",
+      "name": "AirOffice-Portable-1.3.1-Windows-x64.exe",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.3.1-Windows-x64.exe",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/win-portable",
       "driveViewUrl": "https://drive.google.com/file/d/1_xV4W-tPe2aRlGSLz_1qQOzd7KtZ4dfH/view",
-      "sizeBytes": 7692288,
-      "sha256": "aa843bfcea71eab330806ba04fec93a1c0a6e19b5a2a15290d0dd4362ca36f96"
+      "sizeBytes": 7718912,
+      "sha256": "3e588560b33fedbb75171f55d31a21e08a0f4d442878e2f89286aee0897c8fba"
     },
     "mac-arm64": {
-      "name": "AirOffice-Mac-1.3.0-AppleSilicon-arm64.zip",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.3.0-AppleSilicon-arm64.zip",
+      "name": "AirOffice-Mac-1.3.1-AppleSilicon-arm64.zip",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.3.1-AppleSilicon-arm64.zip",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/mac-arm64",
       "driveViewUrl": "https://drive.google.com/file/d/1k_HoNy-wsu-D5BEIDfy3z5z_jpwNk32b/view",
-      "sizeBytes": 2848475,
-      "sha256": "8d2af08e7d900f5913c78bcc3973b5b6faf19689476d963342b681b6be8e8bfa"
+      "sizeBytes": 2859079,
+      "sha256": "ba57502c172cba6c7423c69d925e4137ab068aa99811fe1d94478a117141a2e1"
     },
     "mac-x64": {
-      "name": "AirOffice-Mac-1.3.0-Intel-x64.zip",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.3.0-Intel-x64.zip",
+      "name": "AirOffice-Mac-1.3.1-Intel-x64.zip",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.3.1-Intel-x64.zip",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/mac-x64",
       "driveViewUrl": "https://drive.google.com/file/d/1PLW-MnLBj82i-A7DkECMwyWW5MJrKckc/view",
-      "sizeBytes": 3041447,
-      "sha256": "1029370c5ae5dd9b859644db77dbb70246915b98ffab885f0b4af5cfae02b76d"
+      "sizeBytes": 3047916,
+      "sha256": "820f7b8c12b791bedca88ea4da615fe9757e93607045a83c5fc04ed98f3ad8d8"
     },
     "mac-universal": {
-      "name": "AirOffice-Mac-1.3.0-Universal.zip",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.3.0-Universal.zip",
+      "name": "AirOffice-Mac-1.3.1-Universal.zip",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.3.1-Universal.zip",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/mac-universal",
       "driveViewUrl": "https://drive.google.com/file/d/1PLW-MnLBj82i-A7DkECMwyWW5MJrKckc/view",
-      "sizeBytes": 5796747,
-      "sha256": "673c799b3334448d2bc275559f32807b3eabaed4fa32cdd5b835cafb444d3c60"
+      "sizeBytes": 5814225,
+      "sha256": "6f51c1c48aa0b91ac151a67b16a57dd697c62ec896ce624321342101bc086921"
     },
     "mac-dmg-arm64": {
-      "name": "AirOffice-Installer-1.3.0-macOS-AppleSilicon-arm64.dmg",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.3.0-macOS-AppleSilicon-arm64.dmg",
+      "name": "AirOffice-Installer-1.3.1-macOS-AppleSilicon-arm64.dmg",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.3.1-macOS-AppleSilicon-arm64.dmg",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/mac-dmg-arm64",
       "driveViewUrl": "https://drive.google.com/file/d/1fapv5OHe8z52ydxAj0Es3JXrRZBID-cV/view",
-      "sizeBytes": 2839059,
-      "sha256": "005d1421a0ea5b11870551aea8edbbbafc5925c7dfbec7b4bc9c725111a6624a"
+      "sizeBytes": 2846368,
+      "sha256": "67a2de33ce08d14aebdd29cc221876eceaa1c7c3268497e4b1c5791bb6b0a6b5"
     },
     "mac-dmg-x64": {
-      "name": "AirOffice-Installer-1.3.0-macOS-Intel-x64.dmg",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.3.0-macOS-Intel-x64.dmg",
+      "name": "AirOffice-Installer-1.3.1-macOS-Intel-x64.dmg",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.3.1-macOS-Intel-x64.dmg",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/mac-dmg-x64",
       "driveViewUrl": "https://drive.google.com/file/d/1wVjtNwGhjcTz-HOuUsIEuckLanjYBTeG/view",
-      "sizeBytes": 3026365,
-      "sha256": "a4d705f14b473f938d2ca4ac01bde49cb910d81d669283053cb64f703de1cb62"
+      "sizeBytes": 3037806,
+      "sha256": "f47862f39d61261abbf39250f9ffb5b60becee8c57348b9a792055a68d402619"
     },
     "mac-dmg-universal": {
-      "name": "AirOffice-Installer-1.3.0-macOS-Universal.dmg",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.3.0-macOS-Universal.dmg",
+      "name": "AirOffice-Installer-1.3.1-macOS-Universal.dmg",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.3.1-macOS-Universal.dmg",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/mac-dmg-universal",
       "driveViewUrl": "https://drive.google.com/file/d/1crk1rQa-x92ovzT1-W9u68AJLA6CgMoa/view",
-      "sizeBytes": 5770456,
-      "sha256": "7b1d8734f2ba7cb6861680813c96ba51059e0695362c9fd7c9d2108e014d0554"
+      "sizeBytes": 5785440,
+      "sha256": "3b61fd2ca2a74cd5f97819d48abe2eeb026302a7fe042db3ecfe265425a1778c"
     },
     "macos-installer-script": {
       "name": "Install-macOS.command",
@@ -80,23 +80,23 @@
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/macos-installer",
       "driveViewUrl": "https://drive.google.com/file/d/1slpgT-J_uNg7YILQiaMaUs9QECJs6TCK/view",
       "sizeBytes": 4667,
-      "sha256": "0462787ab9280b1e8c251013e5c2483fe6bd6ea81d22adc553ff63dc1df8426f"
+      "sha256": "84bf01b208b7c4bf7902b0a1d6b2b047a31fdbce60acf1ccdff754a832d61b72"
     },
     "linux-deb": {
-      "name": "AirOffice-1.3.0-Linux-amd64.deb",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.3.0-Linux-amd64.deb",
+      "name": "AirOffice-1.3.1-Linux-amd64.deb",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.3.1-Linux-amd64.deb",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/linux-deb",
       "driveViewUrl": "https://drive.google.com/file/d/1ZTWAzAwmtZjYYC5321oqG_QmZ4-QMZIJ/view",
-      "sizeBytes": 2482040,
-      "sha256": "e8d904a05dba23719a3951c2bb1b7a5b3bdc80c5a6ddc95c5437d407b92d155e"
+      "sizeBytes": 2487074,
+      "sha256": "c71d038c2ca80b97e43e1c6a7300e92f826750cd89b61055dbaa73b101d7b9a6"
     },
     "linux-portable": {
-      "name": "AirOffice-1.3.0-Linux-x86_64-Portable.tar.gz",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.3.0-Linux-x86_64-Portable.tar.gz",
+      "name": "AirOffice-1.3.1-Linux-x86_64-Portable.tar.gz",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.3.1-Linux-x86_64-Portable.tar.gz",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/linux-portable",
       "driveViewUrl": "https://drive.google.com/file/d/124RDs1Xeb5IquEpHyYeJFjOSaODhJb2d/view",
-      "sizeBytes": 2924791,
-      "sha256": "97f4b712b96da7c3d25e2292fe5e2f5052404a2c868cb9d116dfd003623ba335"
+      "sizeBytes": 2933992,
+      "sha256": "8434b84cb0428cb33e44bee5a485bade986ee0fe1af8ed492aa226bdd31fb854"
     }
   }
 }

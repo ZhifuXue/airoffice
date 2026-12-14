@@ -673,22 +673,23 @@ export const PptStudio = {
     showToast(`已导出免软件独立网页演示包 (${this.state.title}.deck.html)`);
   },
 
-  async importFile(file) {
+  async importFile(file, detected = null) {
     const name = file.name.toLowerCase();
-    if (name.endsWith(".pptx")) this.state.slides = await importPptxBuffer(await file.arrayBuffer());
-    else if (name.endsWith(".odp")) this.state.slides = await importOdpBuffer(await file.arrayBuffer());
-    else if (name.endsWith(".md") || name.endsWith(".markdown")) {
-      const slides = markdownSlidesToDeck(await file.text());
+    const kind = detected?.kind || "";
+    if (kind === "pptx" || name.endsWith(".pptx")) this.state.slides = await importPptxBuffer(detected?.buffer ?? await file.arrayBuffer());
+    else if (kind === "odp" || name.endsWith(".odp")) this.state.slides = await importOdpBuffer(detected?.buffer ?? await file.arrayBuffer());
+    else if (kind === "slides-md" || name.endsWith(".md") || name.endsWith(".markdown")) {
+      const slides = markdownSlidesToDeck(detected?.text ?? await file.text());
       if (slides.length) this.state.slides = slides;
-    } else if (name.endsWith(".json")) {
-      const parsed = JSON.parse(await file.text());
+    } else if (kind === "ppt-json" || name.endsWith(".json")) {
+      const parsed = detected?.parsed ?? JSON.parse(detected?.text ?? await file.text());
       if (Array.isArray(parsed.slides)) this.state.slides = parsed.slides;
     }
     this.state.activeSlideIdx = 0;
     this.state.selectedElId = null;
-    this.state.title = file.name.replace(/\.[^.]+$/, "");
+    this.state.title = file.name.replace(/\.[^.]+$/, "") || "导入演示文稿";
     this.renderAll();
-    showToast(`已载入演示文稿：${file.name}`);
+    showToast(`已自适应识别并载入${detected?.label ? `（${detected.label}）` : "演示文稿"}：${file.name}`);
   },
 
   getSerializableState() {

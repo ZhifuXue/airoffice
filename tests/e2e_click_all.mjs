@@ -263,11 +263,65 @@ async function run() {
   assert.ok(restoredHeadings.includes("一、文档修订记录"), `Expected lossless restore, got ${JSON.stringify(restoredHeadings)}`);
   assert.ok(restoredHeadings.includes("6.1 联动报备"), `Expected lossless restore, got ${JSON.stringify(restoredHeadings)}`);
 
+  // 8. JSON Auto-Formatting Studio & Content-Adaptive File Type Routing
+  console.log("[E2E] 8/8 Testing JSON/JSONC Auto-Formatting Studio & Content-Adaptive File Type Routing...");
+  const sneakyJsonc = `// 测试注释\n{"z":1, /* 行内注释 */ "a":[{"name":"AirOffice","size":2.5,"offline":true,},],}`;
+  fs.writeFileSync(path.join(TMP_DIR, "sneaky_json.txt"), sneakyJsonc, "utf8");
+  fs.writeFileSync(path.join(TMP_DIR, "sneaky_table.txt"), "SKU,名称,数量\n123E45,轻氧桌面版,42\n88E09,高定模板,25\n", "utf8");
+  fs.writeFileSync(path.join(TMP_DIR, "disguised_sheet.bin"), exportXlsx([{ name: "隐身表", cells: { "0,0": { raw: "项目", value: "项目" }, "1,0": { raw: "魔数XLSX识别成功", value: "魔数XLSX识别成功" } } }]));
+  fs.writeFileSync(path.join(TMP_DIR, "disguised_doc.dat"), exportDocxFromBlocks([{ type: "h1", text: "魔数DOCX自适应成功" }], "隐身文档"));
+  fs.writeFileSync(path.join(TMP_DIR, "magic_pdf_file"), buildPdfBinary([{ title: "无后缀PDF", textLines: ["通过%PDF魔数自适应打开"] }], "无后缀PDF"));
+
+  // 8a. JSONC disguised as .txt -> adaptively opens AirDoc JSON studio, auto-formats & builds JSON outline!
+  await fileInp.setInputFiles(path.join(TMP_DIR, "sneaky_json.txt"));
+  await page.waitForSelector("#studio-word.active");
+  assert.equal(await page.locator("#word-json-quickbar.open").count(), 1, "JSON quickbar must open automatically!");
+  assert.ok(await page.locator("#word-editor .json-key").count() >= 4, "JSON keys must be syntax-highlighted!");
+  assert.ok(await page.locator("#word-editor .json-str").count() >= 1, "JSON strings must be syntax-highlighted!");
+  assert.ok(await page.locator("#word-editor .json-num").count() >= 2, "JSON numbers must be syntax-highlighted!");
+  assert.ok(await page.locator("#word-outline-list [data-json-key]").count() >= 2, "JSON outline must persist after switchModule!");
+
+  // 8b. Click all JSON studio actions: Sort Keys A->Z, Minify, 4-Space, 2-Space, Export .json, Send to AirSheet
+  await page.click("#json-btn-sort-keys");
+  const sortedVal = await page.locator("#word-md-source").inputValue();
+  assert.ok(sortedVal.indexOf('"a"') < sortedVal.indexOf('"z"'), "Sort keys should put 'a' before 'z'");
+  await page.click("#json-btn-minify");
+  const minifiedVal = await page.locator("#word-md-source").inputValue();
+  assert.equal(minifiedVal.includes("\n"), false, "Minified JSON must be single-line");
+  await page.click("#json-btn-pretty4");
+  assert.match(await page.locator("#word-md-source").inputValue(), /\n    "a"/);
+  await page.click("#json-btn-pretty2");
+  assert.match(await page.locator("#word-md-source").inputValue(), /\n  "a"/);
+  await page.click("#json-btn-export");
+  const lastJsonExp = await page.evaluate(() => window.__lastExport);
+  assert.match(lastJsonExp?.filename || "", /\.json$/);
+
+  await page.click("#json-btn-to-excel");
+  await page.waitForSelector("#studio-excel.active");
+  assert.match(await page.locator("#excel-grid-table").innerText(), /AirOffice/);
+
+  // 8c. Adaptive routing for misnamed CSV (.txt), misnamed XLSX (.bin), misnamed DOCX (.dat), and extensionless PDF
+  await fileInp.setInputFiles(path.join(TMP_DIR, "sneaky_table.txt"));
+  await page.waitForSelector("#studio-excel.active");
+  assert.match(await page.locator("#excel-grid-table").innerText(), /轻氧桌面版/);
+
+  await fileInp.setInputFiles(path.join(TMP_DIR, "disguised_sheet.bin"));
+  await page.waitForSelector("#studio-excel.active");
+  assert.match(await page.locator("#excel-grid-table").innerText(), /魔数XLSX识别成功/);
+
+  await fileInp.setInputFiles(path.join(TMP_DIR, "disguised_doc.dat"));
+  await page.waitForSelector("#studio-word.active");
+  assert.match(await page.locator("#word-editor h1").innerText(), /魔数DOCX自适应成功/);
+
+  await fileInp.setInputFiles(path.join(TMP_DIR, "magic_pdf_file"));
+  await page.waitForSelector("#studio-pdf.active");
+  assert.match(await page.locator("#pdf-pages-viewport").innerText(), /魔数自适应打开/);
+
   assert.deepEqual(pageErrors, [], `Expected 0 pageerrors, got: ${pageErrors.join("; ")}`);
   assert.deepEqual(consoleErrors, [], `Expected 0 console errors, got: ${consoleErrors.join("; ")}`);
 
   await browser.close();
-  console.log("✅ ALL 85+ SIMULATED UI CLICKS, LONG-PRD FIXES, MERMAID & CLOUD UPDATE TESTS PASSED WITH ZERO BUGS!");
+  console.log("✅ ALL 95+ SIMULATED UI CLICKS, LONG-PRD FIXES, JSON STUDIO, ADAPTIVE ROUTER & CLOUD UPDATE TESTS PASSED WITH ZERO BUGS!");
 }
 
 run().catch((err) => {

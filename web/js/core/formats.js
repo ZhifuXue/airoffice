@@ -608,26 +608,280 @@ export function deckToMarkdownSlides(slides) {
 }
 
 export function jsonToSheetCells(jsonData) {
-  const arr = typeof jsonData === "string" ? JSON.parse(jsonData) : jsonData;
-  if (!Array.isArray(arr) || arr.length === 0) throw new Error("JSON 需为非空数组");
+  const parsed = typeof jsonData === "string" ? parseTolerantJson(jsonData).value : jsonData;
   const cells = {};
-  if (typeof arr[0] === "object" && arr[0] !== null && !Array.isArray(arr[0])) {
-    const headers = Array.from(new Set(arr.flatMap(obj => Object.keys(obj))));
-    headers.forEach((h, c) => { cells[`0,${c}`] = { raw: h, bold: true }; });
-    arr.forEach((rowObj, rIdx) => {
-      headers.forEach((h, c) => {
-        const val = rowObj[h];
-        if (val !== undefined && val !== null) {
-          cells[`${rIdx + 1},${c}`] = { raw: String(val) };
-        }
+  if (Array.isArray(parsed) && parsed.length > 0) {
+    if (typeof parsed[0] === "object" && parsed[0] !== null && !Array.isArray(parsed[0])) {
+      const headers = Array.from(new Set(parsed.flatMap(obj => (obj && typeof obj === "object" ? Object.keys(obj) : []))));
+      headers.forEach((h, c) => { cells[`0,${c}`] = { raw: h, bold: true }; });
+      parsed.forEach((rowObj, rIdx) => {
+        if (!rowObj || typeof rowObj !== "object") return;
+        headers.forEach((h, c) => {
+          const val = rowObj[h];
+          if (val !== undefined && val !== null) {
+            cells[`${rIdx + 1},${c}`] = { raw: typeof val === "object" ? JSON.stringify(val) : String(val) };
+          }
+        });
       });
-    });
-  } else if (Array.isArray(arr[0])) {
-    arr.forEach((rowArr, r) => {
-      rowArr.forEach((val, c) => {
-        if (val !== undefined && val !== null) cells[`${r},${c}`] = { raw: String(val) };
+      return cells;
+    }
+    if (Array.isArray(parsed[0])) {
+      parsed.forEach((rowArr, r) => {
+        if (!Array.isArray(rowArr)) return;
+        rowArr.forEach((val, c) => {
+          if (val !== undefined && val !== null) cells[`${r},${c}`] = { raw: typeof val === "object" ? JSON.stringify(val) : String(val) };
+        });
       });
+      return cells;
+    }
+    cells["0,0"] = { raw: "序号", bold: true };
+    cells["0,1"] = { raw: "值", bold: true };
+    parsed.forEach((val, r) => {
+      cells[`${r + 1},0`] = { raw: String(r + 1) };
+      cells[`${r + 1},1`] = { raw: val == null ? "" : String(val) };
     });
+    return cells;
   }
-  return cells;
+  if (parsed && typeof parsed === "object") {
+    // If object wraps a primary array (e.g. { code: 200, data: [...] }), prefer tabularizing that array
+    const arrEntry = Object.entries(parsed).find(([, v]) => Array.isArray(v) && v.length > 0 && typeof v[0] === "object");
+    if (arrEntry) return jsonToSheetCells(arrEntry[1]);
+    cells["0,0"] = { raw: "键名 (Key)", bold: true };
+    cells["0,1"] = { raw: "类型", bold: true };
+    cells["0,2"] = { raw: "值 (Value)", bold: true };
+    Object.entries(parsed).forEach(([k, v], r) => {
+      cells[`${r + 1},0`] = { raw: k };
+      cells[`${r + 1},1`] = { raw: v === null ? "null" : Array.isArray(v) ? `array[${v.length}]` : typeof v };
+      cells[`${r + 1},2`] = { raw: v && typeof v === "object" ? JSON.stringify(v) : String(v ?? "null") };
+    });
+    return cells;
+  }
+  throw new Error("JSON 需为对象或非空数组");
 }
+
+/* ---------- 5. JSON / JSONC / JSONL Auto-Formatting, Sorting, Highlighting & Outline ---------- */
+function stripJsonCommentsAndTrailingCommas(src) {
+  let out = "";
+  let inStr = false;
+  let quote = '"';
+  let escaped = false;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    const nxt = src[i + 1];
+    if (inStr) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === quote) inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      quote = ch;
+      out += ch;
+      continue;
+    }
+    if (ch === "/" && nxt === "/") {
+      while (i < src.length && src[i] !== "\n") i++;
+      out += "\n";
+      continue;
+    }
+    if (ch === "/" && nxt === "*") {
+      i += 2;
+      while (i < src.length && !(src[i] === "*" && src[i + 1] === "/")) i++;
+      i++;
+      continue;
+    }
+    out += ch;
+  }
+  // Remove trailing commas before } or ]
+  return out.replace(/,(\s*[}\]])/g, "$1");
+}
+
+export function parseTolerantJson(rawText) {
+  const trimmed = String(rawText ?? "").replace(/^\uFEFF/, "").trim();
+  if (!trimmed) throw new Error("JSON 内容为空");
+  try {
+    return { value: JSON.parse(trimmed), repaired: false, kind: "json" };
+  } catch (strictErr) {
+    // Try JSONC (comments + trailing commas)
+    const cleaned = stripJsonCommentsAndTrailingCommas(trimmed);
+    try {
+      return { value: JSON.parse(cleaned), repaired: true, kind: "jsonc" };
+    } catch (_) {}
+
+    // Try JSONL / NDJSON (newline-delimited JSON objects)
+    const lines = trimmed.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (lines.length >= 2) {
+      try {
+        const items = lines.map(l => JSON.parse(l));
+        return { value: items, repaired: true, kind: "jsonl" };
+      } catch (_) {}
+    }
+    throw strictErr;
+  }
+}
+
+export function sortJsonDeep(val) {
+  if (Array.isArray(val)) return val.map(sortJsonDeep);
+  if (val && typeof val === "object") {
+    const sorted = {};
+    for (const k of Object.keys(val).sort((a, b) => a.localeCompare(b))) {
+      sorted[k] = sortJsonDeep(val[k]);
+    }
+    return sorted;
+  }
+  return val;
+}
+
+export function formatJsonText(rawText, { indent = 2, sortKeys = false, minify = false } = {}) {
+  const { value, repaired, kind } = parseTolerantJson(rawText);
+  const target = sortKeys ? sortJsonDeep(value) : value;
+  const formatted = minify ? JSON.stringify(target) : JSON.stringify(target, null, indent);
+  return { formatted, value: target, repaired, kind };
+}
+
+export function highlightJsonToHtml(prettyJson) {
+  const escaped = escapeXml(String(prettyJson ?? ""));
+  const tokenRe = /(&quot;(?:\\.|[^&]|&(?!quot;))*?&quot;)(\s*:)?|\b(true|false)\b|\b(null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([{}\[\],:])/g;
+  return escaped.replace(tokenRe, (m, strTok, colon, boolTok, nullTok, numTok, punct) => {
+    if (strTok) {
+      if (colon) return `<span class="json-key">${strTok}</span><span class="json-punct">${colon}</span>`;
+      return `<span class="json-str">${strTok}</span>`;
+    }
+    if (boolTok) return `<span class="json-bool">${boolTok}</span>`;
+    if (nullTok) return `<span class="json-null">${nullTok}</span>`;
+    if (numTok) return `<span class="json-num">${numTok}</span>`;
+    if (punct) return `<span class="json-punct">${punct}</span>`;
+    return m;
+  });
+}
+
+export function extractJsonStatsAndOutline(value) {
+  let keys = 0;
+  let maxDepth = 0;
+  const walk = (node, depth) => {
+    if (depth > maxDepth) maxDepth = depth;
+    if (Array.isArray(node)) {
+      if (depth < 12) node.slice(0, 200).forEach(item => walk(item, depth + 1));
+    } else if (node && typeof node === "object") {
+      const ks = Object.keys(node);
+      keys += ks.length;
+      if (depth < 12) ks.slice(0, 200).forEach(k => walk(node[k], depth + 1));
+    }
+  };
+  walk(value, 1);
+
+  const outline = [];
+  if (Array.isArray(value)) {
+    outline.push({ label: `Root Array [${value.length} 项]`, level: 1, key: "" });
+    value.slice(0, 30).forEach((item, i) => {
+      const preview = item && typeof item === "object"
+        ? (item.name || item.title || item.id || `{${Object.keys(item).length} 键}`)
+        : String(item);
+      outline.push({ label: `[${i}] ${String(preview).slice(0, 28)}`, level: 2, key: String(i) });
+    });
+  } else if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) {
+      const badge = v === null ? "null"
+        : Array.isArray(v) ? `[${v.length}]`
+        : typeof v === "object" ? `{${Object.keys(v).length}}`
+        : typeof v;
+      outline.push({ label: `${k} : ${badge}`, level: 1, key: k });
+      if (v && typeof v === "object" && !Array.isArray(v)) {
+        Object.keys(v).slice(0, 12).forEach(subK => {
+          outline.push({ label: subK, level: 2, key: subK });
+        });
+      }
+    }
+  }
+  return { keys, maxDepth, outline };
+}
+
+/* ---------- 6. Adaptive Multi-Format File Type Detector (Magic Bytes + Content Sniffing) ---------- */
+export async function detectAdaptiveFileType(file) {
+  const name = (file?.name || "").toLowerCase();
+  const ext = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "";
+  const buf = await file.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+
+  // 1. Magic-byte binary detection (resilient even if extension is missing or misnamed!)
+  if (bytes.length >= 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
+    return { kind: "pdf", module: "pdf", label: "PDF 文档", buffer: buf };
+  }
+  if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
+    try {
+      const zip = await readZip(buf);
+      if (zip.has("word/document.xml")) return { kind: "docx", module: "word", label: "Word (.docx)", buffer: buf };
+      if (zip.has("xl/workbook.xml")) return { kind: "xlsx", module: "excel", label: "Excel (.xlsx)", buffer: buf };
+      if (zip.has("ppt/presentation.xml")) return { kind: "pptx", module: "ppt", label: "PowerPoint (.pptx)", buffer: buf };
+      const mime = zip.getText("mimetype").toLowerCase();
+      if (mime.includes("spreadsheet")) return { kind: "ods", module: "excel", label: "OpenDocument 表格 (.ods)", buffer: buf };
+      if (mime.includes("presentation")) return { kind: "odp", module: "ppt", label: "OpenDocument 演示 (.odp)", buffer: buf };
+      if (zip.has("content.xml")) return { kind: "odt", module: "word", label: "OpenDocument 文档 (.odt)", buffer: buf };
+    } catch (_) {}
+  }
+
+  const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  const trimmed = text.replace(/^\uFEFF/, "").trim();
+
+  // 2. RTF header
+  if (ext === ".rtf" || trimmed.startsWith("{\\rtf")) {
+    return { kind: "rtf", module: "word", label: "RTF 富文本", text, buffer: buf };
+  }
+
+  // 3. Explicit or sniffed JSON / JSONC / JSONL / GeoJSON
+  const looksJsonExt = [".json", ".jsonc", ".jsonl", ".ndjson", ".geojson"].includes(ext);
+  const noLeadComments = trimmed.replace(/^(?:\s*(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)\s*)+/, "");
+  const looksJsonBody = (noLeadComments.startsWith("{") && noLeadComments.endsWith("}")) || (noLeadComments.startsWith("[") && noLeadComments.endsWith("]"));
+  if (looksJsonExt || looksJsonBody) {
+    try {
+      const parsed = parseTolerantJson(trimmed);
+      if (parsed.value && !Array.isArray(parsed.value) && Array.isArray(parsed.value.slides)) {
+        return { kind: "ppt-json", module: "ppt", label: "AirSlide 演示 JSON", text, parsed: parsed.value, buffer: buf };
+      }
+      return { kind: "json", module: "word", label: parsed.kind === "jsonl" ? "JSONL 数据流" : "JSON 数据文档", text, parsed: parsed.value, buffer: buf };
+    } catch (_) {
+      if (looksJsonExt) {
+        return { kind: "json", module: "word", label: "JSON（待修复语法）", text, buffer: buf };
+      }
+    }
+  }
+
+  // 4. Explicit or sniffed Spreadsheet CSV / TSV
+  if (ext === ".csv" || ext === ".tsv") {
+    return { kind: ext.slice(1), module: "excel", label: ext === ".tsv" ? "TSV 制表符表格" : "CSV 表格", text, buffer: buf };
+  }
+  if (ext === ".xlsx" || ext === ".ods") return { kind: ext.slice(1), module: "excel", label: "电子表格", buffer: buf };
+  if (ext === ".pptx" || ext === ".odp") return { kind: ext.slice(1), module: "ppt", label: "演示文稿", buffer: buf };
+  if (name.endsWith(".slides.md")) return { kind: "slides-md", module: "ppt", label: "Markdown 演示文稿", text, buffer: buf };
+
+  // 5. Explicit HTML or sniffed HTML document
+  if (ext === ".html" || ext === ".htm" || /^<!doctype\s+html|^<html[\s>]/i.test(trimmed)) {
+    return { kind: "html", module: "word", label: "HTML 网页文档", text, buffer: buf };
+  }
+
+  // 6. Explicit Markdown or sniffed Markdown / CSV in .txt / extensionless files
+  if (ext === ".md" || ext === ".markdown") {
+    return { kind: "md", module: "word", label: "Markdown 文档", text, buffer: buf };
+  }
+
+  const sampleLines = trimmed.split(/\r?\n/).filter(l => l.trim()).slice(0, 8);
+  if (sampleLines.length >= 3) {
+    const commaCounts = sampleLines.map(l => (l.match(/,/g) || []).length);
+    if (commaCounts[0] >= 2 && commaCounts.every(c => c === commaCounts[0])) {
+      return { kind: "csv", module: "excel", label: "自适应识别为 CSV 表格", text, buffer: buf };
+    }
+    const tabCounts = sampleLines.map(l => (l.match(/\t/g) || []).length);
+    if (tabCounts[0] >= 2 && tabCounts.every(c => c === tabCounts[0])) {
+      return { kind: "tsv", module: "excel", label: "自适应识别为 TSV 表格", text, buffer: buf };
+    }
+  }
+
+  if (/^#{1,4}\s+.+/m.test(trimmed) || /^```/m.test(trimmed) || /^\|.+\|$/m.test(trimmed)) {
+    return { kind: "md", module: "word", label: "自适应识别为 Markdown", text, buffer: buf };
+  }
+
+  return { kind: "txt", module: "word", label: "纯文本 / 代码文档", text, buffer: buf };
+}
+
