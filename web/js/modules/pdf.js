@@ -10,14 +10,16 @@ import { showToast, openModal } from "../core/vault.js";
 
 export const PdfStudio = {
   state: {
-    title: "未命名轻氧PDF",
+    title: "未命名 PDF",
     activePageIdx: 0,
     inlineEditMode: false,
     cleanMeetingView: false,
+    showPageNumbers: true,
     watermark: "",
     pages: []
   },
 
+  findState: { query: "", matches: [], activeIdx: -1 },
   onSendToProse: null,
   onChangeCallback: null,
 
@@ -35,38 +37,73 @@ export const PdfStudio = {
   },
 
   bindToolbar() {
-    // NEW Pain-Point Killer: Direct In-Place PDF Text Editing (Solves Acrobat typo editing nightmare!)
     const editBtn = document.getElementById("pdf-btn-edit-text");
     if (editBtn) {
       editBtn.onclick = () => {
         this.state.inlineEditMode = !this.state.inlineEditMode;
         editBtn.classList.toggle("active", this.state.inlineEditMode);
         this.renderViewport();
-        showToast(this.state.inlineEditMode
-          ? "已开启「PDF 原地直接改字模式」：点击页面任意段落即可直接修改错别字与金额，零字体崩溃！"
-          : "已锁定 PDF 正文段落");
+        showToast(this.state.inlineEditMode ? "已开启原地改字模式" : "已锁定正文");
       };
     }
 
-    // NEW Pain-Point Killer: 1-Click Clean Screen-Share Meeting Reading Mode!
     const cleanViewBtn = document.getElementById("pdf-btn-clean-view");
     if (cleanViewBtn) {
       cleanViewBtn.onclick = () => {
         this.state.cleanMeetingView = !this.state.cleanMeetingView;
         document.getElementById("studio-pdf")?.classList.toggle("clean-meeting-view", this.state.cleanMeetingView);
         cleanViewBtn.classList.toggle("active", this.state.cleanMeetingView);
-        showToast(this.state.cleanMeetingView
-          ? "已进入「会议投屏纯净阅读视图」：一键收起两侧冗杂边栏，共享屏幕清爽专业！"
-          : "已恢复双侧边栏编辑视图");
+        showToast(this.state.cleanMeetingView ? "已进入纯净视图" : "已恢复编辑视图");
       };
     }
+
+    document.getElementById("pdf-btn-toggle-inspector")?.addEventListener("click", (e) => {
+      const pane = document.getElementById("pdf-right-pane");
+      if (!pane) return;
+      const collapsed = pane.classList.toggle("collapsed");
+      e.currentTarget.classList.toggle("active", !collapsed);
+    });
+
+    // PDF Full-Text Find Bar
+    document.getElementById("pdf-btn-find")?.addEventListener("click", () => {
+      const bar = document.getElementById("pdf-find-bar");
+      if (bar?.classList.contains("open")) this.closeFindBar();
+      else this.openFindBar();
+    });
+    const pdfFindInp = document.getElementById("pdf-find-input");
+    if (pdfFindInp) {
+      pdfFindInp.addEventListener("input", () => this.runFind({ jump: true }));
+      pdfFindInp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); this.navigateFind(e.shiftKey ? -1 : 1); }
+        else if (e.key === "Escape") { e.preventDefault(); this.closeFindBar(); }
+      });
+    }
+    document.getElementById("pdf-find-prev")?.addEventListener("click", () => this.navigateFind(-1));
+    document.getElementById("pdf-find-next")?.addEventListener("click", () => this.navigateFind(1));
+    document.getElementById("pdf-find-close")?.addEventListener("click", () => this.closeFindBar());
+
+    document.getElementById("pdf-btn-add-page")?.addEventListener("click", () => {
+      this.state.pages.splice(this.state.activePageIdx + 1, 0, {
+        title: `新建页面（第 ${this.state.activePageIdx + 2} 页）`,
+        rotation: 0,
+        textLines: ["点击顶部「✎ 改字」即可直接输入或修改内容。"],
+        annotations: []
+      });
+      this.state.activePageIdx++;
+      this.renderAll();
+      showToast("已新增空白页");
+      this.notifyChanged();
+    });
+
+    document.getElementById("pdf-btn-move-up")?.addEventListener("click", () => this.movePage(-1));
+    document.getElementById("pdf-btn-move-down")?.addEventListener("click", () => this.movePage(1));
 
     document.getElementById("pdf-btn-rotate")?.addEventListener("click", () => {
       const pg = this.currentPage();
       if (!pg) return;
       pg.rotation = ((pg.rotation || 0) + 90) % 360;
       this.renderAll();
-      showToast(`第 ${this.state.activePageIdx + 1} 页已顺时针旋转至 ${pg.rotation}°`);
+      showToast(`第 ${this.state.activePageIdx + 1} 页已旋转至 ${pg.rotation}°`);
       this.notifyChanged();
     });
 
@@ -76,7 +113,7 @@ export const PdfStudio = {
       const num = this.state.activePageIdx + 1;
       const bytes = buildPdfBinary([pg], `${this.state.title}_第${num}页`);
       triggerDownload(`${this.state.title}_提取第${num}页.pdf`, bytes, "application/pdf");
-      showToast(`已零会员墙免费拆分提取第 ${num} 页为独立 PDF！`);
+      showToast(`已提取第 ${num} 页`);
     });
 
     document.getElementById("pdf-btn-delete-page")?.addEventListener("click", () => {
@@ -87,18 +124,18 @@ export const PdfStudio = {
       this.state.pages.splice(this.state.activePageIdx, 1);
       this.state.activePageIdx = Math.max(0, this.state.activePageIdx - 1);
       this.renderAll();
-      showToast("已移除选中 PDF 页面");
+      showToast("已移除选中页");
       this.notifyChanged();
     });
 
     const mergeInput = document.getElementById("pdf-merge-input");
     document.getElementById("pdf-btn-merge")?.addEventListener("click", () => {
       openModal({
-        title: "PDF 本地无损合并（零上传 · 零页数限制）",
-        bodyHtml: `<p style="font-size:12.5px;color:var(--ink-secondary);margin-top:0;">选择另一份本地 <code>.pdf</code> 文件合并至当前文档末尾，或一键追加标准签署附件页：</p>
+        title: "合并 PDF",
+        bodyHtml: `<p style="font-size:12.5px;color:var(--ink-secondary);margin-top:0;">选择另一份本地 <code>.pdf</code> 文件合并至当前文档末尾，或追加标准签署附件页：</p>
           <div style="display:flex;gap:10px;margin-top:12px;">
-            <button type="button" class="btn" id="pdf-modal-pick-file">选择本地 PDF 文件合并...</button>
-            <button type="button" class="btn btn-primary" id="pdf-modal-append-addendum">一键追加「补充签署附件页」</button>
+            <button type="button" class="btn" id="pdf-modal-pick-file">选择本地 PDF 文件...</button>
+            <button type="button" class="btn btn-primary" id="pdf-modal-append-addendum">追加签署附件页</button>
           </div>`,
         hideFooter: true,
         onMount: (body, close) => {
@@ -108,9 +145,9 @@ export const PdfStudio = {
               title: `补充协议附件页（第 ${this.state.pages.length + 1} 页）`,
               rotation: 0,
               textLines: [
-                "附件一：数据本地化与安全合规承诺书",
-                "1. 本文件全部合并、电子签章与脱敏操作均在用户终端本地内存中完成，零云端留存。",
-                "2. 合并时间戳：" + new Date().toISOString(),
+                "附件一：补充确认事项",
+                "1. 本附件为原合同有效组成部分，具有同等效力。",
+                "2. 合并时间：" + new Date().toISOString().slice(0, 10),
                 "签署确认栏：________________________"
               ],
               annotations: []
@@ -118,7 +155,7 @@ export const PdfStudio = {
             this.state.activePageIdx = this.state.pages.length - 1;
             this.renderAll();
             close();
-            showToast(`已无损合并新页面（当前共 ${this.state.pages.length} 页）`);
+            showToast(`已合并新页面（共 ${this.state.pages.length} 页）`);
             this.notifyChanged();
           };
         }
@@ -132,7 +169,7 @@ export const PdfStudio = {
         const parsed = parsePdfBuffer(await f.arrayBuffer());
         for (const p of parsed.pages) this.state.pages.push({ ...p, rotation: 0, annotations: [] });
         this.renderAll();
-        showToast(`已成功合并 ${f.name}（新增 ${parsed.pages.length} 页）`);
+        showToast(`已合并 ${f.name}（新增 ${parsed.pages.length} 页）`);
         mergeInput.value = "";
         this.notifyChanged();
       };
@@ -143,7 +180,7 @@ export const PdfStudio = {
       if (!pg) return;
       pg.highlightedIdx = ((pg.highlightedIdx ?? 1) + 1) % Math.max(1, pg.textLines.length);
       this.renderAll();
-      showToast("已添加重点荧光高亮标记");
+      showToast("已添加高亮标记");
       this.notifyChanged();
     });
 
@@ -156,10 +193,10 @@ export const PdfStudio = {
         type: "sticky",
         x: 440,
         y: 110 + (pg.annotations.length * 36) % 240,
-        text: "审阅批注：条款已核对无误，可进入归档流程。"
+        text: "审阅批注：条款已核对无误。"
       });
       this.renderAll();
-      showToast("已添加 PDF 审阅便签（支持自由拖拽定位）");
+      showToast("已添加便签批注");
       this.notifyChanged();
     });
 
@@ -172,10 +209,10 @@ export const PdfStudio = {
         type: "text",
         x: 96,
         y: 490,
-        text: "补充批注文字（双击可改 · 拖拽移位）"
+        text: "补充文字（双击可改 · 拖拽移位）"
       });
       this.renderAll();
-      showToast("已在 PDF 页面添加自由文本框");
+      showToast("已添加自由文本框");
       this.notifyChanged();
     });
 
@@ -188,10 +225,10 @@ export const PdfStudio = {
         type: "redact",
         x: 160,
         y: 230,
-        text: "████████████ [已脱敏机密字段]"
+        text: "████████████ [已脱敏]"
       });
       this.renderAll();
-      showToast("已插入敏感信息黑条脱敏遮罩");
+      showToast("已插入黑条脱敏遮罩");
       this.notifyChanged();
     });
 
@@ -206,24 +243,106 @@ export const PdfStudio = {
         type: "seal",
         x: 490,
         y: 410,
-        text: "轻氧办公认证\n电子核准章"
+        text: "电子核准章"
       });
       this.renderAll();
-      showToast("已加盖企业电子印章（可自由拖拽至落款签署处）");
+      showToast("已加盖电子印章");
       this.notifyChanged();
     });
 
     document.getElementById("pdf-btn-watermark")?.addEventListener("click", () => {
-      this.state.watermark = this.state.watermark ? "" : "AIROFFICE · 严禁外传";
+      this.state.watermark = this.state.watermark ? "" : "AIROFFICE · 内部资料";
       this.renderAll();
-      showToast(this.state.watermark ? "已添加全局防伪水印（再次点击可一键清除）" : "已一键清除 PDF 水印");
+      showToast(this.state.watermark ? "已添加水印" : "已清除水印");
       this.notifyChanged();
+    });
+
+    document.getElementById("pdf-btn-page-numbers")?.addEventListener("click", () => {
+      this.state.showPageNumbers = !this.state.showPageNumbers;
+      this.renderViewport();
+      showToast(this.state.showPageNumbers ? "已显示页码" : "已隐藏页码");
     });
 
     document.getElementById("pdf-btn-to-word")?.addEventListener("click", () => this.convertPdfToProse());
     document.getElementById("pdf-export-docx")?.addEventListener("click", () => this.exportPdfAsDocx());
     document.getElementById("pdf-export-md")?.addEventListener("click", () => this.exportPdfAsMarkdown());
+    document.getElementById("pdf-btn-print")?.addEventListener("click", () => window.print());
     document.getElementById("pdf-export-pdf")?.addEventListener("click", () => this.exportStandardPdf());
+  },
+
+  movePage(delta) {
+    const idx = this.state.activePageIdx;
+    const next = idx + delta;
+    if (next < 0 || next >= this.state.pages.length) {
+      showToast(delta < 0 ? "已在第一页" : "已在最后一页", "i");
+      return;
+    }
+    const [pg] = this.state.pages.splice(idx, 1);
+    this.state.pages.splice(next, 0, pg);
+    this.state.activePageIdx = next;
+    this.renderAll();
+    showToast(`已移至第 ${next + 1} 页`);
+    this.notifyChanged();
+  },
+
+  openFindBar() {
+    const bar = document.getElementById("pdf-find-bar");
+    const inp = document.getElementById("pdf-find-input");
+    if (!bar || !inp) return;
+    bar.classList.add("open");
+    document.getElementById("pdf-btn-find")?.classList.add("active");
+    inp.focus();
+    inp.select();
+    if (inp.value) this.runFind({ jump: true });
+  },
+
+  closeFindBar() {
+    const bar = document.getElementById("pdf-find-bar");
+    if (!bar) return;
+    bar.classList.remove("open");
+    document.getElementById("pdf-btn-find")?.classList.remove("active");
+    this.findState = { query: "", matches: [], activeIdx: -1 };
+    const countEl = document.getElementById("pdf-find-count");
+    if (countEl) { countEl.textContent = ""; countEl.classList.remove("no-match"); }
+    this.renderViewport();
+  },
+
+  runFind({ jump = true } = {}) {
+    const q = (document.getElementById("pdf-find-input")?.value || "").trim();
+    this.findState.query = q;
+    this.findState.matches = [];
+    this.findState.activeIdx = -1;
+    this.renderViewport();
+    const countEl = document.getElementById("pdf-find-count");
+    if (!q) {
+      if (countEl) { countEl.textContent = ""; countEl.classList.remove("no-match"); }
+      return;
+    }
+    const marks = Array.from(this.viewportEl?.querySelectorAll("mark.pdf-find-hit") || []);
+    this.findState.matches = marks;
+    if (marks.length === 0) {
+      if (countEl) { countEl.textContent = "无结果"; countEl.classList.add("no-match"); }
+      return;
+    }
+    this.findState.activeIdx = 0;
+    this.focusPdfFindMatch(jump);
+  },
+
+  focusPdfFindMatch(scroll = true) {
+    const marks = this.findState.matches;
+    const idx = this.findState.activeIdx;
+    if (idx < 0 || idx >= marks.length) return;
+    marks.forEach((m, i) => m.classList.toggle("active", i === idx));
+    if (scroll) marks[idx].scrollIntoView({ behavior: "smooth", block: "center" });
+    const countEl = document.getElementById("pdf-find-count");
+    if (countEl) { countEl.textContent = `${idx + 1} / ${marks.length}`; countEl.classList.remove("no-match"); }
+  },
+
+  navigateFind(delta) {
+    const total = this.findState.matches.length;
+    if (total === 0) { this.runFind({ jump: true }); return; }
+    this.findState.activeIdx = (this.findState.activeIdx + delta + total) % total;
+    this.focusPdfFindMatch(true);
   },
 
   openSignaturePadModal() {
@@ -375,6 +494,15 @@ export const PdfStudio = {
   renderViewport() {
     if (!this.viewportEl) return;
     const editableAttr = this.state.inlineEditMode ? 'contenteditable="true"' : 'contenteditable="false"';
+    const q = (this.findState?.query || "").trim();
+    const qRx = q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi") : null;
+    const highlightText = (raw) => {
+      const escaped = escapeXml(raw || "");
+      if (!qRx || this.state.inlineEditMode) return escaped;
+      qRx.lastIndex = 0;
+      return escaped.replace(qRx, (m) => `<mark class="pdf-find-hit">${m}</mark>`);
+    };
+
     this.viewportEl.innerHTML = this.state.pages.map((pg, pIdx) => {
       const wmHtml = this.state.watermark
         ? `<div class="word-Watermark-layer">${Array(8).fill(`<span>${escapeXml(this.state.watermark)}</span>`).join("")}</div>`
@@ -383,7 +511,7 @@ export const PdfStudio = {
       const linesHtml = (pg.textLines || []).map((line, lIdx) => {
         const isHl = pg.highlightedIdx === lIdx;
         const hlStyle = isHl ? "background:#fef08a;padding:2px 4px;border-radius:3px;" : "";
-        return `<p class="pdf-editable-line" ${editableAttr} data-pdf-pidx="${pIdx}" data-pdf-lidx="${lIdx}" style="margin:0 0 14px;font-size:14.5px;line-height:1.75;color:#23211e;"><span style="${hlStyle}">${escapeXml(line)}</span></p>`;
+        return `<p class="pdf-editable-line" ${editableAttr} data-pdf-pidx="${pIdx}" data-pdf-lidx="${lIdx}" style="margin:0 0 14px;font-size:14.5px;line-height:1.75;color:#23211e;"><span style="${hlStyle}">${highlightText(line)}</span></p>`;
       }).join("");
 
       const annotsHtml = (pg.annotations || []).map(a => {
@@ -399,11 +527,8 @@ export const PdfStudio = {
       return `
         <div class="pdf-page-frame" id="pdf-page-dom-${pIdx}" style="transform:rotate(${pg.rotation || 0}deg);">
           ${wmHtml}
-          <div style="display:flex;justify-content:space-between;font-size:11px;color:#78716c;border-bottom:1px solid #e7e5e4;padding-bottom:10px;margin-bottom:24px;">
-            <span></span>
-            <span>${pIdx + 1} / ${this.state.pages.length}</span>
-          </div>
-          <h2 class="pdf-editable-line" ${editableAttr} data-pdf-title-pidx="${pIdx}" style="margin:0 0 20px;font-size:21px;color:#181715;font-family:var(--font-serif);">${escapeXml(pg.title || "")}</h2>
+          ${this.state.showPageNumbers ? `<div style="display:flex;justify-content:space-between;font-size:11px;color:#78716c;border-bottom:1px solid #e7e5e4;padding-bottom:10px;margin-bottom:24px;"><span></span><span>${pIdx + 1} / ${this.state.pages.length}</span></div>` : ""}
+          <h2 class="pdf-editable-line" ${editableAttr} data-pdf-title-pidx="${pIdx}" style="margin:0 0 20px;font-size:21px;color:#181715;font-family:var(--font-serif);">${highlightText(pg.title || "")}</h2>
           <div>${linesHtml}</div>
           <div class="pdf-annotation-layer">${annotsHtml}</div>
         </div>

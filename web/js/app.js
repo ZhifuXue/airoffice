@@ -63,20 +63,12 @@ export const AirOfficeApp = {
     if (!hasNativeFlag) return;
 
     window.__airNativeDesktop = { isNativeDesktop: true };
-    const pill = document.querySelector(".zero-bloat-pill");
-    if (pill) {
-      pill.textContent = "● 本地离线桌面版";
-    }
 
     fetch("/api/desktop-info")
       .then(r => (r.ok ? r.json() : null))
       .then(info => {
         if (info && info.isNativeDesktop) {
           window.__airNativeDesktop = info;
-          const osLabel = info.os === "windows" ? "Windows" : info.os === "darwin" ? "macOS" : "Linux";
-          if (pill) {
-            pill.textContent = `● ${osLabel} 离线桌面版`;
-          }
           const updBtn = document.getElementById("btn-cloud-update");
           if (updBtn && info.version) {
             updBtn.textContent = `v${info.version}`;
@@ -102,13 +94,13 @@ export const AirOfficeApp = {
           const btn = document.getElementById("btn-cloud-update");
           if (!btn) return;
           if (st.hasUpdate && st.latestManifest) {
-            btn.textContent = `✦ v${st.latestManifest.version} 可升级`;
+            btn.textContent = `✦ v${st.latestManifest.version}`;
             btn.style.background = "hsla(156, 72%, 40%, 0.14)";
             btn.style.borderColor = "hsla(156, 72%, 40%, 0.45)";
             btn.style.color = "var(--status-ok)";
             btn.style.fontWeight = "600";
           } else {
-            btn.textContent = `v${st.localVersion || "1.4.0"}`;
+            btn.textContent = `v${st.localVersion || "1.5.0"}`;
           }
         })
         .catch(() => {});
@@ -127,52 +119,30 @@ export const AirOfficeApp = {
     }
     this._lastUpdateStatus = st;
 
-    const localVer = st?.localVersion || "1.4.0";
+    const localVer = st?.localVersion || "1.5.0";
     const remoteVer = st?.latestManifest?.version || localVer;
     const hasUpdate = !!st?.hasUpdate;
-    const cacheBytes = Number(st?.updateCacheBytes || 0);
-    const cleanedItems = Number(st?.cleanedItemsTotal || 0);
-    const cleanedBytes = Number(st?.cleanedBytesTotal || 0);
-    const fmtSize = (b) => b >= 1024 * 1024 ? `${(b / 1048576).toFixed(2)} MB` : b >= 1024 ? `${(b / 1024).toFixed(1)} KB` : `${b} B`;
 
     const statusBanner = !window.__airNativeDesktop
-      ? `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">当前为网页预览；安装桌面版后支持一键无感升级与旧包自动清理。</div>`
+      ? `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">当前版本 v${escapeXml(localVer)}</div>`
       : hasUpdate
-        ? `<div style="padding:10px 12px;border-radius:8px;background:hsla(156,72%,40%,0.12);border:1px solid hsla(156,72%,40%,0.35);font-size:12.5px;color:var(--ink-primary);"><strong>发现新版 v${escapeXml(remoteVer)}</strong><div style="margin-top:4px;color:var(--ink-secondary);">${escapeXml(st.latestManifest?.notes || "")}</div></div>`
-        : `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">${st?.checkError ? `离线：${escapeXml(st.checkError)}` : `✓ 当前已是最新 v${escapeXml(localVer)}`}</div>`;
+        ? `<div style="padding:10px 12px;border-radius:8px;background:hsla(156,72%,40%,0.12);border:1px solid hsla(156,72%,40%,0.35);font-size:12.5px;color:var(--ink-primary);"><strong>发现新版本 v${escapeXml(remoteVer)}</strong><div style="margin-top:4px;color:var(--ink-secondary);">${escapeXml(st.latestManifest?.notes || "")}</div></div>`
+        : `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">${st?.checkError ? `网络未连接：${escapeXml(st.checkError)}` : `✓ 当前已是最新 v${escapeXml(localVer)}`}</div>`;
 
     openModal({
-      title: "AirOffice 云端无感升级 & 零残留空间管理",
+      title: "版本更新",
       bodyHtml: `
         <div style="display:flex;flex-direction:column;gap:12px;">
           ${statusBanner}
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;">
-            <div style="padding:10px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);">
-              <div style="color:var(--ink-tertiary);">本地版本</div>
-              <div style="font-family:var(--font-mono);font-weight:700;margin-top:2px;">v${escapeXml(localVer)}</div>
-            </div>
-            <div style="padding:10px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);">
-              <div style="color:var(--ink-tertiary);">临时包占用</div>
-              <div id="upd-cache-metric" style="font-family:var(--font-mono);font-weight:700;margin-top:2px;color:var(--status-ok);">${fmtSize(cacheBytes)}（已清理 ${cleanedItems} 项 / ${fmtSize(cleanedBytes)}）</div>
-            </div>
-          </div>
-          <div id="upd-progress-row" style="display:none;font-size:12px;font-family:var(--font-mono);color:var(--mod-word);">正在拉取并校验更新包...</div>
+          <div id="upd-progress-row" style="display:none;font-size:12px;font-family:var(--font-mono);color:var(--mod-word);">正在下载更新...</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            ${window.__airNativeDesktop ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">${hasUpdate ? `立即升级至 v${escapeXml(remoteVer)}` : "重新拉取最新包"}</button>` : ""}
-            ${window.__airNativeDesktop ? `<button type="button" class="btn btn-sm" id="btn-purge-upd-cache">清理更新缓存</button>` : ""}
-            <a class="btn btn-sm" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener">官方主页 ↗</a>
+            ${window.__airNativeDesktop ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">${hasUpdate ? `立即更新至 v${escapeXml(remoteVer)}` : "重新检查并更新"}</button>` : ""}
+            <a class="btn btn-sm" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener">发布主页 ↗</a>
           </div>
         </div>
       `,
       hideFooter: true,
       onMount: (body, close) => {
-        body.querySelector("#btn-purge-upd-cache")?.addEventListener("click", async () => {
-          const r = await fetch("/api/update/cleanup", { method: "POST" });
-          const j = await r.json();
-          const el = body.querySelector("#upd-cache-metric");
-          if (el) el.textContent = `${fmtSize(j.updateCacheBytes || 0)}（已释放 ${fmtSize(j.freedBytes || 0)}）`;
-          showToast(`已清理 ${j.removed || 0} 项临时文件`);
-        });
         body.querySelector("#btn-run-seamless-upd")?.addEventListener("click", async (ev) => {
           const runBtn = ev.currentTarget;
           runBtn.disabled = true;
@@ -184,7 +154,7 @@ export const AirOfficeApp = {
               const sr = await fetch("/api/update/status");
               const s = await sr.json();
               if (prog && s.progressPct) {
-                prog.textContent = `升级进度：${s.progressPct}%（${s.downloadState}）`;
+                prog.textContent = `更新进度：${s.progressPct}%`;
               }
             } catch (_) {}
           }, 350);
@@ -193,20 +163,20 @@ export const AirOfficeApp = {
             const res = await resp.json();
             clearInterval(poll);
             if (res && res.ok) {
-              if (prog) prog.textContent = res.message || "正在原子替换并重启...";
-              showToast(res.message || "升级已启动，正在自动重启");
+              if (prog) prog.textContent = res.message || "正在替换并重启...";
+              showToast(res.message || "更新已启动，即将重启");
               setTimeout(() => close(), 1200);
             } else {
               runBtn.disabled = false;
-              runBtn.textContent = "重试升级";
-              if (prog) prog.textContent = `升级失败：${res?.error || "网络异常"}`;
-              showToast(`云端升级失败：${res?.error || "请检查网络"}`, "!");
+              runBtn.textContent = "重试更新";
+              if (prog) prog.textContent = `更新失败：${res?.error || "网络异常"}`;
+              showToast(`更新失败：${res?.error || "请检查网络"}`, "!");
             }
           } catch (err) {
             clearInterval(poll);
             runBtn.disabled = false;
-            runBtn.textContent = "重试升级";
-            showToast("无法连接本地升级服务", "!");
+            runBtn.textContent = "重试更新";
+            showToast("无法连接本地更新服务", "!");
           }
         });
       }
@@ -360,14 +330,23 @@ export const AirOfficeApp = {
     document.getElementById("btn-painpoints-hub")?.addEventListener("click", () => this.openPainPointsHub());
     document.getElementById("btn-time-machine")?.addEventListener("click", () => this.openTimeMachineModal());
     document.getElementById("btn-cloud-update")?.addEventListener("click", () => this.openCloudUpdateModal());
+    document.getElementById("btn-menu-update")?.addEventListener("click", () => this.openCloudUpdateModal());
+
+    document.getElementById("status-metric-primary")?.addEventListener("click", () => {
+      if (this.activeModule === "word") WordStudio.openWordCountModal?.();
+    });
+
+    this.zoomPct = 100;
+    document.getElementById("btn-zoom-out")?.addEventListener("click", () => this.setZoom(this.zoomPct - 10));
+    document.getElementById("btn-zoom-in")?.addEventListener("click", () => this.setZoom(this.zoomPct + 10));
+    document.getElementById("btn-zoom-reset")?.addEventListener("click", () => this.setZoom(100));
 
     document.getElementById("btn-clean-cache")?.addEventListener("click", async () => {
       const n = Vault.clearVaultCache();
       if (window.__airNativeDesktop) {
         try { await fetch("/api/update/cleanup", { method: "POST" }); } catch (_) {}
       }
-      this.updateStorageTelemetry();
-      showToast(`已清理 ${n} 项本地缓存`);
+      showToast(`已清理 ${n} 项临时数据`);
     });
 
     document.getElementById("btn-open-cmd")?.addEventListener("click", () => this.openCommandPalette());
@@ -386,19 +365,67 @@ export const AirOfficeApp = {
     }
 
     document.addEventListener("keydown", (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      const key = e.key.toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && key === "k") {
         e.preventDefault();
         this.openCommandPalette();
+      } else if ((e.metaKey || e.ctrlKey) && key === "f") {
+        if (this.activeModule === "word") {
+          e.preventDefault();
+          WordStudio.openFindBar?.({ showReplace: false });
+        } else if (this.activeModule === "excel") {
+          e.preventDefault();
+          ExcelStudio.openFindBar?.({ showReplace: false });
+        } else if (this.activeModule === "ppt") {
+          e.preventDefault();
+          PptStudio.openFindBar?.();
+        } else if (this.activeModule === "pdf") {
+          e.preventDefault();
+          PdfStudio.openFindBar?.();
+        }
+      } else if ((e.metaKey || e.ctrlKey) && key === "h") {
+        if (this.activeModule === "word") {
+          e.preventDefault();
+          WordStudio.openFindBar?.({ showReplace: true });
+        } else if (this.activeModule === "excel") {
+          e.preventDefault();
+          ExcelStudio.openFindBar?.({ showReplace: true });
+        }
       } else if (e.key === "Escape") {
         this.closeAllDropdowns();
         this.closeCommandPalette();
         document.getElementById("universal-modal")?.classList.remove("open");
         document.getElementById("app-shell")?.classList.remove("zen-mode");
+        WordStudio.closeFindBar?.();
+        ExcelStudio.closeFindBar?.();
+        PptStudio.closeFindBar?.();
+        PdfStudio.closeFindBar?.();
         if (WordStudio.state?.structuredFullscreen) {
           WordStudio.toggleStructuredFullscreen(false);
         }
       }
     });
+  },
+
+  setZoom(pct) {
+    const next = Math.max(60, Math.min(180, Math.round(pct / 10) * 10));
+    this.zoomPct = next;
+    const lbl = document.getElementById("btn-zoom-reset");
+    if (lbl) lbl.textContent = `${next}%`;
+    const scale = next / 100;
+    if (this.activeModule === "word") {
+      const paper = document.getElementById("word-paper");
+      if (paper) paper.style.zoom = next === 100 ? "" : String(scale);
+    } else if (this.activeModule === "excel") {
+      const tbl = document.getElementById("excel-grid-table");
+      if (tbl) tbl.style.zoom = next === 100 ? "" : String(scale);
+    } else if (this.activeModule === "ppt") {
+      PptStudio.userZoom = scale;
+      PptStudio.fitArtboardToViewport();
+    } else if (this.activeModule === "pdf") {
+      const vp = document.getElementById("pdf-pages-viewport");
+      if (vp) vp.style.zoom = next === 100 ? "" : String(scale);
+    }
   },
 
   switchModule(mod) {
@@ -415,6 +442,9 @@ export const AirOfficeApp = {
     document.querySelectorAll(".studio-view").forEach(v => {
       v.classList.toggle("active", v.id === `studio-${mod}`);
     });
+
+    const zoomWrap = document.getElementById("status-zoom-wrap");
+    if (zoomWrap) zoomWrap.style.display = mod === "templates" ? "none" : "inline-flex";
 
     const pill = document.getElementById("active-module-pill");
     if (pill) {
@@ -547,31 +577,27 @@ export const AirOfficeApp = {
     });
   },
 
-  updateStorageTelemetry() {
-    const kb = (Vault.getStorageFootprintBytes() / 1024).toFixed(1);
-    const pill = document.getElementById("status-storage-pill");
-    if (pill) pill.textContent = `缓存 ${kb} KB`;
-  },
+  updateStorageTelemetry() {},
 
   openTimeMachineModal() {
-    if (this.activeModule === "word") Vault.createSnapshot("word", WordStudio.state.title, WordStudio.getSerializableState(), "AirDoc快照");
-    else if (this.activeModule === "excel") Vault.createSnapshot("excel", ExcelStudio.state.title, ExcelStudio.getSerializableState(), "AirSheet快照");
-    else if (this.activeModule === "ppt") Vault.createSnapshot("ppt", PptStudio.state.title, PptStudio.getSerializableState(), "AirSlide快照");
-    else if (this.activeModule === "pdf") Vault.createSnapshot("pdf", PdfStudio.state.title, PdfStudio.getSerializableState(), "AirPDF快照");
+    if (this.activeModule === "word") Vault.createSnapshot("word", WordStudio.state.title, WordStudio.getSerializableState(), "文字快照");
+    else if (this.activeModule === "excel") Vault.createSnapshot("excel", ExcelStudio.state.title, ExcelStudio.getSerializableState(), "表格快照");
+    else if (this.activeModule === "ppt") Vault.createSnapshot("ppt", PptStudio.state.title, PptStudio.getSerializableState(), "演示快照");
+    else if (this.activeModule === "pdf") Vault.createSnapshot("pdf", PdfStudio.state.title, PdfStudio.getSerializableState(), "PDF快照");
 
     const snaps = Vault.getSnapshots();
     const listHtml = snaps.map(s => `
       <div class="pain-card" style="align-items:center;">
         <div>
           <h4>[${MODULE_META[s.module]?.label || s.module}] ${escapeXml(s.title)}</h4>
-          <p>快照时间：${s.createdAt} · 异步非阻塞快照</p>
+          <p>${s.createdAt}</p>
         </div>
-        <button type="button" class="btn btn-sm" data-restore-snap="${s.id}">一键回滚</button>
+        <button type="button" class="btn btn-sm" data-restore-snap="${s.id}">恢复</button>
       </div>
     `).join("") || `<p style="color:var(--ink-tertiary);">暂无历史快照</p>`;
 
     openModal({
-      title: "本地时光机 · 历史版本秒级回滚（根治崩溃丢稿与自动保存假死）",
+      title: "历史版本",
       bodyHtml: `<div class="pain-grid">${listHtml}</div>`,
       hideFooter: true,
       onMount: (body, close) => {
@@ -585,7 +611,7 @@ export const AirOfficeApp = {
             else if (snap.module === "pdf") PdfStudio.loadTemplatePayload(snap.data);
             this.switchModule(snap.module);
             close();
-            showToast(`已回滚至 ${snap.createdAt} 的历史版本`);
+            showToast(`已恢复至 ${snap.createdAt}`);
           };
         });
       }
@@ -594,16 +620,16 @@ export const AirOfficeApp = {
 
   openPainPointsHub() {
     const items = [
-      { title: "1. 斩杀 Word 末尾死活删不掉的幽灵空白页 & 失控自动编号", desc: "新增「斩空白页」一键清除表格后顽固空页；「多级编号」可逆生成 1/1.1/1.1.1 且绝不劫持回车乱改字体。", action: "word-blank", btn: "实测斩空白页" },
-      { title: "2. 终结 Word 反人类表格操作与插图乱飞崩溃", desc: "点击表格即弹「智能表格操控条」（一键增删行列/均分自适应列宽/切学术三线表）；高清大图自动无感防崩溃压缩。", action: "word-tbl", btn: "体验智能表格" },
-      { title: "3. 根治 Excel 18位身份证 & 含E产品编码(123E45)变科学计数法", desc: "长数字与 123E45 型 SKU 自动开启 ID 精度护盾；漏写公式右括号静默自动补全，彻底消除刺耳报错弹窗。", action: "excel-id", btn: "实测护盾解析" },
-      { title: "4. 根治 Excel 冻结错行、###列宽截断、粘贴带脏边框与合并报错", desc: "内置「一键锁定首行表头/首列」「自适应全列宽」「默认纯值防污染粘贴」「独立撤销栈」及「拆解合并向下填充」。", action: "excel-fit", btn: "实测自适应列宽" },
-      { title: "5. 根治 PPT 烦了20年的“单击添加标题”框 & 底层遮挡线条点不中", desc: "支持一键新建 100% 纯净空白页、0° 绝对水平正交直线，右侧配备「图层透视树」一键选中任何被遮挡底层元素。", action: "ppt-blank", btn: "实测纯净空白页" },
-      { title: "6. 根治 PDF 改错别字崩字体、开会投屏边栏挤占与会员付费墙", desc: "支持「✎ 原地直接改字」「投屏纯净阅读模式」，以及 100% 免费的本地合并拆分、手写签名、红章与转 Word。", action: "pdf-edit", btn: "实测原地改PDF" }
+      { title: "1. 清除 Word 末尾空白页 & 多级标题编号", desc: "一键清除多余空页与可逆多级标题编号（1 / 1.1 / 1.1.1）。", action: "word-blank", btn: "执行" },
+      { title: "2. 智能表格操控 & 大图防卡顿压缩", desc: "点击表格弹出快捷增删行列/均分列宽/三线表操控条。", action: "word-tbl", btn: "体验" },
+      { title: "3. 18 位身份证 & 含 E 编码精度护盾", desc: "长数字与 123E45 编码原样保留，公式缺括号自动补全。", action: "excel-id", btn: "解析" },
+      { title: "4. 冻结表头 / 自适应列宽 / 纯值粘贴", desc: "锁定表头首列、自适应列宽、纯值粘贴与拆解合并填充。", action: "excel-fit", btn: "适配" },
+      { title: "5. 纯净空白页 & 图层透视树", desc: "无占位框空白页、0° 水平正交直线与底层元素直接选取。", action: "ppt-blank", btn: "新建" },
+      { title: "6. PDF 原地改字 & 签章转 Word", desc: "支持原地编辑文字、纯净视图、手写签名、红章与转 Word。", action: "pdf-edit", btn: "体验" }
     ];
 
     openModal({
-      title: "全网抓取的 28 大 Office / WPS 用户吐槽 vs AirOffice 根治矩阵",
+      title: "快捷效率工具",
       bodyHtml: `<div class="pain-grid">${items.map(it => `
         <div class="pain-card">
           <div><h4>${it.title}</h4><p>${it.desc}</p></div>
@@ -630,31 +656,46 @@ export const AirOfficeApp = {
 
   getCommands() {
     return [
-      { cat: "导航", label: "打开 25 套大师高定模板馆", run: () => this.switchModule("templates") },
-      { cat: "导航", label: "切换至 AirDoc 文字 (DOCX / Markdown 双栖写作)", run: () => this.switchModule("word") },
-      { cat: "导航", label: "切换至 AirSheet 表格 (46函数 / ID与E编码护盾)", run: () => this.switchModule("excel") },
-      { cat: "导航", label: "切换至 AirSlide 演示 (16:9 磁吸对齐与图层透视)", run: () => this.switchModule("ppt") },
-      { cat: "导航", label: "切换至 AirPDF 版式 (零付费墙原地改字与签章)", run: () => this.switchModule("pdf") },
-      { cat: "AirDoc", label: "斩杀文档末尾幽灵空白页与多余空行", run: () => { this.switchModule("word"); WordStudio.killGhostBlankPages(); } },
-      { cat: "AirDoc", label: "一键生成/撤销纯净多级标题编号 (1 / 1.1 / 1.1.1)", run: () => { this.switchModule("word"); WordStudio.toggleDeterministicNumbering(); } },
-      { cat: "AirDoc", label: "开启 Markdown ⇄ 富文本左右分屏实时预览", run: () => { this.switchModule("word"); WordStudio.setMode("split-md"); } },
-      { cat: "AirDoc", label: "打开结构化只读预览工作台（JSON / YAML / XML / CONF / INI / TOML）", run: () => { this.switchModule("word"); WordStudio.setMode("json"); } },
-      { cat: "AirDoc", label: "切换右侧结构化预览全屏 / 退出全屏", run: () => { this.switchModule("word"); if (WordStudio.state.mode !== "json") WordStudio.setMode("json", { silent: true }); WordStudio.toggleStructuredFullscreen(); } },
-      { cat: "AirDoc", label: "手动整理当前结构化源码排版（2空格缩进）", run: () => { this.switchModule("word"); WordStudio.formatCurrentJson({ indent: 2 }); } },
-      { cat: "AirDoc", label: "一键净排 + 中英文自动盘古留白", run: () => { this.switchModule("word"); WordStudio.oneClickCleanTypography(); } },
-      { cat: "AirDoc", label: "插入标准学术三线表并展开智能表格操控条", run: () => { this.switchModule("word"); WordStudio.insertTable(true); } },
-      { cat: "AirSheet", label: "一键自适应全部列宽（彻底消灭 ### 截断）", run: () => { this.switchModule("excel"); ExcelStudio.autoFitAllColumns(); } },
-      { cat: "AirSheet", label: "切换锁定首行表头 / 首列冻结", run: () => { this.switchModule("excel"); document.getElementById("excel-btn-freeze")?.click(); } },
-      { cat: "AirSheet", label: "一键解析 18 位身份证（提取生日/年龄/性别）", run: () => { this.switchModule("excel"); ExcelStudio.oneClickParseIdCards(); } },
-      { cat: "AirSheet", label: "拆解合并单元格并自动向下填充数据", run: () => { this.switchModule("excel"); ExcelStudio.unmergeAndAutoFillDown(); } },
-      { cat: "AirSheet", label: "生成一键数据透视汇总表（免 GETPIVOTDATA）", run: () => { this.switchModule("excel"); ExcelStudio.openInstantPivotModal(); } },
-      { cat: "AirSlide", label: "新建 100% 纯净无占位框空白幻灯片", run: () => { this.switchModule("ppt"); PptStudio.addSlideWithLayout("pure-blank"); } },
-      { cat: "AirSlide", label: "一键瑞士网格智能规整排版", run: () => { this.switchModule("ppt"); PptStudio.autoTidyCurrentSlide(); } },
-      { cat: "AirSlide", label: "启动全屏激光笔剧场放映", run: () => { this.switchModule("ppt"); PptStudio.startPresentation(); } },
-      { cat: "AirPDF", label: "开启 PDF 原地直接改错别字模式", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-edit-text")?.click(); } },
-      { cat: "AirPDF", label: "开启会议投屏纯净阅读视图（隐藏两侧边栏）", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-clean-view")?.click(); } },
-      { cat: "AirPDF", label: "PDF 一键免费无损转入 AirDoc 继续编辑", run: () => { this.switchModule("pdf"); PdfStudio.convertPdfToProse(); } },
-      { cat: "系统", label: "检查云端新版 / 一键桌面无感升级（自动删除旧包与安装包）", run: () => this.openCloudUpdateModal() }
+      { cat: "导航", label: "打开模板馆", run: () => this.switchModule("templates") },
+      { cat: "导航", label: "切换至文字工作台", run: () => this.switchModule("word") },
+      { cat: "导航", label: "切换至表格工作台", run: () => this.switchModule("excel") },
+      { cat: "导航", label: "切换至演示工作台", run: () => this.switchModule("ppt") },
+      { cat: "导航", label: "切换至 PDF 工作台", run: () => this.switchModule("pdf") },
+      { cat: "文字", label: "查找与替换 (⌘F / ⌘H)", run: () => { this.switchModule("word"); WordStudio.openFindBar({ showReplace: true }); } },
+      { cat: "文字", label: "字数与阅读统计详情", run: () => { this.switchModule("word"); WordStudio.openWordCountModal(); } },
+      { cat: "文字", label: "页面设置（横向/纵向、页边距）", run: () => { this.switchModule("word"); WordStudio.openPageSetupModal(); } },
+      { cat: "文字", label: "大小写 / 全半角转换", run: () => { this.switchModule("word"); WordStudio.openCaseConvertModal(); } },
+      { cat: "文字", label: "插入超链接 / 分页符 / 代码块", run: () => { this.switchModule("word"); WordStudio.openLinkModal(); } },
+      { cat: "文字", label: "清除空白页", run: () => { this.switchModule("word"); WordStudio.killGhostBlankPages(); } },
+      { cat: "文字", label: "切换多级标题编号 (1 / 1.1 / 1.1.1)", run: () => { this.switchModule("word"); WordStudio.toggleDeterministicNumbering(); } },
+      { cat: "文字", label: "Markdown ⇄ 富文本分屏预览", run: () => { this.switchModule("word"); WordStudio.setMode("split-md"); } },
+      { cat: "文字", label: "结构化预览 (JSON / YAML / XML / CONF)", run: () => { this.switchModule("word"); WordStudio.setMode("json"); } },
+      { cat: "文字", label: "结构化预览全屏切换", run: () => { this.switchModule("word"); if (WordStudio.state.mode !== "json") WordStudio.setMode("json", { silent: true }); WordStudio.toggleStructuredFullscreen(); } },
+      { cat: "文字", label: "整理结构化源码 (2空格)", run: () => { this.switchModule("word"); WordStudio.formatCurrentJson({ indent: 2 }); } },
+      { cat: "文字", label: "一键净排 + 中英文留白", run: () => { this.switchModule("word"); WordStudio.oneClickCleanTypography(); } },
+      { cat: "文字", label: "插入三线表", run: () => { this.switchModule("word"); WordStudio.insertTable(true); } },
+      { cat: "文字", label: "打印当前文档", run: () => { this.switchModule("word"); window.print(); } },
+      { cat: "表格", label: "查找与替换单元格 (⌘F / ⌘H)", run: () => { this.switchModule("excel"); ExcelStudio.openFindBar({ showReplace: true }); } },
+      { cat: "表格", label: "上方插入行 / 左侧插入列", run: () => { this.switchModule("excel"); ExcelStudio.insertRowAtActive(); } },
+      { cat: "表格", label: "数据分列（按分隔符拆分为多列）", run: () => { this.switchModule("excel"); ExcelStudio.openTextToColumnsModal(); } },
+      { cat: "表格", label: "行列转置", run: () => { this.switchModule("excel"); ExcelStudio.transposeCurrentSheet(); } },
+      { cat: "表格", label: "填充空白单元格", run: () => { this.switchModule("excel"); ExcelStudio.openFillBlanksModal(); } },
+      { cat: "表格", label: "自适应全部列宽", run: () => { this.switchModule("excel"); ExcelStudio.autoFitAllColumns(); } },
+      { cat: "表格", label: "冻结表头 / 首列", run: () => { this.switchModule("excel"); document.getElementById("excel-btn-freeze")?.click(); } },
+      { cat: "表格", label: "解析 18 位身份证", run: () => { this.switchModule("excel"); ExcelStudio.oneClickParseIdCards(); } },
+      { cat: "表格", label: "拆解合并单元格并向下填充", run: () => { this.switchModule("excel"); ExcelStudio.unmergeAndAutoFillDown(); } },
+      { cat: "表格", label: "数据透视汇总", run: () => { this.switchModule("excel"); ExcelStudio.openInstantPivotModal(); } },
+      { cat: "演示", label: "搜索全部幻灯片 (⌘F)", run: () => { this.switchModule("ppt"); PptStudio.openFindBar(); } },
+      { cat: "演示", label: "新建空白幻灯片", run: () => { this.switchModule("ppt"); PptStudio.addSlideWithLayout("pure-blank"); } },
+      { cat: "演示", label: "水平等距分布元素", run: () => { this.switchModule("ppt"); PptStudio.distributeElementsHorizontally(); } },
+      { cat: "演示", label: "智能网格排版", run: () => { this.switchModule("ppt"); PptStudio.autoTidyCurrentSlide(); } },
+      { cat: "演示", label: "全屏放映", run: () => { this.switchModule("ppt"); PptStudio.startPresentation(); } },
+      { cat: "PDF", label: "查找 PDF 全文 (⌘F)", run: () => { this.switchModule("pdf"); PdfStudio.openFindBar(); } },
+      { cat: "PDF", label: "开启 PDF 原地改字", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-edit-text")?.click(); } },
+      { cat: "PDF", label: "纯净视图", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-clean-view")?.click(); } },
+      { cat: "PDF", label: "PDF 转入文字编辑", run: () => { this.switchModule("pdf"); PdfStudio.convertPdfToProse(); } },
+      { cat: "系统", label: "检查版本更新", run: () => this.openCloudUpdateModal() },
+      { cat: "系统", label: "快捷效率工具一览", run: () => this.openPainPointsHub() }
     ];
   },
 

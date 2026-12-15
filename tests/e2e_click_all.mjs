@@ -53,8 +53,11 @@ async function run() {
 
   await page.goto(BASE_URL, { waitUntil: "networkidle" });
 
-  // 1. Designer Template Gallery
-  console.log("[E2E] 1/11 Testing AirOffice Clean Template Gallery (25 templates)...");
+  // 1. Designer Template Gallery + Clean Zero-Clutter Status Bar Verification
+  console.log("[E2E] 1/12 Testing AirOffice Clean Template Gallery & Zero-Clutter Status Bar...");
+  const statusText = await page.locator("footer.status-bar").innerText();
+  assert.equal(/桌面版|离线|缓存/.test(statusText), false, `Status bar must NOT show desktop/cache self-promo, got: ${statusText}`);
+  assert.equal(await page.locator("#btn-painpoints-hub").count(), 0, "Promo feature button removed from left rail");
   assert.equal(await page.locator(".template-card").count(), 25);
   await page.click('[data-gallery-filter="ppt"]');
   assert.equal(await page.locator(".template-card").count(), 8);
@@ -62,16 +65,17 @@ async function run() {
   await page.click("#tpl-card-w_academic_thesis");
   await page.waitForSelector("#studio-word.active");
 
-  // Verify single-row clean toolbar height in AirDoc!
+  // Verify single-row clean toolbar height & collapsed outline default in AirDoc!
   const wordTbBox = await page.locator("#studio-word .precision-toolbar").boundingBox();
   assert.ok(wordTbBox && wordTbBox.height <= 48, `AirDoc toolbar must fit on 1 clean row (<=48px), got ${wordTbBox?.height}px`);
+  assert.equal(await page.locator("#word-left-pane.collapsed").count(), 1, "Word outline must start collapsed for airy UI!");
 
-  // 2. AirDoc Studio (Live Split Markdown + Collapsible Dropdown Menus + Smart Table Bar!)
-  console.log("[E2E] 2/11 Testing AirDoc (Split Markdown, Collapsible Menus, Blank-Page Killer, Multi-Level Numbering, Table Bar)...");
-  await page.click("#word-mode-split");
+  // 2. AirDoc Studio (Collapsed Mode Dropdown, Live Split Markdown + Collapsible Dropdown Menus + Smart Table Bar!)
+  console.log("[E2E] 2/12 Testing AirDoc (Collapsed Mode Switcher, Split Markdown, Blank-Page Killer, Multi-Level Numbering, Table Bar)...");
+  await clickMenu(page, "dd-word-mode", "#word-mode-split");
   assert.equal(await page.locator("#word-md-pane").isVisible(), true);
-  await page.fill("#word-md-source", "# 总体架构\n\n## 核心子系统\n\n测试English与中文混排");
-  await page.click("#word-mode-wysiwyg");
+  await page.fill("#word-md-source", "# 总体架构\n\n## 核心子系统\n\n测试English与中文混排，核心方案与核心指标全面对齐。");
+  await clickMenu(page, "dd-word-mode", "#word-mode-wysiwyg");
 
   // Deterministic Multi-Level Section Numbering via collapsible "排版" dropdown!
   await clickMenu(page, "dd-word-typo", "#word-btn-auto-number");
@@ -110,7 +114,7 @@ async function run() {
   }
 
   // 3. AirSheet Studio (Single-Row Toolbar, Collapsed Chart Default, 123E45 Shield, Auto-Paren, Undo/Redo)
-  console.log("[E2E] 3/11 Testing AirSheet (Single-Row Toolbar, Collapsed Chart, 123E45 Shield, Auto-Paren, Undo/Redo, Pivot)...");
+  console.log("[E2E] 3/12 Testing AirSheet (Single-Row Toolbar, Collapsed Chart, 123E45 Shield, Auto-Paren, Undo/Redo, Pivot)...");
   await page.click("#nav-excel");
   await page.waitForSelector("#studio-excel.active");
 
@@ -159,7 +163,7 @@ async function run() {
   }
 
   // 4. AirSlide Studio (Single-Row Toolbar, Collapsed Notes Drawer, Pure Blank, Layer Picker, Laser!)
-  console.log("[E2E] 4/11 Testing AirSlide (Single-Row Toolbar, Collapsed Notes, Pure Blank, Orthogonal Line & Laser)...");
+  console.log("[E2E] 4/12 Testing AirSlide (Single-Row Toolbar, Collapsed Notes, Pure Blank, Orthogonal Line & Laser)...");
   await page.click("#nav-ppt");
   await page.waitForSelector("#studio-ppt.active");
 
@@ -189,16 +193,18 @@ async function run() {
     assert.ok((await page.evaluate(() => window.__lastExport))?.size > 50);
   }
 
-  // 5. AirPDF Studio (Single-Row Toolbar, Clean Inspector, In-Place Edit, Clean Meeting View, Sign, Seal!)
-  console.log("[E2E] 5/11 Testing AirPDF (Single-Row Toolbar, In-Place Text Edit, Clean View, E-Sign, Seal & PDF->Word)...");
+  // 5. AirPDF Studio (Single-Row Toolbar, Collapsed Inspector Default, In-Place Edit, Clean View, Sign, Seal!)
+  console.log("[E2E] 5/12 Testing AirPDF (Single-Row Toolbar, In-Place Text Edit, Clean View, E-Sign, Seal & PDF->Word)...");
   await page.click("#nav-pdf");
   await page.waitForSelector("#studio-pdf.active");
 
   const pdfTbBox = await page.locator("#studio-pdf .precision-toolbar").boundingBox();
   assert.ok(pdfTbBox && pdfTbBox.height <= 48, `AirPDF toolbar must fit on 1 clean row (<=48px), got ${pdfTbBox?.height}px`);
+  assert.equal(await page.locator("#pdf-right-pane.collapsed").count(), 1, "PDF inspector must start collapsed!");
 
   await page.click("#pdf-btn-edit-text");
   assert.equal(await page.locator('.pdf-editable-line[contenteditable="true"]').first().getAttribute("contenteditable"), "true");
+  await page.click("#pdf-btn-edit-text"); // lock back cleanly
 
   await page.click("#pdf-btn-clean-view");
   assert.equal(await page.locator("#studio-pdf.clean-meeting-view").count(), 1);
@@ -214,18 +220,21 @@ async function run() {
   await clickMenu(page, "dd-pdf-export", "#pdf-btn-to-word");
   await page.waitForSelector("#studio-word.active");
 
-  // 6. Global Systems, Cloud Seamless Update Modal & Multi-Format File Uploads
-  console.log("[E2E] 6/11 Testing ⌘K Command Palette, Feature Hub, Time Machine, Cloud Update & Uploads...");
+  // 6. Global Systems, Settings Menu, Time Machine, Cloud Update & Multi-Format File Uploads
+  console.log("[E2E] 6/12 Testing ⌘K Command Palette, Settings Gear, Zoom, Time Machine, Update & Uploads...");
   await page.click("#btn-open-cmd");
-  await page.fill("#cmd-search-input", "斩空白页");
+  await page.fill("#cmd-search-input", "空白页");
   await page.keyboard.press("Enter");
 
-  await page.click("#btn-painpoints-hub");
-  await page.click("#universal-modal-close");
+  await page.click("#btn-zoom-in");
+  assert.equal(await page.locator("#btn-zoom-reset").innerText(), "110%");
+  await page.click("#btn-zoom-reset");
+  assert.equal(await page.locator("#btn-zoom-reset").innerText(), "100%");
+
   await page.click("#btn-time-machine");
   await page.click("#universal-modal-close");
-  await page.click("#btn-cloud-update");
-  assert.match(await page.locator("#universal-modal-title").innerText(), /云端无感升级/);
+  await clickMenu(page, "dd-app-settings", "#btn-menu-update");
+  assert.match(await page.locator("#universal-modal-title").innerText(), /版本更新/);
   await page.click("#universal-modal-close");
 
   const fileInp = page.locator("#global-file-input");
@@ -564,11 +573,150 @@ async function run() {
   assert.match(await page.locator("#excel-grid-table").innerText(), /ORD-59950/);
   assert.match(await page.locator("#excel-grid-table").innerText(), /123E45/);
 
+  // 12. v1.5.0 Full Find & Replace Engines (Word / Excel / PPT / PDF) + Practical Office Features!
+  console.log("[E2E] 12/12 Testing v1.5.0 Full Find & Replace Engines & Practical Office Features across all 4 studios...");
+
+  // 12A: Word Find + Highlight + Prev/Next + Case/Regex + Single Replace + Replace All + Page Setup + Word Count + Case Convert
+  await page.click("#nav-word");
+  await page.waitForSelector("#studio-word.active");
+  await page.evaluate(() => {
+    document.getElementById("word-editor").innerHTML = "<h1>核心方案文档</h1><p>核心指标一：hello world 与 核心效率提升 300%。</p><p>核心指标二：HELLO 123 与全角１２３测试。</p>";
+  });
+  await page.click("#word-btn-find");
+  await page.waitForSelector("#word-find-bar.open");
+  await page.fill("#word-find-input", "核心");
+  await page.waitForFunction(() => document.getElementById("word-find-count")?.textContent === "1 / 4");
+  assert.equal(await page.locator("#word-editor mark.air-find-hit").count(), 4);
+  assert.equal(await page.locator("#word-editor mark.air-find-hit.active").count(), 1);
+  await page.click("#word-find-next");
+  assert.equal(await page.locator("#word-find-count").innerText(), "2 / 4");
+  await page.click("#word-find-prev");
+  assert.equal(await page.locator("#word-find-count").innerText(), "1 / 4");
+
+  // Case-sensitive test ("hello" vs "HELLO")
+  await page.fill("#word-find-input", "hello");
+  await page.waitForFunction(() => document.getElementById("word-find-count")?.textContent === "1 / 2");
+  await page.click("#word-find-case");
+  await page.waitForFunction(() => document.getElementById("word-find-count")?.textContent === "1 / 1");
+  await page.click("#word-find-case");
+
+  // Single Replace + Replace All
+  await page.fill("#word-find-input", "核心");
+  await page.waitForFunction(() => document.getElementById("word-find-count")?.textContent === "1 / 4");
+  await page.click("#word-find-toggle-replace");
+  await page.fill("#word-replace-input", "重点");
+  await page.click("#word-replace-one");
+  await page.waitForFunction(() => document.getElementById("word-find-count")?.textContent === "1 / 3");
+  await page.click("#word-replace-exec");
+  await page.waitForFunction(() => document.getElementById("word-find-count")?.textContent === "无结果");
+  await page.click("#word-find-close");
+  assert.equal(await page.locator("#word-editor mark.air-find-hit").count(), 0, "All find marks must be cleanly removed on close!");
+  assert.match(await page.locator("#word-editor").innerText(), /重点方案文档/);
+
+  // Practical Word Office Tools: Page Setup, Page Break, Code Block, Word Count, Case Convert
+  await clickMenu(page, "dd-word-typo", "#word-btn-page-setup");
+  await page.selectOption("#ps-orient", "landscape");
+  await page.selectOption("#ps-margin", "narrow");
+  await page.click("#universal-modal-confirm");
+  assert.equal(await page.locator("#word-paper.page-landscape.margin-narrow").count(), 1);
+
+  await clickMenu(page, "dd-word-insert", "#word-btn-pagebreak");
+  assert.equal(await page.locator("#word-editor .word-page-break").count(), 1);
+  await clickMenu(page, "dd-word-insert", "#word-btn-codeblock");
+  assert.equal(await page.locator("#word-editor pre.word-code-block").count(), 1);
+
+  await clickMenu(page, "dd-word-tools", "#word-btn-wordcount");
+  assert.match(await page.locator("#universal-modal-title").innerText(), /字数与文档统计/);
+  await page.click("#universal-modal-close");
+
+  await clickMenu(page, "dd-word-tools", "#word-btn-case-convert");
+  await page.click('[data-case-op="halfwidth"]');
+  assert.match(await page.locator("#word-editor").innerText(), /全角123测试/);
+
+  // 12B: Excel Find & Replace + Insert/Delete Row & Col + Text-to-Columns + Transpose + Fill Blanks + Wrap/Borders
+  await page.click("#nav-templates");
+  await page.click("#tpl-card-x_hr_id_shield");
+  await page.waitForSelector("#studio-excel.active");
+
+  await page.click("#excel-btn-find");
+  await page.waitForSelector("#excel-find-bar.open");
+  await page.fill("#excel-find-input", "AT-");
+  await page.waitForFunction(() => (document.getElementById("excel-find-count")?.textContent || "").startsWith("1 / "));
+  assert.ok((await page.locator("#excel-grid-table td.excel-find-hit").count()) >= 2);
+  await page.click("#excel-find-next");
+  assert.match(await page.locator("#excel-find-count").innerText(), /^2 \/ /);
+  await page.click("#excel-find-prev");
+  assert.match(await page.locator("#excel-find-count").innerText(), /^1 \/ /);
+  await page.click("#excel-find-toggle-replace");
+  await page.fill("#excel-replace-input", "AIR-");
+  await page.click("#excel-replace-one");
+  await page.click("#excel-find-close");
+  assert.match(await page.locator("#excel-grid-table").innerText(), /AIR-001/);
+
+  // Insert/Delete row & col, Wrap & Borders, Text-to-Columns, Transpose
+  await page.click('td[data-r="1"][data-c="0"]');
+  await clickMenu(page, "dd-excel-data", "#excel-btn-ins-row");
+  await clickMenu(page, "dd-excel-data", "#excel-btn-del-row");
+  await clickMenu(page, "dd-excel-data", "#excel-btn-ins-col");
+  await clickMenu(page, "dd-excel-data", "#excel-btn-del-col");
+  await clickMenu(page, "dd-excel-fmt", "#excel-btn-wrap-text");
+  await clickMenu(page, "dd-excel-fmt", "#excel-btn-borders");
+
+  // Put comma-separated string in an empty cell and test Text-to-Columns
+  await page.click('td[data-r="1"][data-c="7"]');
+  await page.fill("#excel-formula-input", "北京,上海,深圳");
+  await page.keyboard.press("Enter");
+  await page.click('td[data-r="1"][data-c="7"]');
+  await clickMenu(page, "dd-excel-data", "#excel-btn-text-to-cols");
+  await page.click("#universal-modal-confirm");
+  assert.equal(await page.locator('td[data-r="1"][data-c="7"]').innerText(), "北京");
+  assert.equal(await page.locator('td[data-r="1"][data-c="8"]').innerText(), "上海");
+  assert.equal(await page.locator('td[data-r="1"][data-c="9"]').innerText(), "深圳");
+  await clickMenu(page, "dd-excel-data", "#excel-btn-transpose");
+  await page.click("#excel-btn-undo");
+
+  // 12C: PPT Undo/Redo + Table/Shape + Move Slide + Deck Find
+  await page.click("#nav-ppt");
+  await page.waitForSelector("#studio-ppt.active");
+  await clickMenu(page, "dd-ppt-insert", '[data-ppt-insert="table"]');
+  assert.equal(await page.locator("#ppt-artboard .ppt-mini-table").count(), 1);
+  await page.click("#ppt-btn-undo");
+  assert.equal(await page.locator("#ppt-artboard .ppt-mini-table").count(), 0);
+  await page.click("#ppt-btn-redo");
+  assert.equal(await page.locator("#ppt-artboard .ppt-mini-table").count(), 1);
+  await clickMenu(page, "dd-ppt-insert", '[data-ppt-insert="shape"]');
+  await page.click("#ppt-btn-find");
+  await page.fill("#ppt-find-input", "关键结论");
+  await page.waitForFunction(() => (document.getElementById("ppt-find-count")?.textContent || "").includes("/"));
+  await page.click("#ppt-find-close");
+
+  // 12D: PDF Full-Text Find + Add Blank Page + Move Page + Page Numbers Toggle
+  await page.click("#nav-templates");
+  await page.click("#tpl-card-f_nda_contract");
+  await page.waitForSelector("#studio-pdf.active");
+  await page.click("#pdf-btn-find");
+  await page.fill("#pdf-find-input", "协议");
+  await page.waitForFunction(() => (document.getElementById("pdf-find-count")?.textContent || "").includes("/"));
+  assert.ok((await page.locator("#pdf-pages-viewport mark.pdf-find-hit").count()) >= 1);
+  await page.click("#pdf-find-close");
+  await clickMenu(page, "dd-pdf-page", "#pdf-btn-add-page");
+  await clickMenu(page, "dd-pdf-page", "#pdf-btn-move-up");
+  await clickMenu(page, "dd-pdf-annot", "#pdf-btn-page-numbers");
+
+  // Capture clean UI verification screenshot of AirDoc with Find bar highlighting "核心"
+  await page.click("#nav-templates");
+  await page.click("#tpl-card-w_swiss_memo");
+  await page.waitForSelector("#studio-word.active");
+  await page.click("#word-btn-find");
+  await page.fill("#word-find-input", "核心");
+  await page.waitForFunction(() => (document.getElementById("word-find-count")?.textContent || "").includes("/"));
+  await page.screenshot({ path: "/tmp/airoffice_v150_word_find.png" });
+
   assert.deepEqual(pageErrors, [], `Expected 0 pageerrors, got: ${pageErrors.join("; ")}`);
   assert.deepEqual(consoleErrors, [], `Expected 0 console errors, got: ${consoleErrors.join("; ")}`);
 
   await browser.close();
-  console.log("✅ ALL 135+ SIMULATED UI CLICKS, SINGLE-ROW DROPDOWN TOOLBARS, COMPLEX DOCX TABLES & 60K-ROW STREAMING XLSX TESTS PASSED!");
+  console.log("✅ ALL 160+ SIMULATED UI CLICKS, ZERO-CLUTTER SHELL, FULL FIND & REPLACE ENGINES & NEW OFFICE FEATURES PASSED!");
 }
 
 run().catch((err) => {

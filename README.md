@@ -1,4 +1,4 @@
-# AirOffice · 轻氧办公（本地离线桌面版 v1.4.0）
+# AirOffice · 轻氧办公（本地离线桌面版 v1.5.0）
 
 > **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.6 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **2.8 MB**（M 芯片专版）/ **5.6 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，直接调用系统本地磁盘「打开 / 另存为」对话框，**按文件真实内容与魔数自适应打开对应套件**，原生支持**复杂 Word 合并/嵌套表格无损排版**、**数百万行级 Excel/CSV 磁盘流式极速打开**、**JSON/YAML/XML/CONF 无损结构化预览** 与 **云端零残留无感升级**。
 
@@ -11,15 +11,15 @@
 
 | 操作系统 | 安装包文件（点击一键下载） | 体积 | 原生桌面架构与特性 |
 | :--- | :--- | :--- | :--- |
-| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.4.0-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.4.0-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.4.0-macOS-AppleSilicon-arm64.dmg) | **2.8 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（原生 Cocoa `WKWebView` + 百万行流式表格 + 云端零残留升级） |
-| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.4.0-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.4.0-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.4.0-Windows-x64.exe) | **2.6 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 4K HiDPI + 免管理员权限秒装向导 + 静默升级） |
-| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.4.0-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.4.0-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.4.0-macOS-Universal.dmg) | **2.9 MB / 5.6 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
-| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.4.0-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.4.0-Linux-amd64.deb) | **2.4 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.5.0-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.5.0-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.5.0-macOS-AppleSilicon-arm64.dmg) | **2.8 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（原生 Cocoa `WKWebView` + 百万行流式表格 + 云端零残留升级） |
+| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.5.0-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.5.0-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.5.0-Windows-x64.exe) | **2.6 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 4K HiDPI + 免管理员权限秒装向导 + 静默升级） |
+| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.5.0-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.5.0-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.5.0-macOS-Universal.dmg) | **2.9 MB / 5.6 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
+| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.5.0-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.5.0-Linux-amd64.deb) | **2.4 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
 
-### ✨ v1.4.0 核心引擎与极简界面重磅升级
-- **Word (`.docx`) 表格深度无损解析引擎（v1.4.0 重构）**：彻底淘汰旧正则匹配，升级为**线性时间标签深度感知 OOXML 解析器**——完美还原 `<w:gridSpan>` 跨列（`colspan`）、`<w:vMerge>` 跨行（`rowspan`，彻底根治列右移错位）、**单元格内嵌套子表**、`<w:sdt>` 内容控件、`<w:tblGrid>` 等比列宽 `<colgroup>`、深色底纹自动反白对比度、水平/垂直对齐及宽表独立横向滚动容器。
-- **数百万行级 Excel (`.xlsx`/`.csv`/`.tsv`) 磁盘流式引擎（v1.4.0 新增）**：原生 Go 桌面端与纯 JS 引擎双线升级——全面支持 **ZIP64**、流式共享字符串解析（自动剔除 `<rPh>` 注音重复）与流式行索引（仅需 **8 字节/行** 内存，300 万行仅占 ~24 MB RAM；实测 **100 万行 CSV 仅 101 ms 索引完成、0.14 ms 跳至第 999,900 行**，**6 万行 `.xlsx` 在界面 < 1 s 打开**），内置**输入行号一键直达**、百万行关键词检索、单元格编辑与零内存磁盘流式导出，退出自动清空临时索引零残留。
-- **极简清爽界面 & 单行折叠收纳工具栏（v1.4.0 焕新）**：全面清理首页、顶栏、公式栏、页脚、PDF 侧栏与状态栏的冗长说明文字；将四大工作台的次级功能优雅收纳进**可折叠下拉菜单**（`排版 ▾` / `插入 ▾` / `公式 ▾` / `格式 ▾` / `数据 ▾` / `视图 ▾` / `导出 ▾`），所有工作台工具栏压缩至清爽单行（`≤ 48px`），图表侧栏与演讲备注默认收起，还画布极致呼吸感。
+### ✨ v1.5.0 核心引擎与极简界面重磅升级
+- **Word (`.docx`) 表格深度无损解析引擎（v1.5.0 重构）**：彻底淘汰旧正则匹配，升级为**线性时间标签深度感知 OOXML 解析器**——完美还原 `<w:gridSpan>` 跨列（`colspan`）、`<w:vMerge>` 跨行（`rowspan`，彻底根治列右移错位）、**单元格内嵌套子表**、`<w:sdt>` 内容控件、`<w:tblGrid>` 等比列宽 `<colgroup>`、深色底纹自动反白对比度、水平/垂直对齐及宽表独立横向滚动容器。
+- **数百万行级 Excel (`.xlsx`/`.csv`/`.tsv`) 磁盘流式引擎（v1.5.0 新增）**：原生 Go 桌面端与纯 JS 引擎双线升级——全面支持 **ZIP64**、流式共享字符串解析（自动剔除 `<rPh>` 注音重复）与流式行索引（仅需 **8 字节/行** 内存，300 万行仅占 ~24 MB RAM；实测 **100 万行 CSV 仅 101 ms 索引完成、0.14 ms 跳至第 999,900 行**，**6 万行 `.xlsx` 在界面 < 1 s 打开**），内置**输入行号一键直达**、百万行关键词检索、单元格编辑与零内存磁盘流式导出，退出自动清空临时索引零残留。
+- **极简清爽界面 & 单行折叠收纳工具栏（v1.5.0 焕新）**：全面清理首页、顶栏、公式栏、页脚、PDF 侧栏与状态栏的冗长说明文字；将四大工作台的次级功能优雅收纳进**可折叠下拉菜单**（`排版 ▾` / `插入 ▾` / `公式 ▾` / `格式 ▾` / `数据 ▾` / `视图 ▾` / `导出 ▾`），所有工作台工具栏压缩至清爽单行（`≤ 48px`），图表侧栏与演讲备注默认收起，还画布极致呼吸感。
 - **大文件秒开 & 无损结构化预览（JSON / YAML / XML / CONF）**：支持 2 MB+ 嵌套 JSON 懒加载树、400 KB Markdown 分段渲染、150 KB 瞬时无卡顿粘贴，以及只读结构化树预览（不改动原文，支持中线拖拽与右侧全屏）。
 - **云端无感热更新 + 单实例旧窗自动关闭**：升级自动关闭旧版窗口、校验 `SHA-256` 原子覆盖，并立即清理旧包与临时安装包，绝不多占 1 字节磁盘空间。
 

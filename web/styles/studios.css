@@ -1472,3 +1472,226 @@ body.resizing-split {
   .side-pane.right { width: 204px; }
   .pdf-page-frame { width: 100%; padding: 36px 40px; min-height: auto; }
 }
+
+/* ==========================================================================
+   v1.5.0 Full Find & Replace Bar + Highlight Marks + Practical Office Extras
+   ========================================================================== */
+.word-find-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 7px 14px;
+}
+
+.find-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.find-replace-row {
+  display: none;
+}
+
+.word-find-bar.show-replace .find-replace-row {
+  display: flex;
+}
+
+.find-toggle-btn {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  white-space: nowrap;
+}
+
+.find-toggle-btn:hover,
+.word-find-bar.show-replace .find-toggle-btn {
+  background: var(--bg-active);
+  color: var(--ink-primary);
+}
+
+.find-row-spacer {
+  width: 58px;
+  flex-shrink: 0;
+}
+
+.find-input-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.find-input {
+  height: 28px !important;
+  width: 230px;
+  padding-right: 64px !important;
+  font-size: 12.5px;
+}
+
+.find-replace-row .find-input {
+  padding-right: 10px !important;
+}
+
+.find-count-pill {
+  position: absolute;
+  right: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-tertiary);
+  pointer-events: none;
+}
+
+.find-count-pill.no-match {
+  color: var(--status-danger);
+  font-weight: 600;
+}
+
+.find-opt-btn {
+  height: 26px;
+  min-width: 28px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  color: var(--ink-secondary);
+  background: transparent;
+  border: 1px solid var(--border-hairline);
+  transition: all var(--transition-fast);
+}
+
+.find-opt-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.find-opt-btn.active {
+  background: var(--accent-primary);
+  color: var(--ink-on-accent);
+  border-color: transparent;
+}
+
+.find-nav-btn {
+  width: 26px !important;
+  height: 26px !important;
+  border: 1px solid var(--border-hairline);
+  font-size: 12px;
+}
+
+/* Search Highlights across Word, Excel, PPT & PDF */
+mark.air-find-hit,
+mark.pdf-find-hit {
+  background: #fde047;
+  color: #181715;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+mark.air-find-hit.active,
+mark.pdf-find-hit.active {
+  background: #f97316;
+  color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.35);
+}
+
+.excel-table td.excel-find-hit {
+  background: rgba(250, 204, 21, 0.28) !important;
+}
+
+.excel-table td.excel-find-hit.active {
+  background: rgba(249, 115, 22, 0.35) !important;
+  outline: 2px solid #ea580c;
+  outline-offset: -2px;
+}
+
+.ppt-el.ppt-find-hit {
+  outline: 2px solid #f97316 !important;
+  box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.28) !important;
+}
+
+/* Word Page Setup, Page Break & Code Block */
+.word-paper.page-landscape {
+  width: 1120px;
+  max-width: calc(100% - 24px);
+}
+
+.word-paper.margin-narrow {
+  padding: 36px 40px 44px;
+}
+
+.word-paper.margin-wide {
+  padding: 76px 96px 84px;
+}
+
+.word-page-break {
+  position: relative;
+  margin: 22px 0;
+  border-top: 1.5px dashed var(--border-strong);
+  text-align: center;
+  user-select: none;
+  page-break-after: always;
+  break-after: page;
+}
+
+.word-page-break::after {
+  content: "分页符";
+  position: relative;
+  top: -10px;
+  padding: 1px 10px;
+  font-size: 11px;
+  color: var(--ink-tertiary);
+  background: var(--bg-paper, #ffffff);
+  border-radius: 999px;
+}
+
+.word-code-block {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* Excel Wrap Text & Borders */
+.excel-table td.cell-wrap .cell-text-layer {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.excel-table td.cell-border {
+  box-shadow: inset 0 0 0 1px var(--ink-secondary);
+}
+
+/* PPT Table & Shape Elements */
+.ppt-mini-table {
+  width: 100%;
+  height: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.ppt-mini-table th,
+.ppt-mini-table td {
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.ppt-mini-table th {
+  font-weight: 600;
+  background: rgba(128, 128, 128, 0.14);
+}
+

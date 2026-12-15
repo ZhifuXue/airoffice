@@ -761,15 +761,21 @@ export const ExcelStudio = {
         const targetR = Math.min(this.ROWS - 1, r2 + 1);
         let formula = `=${fn}(${rangeRef})`;
         if (fn === "IF") formula = `=IF(${colIndexToLetter(c1)}${r1 + 1}>0,"达标","待跟进")`;
-        if (fn === "XLOOKUP") formula = `=XLOOKUP(${colIndexToLetter(c1)}${r1 + 1},A2:A6,B2:B6,"未匹配")`;
+        else if (fn === "XLOOKUP") formula = `=XLOOKUP(${colIndexToLetter(c1)}${r1 + 1},A2:A6,B2:B6,"未匹配")`;
+        else if (fn === "SUMIF") formula = `=SUMIF(${rangeRef},">0")`;
+        else if (fn === "COUNTIF") formula = `=COUNTIF(${rangeRef},">0")`;
         this.setCellRaw(targetR, c1, formula);
         this.selectSingleCell(targetR, c1);
-        showToast(`已在 ${colIndexToLetter(c1)}${targetR + 1} 自动生成 ${fn} 公式`);
+        showToast(`已在 ${colIndexToLetter(c1)}${targetR + 1} 生成 ${fn} 公式`);
       };
     });
 
     document.getElementById("excel-btn-bold")?.addEventListener("click", () => this.toggleSelectionProp("bold"));
     document.getElementById("excel-btn-italic")?.addEventListener("click", () => this.toggleSelectionProp("italic"));
+    document.getElementById("excel-btn-wrap-text")?.addEventListener("click", () => this.toggleSelectionProp("wrap"));
+    document.getElementById("excel-btn-borders")?.addEventListener("click", () => this.toggleSelectionProp("border"));
+    document.getElementById("excel-btn-dec-inc")?.addEventListener("click", () => this.adjustDecimals(1));
+    document.getElementById("excel-btn-dec-dec")?.addEventListener("click", () => this.adjustDecimals(-1));
     document.querySelectorAll("[data-excel-align]").forEach(btn => {
       btn.onclick = () => this.setSelectionProp("align", btn.getAttribute("data-excel-align"));
     });
@@ -780,9 +786,17 @@ export const ExcelStudio = {
     if (fmtSel) {
       fmtSel.onchange = () => {
         this.setSelectionProp("fmt", fmtSel.value);
-        showToast(`单元格显示格式已设为：${fmtSel.options[fmtSel.selectedIndex].text}`);
+        showToast(`单元格格式已设为：${fmtSel.options[fmtSel.selectedIndex].text}`);
       };
     }
+
+    document.getElementById("excel-btn-ins-row")?.addEventListener("click", () => this.insertRowAtActive());
+    document.getElementById("excel-btn-del-row")?.addEventListener("click", () => this.deleteActiveRow());
+    document.getElementById("excel-btn-ins-col")?.addEventListener("click", () => this.insertColAtActive());
+    document.getElementById("excel-btn-del-col")?.addEventListener("click", () => this.deleteActiveCol());
+    document.getElementById("excel-btn-text-to-cols")?.addEventListener("click", () => this.openTextToColumnsModal());
+    document.getElementById("excel-btn-transpose")?.addEventListener("click", () => this.transposeCurrentSheet());
+    document.getElementById("excel-btn-fill-blanks")?.addEventListener("click", () => this.openFillBlanksModal());
 
     document.getElementById("excel-btn-parse-id")?.addEventListener("click", () => this.oneClickParseIdCards());
     document.getElementById("excel-btn-merge")?.addEventListener("click", () => this.mergeCurrentSelection());
@@ -792,6 +806,52 @@ export const ExcelStudio = {
     document.getElementById("excel-btn-sort-desc")?.addEventListener("click", () => this.sortByActiveColumn(false));
     document.getElementById("excel-btn-dedupe")?.addEventListener("click", () => this.deduplicateRows());
     document.getElementById("excel-btn-trim")?.addEventListener("click", () => this.cleanAllWhitespace());
+
+    // Excel Cell-Level Find & Replace controls
+    this.findState = { query: "", caseSensitive: false, exactMatch: false, matches: [], activeIdx: -1 };
+    document.getElementById("excel-btn-find")?.addEventListener("click", () => {
+      const bar = document.getElementById("excel-find-bar");
+      if (bar?.classList.contains("open")) this.closeFindBar();
+      else this.openFindBar({ showReplace: false });
+    });
+    document.getElementById("excel-find-toggle-replace")?.addEventListener("click", () => {
+      const bar = document.getElementById("excel-find-bar");
+      if (!bar) return;
+      const expanded = bar.classList.toggle("show-replace");
+      const btn = document.getElementById("excel-find-toggle-replace");
+      if (btn) btn.textContent = expanded ? "▾ 替换" : "▸ 替换";
+      if (expanded) document.getElementById("excel-replace-input")?.focus();
+    });
+    const xlFindInp = document.getElementById("excel-find-input");
+    if (xlFindInp) {
+      xlFindInp.addEventListener("input", () => {
+        if (this._xlFindTimer) clearTimeout(this._xlFindTimer);
+        this._xlFindTimer = setTimeout(() => this.runFind({ jump: true }), 90);
+      });
+      xlFindInp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); this.navigateFind(e.shiftKey ? -1 : 1); }
+        else if (e.key === "Escape") { e.preventDefault(); this.closeFindBar(); }
+      });
+    }
+    document.getElementById("excel-replace-input")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); this.executeReplaceOne(); }
+      else if (e.key === "Escape") { e.preventDefault(); this.closeFindBar(); }
+    });
+    document.getElementById("excel-find-prev")?.addEventListener("click", () => this.navigateFind(-1));
+    document.getElementById("excel-find-next")?.addEventListener("click", () => this.navigateFind(1));
+    document.getElementById("excel-find-case")?.addEventListener("click", (e) => {
+      this.findState.caseSensitive = !this.findState.caseSensitive;
+      e.currentTarget.classList.toggle("active", this.findState.caseSensitive);
+      this.runFind({ jump: true });
+    });
+    document.getElementById("excel-find-exact")?.addEventListener("click", (e) => {
+      this.findState.exactMatch = !this.findState.exactMatch;
+      e.currentTarget.classList.toggle("active", this.findState.exactMatch);
+      this.runFind({ jump: true });
+    });
+    document.getElementById("excel-replace-one")?.addEventListener("click", () => this.executeReplaceOne());
+    document.getElementById("excel-replace-exec")?.addEventListener("click", () => this.executeReplaceAll());
+    document.getElementById("excel-find-close")?.addEventListener("click", () => this.closeFindBar());
 
     const filterInput = document.getElementById("excel-filter-input");
     if (filterInput) {
@@ -1333,13 +1393,435 @@ export const ExcelStudio = {
     });
   },
 
+  /* ---------- Practical Office Excel Tools: Row/Col Ops, Decimals, Split, Transpose, Fill Blanks ---------- */
+  adjustDecimals(delta) {
+    if (this.isBigSheet()) return;
+    this.pushUndoSnapshot();
+    const sheet = this.currentSheet();
+    const { r1, c1, r2, c2 } = this.normalizedSelection();
+    for (let r = r1; r <= r2; r++) {
+      for (let c = c1; c <= c2; c++) {
+        const k = `${r},${c}`;
+        const cell = sheet.cells[k];
+        if (!cell) continue;
+        const cur = Number.isInteger(cell.decimals) ? cell.decimals : 2;
+        cell.decimals = Math.max(0, Math.min(6, cur + delta));
+      }
+    }
+    this.renderGrid();
+    this.notifyChanged();
+  },
+
+  insertRowAtActive() {
+    if (this.isBigSheet()) { showToast("超大表只读结构暂不支持插入整行", "i"); return; }
+    this.pushUndoSnapshot();
+    const sheet = this.currentSheet();
+    const targetR = this.state.activeCell.r;
+    const nextCells = {};
+    for (const [k, v] of Object.entries(sheet.cells)) {
+      const [r, c] = k.split(",").map(Number);
+      nextCells[r >= targetR ? `${r + 1},${c}` : k] = v;
+    }
+    sheet.cells = nextCells;
+    if (Array.isArray(sheet.merges)) {
+      sheet.merges.forEach(m => { if (m.r1 >= targetR) { m.r1++; m.r2++; } else if (m.r2 >= targetR) m.r2++; });
+    }
+    this.recalcAndRender();
+    showToast(`已在第 ${targetR + 1} 行上方插入新行`);
+    this.notifyChanged();
+  },
+
+  deleteActiveRow() {
+    if (this.isBigSheet()) { showToast("超大表暂不支持删除整行", "i"); return; }
+    this.pushUndoSnapshot();
+    const sheet = this.currentSheet();
+    const targetR = this.state.activeCell.r;
+    const nextCells = {};
+    for (const [k, v] of Object.entries(sheet.cells)) {
+      const [r, c] = k.split(",").map(Number);
+      if (r === targetR) continue;
+      nextCells[r > targetR ? `${r - 1},${c}` : k] = v;
+    }
+    sheet.cells = nextCells;
+    if (Array.isArray(sheet.merges)) {
+      sheet.merges = sheet.merges.filter(m => !(m.r1 === targetR && m.r2 === targetR)).map(m => ({
+        ...m,
+        r1: m.r1 > targetR ? m.r1 - 1 : m.r1,
+        r2: m.r2 >= targetR ? Math.max(m.r1, m.r2 - 1) : m.r2
+      }));
+    }
+    this.recalcAndRender();
+    showToast(`已删除第 ${targetR + 1} 行`);
+    this.notifyChanged();
+  },
+
+  insertColAtActive() {
+    if (this.isBigSheet()) { showToast("超大表暂不支持插入整列", "i"); return; }
+    this.pushUndoSnapshot();
+    const sheet = this.currentSheet();
+    const targetC = this.state.activeCell.c;
+    const nextCells = {};
+    for (const [k, v] of Object.entries(sheet.cells)) {
+      const [r, c] = k.split(",").map(Number);
+      nextCells[c >= targetC ? `${r},${c + 1}` : k] = v;
+    }
+    sheet.cells = nextCells;
+    if (Array.isArray(sheet.merges)) {
+      sheet.merges.forEach(m => { if (m.c1 >= targetC) { m.c1++; m.c2++; } else if (m.c2 >= targetC) m.c2++; });
+    }
+    this.recalcAndRender();
+    showToast(`已在 ${colIndexToLetter(targetC)} 列左侧插入新列`);
+    this.notifyChanged();
+  },
+
+  deleteActiveCol() {
+    if (this.isBigSheet()) { showToast("超大表暂不支持删除整列", "i"); return; }
+    this.pushUndoSnapshot();
+    const sheet = this.currentSheet();
+    const targetC = this.state.activeCell.c;
+    const nextCells = {};
+    for (const [k, v] of Object.entries(sheet.cells)) {
+      const [r, c] = k.split(",").map(Number);
+      if (c === targetC) continue;
+      nextCells[c > targetC ? `${r},${c - 1}` : k] = v;
+    }
+    sheet.cells = nextCells;
+    if (Array.isArray(sheet.merges)) {
+      sheet.merges = sheet.merges.filter(m => !(m.c1 === targetC && m.c2 === targetC)).map(m => ({
+        ...m,
+        c1: m.c1 > targetC ? m.c1 - 1 : m.c1,
+        c2: m.c2 >= targetC ? Math.max(m.c1, m.c2 - 1) : m.c2
+      }));
+    }
+    this.recalcAndRender();
+    showToast(`已删除 ${colIndexToLetter(targetC)} 列`);
+    this.notifyChanged();
+  },
+
+  openTextToColumnsModal() {
+    if (this.isBigSheet()) { showToast("超大表暂不支持就地分列", "i"); return; }
+    const col = this.state.activeCell.c;
+    openModal({
+      title: `数据分列（${colIndexToLetter(col)} 列）`,
+      bodyHtml: `
+        <div class="dialog-field">
+          <label>分隔符号</label>
+          <select id="xl-split-delim" class="dialog-input">
+            <option value=",">英文逗号 (,)</option>
+            <option value="，">中文逗号 (，)</option>
+            <option value="-">短横线 (-)</option>
+            <option value="/">斜杠 (/)</option>
+            <option value=" ">空格</option>
+            <option value="|">竖线 (|)</option>
+            <option value=";">分号 (;)</option>
+          </select>
+        </div>
+      `,
+      confirmText: "执行分列",
+      onConfirm: () => {
+        const delim = document.getElementById("xl-split-delim")?.value || ",";
+        this.pushUndoSnapshot();
+        const sheet = this.currentSheet();
+        let splitRows = 0;
+        let maxParts = 1;
+        const parsed = [];
+        for (let r = 0; r < this.ROWS; r++) {
+          const cell = sheet.cells[`${r},${col}`];
+          if (!cell || cell.raw === "" || cell.raw == null) continue;
+          const parts = String(cell.value ?? cell.raw).split(delim);
+          if (parts.length > 1) {
+            splitRows++;
+            if (parts.length > maxParts) maxParts = parts.length;
+            parsed.push({ r, parts });
+          }
+        }
+        if (splitRows === 0) { showToast(`未在 ${colIndexToLetter(col)} 列找到分隔符“${delim}”`, "i"); return; }
+        const extraCols = maxParts - 1;
+        // Shift columns to the right of `col` so existing data is never overwritten!
+        const nextCells = {};
+        for (const [k, v] of Object.entries(sheet.cells)) {
+          const [r, c] = k.split(",").map(Number);
+          nextCells[c > col ? `${r},${c + extraCols}` : k] = v;
+        }
+        for (const item of parsed) {
+          item.parts.forEach((p, idx) => {
+            nextCells[`${item.r},${col + idx}`] = { ...(nextCells[`${item.r},${col + idx}`] || {}), raw: p.trim() };
+          });
+        }
+        sheet.cells = nextCells;
+        this.recalcAndRender();
+        showToast(`已将 ${colIndexToLetter(col)} 列拆分为 ${maxParts} 列（共处理 ${splitRows} 行）`);
+        this.notifyChanged();
+      }
+    });
+  },
+
+  transposeCurrentSheet() {
+    if (this.isBigSheet()) { showToast("超大表暂不支持行列转置", "i"); return; }
+    this.pushUndoSnapshot();
+    const sheet = this.currentSheet();
+    const nextCells = {};
+    let moved = 0;
+    for (const [k, v] of Object.entries(sheet.cells)) {
+      const [r, c] = k.split(",").map(Number);
+      if (v.raw === "" || v.raw == null) continue;
+      nextCells[`${c},${r}`] = { ...v };
+      moved++;
+    }
+    sheet.cells = nextCells;
+    sheet.merges = [];
+    this.recalcAndRender();
+    showToast(`已完成行列转置（共转置 ${moved} 个单元格）`);
+    this.notifyChanged();
+  },
+
+  openFillBlanksModal() {
+    if (this.isBigSheet()) { showToast("超大表暂不支持批量填白", "i"); return; }
+    const col = this.state.activeCell.c;
+    openModal({
+      title: `填充空白单元格（${colIndexToLetter(col)} 列）`,
+      bodyHtml: `
+        <div class="dialog-field">
+          <label>填充方式</label>
+          <select id="xl-fill-mode" class="dialog-input">
+            <option value="down">向下沿用上一行非空值</option>
+            <option value="custom">统一填入指定默认值</option>
+          </select>
+        </div>
+        <div class="dialog-field">
+          <label>默认值（选择“指定默认值”时生效）</label>
+          <input id="xl-fill-val" class="dialog-input" value="0" />
+        </div>
+      `,
+      confirmText: "填充空白",
+      onConfirm: () => {
+        const mode = document.getElementById("xl-fill-mode")?.value || "down";
+        const customVal = document.getElementById("xl-fill-val")?.value ?? "0";
+        this.pushUndoSnapshot();
+        const sheet = this.currentSheet();
+        let maxDataRow = 0;
+        for (const k of Object.keys(sheet.cells)) {
+          const [r] = k.split(",").map(Number);
+          if (sheet.cells[k]?.raw !== "" && r > maxDataRow) maxDataRow = r;
+        }
+        let filled = 0;
+        let lastVal = "";
+        for (let r = 1; r <= maxDataRow; r++) {
+          const cell = sheet.cells[`${r},${col}`];
+          const isEmpty = !cell || cell.raw === "" || cell.raw == null;
+          if (!isEmpty) {
+            lastVal = cell.raw;
+          } else {
+            const nextRaw = mode === "down" ? lastVal : customVal;
+            if (nextRaw !== "") {
+              sheet.cells[`${r},${col}`] = { ...(cell || {}), raw: nextRaw };
+              filled++;
+            }
+          }
+        }
+        this.recalcAndRender();
+        showToast(filled > 0 ? `已填充 ${filled} 个空白单元格` : "该列数据区无空白单元格");
+        this.notifyChanged();
+      }
+    });
+  },
+
+  /* ---------- Full Excel Cell-Level Find & Replace Engine ---------- */
+  openFindBar({ showReplace = false } = {}) {
+    const bar = document.getElementById("excel-find-bar");
+    const inp = document.getElementById("excel-find-input");
+    const toggleBtn = document.getElementById("excel-find-toggle-replace");
+    if (!bar || !inp) return;
+    bar.classList.add("open");
+    bar.classList.toggle("show-replace", !!showReplace);
+    if (toggleBtn) toggleBtn.textContent = showReplace ? "▾ 替换" : "▸ 替换";
+    document.getElementById("excel-btn-find")?.classList.add("active");
+    inp.focus();
+    inp.select();
+    if (inp.value) this.runFind({ jump: true });
+  },
+
+  closeFindBar() {
+    const bar = document.getElementById("excel-find-bar");
+    if (!bar) return;
+    bar.classList.remove("open", "show-replace");
+    const toggleBtn = document.getElementById("excel-find-toggle-replace");
+    if (toggleBtn) toggleBtn.textContent = "▸ 替换";
+    document.getElementById("excel-btn-find")?.classList.remove("active");
+    this.findState.matches = [];
+    this.findState.activeIdx = -1;
+    const countEl = document.getElementById("excel-find-count");
+    if (countEl) { countEl.textContent = ""; countEl.classList.remove("no-match"); }
+    this.applyFindHighlightInDom();
+  },
+
+  cellMatchesFind(text, query) {
+    if (!query) return false;
+    const src = this.findState.caseSensitive ? String(text ?? "") : String(text ?? "").toLowerCase();
+    const q = this.findState.caseSensitive ? query : query.toLowerCase();
+    return this.findState.exactMatch ? src === q : src.includes(q);
+  },
+
+  runFind({ jump = true, keepIdx = 0 } = {}) {
+    const query = document.getElementById("excel-find-input")?.value || "";
+    this.findState.query = query;
+    this.findState.matches = [];
+    this.findState.activeIdx = -1;
+    const countEl = document.getElementById("excel-find-count");
+    if (!query) {
+      if (countEl) { countEl.textContent = ""; countEl.classList.remove("no-match"); }
+      this.applyFindHighlightInDom();
+      return;
+    }
+
+    const sheet = this.currentSheet();
+    const hits = [];
+    if (this.isBigSheet(sheet)) {
+      const rows = this._bigPageCache?.rows || [];
+      for (const rowObj of rows) {
+        const vals = rowObj.values || [];
+        for (let c = 0; c < vals.length; c++) {
+          if (this.cellMatchesFind(vals[c], query)) hits.push({ r: rowObj.r, c });
+        }
+      }
+    } else {
+      const keys = Object.keys(sheet.cells || {});
+      const coords = [];
+      for (const k of keys) {
+        const cell = sheet.cells[k];
+        if (!cell) continue;
+        const text = this.formatDisplayValue(cell) || String(cell.raw ?? "");
+        if (this.cellMatchesFind(text, query) || this.cellMatchesFind(cell.raw, query)) {
+          const [r, c] = k.split(",").map(Number);
+          coords.push({ r, c });
+        }
+      }
+      coords.sort((a, b) => (a.r - b.r) || (a.c - b.c));
+      hits.push(...coords);
+    }
+
+    this.findState.matches = hits;
+    if (hits.length > 0) {
+      this.findState.activeIdx = Math.max(0, Math.min(keepIdx, hits.length - 1));
+      if (countEl) { countEl.textContent = `${this.findState.activeIdx + 1} / ${hits.length}`; countEl.classList.remove("no-match"); }
+      if (jump) this.jumpToExcelMatch(this.findState.activeIdx);
+      else this.applyFindHighlightInDom();
+    } else {
+      if (countEl) { countEl.textContent = "无结果"; countEl.classList.add("no-match"); }
+      this.applyFindHighlightInDom();
+    }
+  },
+
+  jumpToExcelMatch(idx) {
+    const hit = this.findState.matches[idx];
+    if (!hit) return;
+    const targetPage = Math.floor(hit.r / this.PAGE_ROWS) * this.PAGE_ROWS;
+    if (this.ROWS > this.PAGE_ROWS && targetPage !== this.pageStartRow && !this.isBigSheet()) {
+      this.pageStartRow = targetPage;
+      this.state.activeCell = { r: hit.r, c: hit.c };
+      this.state.selection = { r1: hit.r, c1: hit.c, r2: hit.r, c2: hit.c };
+      this.renderGrid();
+      this.updateFormulaBarAndStats();
+    } else {
+      this.selectSingleCell(hit.r, hit.c);
+      this.applyFindHighlightInDom();
+    }
+    const td = this.tableEl?.querySelector(`td[data-r="${hit.r}"][data-c="${hit.c}"]`);
+    td?.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+    const countEl = document.getElementById("excel-find-count");
+    if (countEl && this.findState.matches.length > 0) {
+      countEl.textContent = `${idx + 1} / ${this.findState.matches.length}`;
+      countEl.classList.remove("no-match");
+    }
+  },
+
+  navigateFind(delta) {
+    const total = this.findState.matches.length;
+    if (total === 0) { this.runFind({ jump: true }); return; }
+    this.findState.activeIdx = (this.findState.activeIdx + delta + total) % total;
+    this.jumpToExcelMatch(this.findState.activeIdx);
+  },
+
+  applyFindHighlightInDom() {
+    if (!this.tableEl) return;
+    const hitSet = new Set(this.findState.matches.map(m => `${m.r},${m.c}`));
+    const active = this.findState.matches[this.findState.activeIdx];
+    const activeKey = active ? `${active.r},${active.c}` : "";
+    this.tableEl.querySelectorAll("td[data-r]").forEach(td => {
+      const k = `${td.getAttribute("data-r")},${td.getAttribute("data-c")}`;
+      td.classList.toggle("excel-find-hit", hitSet.has(k));
+      td.classList.toggle("active", k === activeKey);
+    });
+  },
+
+  replaceInText(src, query, repVal) {
+    if (this.findState.exactMatch) return repVal;
+    const esc = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const rx = new RegExp(esc, this.findState.caseSensitive ? "g" : "gi");
+    return String(src ?? "").replace(rx, () => repVal);
+  },
+
+  executeReplaceOne() {
+    const query = document.getElementById("excel-find-input")?.value || "";
+    const repVal = document.getElementById("excel-replace-input")?.value || "";
+    if (!query) { showToast("请输入要查找的内容", "!"); return; }
+    if (this.findState.matches.length === 0) this.runFind({ jump: false });
+    const idx = this.findState.activeIdx;
+    const hit = this.findState.matches[idx];
+    if (!hit) { showToast(`未找到“${query}”`); return; }
+    const sheet = this.currentSheet();
+    const curRaw = this.getCellRawForSheet(sheet, hit.r, hit.c);
+    const nextRaw = this.replaceInText(curRaw, query, repVal);
+    this.setCellRaw(hit.r, hit.c, nextRaw);
+    this.runFind({ jump: true, keepIdx: idx });
+    showToast(`已替换 ${colIndexToLetter(hit.c)}${hit.r + 1}`);
+  },
+
+  executeReplaceAll() {
+    const query = document.getElementById("excel-find-input")?.value || "";
+    const repVal = document.getElementById("excel-replace-input")?.value || "";
+    if (!query) { showToast("请输入要查找的内容", "!"); return; }
+    if (this.findState.matches.length === 0) this.runFind({ jump: false });
+    const hits = this.findState.matches.slice();
+    if (hits.length === 0) { showToast(`未找到“${query}”`); return; }
+    const sheet = this.currentSheet();
+    if (!this.isBigSheet(sheet)) this.pushUndoSnapshot();
+    let count = 0;
+    for (const hit of hits) {
+      const curRaw = this.getCellRawForSheet(sheet, hit.r, hit.c);
+      const nextRaw = this.replaceInText(curRaw, query, repVal);
+      if (nextRaw !== curRaw) {
+        if (this.isBigSheet(sheet)) {
+          this.setCellRaw(hit.r, hit.c, nextRaw);
+        } else {
+          const k = `${hit.r},${hit.c}`;
+          sheet.cells[k] = { ...(sheet.cells[k] || {}), raw: nextRaw };
+        }
+        count++;
+      }
+    }
+    if (!this.isBigSheet(sheet)) {
+      this.recalcAndRender();
+      this.notifyChanged();
+    }
+    this.runFind({ jump: false });
+    showToast(`已替换 ${count} 个单元格`);
+  },
+
   formatDisplayValue(cell) {
     if (!cell || cell.value === "" || cell.value == null) return "";
     const v = cell.value;
     if (typeof v === "number" && Number.isFinite(v)) {
+      if (Number.isInteger(cell.decimals)) {
+        if (cell.fmt === "currency") return "¥ " + v.toLocaleString("zh-CN", { minimumFractionDigits: cell.decimals, maximumFractionDigits: cell.decimals });
+        if (cell.fmt === "percent") return (v * 100).toFixed(cell.decimals) + "%";
+        return v.toLocaleString("zh-CN", { minimumFractionDigits: cell.decimals, maximumFractionDigits: cell.decimals });
+      }
       if (cell.fmt === "currency") return "¥ " + v.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       if (cell.fmt === "percent") return (v * 100).toFixed(1) + "%";
       if (cell.fmt === "thousands") return v.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+      if (cell.fmt === "integer") return Math.round(v).toLocaleString("zh-CN");
+      if (cell.fmt === "fixed2") return v.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       return Number.isInteger(v) ? String(v) : String(Math.round(v * 10000) / 10000);
     }
     return String(v);
@@ -1658,8 +2140,10 @@ export const ExcelStudio = {
         }
 
         const shieldHtml = cell?.isIdShield && disp ? `<span class="id-shield-tag" title="长数字/含E产品编码无损护盾已激活">ID</span>` : "";
+        const extraCls = [cell?.wrap ? "cell-wrap" : "", cell?.border ? "cell-border" : ""].filter(Boolean).join(" ");
+        const clsAttr = extraCls ? ` class="${extraCls}"` : "";
 
-        parts.push(`<td data-r="${r}" data-c="${c}"${spanAttrs} style="${styleStr}">${barHtml}<span class="cell-text-layer">${shieldHtml}${escapeXml(disp)}</span></td>`);
+        parts.push(`<td data-r="${r}" data-c="${c}"${clsAttr}${spanAttrs} style="${styleStr}">${barHtml}<span class="cell-text-layer">${shieldHtml}${escapeXml(disp)}</span></td>`);
       }
       parts.push(`</tr>`);
     }
@@ -1667,6 +2151,7 @@ export const ExcelStudio = {
     this.tableEl.innerHTML = parts.join("");
 
     this.highlightSelectionInDom();
+    this.applyFindHighlightInDom();
     this.renderPagerBar(totalLogicalRows, false);
   },
 
@@ -1804,7 +2289,9 @@ export const ExcelStudio = {
       if (nums.length > 0) {
         const sum = nums.reduce((a, b) => a + b, 0);
         const avg = sum / nums.length;
-        statEl.textContent = `计数 ${nonEmpty} · 求和 ${sum.toLocaleString("zh-CN", { maximumFractionDigits: 2 })} · 均值 ${avg.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`;
+        const fmtN = (n) => n.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+        const extra = nums.length > 1 ? ` · 最小 ${fmtN(Math.min(...nums))} · 最大 ${fmtN(Math.max(...nums))}` : "";
+        statEl.textContent = `计数 ${nonEmpty} · 求和 ${fmtN(sum)} · 均值 ${fmtN(avg)}${extra}`;
       } else {
         statEl.textContent = `${colIndexToLetter(c)}${r + 1} · ${this.ROWS.toLocaleString()} 行 × ${this.COLS} 列`;
       }

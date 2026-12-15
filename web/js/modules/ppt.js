@@ -31,6 +31,10 @@ export const PptStudio = {
 
   dragCtx: null,
   artboardScale: 1,
+  userZoom: 1,
+  undoStack: [],
+  redoStack: [],
+  findState: { query: "", matches: [], activeIdx: -1 },
   onChangeCallback: null,
 
   init(onChange) {
@@ -58,9 +62,42 @@ export const PptStudio = {
   fitArtboardToViewport() {
     const vp = this.artboardEl?.parentElement;
     if (!vp || !this.artboardEl || vp.clientWidth < 100) return;
-    const s = Math.min(1, (vp.clientWidth - 36) / 960, (vp.clientHeight - 36) / 540);
-    this.artboardScale = Math.max(0.35, s);
+    const base = Math.min(1, (vp.clientWidth - 36) / 960, (vp.clientHeight - 36) / 540);
+    this.artboardScale = Math.max(0.35, base * (this.userZoom || 1));
     this.artboardEl.style.transform = `scale(${this.artboardScale.toFixed(3)})`;
+  },
+
+  pushUndoSnapshot() {
+    const snap = JSON.stringify({ slides: this.state.slides, activeSlideIdx: this.state.activeSlideIdx });
+    if (this.undoStack[this.undoStack.length - 1] !== snap) {
+      this.undoStack.push(snap);
+      if (this.undoStack.length > 35) this.undoStack.shift();
+      this.redoStack = [];
+    }
+  },
+
+  undo() {
+    if (this.undoStack.length === 0) { showToast("已回到最早步骤", "i"); return; }
+    this.redoStack.push(JSON.stringify({ slides: this.state.slides, activeSlideIdx: this.state.activeSlideIdx }));
+    const prev = JSON.parse(this.undoStack.pop());
+    this.state.slides = prev.slides;
+    this.state.activeSlideIdx = Math.min(prev.activeSlideIdx, Math.max(0, prev.slides.length - 1));
+    this.state.selectedElId = null;
+    this.renderAll();
+    showToast("已撤销上一步");
+    this.notifyChanged();
+  },
+
+  redo() {
+    if (this.redoStack.length === 0) { showToast("没有可重做的步骤", "i"); return; }
+    this.undoStack.push(JSON.stringify({ slides: this.state.slides, activeSlideIdx: this.state.activeSlideIdx }));
+    const next = JSON.parse(this.redoStack.pop());
+    this.state.slides = next.slides;
+    this.state.activeSlideIdx = Math.min(next.activeSlideIdx, Math.max(0, next.slides.length - 1));
+    this.state.selectedElId = null;
+    this.renderAll();
+    showToast("已重做");
+    this.notifyChanged();
   },
 
   currentSlide() {
@@ -72,12 +109,14 @@ export const PptStudio = {
   },
 
   bindToolbar() {
+    document.getElementById("ppt-btn-undo")?.addEventListener("click", () => this.undo());
+    document.getElementById("ppt-btn-redo")?.addEventListener("click", () => this.redo());
+
     document.getElementById("ppt-btn-add-slide")?.addEventListener("click", () => {
       const layoutSel = document.getElementById("ppt-layout-select");
       this.addSlideWithLayout(layoutSel ? layoutSel.value : "cards");
     });
 
-    // Solves r/powerpoint 20-year rant: 1-Click Pure Blank Slide with ZERO annoying "Click to add title" boxes!
     document.getElementById("ppt-btn-pure-blank")?.addEventListener("click", () => {
       this.addSlideWithLayout("pure-blank");
     });
@@ -85,26 +124,31 @@ export const PptStudio = {
     document.getElementById("ppt-btn-dup-slide")?.addEventListener("click", () => {
       const cur = this.currentSlide();
       if (!cur) return;
+      this.pushUndoSnapshot();
       const copy = JSON.parse(JSON.stringify(cur));
       copy.id = `s_${Date.now()}`;
       copy.elements.forEach((e, i) => { e.id = `el_${Date.now()}_${i}`; });
       this.state.slides.splice(this.state.activeSlideIdx + 1, 0, copy);
       this.state.activeSlideIdx++;
       this.renderAll();
-      showToast("已复制当前幻灯片");
+      showToast("已复制当前页");
       this.notifyChanged();
     });
+
+    document.getElementById("ppt-btn-move-up")?.addEventListener("click", () => this.moveSlide(-1));
+    document.getElementById("ppt-btn-move-down")?.addEventListener("click", () => this.moveSlide(1));
 
     document.getElementById("ppt-btn-del-slide")?.addEventListener("click", () => {
       if (this.state.slides.length <= 1) {
         showToast("至少保留 1 页幻灯片", "i");
         return;
       }
+      this.pushUndoSnapshot();
       this.state.slides.splice(this.state.activeSlideIdx, 1);
       this.state.activeSlideIdx = Math.max(0, this.state.activeSlideIdx - 1);
       this.state.selectedElId = null;
       this.renderAll();
-      showToast("已删除该页幻灯片");
+      showToast("已删除该页");
       this.notifyChanged();
     });
 
@@ -112,13 +156,55 @@ export const PptStudio = {
       btn.onclick = () => this.insertElement(btn.getAttribute("data-ppt-insert"));
     });
 
+    const pptImgInp = document.getElementById("ppt-img-upload");
+    document.getElementById("ppt-btn-insert-img")?.addEventListener("click", () => pptImgInp?.click());
+    if (pptImgInp) {
+      pptImgInp.onchange = (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          this.insertElement("image", { imgUrl: reader.result, title: f.name });
+        };
+        reader.readAsDataURL(f);
+        pptImgInp.value = "";
+      };
+    }
+
     document.querySelectorAll("[data-ppt-align]").forEach(btn => {
       btn.onclick = () => this.alignElement(btn.getAttribute("data-ppt-align"));
     });
+    document.getElementById("ppt-btn-dist-h")?.addEventListener("click", () => this.distributeElementsHorizontally());
     document.getElementById("ppt-btn-autotidy")?.addEventListener("click", () => this.autoTidyCurrentSlide());
 
     const themeSel = document.getElementById("ppt-theme-select");
     if (themeSel) themeSel.onchange = () => this.applyGlobalTheme(themeSel.value);
+
+    document.getElementById("ppt-btn-toggle-inspector")?.addEventListener("click", (e) => {
+      const pane = document.getElementById("ppt-right-pane");
+      if (!pane) return;
+      const collapsed = pane.classList.toggle("collapsed");
+      e.currentTarget.classList.toggle("active", !collapsed);
+      this.fitArtboardToViewport();
+    });
+
+    // PPT Deck Find Bar
+    document.getElementById("ppt-btn-find")?.addEventListener("click", () => {
+      const bar = document.getElementById("ppt-find-bar");
+      if (bar?.classList.contains("open")) this.closeFindBar();
+      else this.openFindBar();
+    });
+    const pptFindInp = document.getElementById("ppt-find-input");
+    if (pptFindInp) {
+      pptFindInp.addEventListener("input", () => this.runFind({ jump: true }));
+      pptFindInp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); this.navigateFind(e.shiftKey ? -1 : 1); }
+        else if (e.key === "Escape") { e.preventDefault(); this.closeFindBar(); }
+      });
+    }
+    document.getElementById("ppt-find-prev")?.addEventListener("click", () => this.navigateFind(-1));
+    document.getElementById("ppt-find-next")?.addEventListener("click", () => this.navigateFind(1));
+    document.getElementById("ppt-find-close")?.addEventListener("click", () => this.closeFindBar());
 
     if (this.notesInput) {
       this.notesInput.oninput = () => {
@@ -146,6 +232,16 @@ export const PptStudio = {
     document.getElementById("ppt-export-md")?.addEventListener("click", () => this.exportAsMarkdownSlides());
     document.getElementById("ppt-export-pdf")?.addEventListener("click", () => this.exportAsPdf());
     document.getElementById("ppt-export-html")?.addEventListener("click", () => this.exportStandaloneHtmlDeck());
+
+    document.addEventListener("keydown", (e) => {
+      if (!document.getElementById("studio-ppt")?.classList.contains("active")) return;
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+        e.preventDefault(); this.undo();
+      } else if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) {
+        e.preventDefault(); this.redo();
+      }
+    });
   },
 
   bindCanvasDragAndPresent() {
@@ -272,30 +368,52 @@ export const PptStudio = {
     this.notifyChanged();
   },
 
-  insertElement(kind) {
+  moveSlide(delta) {
+    const idx = this.state.activeSlideIdx;
+    const next = idx + delta;
+    if (next < 0 || next >= this.state.slides.length) {
+      showToast(delta < 0 ? "已在第一页" : "已在最后一页", "i");
+      return;
+    }
+    this.pushUndoSnapshot();
+    const [s] = this.state.slides.splice(idx, 1);
+    this.state.slides.splice(next, 0, s);
+    this.state.activeSlideIdx = next;
+    this.renderAll();
+    showToast(`已移至第 ${next + 1} 页`);
+    this.notifyChanged();
+  },
+
+  insertElement(kind, extra = {}) {
     const slide = this.currentSlide();
     if (!slide) return;
+    this.pushUndoSnapshot();
     const t = this.currentTheme();
     const id = `el_${Date.now()}`;
     let el;
     if (kind === "heading") {
       el = { id, type: "heading", x: 96, y: 96, w: 560, h: 60, text: "双击编辑大标题内容", color: t.fg, fontSize: 32, fontWeight: 700 };
     } else if (kind === "card") {
-      el = { id, type: "card", x: 120, y: 170, w: 280, h: 210, title: "洞察卡片标题", text: "双击此处直接编辑要点描述，支持自由拖拽磁吸对齐。", bg: t.cardBg, color: t.fg, accent: t.accent };
+      el = { id, type: "card", x: 120, y: 170, w: 280, h: 210, title: "洞察卡片标题", text: "双击此处编辑要点描述，支持自由拖拽对齐。", bg: t.cardBg, color: t.fg, accent: t.accent };
     } else if (kind === "metric") {
       el = { id, type: "metric", x: 160, y: 180, w: 250, h: 160, value: "+128%", label: "关键增长指标", bg: t.cardBg, color: t.accent, subColor: t.sub };
     } else if (kind === "chart") {
-      el = { id, type: "chart", x: 140, y: 140, w: 460, h: 280, chartTitle: "新增数据对比图", labels: ["A组", "B组", "C组", "D组"], values: [35, 58, 74, 96], accent: t.accent, bg: t.cardBg, fg: t.fg };
+      el = { id, type: "chart", x: 140, y: 140, w: 460, h: 280, chartTitle: "数据对比图", labels: ["A组", "B组", "C组", "D组"], values: [35, 58, 74, 96], accent: t.accent, bg: t.cardBg, fg: t.fg };
+    } else if (kind === "table") {
+      el = { id, type: "table", x: 120, y: 160, w: 540, h: 190, bg: t.cardBg, color: t.fg, rows: [["项目", "Q1 实际", "Q2 目标"], ["华东大区", "¥ 420万", "¥ 510万"], ["华南大区", "¥ 360万", "¥ 440万"]] };
+    } else if (kind === "shape") {
+      el = { id, type: "callout", x: 160, y: 160, w: 240, h: 64, text: "关键结论标签", bg: t.accent, color: "#ffffff", fontSize: 16 };
+    } else if (kind === "image" && extra.imgUrl) {
+      el = { id, type: "image", x: 180, y: 120, w: 420, h: 260, imgUrl: extra.imgUrl, title: extra.title || "图片" };
     } else if (kind === "line") {
-      // Solves r/powerpoint rant: 100% Orthogonal Straight Line (never slightly crooked by 0.4 degrees!)
       el = { id, type: "shape", x: 72, y: 138, w: 816, h: 2, bg: t.accent };
     } else {
-      el = { id, type: "text", x: 110, y: 150, w: 460, h: 48, text: "双击编辑正文段落说明", color: t.sub, fontSize: 18 };
+      el = { id, type: "text", x: 110, y: 150, w: 460, h: 48, text: "双击编辑正文段落", color: t.sub, fontSize: 18 };
     }
     slide.elements.push(el);
     this.state.selectedElId = id;
     this.renderAll();
-    showToast(kind === "line" ? "已插入 0° 绝对水平正交直线（绝不出现歪斜锚点！）" : "已插入画布元素");
+    showToast(kind === "line" ? "已插入水平正交直线" : "已插入元素");
     this.notifyChanged();
   },
 
@@ -303,22 +421,115 @@ export const PptStudio = {
     const slide = this.currentSlide();
     const el = slide?.elements.find(x => x.id === this.state.selectedElId) || slide?.elements[0];
     if (!el) return;
+    this.pushUndoSnapshot();
     if (dir === "left") el.x = 72;
     else if (dir === "center") el.x = Math.round((960 - el.w) / 2);
     else if (dir === "right") el.x = 960 - 72 - el.w;
     else if (dir === "top") el.y = 56;
     else if (dir === "middle") el.y = Math.round((540 - el.h) / 2);
+    else if (dir === "bottom") el.y = 540 - 48 - el.h;
     this.renderAll();
-    showToast("已完成像素级精准对齐");
+    showToast("已完成对齐");
     this.notifyChanged();
+  },
+
+  distributeElementsHorizontally() {
+    const slide = this.currentSlide();
+    const els = (slide?.elements || []).filter(e => e.w < 700 && e.type !== "shape");
+    if (els.length < 2) { showToast("当前页需至少 2 个独立元素才能水平等距分布", "i"); return; }
+    this.pushUndoSnapshot();
+    const sorted = els.slice().sort((a, b) => a.x - b.x);
+    const totalW = 816;
+    const sumW = sorted.reduce((s, e) => s + e.w, 0);
+    const gap = Math.max(12, Math.floor((totalW - sumW) / Math.max(1, sorted.length - 1)));
+    let curX = 72;
+    for (const e of sorted) {
+      e.x = Math.min(960 - 48 - e.w, curX);
+      curX += e.w + gap;
+    }
+    this.renderAll();
+    showToast("已完成水平等距分布");
+    this.notifyChanged();
+  },
+
+  openFindBar() {
+    const bar = document.getElementById("ppt-find-bar");
+    const inp = document.getElementById("ppt-find-input");
+    if (!bar || !inp) return;
+    bar.classList.add("open");
+    document.getElementById("ppt-btn-find")?.classList.add("active");
+    inp.focus();
+    inp.select();
+    if (inp.value) this.runFind({ jump: true });
+  },
+
+  closeFindBar() {
+    const bar = document.getElementById("ppt-find-bar");
+    if (!bar) return;
+    bar.classList.remove("open");
+    document.getElementById("ppt-btn-find")?.classList.remove("active");
+    this.findState = { query: "", matches: [], activeIdx: -1 };
+    const countEl = document.getElementById("ppt-find-count");
+    if (countEl) { countEl.textContent = ""; countEl.classList.remove("no-match"); }
+    this.artboardEl?.querySelectorAll(".ppt-find-hit").forEach(n => n.classList.remove("ppt-find-hit"));
+  },
+
+  runFind({ jump = true } = {}) {
+    const q = (document.getElementById("ppt-find-input")?.value || "").trim().toLowerCase();
+    this.findState.query = q;
+    this.findState.matches = [];
+    this.findState.activeIdx = -1;
+    const countEl = document.getElementById("ppt-find-count");
+    if (!q) {
+      if (countEl) { countEl.textContent = ""; countEl.classList.remove("no-match"); }
+      this.artboardEl?.querySelectorAll(".ppt-find-hit").forEach(n => n.classList.remove("ppt-find-hit"));
+      return;
+    }
+    const hits = [];
+    this.state.slides.forEach((s, sIdx) => {
+      for (const el of (s.elements || [])) {
+        const hay = [el.text, el.title, el.value, el.label, el.chartTitle, ...(el.rows ? el.rows.flat() : [])].filter(Boolean).join(" ").toLowerCase();
+        if (hay.includes(q)) hits.push({ slideIdx: sIdx, elId: el.id });
+      }
+      if ((s.notes || "").toLowerCase().includes(q)) hits.push({ slideIdx: sIdx, elId: null });
+    });
+    this.findState.matches = hits;
+    if (hits.length === 0) {
+      if (countEl) { countEl.textContent = "无结果"; countEl.classList.add("no-match"); }
+      this.artboardEl?.querySelectorAll(".ppt-find-hit").forEach(n => n.classList.remove("ppt-find-hit"));
+      return;
+    }
+    this.findState.activeIdx = 0;
+    if (jump) this.jumpToPptMatch(0);
+  },
+
+  jumpToPptMatch(idx) {
+    const hit = this.findState.matches[idx];
+    if (!hit) return;
+    this.state.activeSlideIdx = hit.slideIdx;
+    if (hit.elId) this.state.selectedElId = hit.elId;
+    this.renderAll();
+    if (hit.elId) {
+      this.artboardEl?.querySelector(`.ppt-el[data-el-id="${hit.elId}"]`)?.classList.add("ppt-find-hit");
+    }
+    const countEl = document.getElementById("ppt-find-count");
+    if (countEl) { countEl.textContent = `${idx + 1} / ${this.findState.matches.length}`; countEl.classList.remove("no-match"); }
+  },
+
+  navigateFind(delta) {
+    const total = this.findState.matches.length;
+    if (total === 0) { this.runFind({ jump: true }); return; }
+    this.findState.activeIdx = (this.findState.activeIdx + delta + total) % total;
+    this.jumpToPptMatch(this.findState.activeIdx);
   },
 
   autoTidyCurrentSlide() {
     const slide = this.currentSlide();
     if (!slide || !slide.elements.length) return;
+    this.pushUndoSnapshot();
     const eyebrows = slide.elements.filter(e => e.type === "badge" || (e.type === "text" && e.y < 80 && (e.fontSize || 18) <= 14));
     const headings = slide.elements.filter(e => e.type === "heading");
-    const blocks = slide.elements.filter(e => e.type === "card" || e.type === "metric" || e.type === "chart");
+    const blocks = slide.elements.filter(e => e.type === "card" || e.type === "metric" || e.type === "chart" || e.type === "table");
     const texts = slide.elements.filter(e => e.type === "text" && !eyebrows.includes(e));
 
     let curY = 48;
@@ -340,13 +551,14 @@ export const PptStudio = {
 
     texts.forEach(t => { t.x = 72; t.y = Math.min(482, curY); t.w = 816; curY += (t.h || 40) + 10; });
     this.renderAll();
-    showToast("已完成「一键瑞士网格智能排版」：所有元素间距与边距已自动规整！");
+    showToast("已完成智能网格排版");
     this.notifyChanged();
   },
 
   applyGlobalTheme(themeKey) {
     const t = STAGE_THEMES[themeKey];
     if (!t) return;
+    this.pushUndoSnapshot();
     this.state.themeKey = themeKey;
     for (const slide of this.state.slides) {
       slide.bg = t.bg;
@@ -357,17 +569,19 @@ export const PptStudio = {
         else if (el.type === "card") { el.bg = t.cardBg; el.color = t.fg; el.accent = t.accent; }
         else if (el.type === "metric") { el.bg = t.cardBg; el.color = t.accent; el.subColor = t.sub; }
         else if (el.type === "chart") { el.bg = t.cardBg; el.fg = t.fg; el.accent = t.accent; }
-        else if (el.type === "shape") { el.bg = t.accent; }
+        else if (el.type === "table") { el.bg = t.cardBg; el.color = t.fg; }
+        else if (el.type === "shape" || el.type === "callout") { el.bg = t.accent; }
       }
     }
     this.renderAll();
-    showToast(`已一键全局换肤为「${t.name}」高定配色`);
+    showToast(`已切换配色：${t.name}`);
     this.notifyChanged();
   },
 
   deleteSelectedElement() {
     const slide = this.currentSlide();
     if (!slide || !this.state.selectedElId) return;
+    this.pushUndoSnapshot();
     slide.elements = slide.elements.filter(e => e.id !== this.state.selectedElId);
     this.state.selectedElId = null;
     this.renderAll();
@@ -378,6 +592,19 @@ export const PptStudio = {
   renderElementInnerHtml(el, editable = true) {
     if (el.type === "badge") {
       return `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border-radius:99px;background:${el.bg || "rgba(212,168,106,0.16)"};color:${el.color || "#d4a86a"};font-size:${el.fontSize || 11}px;font-weight:700;letter-spacing:0.12em;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text)}</div>`;
+    }
+    if (el.type === "callout") {
+      return `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border-radius:10px;background:${el.bg || "#d4a86a"};color:${el.color || "#ffffff"};font-size:${el.fontSize || 16}px;font-weight:650;padding:8px 14px;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text || "")}</div>`;
+    }
+    if (el.type === "image") {
+      return `<img src="${el.imgUrl || ""}" alt="${escapeXml(el.title || "图片")}" style="width:100%;height:100%;object-fit:contain;border-radius:8px;pointer-events:none;"/>`;
+    }
+    if (el.type === "table") {
+      const rows = el.rows || [["列1", "列2"], ["数据1", "数据2"]];
+      const rowsHtml = rows.map((r, ri) =>
+        `<tr>${r.map(c => ri === 0 ? `<th ${editable ? 'contenteditable="true"' : ""}>${escapeXml(c)}</th>` : `<td ${editable ? 'contenteditable="true"' : ""}>${escapeXml(c)}</td>`).join("")}</tr>`
+      ).join("");
+      return `<div style="width:100%;height:100%;background:${el.bg || "#1f1d1a"};color:${el.color || "#f5f1e8"};border-radius:10px;padding:12px;overflow:auto;"><table class="ppt-mini-table">${rowsHtml}</table></div>`;
     }
     if (el.type === "shape") {
       return `<div style="width:100%;height:100%;background:${el.bg || "#d4a86a"};border-radius:4px;"></div>`;

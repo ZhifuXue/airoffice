@@ -39,9 +39,21 @@ export const WordStudio = {
     structuredFullscreen: false,
     originalSource: "",
     sourceDirty: false,
-    splitWidthPx: 0
+    splitWidthPx: 0,
+    pageOrientation: "portrait",
+    pageMargin: "standard"
   },
 
+  findState: {
+    query: "",
+    caseSensitive: false,
+    wholeWord: false,
+    useRegex: false,
+    matches: [],
+    sourceMatches: [],
+    activeIdx: -1
+  },
+  _findTimer: null,
   activeTableEl: null,
   activeCellEl: null,
   onChangeCallback: null,
@@ -266,12 +278,88 @@ export const WordStudio = {
 
     document.getElementById("word-btn-find")?.addEventListener("click", () => {
       const bar = document.getElementById("word-find-bar");
-      bar.classList.toggle("open");
-      // Solves r/excel & Word rant: always focus "Find what", NEVER accidentally focus "Replace with"!
-      if (bar.classList.contains("open")) document.getElementById("word-find-input")?.focus();
+      if (bar?.classList.contains("open")) this.closeFindBar();
+      else this.openFindBar({ showReplace: false });
     });
+    document.getElementById("word-find-toggle-replace")?.addEventListener("click", () => {
+      const bar = document.getElementById("word-find-bar");
+      if (!bar) return;
+      const expanded = bar.classList.toggle("show-replace");
+      const btn = document.getElementById("word-find-toggle-replace");
+      if (btn) btn.textContent = expanded ? "▾ 替换" : "▸ 替换";
+      if (expanded) document.getElementById("word-replace-input")?.focus();
+    });
+    const wordFindInp = document.getElementById("word-find-input");
+    if (wordFindInp) {
+      wordFindInp.addEventListener("input", () => {
+        if (this._findTimer) clearTimeout(this._findTimer);
+        this._findTimer = setTimeout(() => this.runFind({ scroll: true }), 80);
+      });
+      wordFindInp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          this.navigateFind(e.shiftKey ? -1 : 1);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          this.closeFindBar();
+        }
+      });
+    }
+    document.getElementById("word-replace-input")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        this.executeReplaceOne();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        this.closeFindBar();
+      }
+    });
+    document.getElementById("word-find-prev")?.addEventListener("click", () => this.navigateFind(-1));
+    document.getElementById("word-find-next")?.addEventListener("click", () => this.navigateFind(1));
+    document.getElementById("word-find-case")?.addEventListener("click", (e) => {
+      this.findState.caseSensitive = !this.findState.caseSensitive;
+      e.currentTarget.classList.toggle("active", this.findState.caseSensitive);
+      this.runFind({ scroll: true });
+    });
+    document.getElementById("word-find-whole")?.addEventListener("click", (e) => {
+      this.findState.wholeWord = !this.findState.wholeWord;
+      e.currentTarget.classList.toggle("active", this.findState.wholeWord);
+      this.runFind({ scroll: true });
+    });
+    document.getElementById("word-find-regex")?.addEventListener("click", (e) => {
+      this.findState.useRegex = !this.findState.useRegex;
+      e.currentTarget.classList.toggle("active", this.findState.useRegex);
+      this.runFind({ scroll: true });
+    });
+    document.getElementById("word-replace-one")?.addEventListener("click", () => this.executeReplaceOne());
     document.getElementById("word-replace-exec")?.addEventListener("click", () => this.executeReplaceAll());
-    document.getElementById("word-find-close")?.addEventListener("click", () => document.getElementById("word-find-bar")?.classList.remove("open"));
+    document.getElementById("word-find-close")?.addEventListener("click", () => this.closeFindBar());
+
+    // New practical Office insert & tools actions
+    document.getElementById("word-btn-page-setup")?.addEventListener("click", () => this.openPageSetupModal());
+    document.getElementById("word-btn-link")?.addEventListener("click", () => this.openLinkModal());
+    document.getElementById("word-btn-codeblock")?.addEventListener("click", () => {
+      this.insertHtmlAtEndOrSelection(`<pre class="word-code-block"><code>// 代码示例\nconsole.log("AirOffice");</code></pre><p></p>`);
+    });
+    document.getElementById("word-btn-hr")?.addEventListener("click", () => {
+      this.insertHtmlAtEndOrSelection(`<hr style="border:none;border-top:1px solid var(--border-strong);margin:18px 0;"/><p></p>`);
+    });
+    document.getElementById("word-btn-pagebreak")?.addEventListener("click", () => {
+      this.insertHtmlAtEndOrSelection(`<div class="word-page-break" contenteditable="false"></div><p></p>`);
+      showToast("已插入分页符");
+    });
+    document.getElementById("word-btn-datetime")?.addEventListener("click", () => {
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      const str = `${now.getFullYear()}年${pad(now.getMonth() + 1)}月${pad(now.getDate())}日 ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      this.insertHtmlAtEndOrSelection(`<span>${str}</span>`);
+    });
+    document.getElementById("word-btn-wordcount")?.addEventListener("click", () => this.openWordCountModal());
+    document.getElementById("word-btn-case-convert")?.addEventListener("click", () => this.openCaseConvertModal());
+    document.getElementById("word-btn-print")?.addEventListener("click", () => {
+      this.clearFindHighlights();
+      window.print();
+    });
 
     const layoutBtn = document.getElementById("word-btn-fluid");
     if (layoutBtn) {
@@ -279,13 +367,18 @@ export const WordStudio = {
         this.state.fluidLayout = !this.state.fluidLayout;
         this.paperEl.classList.toggle("fluid-mode", this.state.fluidLayout);
         layoutBtn.classList.toggle("active", this.state.fluidLayout);
-        showToast(this.state.fluidLayout ? "已切换为宽幅流式阅读视图" : "已切换为标准 A4 纸张印刷视图");
+        showToast(this.state.fluidLayout ? "已切换宽幅视图" : "已恢复 A4 视图");
       };
     }
 
-    document.getElementById("word-btn-toggle-outline")?.addEventListener("click", () => {
-      document.getElementById("word-left-pane")?.classList.toggle("collapsed");
-    });
+    const toggleOutline = (forceCollapsed = null) => {
+      const pane = document.getElementById("word-left-pane");
+      if (!pane) return;
+      const collapsed = forceCollapsed === null ? pane.classList.toggle("collapsed") : (pane.classList.toggle("collapsed", forceCollapsed), forceCollapsed);
+      document.getElementById("word-btn-toggle-outline")?.classList.toggle("active", !collapsed);
+    };
+    document.getElementById("word-btn-toggle-outline")?.addEventListener("click", () => toggleOutline());
+    document.getElementById("word-outline-close")?.addEventListener("click", () => toggleOutline(true));
 
     document.getElementById("word-export-docx")?.addEventListener("click", () => this.exportDocx());
     document.getElementById("word-export-md")?.addEventListener("click", () => this.exportMarkdown());
@@ -883,6 +976,7 @@ export const WordStudio = {
   },
 
   setMode(mode, { silent = false, skipRender = false, allowEmpty = false } = {}) {
+    this.clearFindHighlights();
     const prevMode = this.state.mode;
     this.state.mode = mode;
     const studioEl = document.getElementById("studio-word");
@@ -892,6 +986,10 @@ export const WordStudio = {
       this.toggleStructuredFullscreen(false);
     }
 
+    const modeLabels = { wysiwyg: "富文本", "split-md": "MD分屏", "raw-md": "MD源码", json: "结构化" };
+    const modeLblEl = document.getElementById("word-mode-label");
+    if (modeLblEl) modeLblEl.textContent = modeLabels[mode] || "富文本";
+
     document.querySelectorAll("[data-word-mode]").forEach(b => {
       b.classList.toggle("active", b.getAttribute("data-word-mode") === mode);
     });
@@ -900,24 +998,21 @@ export const WordStudio = {
     this.splitResizer?.classList.toggle("active", mode === "split-md" || mode === "json");
 
     const paneHeaderTitle = this.mdSplitPane?.querySelector(".pane-header span:first-child");
-    const paneHeaderSub = this.mdSplitPane?.querySelector(".pane-header span:last-child");
 
     if (mode === "json") {
       const kindLabels = {
-        json: "JSON / JSONC / JSONL 原始源码（未修改前绝不改动）",
-        yaml: "YAML / YML 原始源码（未修改前绝不改动）",
-        xml:  "XML / PLIST / SVG 原始源码（未修改前绝不改动）",
-        conf: "CONF / INI / TOML / ENV 原始源码（未修改前绝不改动）"
+        json: "JSON 源码",
+        yaml: "YAML 源码",
+        xml:  "XML 源码",
+        conf: "CONF 源码"
       };
-      if (paneHeaderTitle) paneHeaderTitle.textContent = kindLabels[this.state.structuredKind] || kindLabels.json;
-      if (paneHeaderSub) paneHeaderSub.textContent = "⇄ 拖动中间竖线可左右缩放 · 右侧只读结构化预览";
+      if (paneHeaderTitle) paneHeaderTitle.textContent = kindLabels[this.state.structuredKind] || "JSON 源码";
       const seed = (allowEmpty || (this.state.jsonSource && this.state.jsonSource.length > 0))
         ? (this.state.jsonSource ?? "")
         : (prevMode === "wysiwyg" && /^\s*[\[{]/.test(this.editor.innerText || "") ? this.editor.innerText.trim() : JSON.stringify({
-            app: "AirOffice 轻氧办公",
-            version: "1.4.0",
-            supportedStructured: ["JSON / JSONC / JSONL", "YAML / YML", "XML / PLIST / SVG", "CONF / INI / TOML / ENV"],
-            guarantees: { nonDestructivePreview: true, draggableSplitResizer: true, rightPaneFullscreen: true }
+            app: "AirOffice",
+            version: "1.5.0",
+            formats: ["JSON / JSONC / JSONL", "YAML / YML", "XML / PLIST / SVG", "CONF / INI / TOML / ENV"]
           }, null, 2));
       this.mdTextarea.value = seed;
       this.state.jsonSource = seed;
@@ -935,10 +1030,9 @@ export const WordStudio = {
       if (!skipRender) {
         this.renderStructuredPreview(seed, { applyToTextarea: false });
       }
-      if (!silent) showToast("已开启结构化无损预览（支持 JSON / YAML / XML / CONF，拖动中线缩放，点击全屏放大右侧）");
+      if (!silent) showToast("已切换结构化预览");
     } else if (mode === "split-md") {
-      if (paneHeaderTitle) paneHeaderTitle.textContent = "GFM Markdown 实时源码编辑器";
-      if (paneHeaderSub) paneHeaderSub.textContent = "⇄ 拖动中间竖线可左右缩放";
+      if (paneHeaderTitle) paneHeaderTitle.textContent = "Markdown 源码";
       if (prevMode !== "json") {
         this.mdTextarea.value = this._largeDocState?.fullText ?? htmlToMarkdown(this.editor);
       }
@@ -946,10 +1040,9 @@ export const WordStudio = {
       this.mdSplitPane.style.flex = "0 0 auto";
       this.mdSplitPane.style.width = this.state.splitWidthPx > 0 ? `${this.state.splitWidthPx}px` : "46%";
       this.paperEl.parentElement.style.display = "block";
-      if (!silent) showToast("已开启 Markdown ⇄ 富文本双栏实时编辑预览（可拖动中间竖线调节比例）");
+      if (!silent) showToast("已开启 Markdown 分屏");
     } else if (mode === "raw-md") {
-      if (paneHeaderTitle) paneHeaderTitle.textContent = "GFM Markdown 纯源码模式";
-      if (paneHeaderSub) paneHeaderSub.textContent = "极速专注编写";
+      if (paneHeaderTitle) paneHeaderTitle.textContent = "Markdown 源码";
       if (prevMode !== "json") {
         this.mdTextarea.value = this._largeDocState?.fullText ?? htmlToMarkdown(this.editor);
       }
@@ -957,7 +1050,7 @@ export const WordStudio = {
       this.mdSplitPane.style.flex = "1 1 auto";
       this.mdSplitPane.style.width = "";
       this.paperEl.parentElement.style.display = "none";
-      if (!silent) showToast("已切换至纯 Markdown 源码专注模式");
+      if (!silent) showToast("已切换 Markdown 源码");
     } else {
       if (prevMode === "split-md" || prevMode === "raw-md") {
         const mdVal = this.mdTextarea.value;
@@ -974,6 +1067,9 @@ export const WordStudio = {
       this.paperEl.parentElement.style.display = "block";
     }
     if (mode !== "json") this.refreshOutlineAndStats();
+    if (document.getElementById("word-find-bar")?.classList.contains("open")) {
+      this.runFind({ scroll: false });
+    }
   },
 
   toggleStructuredFullscreen(force = null) {
@@ -1416,6 +1512,277 @@ export const WordStudio = {
     showToast("已完成「一键净排 + 中英文盘古自动留白」：杂乱粘贴格式已彻底洗净");
   },
 
+  /* ---------- Full Find & Replace Engine (WYSIWYG / Markdown / Structured) ---------- */
+  openFindBar({ showReplace = false } = {}) {
+    const bar = document.getElementById("word-find-bar");
+    const inp = document.getElementById("word-find-input");
+    const toggleBtn = document.getElementById("word-find-toggle-replace");
+    if (!bar || !inp) return;
+    bar.classList.add("open");
+    bar.classList.toggle("show-replace", !!showReplace);
+    if (toggleBtn) toggleBtn.textContent = showReplace ? "▾ 替换" : "▸ 替换";
+    document.getElementById("word-btn-find")?.classList.add("active");
+
+    // Pre-fill from current short single-line selection if available
+    let selText = "";
+    if (this.state.mode === "raw-md" || this.state.mode === "split-md" || this.state.mode === "json") {
+      const ta = this.mdTextarea;
+      if (ta && ta.selectionEnd > ta.selectionStart) {
+        selText = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+      }
+    }
+    if (!selText) selText = window.getSelection()?.toString() || "";
+    if (selText && selText.length <= 80 && !selText.includes("\n")) {
+      inp.value = selText;
+    }
+
+    inp.focus();
+    inp.select();
+    if (inp.value) this.runFind({ scroll: true });
+  },
+
+  closeFindBar() {
+    const bar = document.getElementById("word-find-bar");
+    if (!bar) return;
+    bar.classList.remove("open", "show-replace");
+    const toggleBtn = document.getElementById("word-find-toggle-replace");
+    if (toggleBtn) toggleBtn.textContent = "▸ 替换";
+    document.getElementById("word-btn-find")?.classList.remove("active");
+    this.clearFindHighlights();
+    this.findState.matches = [];
+    this.findState.sourceMatches = [];
+    this.findState.activeIdx = -1;
+    const countEl = document.getElementById("word-find-count");
+    if (countEl) { countEl.textContent = ""; countEl.classList.remove("no-match"); }
+  },
+
+  clearFindHighlights() {
+    if (!this.editor) return;
+    const marks = this.editor.querySelectorAll("mark.air-find-hit");
+    if (marks.length === 0) return;
+    const touchedParents = new Set();
+    for (let i = 0; i < marks.length; i++) {
+      const m = marks[i];
+      const p = m.parentNode;
+      if (!p) continue;
+      p.replaceChild(document.createTextNode(m.textContent || ""), m);
+      touchedParents.add(p);
+    }
+    touchedParents.forEach(p => p.normalize());
+  },
+
+  buildFindRegex(query) {
+    if (!query) return { regex: null, error: null };
+    const flags = this.findState.caseSensitive ? "g" : "gi";
+    try {
+      let pat = this.findState.useRegex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (this.findState.wholeWord) {
+        pat = `(?:^|(?<=[^\\w\\u4e00-\\u9fa5]))(?:${pat})(?=$|[^\\w\\u4e00-\\u9fa5])`;
+      }
+      const rx = new RegExp(pat, flags);
+      return { regex: rx, error: null };
+    } catch (err) {
+      return { regex: null, error: err.message };
+    }
+  },
+
+  highlightEditorMatches(regex, maxMarks = 1500) {
+    const hits = [];
+    if (!this.editor || !regex) return hits;
+    const walker = document.createTreeWalker(this.editor, NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) => {
+        if (!node.nodeValue) return NodeFilter.FILTER_REJECT;
+        const p = node.parentElement;
+        if (!p || p.closest(".large-chunk-banner, script, style, .word-page-break")) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    const textNodes = [];
+    while (walker.nextNode()) textNodes.push(walker.currentNode);
+
+    for (let i = 0; i < textNodes.length && hits.length < maxMarks; i++) {
+      const tn = textNodes[i];
+      const text = tn.nodeValue;
+      regex.lastIndex = 0;
+      let m;
+      let lastIdx = 0;
+      let frag = null;
+      while ((m = regex.exec(text)) !== null && hits.length < maxMarks) {
+        if (m[0].length === 0) { regex.lastIndex++; continue; }
+        if (!frag) frag = document.createDocumentFragment();
+        if (m.index > lastIdx) frag.appendChild(document.createTextNode(text.slice(lastIdx, m.index)));
+        const mark = document.createElement("mark");
+        mark.className = "air-find-hit";
+        mark.textContent = m[0];
+        frag.appendChild(mark);
+        hits.push(mark);
+        lastIdx = m.index + m[0].length;
+      }
+      if (frag) {
+        if (lastIdx < text.length) frag.appendChild(document.createTextNode(text.slice(lastIdx)));
+        tn.parentNode?.replaceChild(frag, tn);
+      }
+    }
+    return hits;
+  },
+
+  updateFindCountBadge(activeIdx, total, errorMsg = "") {
+    const countEl = document.getElementById("word-find-count");
+    if (!countEl) return;
+    if (errorMsg) {
+      countEl.textContent = "正则无效";
+      countEl.classList.add("no-match");
+      return;
+    }
+    const q = document.getElementById("word-find-input")?.value || "";
+    if (!q) {
+      countEl.textContent = "";
+      countEl.classList.remove("no-match");
+      return;
+    }
+    if (total <= 0) {
+      countEl.textContent = "无结果";
+      countEl.classList.add("no-match");
+    } else {
+      countEl.textContent = `${activeIdx + 1} / ${total}`;
+      countEl.classList.remove("no-match");
+    }
+  },
+
+  runFind({ scroll = true, keepIdx = 0 } = {}) {
+    this.clearFindHighlights();
+    const query = document.getElementById("word-find-input")?.value || "";
+    this.findState.query = query;
+    this.findState.matches = [];
+    this.findState.sourceMatches = [];
+    this.findState.activeIdx = -1;
+
+    if (!query) {
+      this.updateFindCountBadge(-1, 0);
+      return;
+    }
+    const { regex, error } = this.buildFindRegex(query);
+    if (error || !regex) {
+      this.updateFindCountBadge(-1, 0, error || "invalid");
+      return;
+    }
+
+    const isSourceMode = this.state.mode === "raw-md" || this.state.mode === "split-md" || this.state.mode === "json";
+    if (isSourceMode && this.mdTextarea) {
+      const src = this.mdTextarea.value || "";
+      const sHits = [];
+      let m;
+      regex.lastIndex = 0;
+      while ((m = regex.exec(src)) !== null && sHits.length < 10_000) {
+        if (m[0].length === 0) { regex.lastIndex++; continue; }
+        sHits.push({ start: m.index, end: m.index + m[0].length });
+      }
+      this.findState.sourceMatches = sHits;
+      // Also highlight preview pane when split or structured preview is visible
+      if (this.state.mode === "split-md" || this.state.mode === "json") {
+        this.findState.matches = this.highlightEditorMatches(new RegExp(regex.source, regex.flags), 500);
+      }
+      if (sHits.length > 0) {
+        this.findState.activeIdx = Math.max(0, Math.min(keepIdx, sHits.length - 1));
+        this.focusActiveFindMatch(scroll);
+      }
+      this.updateFindCountBadge(this.findState.activeIdx, sHits.length);
+      return;
+    }
+
+    const hits = this.highlightEditorMatches(regex, 1500);
+    this.findState.matches = hits;
+    if (hits.length > 0) {
+      this.findState.activeIdx = Math.max(0, Math.min(keepIdx, hits.length - 1));
+      this.focusActiveFindMatch(scroll);
+    }
+    this.updateFindCountBadge(this.findState.activeIdx, hits.length);
+  },
+
+  focusActiveFindMatch(scroll = true) {
+    const isSourceMode = this.state.mode === "raw-md" || this.state.mode === "split-md" || this.state.mode === "json";
+    if (isSourceMode && this.mdTextarea) {
+      const list = this.findState.sourceMatches;
+      const idx = this.findState.activeIdx;
+      if (idx < 0 || idx >= list.length) return;
+      const hit = list[idx];
+      if (scroll) {
+        const linesBefore = (this.mdTextarea.value.slice(0, hit.start).match(/\n/g) || []).length;
+        const lineHeightPx = 22.6;
+        this.mdTextarea.scrollTop = Math.max(0, linesBefore * lineHeightPx - this.mdTextarea.clientHeight * 0.35);
+        this.mdTextarea.setSelectionRange(hit.start, hit.end);
+      }
+      if (this.findState.matches.length > 0) {
+        this.findState.matches.forEach((m, i) => m.classList.toggle("active", i === (idx % this.findState.matches.length)));
+        if (scroll) this.findState.matches[idx % this.findState.matches.length]?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      this.updateFindCountBadge(idx, list.length);
+      return;
+    }
+
+    const hits = this.findState.matches;
+    const idx = this.findState.activeIdx;
+    if (idx < 0 || idx >= hits.length) return;
+    hits.forEach((m, i) => m.classList.toggle("active", i === idx));
+    if (scroll) hits[idx].scrollIntoView({ behavior: "smooth", block: "center" });
+    this.updateFindCountBadge(idx, hits.length);
+  },
+
+  navigateFind(delta) {
+    const query = document.getElementById("word-find-input")?.value || "";
+    if (!query) return;
+    const isSourceMode = this.state.mode === "raw-md" || this.state.mode === "split-md" || this.state.mode === "json";
+    const total = isSourceMode ? this.findState.sourceMatches.length : this.findState.matches.length;
+    if (total === 0) {
+      this.runFind({ scroll: true });
+      return;
+    }
+    this.findState.activeIdx = (this.findState.activeIdx + delta + total) % total;
+    this.focusActiveFindMatch(true);
+  },
+
+  executeReplaceOne() {
+    const findVal = document.getElementById("word-find-input")?.value || "";
+    const repVal = document.getElementById("word-replace-input")?.value || "";
+    if (!findVal) {
+      showToast("请输入要查找的内容", "!");
+      document.getElementById("word-find-input")?.focus();
+      return;
+    }
+    const isSourceMode = this.state.mode === "raw-md" || this.state.mode === "split-md" || this.state.mode === "json";
+    if (isSourceMode && this.mdTextarea) {
+      if (this.findState.sourceMatches.length === 0) this.runFind({ scroll: false });
+      const idx = this.findState.activeIdx;
+      const hit = this.findState.sourceMatches[idx];
+      if (!hit) { showToast(`未找到“${findVal}”`); return; }
+      const src = this.mdTextarea.value;
+      const matchedStr = src.slice(hit.start, hit.end);
+      const { regex } = this.buildFindRegex(findVal);
+      const singleRx = regex ? new RegExp(regex.source, regex.flags.replace("g", "")) : null;
+      const replaced = (this.findState.useRegex && singleRx) ? matchedStr.replace(singleRx, repVal) : repVal;
+      this.mdTextarea.value = src.slice(0, hit.start) + replaced + src.slice(hit.end);
+      this.mdTextarea.dispatchEvent(new Event("input", { bubbles: true }));
+      this.runFind({ scroll: true, keepIdx: idx });
+      showToast("已替换当前匹配项");
+      return;
+    }
+
+    if (this.findState.matches.length === 0) this.runFind({ scroll: false });
+    const idx = this.findState.activeIdx;
+    const mark = this.findState.matches[idx];
+    if (!mark || !mark.parentNode) { showToast(`未找到“${findVal}”`); return; }
+    const { regex } = this.buildFindRegex(findVal);
+    const singleRx = regex ? new RegExp(regex.source, regex.flags.replace("g", "")) : null;
+    const replaced = (this.findState.useRegex && singleRx) ? (mark.textContent || "").replace(singleRx, repVal) : repVal;
+    const p = mark.parentNode;
+    p.replaceChild(document.createTextNode(replaced), mark);
+    p.normalize();
+    this.clearFindHighlights();
+    this.syncFromWysiwyg();
+    this.runFind({ scroll: true, keepIdx: idx });
+    showToast("已替换当前匹配项");
+  },
+
   executeReplaceAll() {
     const findInput = document.getElementById("word-find-input");
     const findVal = findInput?.value || "";
@@ -1425,21 +1792,200 @@ export const WordStudio = {
       findInput?.focus();
       return;
     }
+    const { regex, error } = this.buildFindRegex(findVal);
+    if (error || !regex) {
+      showToast("正则表达式语法有误", "!");
+      return;
+    }
+
+    const isSourceMode = this.state.mode === "raw-md" || this.state.mode === "split-md" || this.state.mode === "json";
+    if (isSourceMode && this.mdTextarea) {
+      let count = 0;
+      const nextVal = this.mdTextarea.value.replace(regex, (...args) => {
+        count++;
+        if (this.findState.useRegex) {
+          return String(args[0]).replace(new RegExp(regex.source, regex.flags.replace("g", "")), repVal);
+        }
+        return repVal;
+      });
+      if (count > 0) {
+        this.mdTextarea.value = nextVal;
+        this.mdTextarea.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      this.runFind({ scroll: false });
+      findInput?.focus();
+      showToast(count > 0 ? `已全部替换 ${count} 处` : `未找到“${findVal}”`);
+      return;
+    }
+
+    this.clearFindHighlights();
     let count = 0;
     const walker = document.createTreeWalker(this.editor, NodeFilter.SHOW_TEXT, null);
     const nodes = [];
     while (walker.nextNode()) nodes.push(walker.currentNode);
     for (const n of nodes) {
-      if (n.nodeValue.includes(findVal)) {
-        const parts = n.nodeValue.split(findVal);
-        count += parts.length - 1;
-        n.nodeValue = parts.join(repVal);
+      if (n.parentElement?.closest(".large-chunk-banner, script, style")) continue;
+      regex.lastIndex = 0;
+      if (regex.test(n.nodeValue)) {
+        regex.lastIndex = 0;
+        n.nodeValue = n.nodeValue.replace(regex, (m0) => {
+          count++;
+          if (this.findState.useRegex) {
+            return m0.replace(new RegExp(regex.source, regex.flags.replace("g", "")), repVal);
+          }
+          return repVal;
+        });
       }
     }
     this.syncFromWysiwyg();
-    // Keep focus on Find field for rapid consecutive searches (r/excel & Word rant fix!)
+    this.runFind({ scroll: false });
     findInput?.focus();
-    showToast(count > 0 ? `已全部替换 ${count} 处“${findVal}”` : `未找到“${findVal}”`);
+    showToast(count > 0 ? `已全部替换 ${count} 处` : `未找到“${findVal}”`);
+  },
+
+  /* ---------- Practical Office Word Tools: Page Setup, Hyperlink, Word Count, Case Convert ---------- */
+  openPageSetupModal() {
+    openModal({
+      title: "页面设置",
+      bodyHtml: `
+        <div class="dialog-field">
+          <label>纸张方向</label>
+          <select id="ps-orient" class="dialog-input">
+            <option value="portrait" ${this.state.pageOrientation === "portrait" ? "selected" : ""}>A4 纵向（标准文档）</option>
+            <option value="landscape" ${this.state.pageOrientation === "landscape" ? "selected" : ""}>A4 横向（宽表格 / 报表）</option>
+          </select>
+        </div>
+        <div class="dialog-field">
+          <label>页边距</label>
+          <select id="ps-margin" class="dialog-input">
+            <option value="standard" ${this.state.pageMargin === "standard" ? "selected" : ""}>标准边距</option>
+            <option value="narrow" ${this.state.pageMargin === "narrow" ? "selected" : ""}>窄边距（容纳更多内容）</option>
+            <option value="wide" ${this.state.pageMargin === "wide" ? "selected" : ""}>宽边距（阅读 / 批注友好）</option>
+          </select>
+        </div>
+      `,
+      confirmText: "应用设置",
+      onConfirm: () => {
+        const orient = document.getElementById("ps-orient")?.value || "portrait";
+        const margin = document.getElementById("ps-margin")?.value || "standard";
+        this.state.pageOrientation = orient;
+        this.state.pageMargin = margin;
+        this.paperEl.classList.toggle("page-landscape", orient === "landscape");
+        this.paperEl.classList.toggle("margin-narrow", margin === "narrow");
+        this.paperEl.classList.toggle("margin-wide", margin === "wide");
+        showToast(`页面已设为：${orient === "landscape" ? "横向" : "纵向"} · ${margin === "narrow" ? "窄边距" : margin === "wide" ? "宽边距" : "标准边距"}`);
+        this.notifyChanged();
+      }
+    });
+  },
+
+  openLinkModal() {
+    const selText = window.getSelection()?.toString().trim() || "";
+    openModal({
+      title: "插入超链接",
+      bodyHtml: `
+        <div class="dialog-field"><label>显示文字</label><input id="word-link-text" class="dialog-input" value="${escapeXml(selText || "参考链接")}"/></div>
+        <div class="dialog-field"><label>链接地址 (URL)</label><input id="word-link-url" class="dialog-input" placeholder="https://example.com" value="https://"/></div>
+      `,
+      confirmText: "插入",
+      onConfirm: () => {
+        const text = document.getElementById("word-link-text")?.value.trim() || "链接";
+        const url = document.getElementById("word-link-url")?.value.trim() || "";
+        if (!url || url === "https://") { showToast("请输入有效链接地址", "!"); return; }
+        this.insertHtmlAtEndOrSelection(`<a href="${escapeXml(url)}" target="_blank" rel="noopener" style="color:var(--mod-word);text-decoration:underline;">${escapeXml(text)}</a>`);
+        showToast("已插入超链接");
+      }
+    });
+  },
+
+  openWordCountModal() {
+    const raw = this._largeDocState?.fullText ?? (this.state.mode === "raw-md" || this.state.mode === "json" ? this.mdTextarea.value : (this.editor?.textContent || ""));
+    let charsWithSpace = raw.length;
+    let charsNoSpace = 0;
+    let cjk = 0;
+    let latinWords = 0;
+    let inLatin = false;
+    for (let i = 0; i < raw.length; i++) {
+      const code = raw.charCodeAt(i);
+      const ws = code <= 32 || code === 160 || code === 0x3000;
+      if (ws) { inLatin = false; continue; }
+      charsNoSpace++;
+      if (code >= 0x4e00 && code <= 0x9fa5) { cjk++; inLatin = false; }
+      else if (!inLatin) { latinWords++; inLatin = true; }
+    }
+    const words = cjk + latinWords;
+    const paras = this.editor ? this.editor.querySelectorAll("p, li, blockquote").length : 0;
+    const headings = this.editor ? this.editor.querySelectorAll("h1, h2, h3").length : 0;
+    const tables = this.editor ? this.editor.querySelectorAll("table").length : 0;
+    const readMin = Math.max(1, Math.ceil(words / 350));
+
+    openModal({
+      title: "字数与文档统计",
+      bodyHtml: `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px;">
+          <div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);"><div style="font-size:11px;color:var(--ink-tertiary);">总字数（中文+英文词）</div><div style="font-size:18px;font-weight:700;font-family:var(--font-mono);margin-top:2px;">${words.toLocaleString()}</div></div>
+          <div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);"><div style="font-size:11px;color:var(--ink-tertiary);">预计阅读时长</div><div style="font-size:18px;font-weight:700;font-family:var(--font-mono);margin-top:2px;">约 ${readMin} 分钟</div></div>
+          <div style="padding:8px 12px;border-radius:8px;background:var(--bg-subtle);">字符数（不含空格）：<strong>${charsNoSpace.toLocaleString()}</strong></div>
+          <div style="padding:8px 12px;border-radius:8px;background:var(--bg-subtle);">字符数（含空格）：<strong>${charsWithSpace.toLocaleString()}</strong></div>
+          <div style="padding:8px 12px;border-radius:8px;background:var(--bg-subtle);">中文汉字：<strong>${cjk.toLocaleString()}</strong> · 英文词：<strong>${latinWords.toLocaleString()}</strong></div>
+          <div style="padding:8px 12px;border-radius:8px;background:var(--bg-subtle);">段落 <strong>${paras}</strong> · 标题 <strong>${headings}</strong> · 表格 <strong>${tables}</strong></div>
+        </div>
+      `,
+      hideFooter: true
+    });
+  },
+
+  openCaseConvertModal() {
+    const transformText = (txt, mode) => {
+      if (mode === "upper") return txt.toUpperCase();
+      if (mode === "lower") return txt.toLowerCase();
+      if (mode === "title") return txt.replace(/\b([a-zA-Z])([a-zA-Z]*)/g, (_, a, b) => a.toUpperCase() + b.toLowerCase());
+      if (mode === "halfwidth") {
+        return txt.replace(/[\uFF01-\uFF5E]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/\u3000/g, " ");
+      }
+      if (mode === "cn-punct") {
+        return txt.replace(/([\u4e00-\u9fa5]),/g, "$1，").replace(/([\u4e00-\u9fa5]);/g, "$1；").replace(/([\u4e00-\u9fa5]):/g, "$1：").replace(/([\u4e00-\u9fa5])\?/g, "$1？").replace(/([\u4e00-\u9fa5])!/g, "$1！");
+      }
+      return txt;
+    };
+
+    openModal({
+      title: "大小写与标点/全半角转换",
+      bodyHtml: `
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <button type="button" class="btn" data-case-op="upper">全部大写 (UPPERCASE)</button>
+          <button type="button" class="btn" data-case-op="lower">全部小写 (lowercase)</button>
+          <button type="button" class="btn" data-case-op="title">英文词首大写 (Title Case)</button>
+          <button type="button" class="btn" data-case-op="halfwidth">全角数字字母转半角 (１２３ → 123)</button>
+          <button type="button" class="btn" data-case-op="cn-punct">中文后半角标点规范为全角 (,;:?! → ，；：？！)</button>
+        </div>
+      `,
+      hideFooter: true,
+      onMount: (body, close) => {
+        body.querySelectorAll("[data-case-op]").forEach(btn => {
+          btn.onclick = () => {
+            const op = btn.getAttribute("data-case-op");
+            this.clearFindHighlights();
+            const sel = window.getSelection();
+            if (sel && !sel.isCollapsed && this.editor.contains(sel.anchorNode)) {
+              const converted = transformText(sel.toString(), op);
+              document.execCommand("insertText", false, converted);
+            } else {
+              const walker = document.createTreeWalker(this.editor, NodeFilter.SHOW_TEXT, null);
+              const nodes = [];
+              while (walker.nextNode()) nodes.push(walker.currentNode);
+              for (const n of nodes) {
+                if (n.parentElement?.closest("pre, code, script, style")) continue;
+                n.nodeValue = transformText(n.nodeValue, op);
+              }
+            }
+            this.syncFromWysiwyg();
+            close();
+            showToast("文本转换完成");
+          };
+        });
+      }
+    });
   },
 
   setWatermark(text) {
@@ -1646,25 +2192,27 @@ export const WordStudio = {
   },
 
   exportMarkdown() {
+    this.clearFindHighlights();
     const md = this._largeDocState?.fullText ?? (this.state.mode === "wysiwyg" ? htmlToMarkdown(this.editor) : this.mdTextarea.value);
     triggerDownload(`${this.state.title}.md`, md, "text/markdown;charset=utf-8");
-    showToast(`已导出 GFM Markdown 文档 (${this.state.title}.md)`);
+    showToast(`已导出 Markdown 文档 (${this.state.title}.md)`);
   },
 
   exportRtf() {
     const paras = this.extractBlocksForExport().map(b => b.text || (b.rows ? b.rows.map(r => r.join(" | ")).join("\n") : "")).filter(Boolean);
     triggerDownload(`${this.state.title}.rtf`, exportRtfFromText(paras), "application/rtf");
-    showToast(`已导出跨平台富文本 (${this.state.title}.rtf)`);
+    showToast(`已导出富文本 (${this.state.title}.rtf)`);
   },
 
   exportPdf() {
     const lines = this.extractBlocksForExport().flatMap(b => b.rows ? b.rows.map(r => r.join("  |  ")) : [b.text || ""]).filter(Boolean);
     const pdfBytes = buildPdfBinary([{ title: this.state.title, textLines: lines }], this.state.title);
     triggerDownload(`${this.state.title}.pdf`, pdfBytes, "application/pdf");
-    showToast(`已零付费墙直出高清 PDF (${this.state.title}.pdf)`);
+    showToast(`已导出 PDF (${this.state.title}.pdf)`);
   },
 
   async importFile(file, detected = null) {
+    this.closeFindBar();
     const name = file.name.toLowerCase();
     const kind = detected?.kind || "";
     const rawExt = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "";
@@ -1723,7 +2271,7 @@ export const WordStudio = {
     this.state.title = baseTitle;
     if (this.state.mode !== "wysiwyg" && !this._largeDocState) this.mdTextarea.value = htmlToMarkdown(this.editor);
     this.refreshOutlineAndStats();
-    showToast(`已自适应识别并无损导入${detected?.label ? `（${detected.label}）` : ""}：${file.name}`);
+    showToast(`已打开${detected?.label ? `（${detected.label}）` : ""}：${file.name}`);
   },
 
   getSerializableState() {
@@ -1736,7 +2284,8 @@ export const WordStudio = {
       // Skip serializing huge DOM into localStorage on autosave (Vault also caps >1.8MB)
       return { ...this.state, html: "" };
     }
-    return { ...this.state, html: this.editor ? this.editor.innerHTML : "" };
+    const cleanHtml = this.editor ? this.editor.innerHTML.replace(/<mark class="air-find-hit(?:\s+active)?">([\s\S]*?)<\/mark>/gi, "$1") : "";
+    return { ...this.state, html: cleanHtml };
   },
 
   notifyChanged() {

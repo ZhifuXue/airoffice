@@ -409,9 +409,9 @@ button {
   color: var(--ink-primary);
   padding: 4px 8px;
   border-radius: var(--radius-xs);
-  width: 210px;
-  max-width: 26vw;
-  min-width: 110px;
+  width: 320px;
+  max-width: 34vw;
+  min-width: 140px;
   transition: all var(--transition-fast);
 }
 
@@ -663,6 +663,13 @@ button {
   border-color: var(--border-hairline);
 }
 
+.tb-dropdown-trigger.mode-pill-trigger {
+  background: var(--bg-subtle);
+  border-color: var(--border-hairline);
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
 .tb-dropdown-trigger.primary {
   background: var(--accent-primary);
   color: var(--ink-on-accent);
@@ -692,6 +699,8 @@ button {
   left: 0;
   min-width: 176px;
   max-width: 280px;
+  max-height: min(72vh, 520px);
+  overflow-y: auto;
   padding: 6px;
   border-radius: 10px;
   background: var(--bg-surface);
@@ -835,14 +844,14 @@ button {
   cursor: pointer;
 }
 
-/* Bottom Telemetry & Status Bar */
+/* Bottom Minimal Status Bar */
 .status-bar {
   grid-row: 3;
   grid-column: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 16px;
+  padding: 0 14px;
   background: var(--bg-surface);
   border-top: 1px solid var(--border-hairline);
   font-size: 11.5px;
@@ -853,15 +862,93 @@ button {
 .status-cluster {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
 }
 
-.zero-bloat-pill {
+.status-metric-btn {
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  background: transparent;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.status-metric-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.status-zoom-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  color: var(--status-ok);
-  font-weight: 600;
+  gap: 2px;
+  padding: 0 2px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+}
+
+.status-zoom-btn,
+.status-zoom-val {
+  height: 20px;
+  padding: 0 6px;
+  font-size: 11px;
+  color: var(--ink-secondary);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+}
+
+.status-zoom-btn:hover,
+.status-zoom-val:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.status-ver-btn {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--ink-tertiary);
+  font-size: 11px;
+  font-family: var(--font-mono);
+  transition: all var(--transition-fast);
+}
+
+.status-ver-btn:hover {
+  background: var(--bg-subtle);
+  border-color: var(--border-hairline);
+  color: var(--ink-primary);
+}
+
+@media print {
+  .nav-rail, .top-header, .precision-toolbar, .word-find-bar, .word-table-quickbar,
+  .word-json-quickbar, .side-pane, .status-bar, .floating-selection-pill, .toast-stack,
+  .modal-backdrop, .word-split-resizer, #word-md-pane {
+    display: none !important;
+  }
+  .app-shell {
+    display: block !important;
+    height: auto !important;
+    width: auto !important;
+    background: #fff !important;
+  }
+  .workspace-stage, .studio-view.active, .studio-body, .word-canvas-scroll, .pdf-viewport {
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+  .word-paper, .pdf-page-frame {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 auto !important;
+    transform: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
 }
 
 /* ==========================================================================
@@ -2728,6 +2815,229 @@ body.resizing-split {
   .pdf-page-frame { width: 100%; padding: 36px 40px; min-height: auto; }
 }
 
+/* ==========================================================================
+   v1.5.0 Full Find & Replace Bar + Highlight Marks + Practical Office Extras
+   ========================================================================== */
+.word-find-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 7px 14px;
+}
+
+.find-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.find-replace-row {
+  display: none;
+}
+
+.word-find-bar.show-replace .find-replace-row {
+  display: flex;
+}
+
+.find-toggle-btn {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  white-space: nowrap;
+}
+
+.find-toggle-btn:hover,
+.word-find-bar.show-replace .find-toggle-btn {
+  background: var(--bg-active);
+  color: var(--ink-primary);
+}
+
+.find-row-spacer {
+  width: 58px;
+  flex-shrink: 0;
+}
+
+.find-input-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.find-input {
+  height: 28px !important;
+  width: 230px;
+  padding-right: 64px !important;
+  font-size: 12.5px;
+}
+
+.find-replace-row .find-input {
+  padding-right: 10px !important;
+}
+
+.find-count-pill {
+  position: absolute;
+  right: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-tertiary);
+  pointer-events: none;
+}
+
+.find-count-pill.no-match {
+  color: var(--status-danger);
+  font-weight: 600;
+}
+
+.find-opt-btn {
+  height: 26px;
+  min-width: 28px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  color: var(--ink-secondary);
+  background: transparent;
+  border: 1px solid var(--border-hairline);
+  transition: all var(--transition-fast);
+}
+
+.find-opt-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.find-opt-btn.active {
+  background: var(--accent-primary);
+  color: var(--ink-on-accent);
+  border-color: transparent;
+}
+
+.find-nav-btn {
+  width: 26px !important;
+  height: 26px !important;
+  border: 1px solid var(--border-hairline);
+  font-size: 12px;
+}
+
+/* Search Highlights across Word, Excel, PPT & PDF */
+mark.air-find-hit,
+mark.pdf-find-hit {
+  background: #fde047;
+  color: #181715;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+mark.air-find-hit.active,
+mark.pdf-find-hit.active {
+  background: #f97316;
+  color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.35);
+}
+
+.excel-table td.excel-find-hit {
+  background: rgba(250, 204, 21, 0.28) !important;
+}
+
+.excel-table td.excel-find-hit.active {
+  background: rgba(249, 115, 22, 0.35) !important;
+  outline: 2px solid #ea580c;
+  outline-offset: -2px;
+}
+
+.ppt-el.ppt-find-hit {
+  outline: 2px solid #f97316 !important;
+  box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.28) !important;
+}
+
+/* Word Page Setup, Page Break & Code Block */
+.word-paper.page-landscape {
+  width: 1120px;
+  max-width: calc(100% - 24px);
+}
+
+.word-paper.margin-narrow {
+  padding: 36px 40px 44px;
+}
+
+.word-paper.margin-wide {
+  padding: 76px 96px 84px;
+}
+
+.word-page-break {
+  position: relative;
+  margin: 22px 0;
+  border-top: 1.5px dashed var(--border-strong);
+  text-align: center;
+  user-select: none;
+  page-break-after: always;
+  break-after: page;
+}
+
+.word-page-break::after {
+  content: "分页符";
+  position: relative;
+  top: -10px;
+  padding: 1px 10px;
+  font-size: 11px;
+  color: var(--ink-tertiary);
+  background: var(--bg-paper, #ffffff);
+  border-radius: 999px;
+}
+
+.word-code-block {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* Excel Wrap Text & Borders */
+.excel-table td.cell-wrap .cell-text-layer {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.excel-table td.cell-border {
+  box-shadow: inset 0 0 0 1px var(--ink-secondary);
+}
+
+/* PPT Table & Shape Elements */
+.ppt-mini-table {
+  width: 100%;
+  height: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.ppt-mini-table th,
+.ppt-mini-table td {
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.ppt-mini-table th {
+  font-weight: 600;
+  background: rgba(128, 128, 128, 0.14);
+}
+
+
 </style>
 </head>
 <body>
@@ -2766,11 +3076,7 @@ body.resizing-split {
       <div class="rail-spacer"></div>
 
       <div class="rail-group">
-        <button type="button" class="rail-btn" id="btn-painpoints-hub" title="效率特性一览">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          <span>特性</span>
-        </button>
-        <button type="button" class="rail-btn" id="btn-time-machine" title="本地历史版本">
+        <button type="button" class="rail-btn" id="btn-time-machine" title="历史版本">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
           <span>历史</span>
         </button>
@@ -2782,29 +3088,40 @@ body.resizing-split {
       <div class="doc-identity">
         <span class="module-pill templates" id="active-module-pill">模板馆</span>
         <input type="text" class="doc-title-input" id="doc-title-input" value="AirOffice" aria-label="文档标题" />
-        <span class="vault-badge" title="本地异步保存">
+        <span class="vault-badge" title="自动保存">
           <span class="vault-dot"></span>
           <span id="vault-status-text">已保存</span>
         </span>
       </div>
 
-      <button type="button" class="cmd-trigger" id="btn-open-cmd" title="打开命令面板">
-        <span>搜索功能或导出...</span>
+      <button type="button" class="cmd-trigger" id="btn-open-cmd" title="命令面板 (⌘K)">
+        <span>搜索功能...</span>
         <span class="kbd-hint">⌘K</span>
       </button>
 
       <div class="header-actions">
         <input type="file" id="global-file-input" accept=".docx,.doc,.md,.markdown,.txt,.rtf,.odt,.html,.htm,.xlsx,.csv,.tsv,.ods,.json,.jsonc,.jsonl,.ndjson,.geojson,.xml,.plist,.xhtml,.xaml,.svg,.yaml,.yml,.conf,.cfg,.ini,.toml,.env,.properties,.cnf,.log,.pptx,.odp,.pdf" style="display:none;" />
-        <button type="button" class="btn btn-sm" id="btn-open-file" title="自适应识别 DOCX/XLSX/PPTX/PDF/MD/JSON/YAML/XML/CONF/CSV 等">打开文件</button>
+        <button type="button" class="btn btn-sm" id="btn-open-file" title="打开本地文件">打开文件</button>
 
-        <select class="tool-select" id="theme-switcher-select" aria-label="主题">
-          <option value="ivory">暖白</option>
-          <option value="slate">银灰</option>
-          <option value="obsidian">黑金</option>
-          <option value="sage">松石</option>
-        </select>
-
-        <button type="button" class="btn btn-sm btn-ghost" id="btn-zen-mode" title="专注模式 (Esc 退出)">专注</button>
+        <div class="tb-dropdown align-right" id="dd-app-settings">
+          <button type="button" class="btn btn-sm btn-ghost" id="btn-app-settings" data-dropdown-toggle="dd-app-settings" title="外观与偏好设置">⚙</button>
+          <div class="tb-menu" style="min-width:196px;">
+            <div class="tb-menu-row">
+              <label>主题</label>
+              <select class="tool-select" id="theme-switcher-select" aria-label="主题">
+                <option value="ivory">暖白</option>
+                <option value="slate">银灰</option>
+                <option value="obsidian">黑金</option>
+                <option value="sage">松石</option>
+              </select>
+            </div>
+            <div class="tb-menu-sep"></div>
+            <button type="button" class="tool-chip" id="btn-zen-mode">专注模式 (Esc 退出)</button>
+            <button type="button" class="tool-chip" id="btn-menu-update">检查版本更新</button>
+            <div class="tb-menu-sep"></div>
+            <button type="button" class="tool-chip" id="btn-clean-cache">清理本地临时数据</button>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -2843,10 +3160,17 @@ body.resizing-split {
       <section class="studio-view" id="studio-word" aria-label="AirDoc 文字">
         <div class="precision-toolbar">
           <div class="tool-cluster">
-            <button type="button" class="tool-chip active" data-word-mode="wysiwyg" id="word-mode-wysiwyg">富文本</button>
-            <button type="button" class="tool-chip" data-word-mode="split-md" id="word-mode-split">MD分屏</button>
-            <button type="button" class="tool-chip" data-word-mode="raw-md" id="word-mode-raw">MD源码</button>
-            <button type="button" class="tool-chip" data-word-mode="json" id="word-mode-json" title="JSON / YAML / XML / CONF 只读结构化预览">结构化</button>
+            <div class="tb-dropdown" id="dd-word-mode">
+              <button type="button" class="tb-dropdown-trigger mode-pill-trigger" id="word-mode-trigger" data-dropdown-toggle="dd-word-mode"><span id="word-mode-label">富文本</span> <span class="tb-caret">▾</span></button>
+              <div class="tb-menu" style="min-width:152px;">
+                <button type="button" class="tool-chip active" data-word-mode="wysiwyg" id="word-mode-wysiwyg">富文本排版</button>
+                <button type="button" class="tool-chip" data-word-mode="split-md" id="word-mode-split">Markdown 分屏</button>
+                <button type="button" class="tool-chip" data-word-mode="raw-md" id="word-mode-raw">Markdown 源码</button>
+                <button type="button" class="tool-chip" data-word-mode="json" id="word-mode-json">结构化预览</button>
+              </div>
+            </div>
+            <button type="button" class="icon-btn" data-word-cmd="undo" id="word-cmd-undo" title="撤销 (⌘Z)">↶</button>
+            <button type="button" class="icon-btn" data-word-cmd="redo" id="word-cmd-redo" title="重做 (⌘⇧Z)">↷</button>
           </div>
 
           <div class="tool-cluster">
@@ -2860,13 +3184,14 @@ body.resizing-split {
             <button type="button" class="icon-btn" data-word-cmd="bold" id="word-cmd-bold" title="加粗"><strong>B</strong></button>
             <button type="button" class="icon-btn" data-word-cmd="italic" id="word-cmd-italic" title="斜体"><em>I</em></button>
             <button type="button" class="icon-btn" data-word-cmd="underline" id="word-cmd-underline" title="下划线"><u>U</u></button>
+            <button type="button" class="icon-btn" data-word-cmd="strikeThrough" id="word-cmd-strike" title="删除线"><s>S</s></button>
             <input type="color" class="color-swatch-input" id="word-forecolor" value="#181715" title="文字颜色" />
           </div>
 
           <div class="tool-cluster">
             <div class="tb-dropdown" id="dd-word-typo">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-word-typo">排版 <span class="tb-caret">▾</span></button>
-              <div class="tb-menu">
+              <div class="tb-menu" style="min-width:214px;">
                 <div class="tb-menu-row">
                   <label>字体</label>
                   <select class="tool-select" id="word-font-select" aria-label="锁定字体">
@@ -2879,26 +3204,38 @@ body.resizing-split {
                 <div class="tb-menu-row">
                   <label>字号</label>
                   <select class="tool-select" id="word-fontsize-select" aria-label="字号">
-                    <option value="13px">13</option>
-                    <option value="15px" selected>15</option>
-                    <option value="18px">18</option>
-                    <option value="22px">22</option>
-                    <option value="28px">28</option>
+                    <option value="12px">12 (小五)</option>
+                    <option value="14px">14 (五号)</option>
+                    <option value="15px" selected>15 (小四)</option>
+                    <option value="18px">18 (四号)</option>
+                    <option value="20px">20 (小三)</option>
+                    <option value="22px">22 (三号)</option>
+                    <option value="28px">28 (二号)</option>
+                    <option value="36px">36 (一号)</option>
                   </select>
                 </div>
                 <div class="tb-menu-row">
                   <label>行距</label>
                   <select class="tool-select" id="word-lineheight-select" aria-label="行距">
-                    <option value="1.4">1.4x</option>
+                    <option value="1.25">1.25x</option>
+                    <option value="1.5">1.5x</option>
                     <option value="1.72" selected>1.72x</option>
                     <option value="2.0">2.0x</option>
                   </select>
                 </div>
                 <div class="tb-menu-row">
-                  <label>高亮</label>
+                  <label>对齐</label>
+                  <button type="button" class="icon-btn" data-word-cmd="justifyLeft" title="左对齐">⇤</button>
+                  <button type="button" class="icon-btn" data-word-cmd="justifyCenter" title="居中">⇔</button>
+                  <button type="button" class="icon-btn" data-word-cmd="justifyRight" title="右对齐">⇥</button>
+                  <button type="button" class="icon-btn" data-word-cmd="justifyFull" title="两端对齐">≡</button>
+                </div>
+                <div class="tb-menu-row">
+                  <label>样式</label>
                   <input type="color" class="color-swatch-input" id="word-hilitecolor" value="#fef08a" title="荧光底色" />
-                  <button type="button" class="icon-btn" data-word-cmd="justifyLeft" title="左对齐">≡</button>
-                  <button type="button" class="icon-btn" data-word-cmd="justifyCenter" title="居中">≣</button>
+                  <button type="button" class="icon-btn" data-word-cmd="superscript" id="word-cmd-sup" title="上标">X²</button>
+                  <button type="button" class="icon-btn" data-word-cmd="subscript" id="word-cmd-sub" title="下标">X₂</button>
+                  <button type="button" class="icon-btn" data-word-cmd="removeFormat" id="word-cmd-clearfmt" title="清除格式">✕</button>
                 </div>
                 <div class="tb-menu-sep"></div>
                 <button type="button" class="tool-chip" id="word-btn-painter">格式刷</button>
@@ -2907,29 +3244,46 @@ body.resizing-split {
                 <button type="button" class="tool-chip highlight-solve" id="word-btn-auto-number">多级编号</button>
                 <button type="button" class="tool-chip" id="word-btn-indent2em">首行缩进</button>
                 <button type="button" class="tool-chip" id="word-btn-cover-skip">首页无页码</button>
+                <button type="button" class="tool-chip" id="word-btn-page-setup">页面设置（方向/边距）</button>
                 <button type="button" class="tool-chip" id="word-btn-fluid">宽幅视图</button>
               </div>
             </div>
 
             <div class="tb-dropdown" id="dd-word-insert">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-word-insert">插入 <span class="tb-caret">▾</span></button>
-              <div class="tb-menu">
+              <div class="tb-menu" style="min-width:176px;">
                 <button type="button" class="tool-chip" id="word-btn-table">商业表格</button>
                 <button type="button" class="tool-chip" id="word-btn-threeline-table">三线表</button>
-                <button type="button" class="tool-chip" data-word-cmd="insertUnorderedList">项目符号</button>
+                <button type="button" class="tool-chip" data-word-cmd="insertUnorderedList">无序列表</button>
+                <button type="button" class="tool-chip" data-word-cmd="insertOrderedList" id="word-btn-ol">有序列表</button>
                 <button type="button" class="tool-chip" id="word-btn-checklist">待办清单</button>
                 <div class="tb-menu-sep"></div>
                 <button type="button" class="tool-chip highlight-solve" id="word-btn-smart-img">防乱跑图卡</button>
                 <input type="file" id="word-img-upload" accept="image/*" style="display:none;" />
                 <button type="button" class="tool-chip" onclick="document.getElementById('word-img-upload').click()">本地图片</button>
+                <button type="button" class="tool-chip" id="word-btn-link">超链接</button>
+                <button type="button" class="tool-chip" id="word-btn-codeblock">代码块</button>
                 <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="word-btn-hr">水平分隔线</button>
+                <button type="button" class="tool-chip" id="word-btn-pagebreak">分页符</button>
+                <button type="button" class="tool-chip" id="word-btn-datetime">当前日期</button>
                 <button type="button" class="tool-chip" id="word-btn-insert-toc">自动目录</button>
                 <button type="button" class="tool-chip" id="word-btn-watermark">水印</button>
                 <button type="button" class="tool-chip" id="word-btn-comment">批注</button>
               </div>
             </div>
 
-            <button type="button" class="tool-chip" id="word-btn-find">查找</button>
+            <div class="tb-dropdown" id="dd-word-tools">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-word-tools">工具 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu" style="min-width:178px;">
+                <button type="button" class="tool-chip" id="word-btn-wordcount">字数与阅读统计</button>
+                <button type="button" class="tool-chip" id="word-btn-case-convert">大小写 / 全半角转换</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="word-btn-print">打印文档 (⌘P)</button>
+              </div>
+            </div>
+
+            <button type="button" class="tool-chip" id="word-btn-find" title="查找与替换 (⌘F / ⌘H)">查找</button>
             <button type="button" class="tool-chip" id="word-btn-toggle-outline" title="展开/收起大纲">大纲</button>
           </div>
 
@@ -2989,18 +3343,34 @@ body.resizing-split {
           <span id="json-status-badge" style="margin-left:auto;font-family:var(--font-mono);font-size:11.5px;color:var(--status-ok);"></span>
         </div>
 
+        <!-- Full Find & Replace Bar (Word / Markdown / Structured) -->
         <div class="word-find-bar" id="word-find-bar">
-          <input type="text" class="dialog-input" id="word-find-input" placeholder="查找..." style="height:28px;width:170px;" />
-          <input type="text" class="dialog-input" id="word-replace-input" placeholder="替换为..." style="height:28px;width:170px;" />
-          <button type="button" class="btn btn-sm btn-primary" id="word-replace-exec">全部替换</button>
-          <button type="button" class="btn btn-sm btn-ghost" id="word-find-close">关闭</button>
+          <div class="find-row">
+            <button type="button" class="find-toggle-btn" id="word-find-toggle-replace" title="展开/收起替换 (⌘H)">▸ 替换</button>
+            <div class="find-input-wrap">
+              <input type="text" class="dialog-input find-input" id="word-find-input" placeholder="查找内容..." />
+              <span class="find-count-pill" id="word-find-count"></span>
+            </div>
+            <button type="button" class="find-opt-btn" id="word-find-case" title="区分大小写">Aa</button>
+            <button type="button" class="find-opt-btn" id="word-find-whole" title="全字匹配">W</button>
+            <button type="button" class="find-opt-btn" id="word-find-regex" title="正则表达式">.*</button>
+            <button type="button" class="icon-btn find-nav-btn" id="word-find-prev" title="上一个 (Shift+Enter)">↑</button>
+            <button type="button" class="icon-btn find-nav-btn" id="word-find-next" title="下一个 (Enter)">↓</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="word-find-close" title="关闭 (Esc)">✕</button>
+          </div>
+          <div class="find-row find-replace-row" id="word-replace-row">
+            <span class="find-row-spacer"></span>
+            <input type="text" class="dialog-input find-input" id="word-replace-input" placeholder="替换为..." />
+            <button type="button" class="btn btn-sm" id="word-replace-one">替换</button>
+            <button type="button" class="btn btn-sm btn-primary" id="word-replace-exec">全部替换</button>
+          </div>
         </div>
 
         <div class="studio-body" id="word-studio-body">
-          <aside class="side-pane" id="word-left-pane">
+          <aside class="side-pane collapsed" id="word-left-pane">
             <div class="pane-header">
               <span>大纲</span>
-              <button type="button" onclick="document.getElementById('word-left-pane').classList.add('collapsed')" style="font-size:11px;color:var(--ink-tertiary);">收起</button>
+              <button type="button" id="word-outline-close" style="font-size:11px;color:var(--ink-tertiary);">收起</button>
             </div>
             <div class="pane-content" id="word-outline-list"></div>
           </aside>
@@ -3043,6 +3413,7 @@ body.resizing-split {
         <button type="button" data-word-cmd="bold">B</button>
         <button type="button" data-word-cmd="italic"><em>I</em></button>
         <button type="button" data-word-cmd="underline"><u>U</u></button>
+        <button type="button" data-word-cmd="strikeThrough"><s>S</s></button>
         <button type="button" data-word-cmd="removeFormat">清格式</button>
       </div>
 
@@ -3062,23 +3433,31 @@ body.resizing-split {
               <option value="currency">货币 ¥</option>
               <option value="thousands">千分位</option>
               <option value="percent">百分比 %</option>
+              <option value="integer">整数</option>
+              <option value="fixed2">两位小数</option>
             </select>
           </div>
 
           <div class="tool-cluster">
             <div class="tb-dropdown" id="dd-excel-fn">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-excel-fn">公式 <span class="tb-caret">▾</span></button>
-              <div class="tb-menu">
-                <button type="button" class="tool-chip" data-excel-quickfn="SUM" id="excel-fn-sum">∑ 求和</button>
-                <button type="button" class="tool-chip" data-excel-quickfn="AVERAGE" id="excel-fn-avg">x̄ 均值</button>
-                <button type="button" class="tool-chip" data-excel-quickfn="IF" id="excel-fn-if">IF 判定</button>
-                <button type="button" class="tool-chip highlight-solve" data-excel-quickfn="XLOOKUP" id="excel-fn-xlookup">XLOOKUP</button>
+              <div class="tb-menu" style="min-width:176px;">
+                <button type="button" class="tool-chip" data-excel-quickfn="SUM" id="excel-fn-sum">∑ 求和 (SUM)</button>
+                <button type="button" class="tool-chip" data-excel-quickfn="AVERAGE" id="excel-fn-avg">x̄ 均值 (AVERAGE)</button>
+                <button type="button" class="tool-chip" data-excel-quickfn="COUNT" id="excel-fn-count"># 计数 (COUNT)</button>
+                <button type="button" class="tool-chip" data-excel-quickfn="MAX" id="excel-fn-max">↑ 最大值 (MAX)</button>
+                <button type="button" class="tool-chip" data-excel-quickfn="MIN" id="excel-fn-min">↓ 最小值 (MIN)</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" data-excel-quickfn="IF" id="excel-fn-if">IF 条件判定</button>
+                <button type="button" class="tool-chip" data-excel-quickfn="SUMIF" id="excel-fn-sumif">SUMIF 条件求和</button>
+                <button type="button" class="tool-chip" data-excel-quickfn="COUNTIF" id="excel-fn-countif">COUNTIF 条件计数</button>
+                <button type="button" class="tool-chip highlight-solve" data-excel-quickfn="XLOOKUP" id="excel-fn-xlookup">XLOOKUP 查找匹配</button>
               </div>
             </div>
 
             <div class="tb-dropdown" id="dd-excel-fmt">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-excel-fmt">格式 <span class="tb-caret">▾</span></button>
-              <div class="tb-menu">
+              <div class="tb-menu" style="min-width:196px;">
                 <div class="tb-menu-row">
                   <label>对齐</label>
                   <button type="button" class="icon-btn" data-excel-align="left" title="左对齐">⇤</button>
@@ -3089,8 +3468,12 @@ body.resizing-split {
                   <label>色彩</label>
                   <input type="color" class="color-swatch-input" id="excel-fg-color" value="#181715" title="文字颜色" />
                   <input type="color" class="color-swatch-input" id="excel-bg-color" value="#eef6f2" title="单元格底色" />
+                  <button type="button" class="icon-btn" id="excel-btn-dec-inc" title="增加小数位" style="font-size:11px;">.0+</button>
+                  <button type="button" class="icon-btn" id="excel-btn-dec-dec" title="减少小数位" style="font-size:11px;">.0-</button>
                 </div>
                 <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="excel-btn-wrap-text">自动换行</button>
+                <button type="button" class="tool-chip" id="excel-btn-borders">单元格外框线</button>
                 <button type="button" class="tool-chip" id="excel-btn-merge">合并单元格</button>
                 <button type="button" class="tool-chip highlight-solve" id="excel-btn-unmerge-fill">拆解合并并填充</button>
                 <div class="tb-menu-sep"></div>
@@ -3101,11 +3484,19 @@ body.resizing-split {
 
             <div class="tb-dropdown" id="dd-excel-data">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-excel-data">数据 <span class="tb-caret">▾</span></button>
-              <div class="tb-menu">
+              <div class="tb-menu" style="min-width:190px;">
+                <button type="button" class="tool-chip" id="excel-btn-ins-row">+ 上方插入行</button>
+                <button type="button" class="tool-chip" id="excel-btn-del-row">- 删除当前行</button>
+                <button type="button" class="tool-chip" id="excel-btn-ins-col">+ 左侧插入列</button>
+                <button type="button" class="tool-chip" id="excel-btn-del-col">- 删除当前列</button>
+                <div class="tb-menu-sep"></div>
                 <button type="button" class="tool-chip" id="excel-btn-sort-asc">升序 A→Z</button>
                 <button type="button" class="tool-chip" id="excel-btn-sort-desc">降序 Z→A</button>
-                <button type="button" class="tool-chip" id="excel-btn-dedupe">去重</button>
-                <button type="button" class="tool-chip" id="excel-btn-trim">清除空格</button>
+                <button type="button" class="tool-chip" id="excel-btn-dedupe">数据去重</button>
+                <button type="button" class="tool-chip" id="excel-btn-trim">清除多余空格</button>
+                <button type="button" class="tool-chip" id="excel-btn-text-to-cols">数据分列</button>
+                <button type="button" class="tool-chip" id="excel-btn-transpose">行列转置</button>
+                <button type="button" class="tool-chip" id="excel-btn-fill-blanks">填充空白单元格</button>
                 <div class="tb-menu-sep"></div>
                 <button type="button" class="tool-chip highlight-solve" id="excel-btn-parse-id">解析身份证</button>
                 <button type="button" class="tool-chip highlight-solve" id="excel-btn-pivot">透视汇总</button>
@@ -3121,9 +3512,11 @@ body.resizing-split {
                 <button type="button" class="tool-chip" id="excel-btn-chart">图表侧栏</button>
               </div>
             </div>
+
+            <button type="button" class="tool-chip" id="excel-btn-find" title="查找与替换 (⌘F / ⌘H)">查找</button>
           </div>
 
-          <input type="search" class="tool-select" id="excel-filter-input" placeholder="筛选行..." style="width:128px;" />
+          <input type="search" class="tool-select" id="excel-filter-input" placeholder="筛选行..." style="width:120px;" />
 
           <div class="tool-spacer"></div>
 
@@ -3137,6 +3530,28 @@ body.resizing-split {
                 <button type="button" class="btn btn-sm" id="excel-export-pdf">PDF (.pdf)</button>
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- Excel Cell-Level Find & Replace Bar -->
+        <div class="word-find-bar" id="excel-find-bar">
+          <div class="find-row">
+            <button type="button" class="find-toggle-btn" id="excel-find-toggle-replace" title="展开/收起替换 (⌘H)">▸ 替换</button>
+            <div class="find-input-wrap">
+              <input type="text" class="dialog-input find-input" id="excel-find-input" placeholder="查找单元格..." />
+              <span class="find-count-pill" id="excel-find-count"></span>
+            </div>
+            <button type="button" class="find-opt-btn" id="excel-find-case" title="区分大小写">Aa</button>
+            <button type="button" class="find-opt-btn" id="excel-find-exact" title="单元格完全匹配">整格</button>
+            <button type="button" class="icon-btn find-nav-btn" id="excel-find-prev" title="上一个 (Shift+Enter)">↑</button>
+            <button type="button" class="icon-btn find-nav-btn" id="excel-find-next" title="下一个 (Enter)">↓</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="excel-find-close" title="关闭 (Esc)">✕</button>
+          </div>
+          <div class="find-row find-replace-row" id="excel-replace-row">
+            <span class="find-row-spacer"></span>
+            <input type="text" class="dialog-input find-input" id="excel-replace-input" placeholder="替换为..." />
+            <button type="button" class="btn btn-sm" id="excel-replace-one">替换</button>
+            <button type="button" class="btn btn-sm btn-primary" id="excel-replace-exec">全部替换</button>
           </div>
         </div>
 
@@ -3177,6 +3592,8 @@ body.resizing-split {
       <section class="studio-view" id="studio-ppt" aria-label="AirSlide 演示">
         <div class="precision-toolbar">
           <div class="tool-cluster">
+            <button type="button" class="icon-btn" id="ppt-btn-undo" title="撤销 (⌘Z)">↶</button>
+            <button type="button" class="icon-btn" id="ppt-btn-redo" title="重做 (⌘Y)">↷</button>
             <button type="button" class="tool-chip" id="ppt-btn-pure-blank" title="新建空白页">+ 空白页</button>
             <div class="tb-dropdown" id="dd-ppt-page">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-ppt-page">页面 <span class="tb-caret">▾</span></button>
@@ -3192,6 +3609,9 @@ body.resizing-split {
                 </div>
                 <button type="button" class="tool-chip" id="ppt-btn-add-slide">+ 新建版式页</button>
                 <button type="button" class="tool-chip" id="ppt-btn-dup-slide">复制当前页</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="ppt-btn-move-up">↑ 上移一页</button>
+                <button type="button" class="tool-chip" id="ppt-btn-move-down">↓ 下移一页</button>
                 <button type="button" class="tool-chip" id="ppt-btn-del-slide">删除当前页</button>
               </div>
             </div>
@@ -3206,20 +3626,31 @@ body.resizing-split {
                 <button type="button" class="tool-chip" data-ppt-insert="card">+ 洞察卡</button>
                 <button type="button" class="tool-chip" data-ppt-insert="metric">+ KPI 指标</button>
                 <button type="button" class="tool-chip" data-ppt-insert="chart">+ 图表</button>
+                <button type="button" class="tool-chip" data-ppt-insert="table">+ 表格</button>
+                <button type="button" class="tool-chip" data-ppt-insert="shape">+ 形状标签</button>
+                <input type="file" id="ppt-img-upload" accept="image/*" style="display:none;" />
+                <button type="button" class="tool-chip" id="ppt-btn-insert-img">+ 本地图片</button>
                 <button type="button" class="tool-chip highlight-solve" data-ppt-insert="line">+ 正交直线</button>
               </div>
             </div>
 
             <div class="tb-dropdown" id="dd-ppt-align">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-ppt-align">对齐 <span class="tb-caret">▾</span></button>
-              <div class="tb-menu">
+              <div class="tb-menu" style="min-width:196px;">
                 <div class="tb-menu-row">
-                  <label>对齐</label>
+                  <label>水平</label>
                   <button type="button" class="icon-btn" data-ppt-align="left" title="左对齐">⇤</button>
                   <button type="button" class="icon-btn" data-ppt-align="center" title="水平居中">⇔</button>
+                  <button type="button" class="icon-btn" data-ppt-align="right" title="右对齐">⇥</button>
+                </div>
+                <div class="tb-menu-row">
+                  <label>垂直</label>
+                  <button type="button" class="icon-btn" data-ppt-align="top" title="顶对齐">⤒</button>
                   <button type="button" class="icon-btn" data-ppt-align="middle" title="垂直居中">⇕</button>
+                  <button type="button" class="icon-btn" data-ppt-align="bottom" title="底对齐">⤓</button>
                 </div>
                 <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="ppt-btn-dist-h">水平等距分布</button>
                 <button type="button" class="tool-chip highlight-solve" id="ppt-btn-autotidy">智能网格排版</button>
               </div>
             </div>
@@ -3234,12 +3665,14 @@ body.resizing-split {
               <option value="kyotoStone">京都暖石</option>
               <option value="emeraldForest">松石翠影</option>
             </select>
+            <button type="button" class="tool-chip" id="ppt-btn-find" title="查找幻灯片文字 (⌘F)">查找</button>
             <button type="button" class="tool-chip highlight-solve" id="ppt-btn-present">▶ 放映</button>
           </div>
 
           <div class="tool-spacer"></div>
 
           <div class="tool-cluster">
+            <button type="button" class="tool-chip" id="ppt-btn-toggle-inspector" title="展开/收起属性面板">属性</button>
             <div class="tb-dropdown align-right" id="dd-ppt-export">
               <button type="button" class="tb-dropdown-trigger primary" data-dropdown-toggle="dd-ppt-export">导出 <span class="tb-caret">▾</span></button>
               <div class="tb-menu">
@@ -3249,6 +3682,19 @@ body.resizing-split {
                 <button type="button" class="btn btn-sm" id="ppt-export-pdf">讲义 (.pdf)</button>
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- PPT Deck Find Bar -->
+        <div class="word-find-bar" id="ppt-find-bar">
+          <div class="find-row">
+            <div class="find-input-wrap">
+              <input type="text" class="dialog-input find-input" id="ppt-find-input" placeholder="搜索全部幻灯片..." />
+              <span class="find-count-pill" id="ppt-find-count"></span>
+            </div>
+            <button type="button" class="icon-btn find-nav-btn" id="ppt-find-prev" title="上一处">↑</button>
+            <button type="button" class="icon-btn find-nav-btn" id="ppt-find-next" title="下一处">↓</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="ppt-find-close">✕</button>
           </div>
         </div>
 
@@ -3274,7 +3720,7 @@ body.resizing-split {
             </div>
           </div>
 
-          <aside class="side-pane right">
+          <aside class="side-pane right" id="ppt-right-pane">
             <div class="pane-header"><span>属性与图层</span></div>
             <div class="pane-content" id="ppt-inspector-content"></div>
           </aside>
@@ -3286,6 +3732,7 @@ body.resizing-split {
         <div class="precision-toolbar">
           <div class="tool-cluster">
             <button type="button" class="tool-chip highlight-solve" id="pdf-btn-edit-text" title="直接点击正文原地修改文字">✎ 改字</button>
+            <button type="button" class="tool-chip" id="pdf-btn-find" title="查找 PDF 文字 (⌘F)">查找</button>
             <button type="button" class="tool-chip" id="pdf-btn-clean-view" title="隐藏边栏纯净阅读">纯净视图</button>
           </div>
 
@@ -3293,7 +3740,11 @@ body.resizing-split {
             <div class="tb-dropdown" id="dd-pdf-page">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-pdf-page">页面 <span class="tb-caret">▾</span></button>
               <div class="tb-menu">
+                <button type="button" class="tool-chip" id="pdf-btn-add-page">+ 新增空白页</button>
                 <button type="button" class="tool-chip" id="pdf-btn-rotate">↻ 旋转 90°</button>
+                <button type="button" class="tool-chip" id="pdf-btn-move-up">↑ 上移此页</button>
+                <button type="button" class="tool-chip" id="pdf-btn-move-down">↓ 下移此页</button>
+                <div class="tb-menu-sep"></div>
                 <button type="button" class="tool-chip" id="pdf-btn-extract">提取当前页</button>
                 <button type="button" class="tool-chip" id="pdf-btn-merge">合并 PDF</button>
                 <input type="file" id="pdf-merge-input" accept=".pdf" style="display:none;" />
@@ -3312,6 +3763,7 @@ body.resizing-split {
                 <button type="button" class="tool-chip highlight-solve" id="pdf-btn-sign">✒ 手写签名</button>
                 <button type="button" class="tool-chip highlight-solve" id="pdf-btn-seal">★ 企业红章</button>
                 <button type="button" class="tool-chip" id="pdf-btn-watermark">水印</button>
+                <button type="button" class="tool-chip" id="pdf-btn-page-numbers">页码显示</button>
               </div>
             </div>
           </div>
@@ -3319,6 +3771,7 @@ body.resizing-split {
           <div class="tool-spacer"></div>
 
           <div class="tool-cluster">
+            <button type="button" class="tool-chip" id="pdf-btn-toggle-inspector" title="展开/收起属性面板">属性</button>
             <div class="tb-dropdown align-right" id="dd-pdf-export">
               <button type="button" class="tb-dropdown-trigger primary" data-dropdown-toggle="dd-pdf-export">转换导出 <span class="tb-caret">▾</span></button>
               <div class="tb-menu">
@@ -3326,9 +3779,23 @@ body.resizing-split {
                 <button type="button" class="btn btn-sm" id="pdf-export-docx">转存 .docx</button>
                 <button type="button" class="btn btn-sm" id="pdf-export-md">转存 .md</button>
                 <div class="tb-menu-sep"></div>
+                <button type="button" class="btn btn-sm" id="pdf-btn-print">打印 PDF</button>
                 <button type="button" class="btn btn-sm" id="pdf-export-pdf">导出 .pdf</button>
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- PDF Full-Text Find Bar -->
+        <div class="word-find-bar" id="pdf-find-bar">
+          <div class="find-row">
+            <div class="find-input-wrap">
+              <input type="text" class="dialog-input find-input" id="pdf-find-input" placeholder="查找 PDF 全文..." />
+              <span class="find-count-pill" id="pdf-find-count"></span>
+            </div>
+            <button type="button" class="icon-btn find-nav-btn" id="pdf-find-prev" title="上一处">↑</button>
+            <button type="button" class="icon-btn find-nav-btn" id="pdf-find-next" title="下一处">↓</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="pdf-find-close">✕</button>
           </div>
         </div>
 
@@ -3340,7 +3807,7 @@ body.resizing-split {
 
           <div class="pdf-viewport" id="pdf-pages-viewport"></div>
 
-          <aside class="side-pane right">
+          <aside class="side-pane right collapsed" id="pdf-right-pane">
             <div class="pane-header"><span>属性</span></div>
             <div class="pane-content" id="pdf-inspector-content"></div>
           </aside>
@@ -3349,16 +3816,18 @@ body.resizing-split {
 
     </main>
 
-    <!-- Bottom Minimal Status Bar -->
+    <!-- Bottom Minimal Status Bar (Zero Self-Promo / Zero Cache Clutter) -->
     <footer class="status-bar">
       <div class="status-cluster">
-        <span class="zero-bloat-pill">● 本地离线</span>
-        <span id="status-metric-primary">25 套模板</span>
+        <button type="button" class="status-metric-btn" id="status-metric-primary" title="查看统计详情">25 套模板</button>
       </div>
       <div class="status-cluster">
-        <button type="button" id="btn-cloud-update" title="检查云端更新" style="padding:1px 8px;border-radius:999px;background:var(--bg-subtle);border:1px solid var(--border-hairline);color:var(--ink-secondary);font-size:11px;font-family:var(--font-mono);">v1.4.0</button>
-        <span id="status-storage-pill">缓存 0.0 KB</span>
-        <button type="button" id="btn-clean-cache" style="color:var(--ink-secondary);text-decoration:underline;font-size:11px;">清理</button>
+        <div class="status-zoom-wrap" id="status-zoom-wrap" style="display:none;">
+          <button type="button" class="status-zoom-btn" id="btn-zoom-out" title="缩小">−</button>
+          <button type="button" class="status-zoom-val" id="btn-zoom-reset" title="重置缩放">100%</button>
+          <button type="button" class="status-zoom-btn" id="btn-zoom-in" title="放大">+</button>
+        </div>
+        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.5.0</button>
       </div>
     </footer>
   </div>
@@ -8741,9 +9210,21 @@ const WordStudio = {
     structuredFullscreen: false,
     originalSource: "",
     sourceDirty: false,
-    splitWidthPx: 0
+    splitWidthPx: 0,
+    pageOrientation: "portrait",
+    pageMargin: "standard"
   },
 
+  findState: {
+    query: "",
+    caseSensitive: false,
+    wholeWord: false,
+    useRegex: false,
+    matches: [],
+    sourceMatches: [],
+    activeIdx: -1
+  },
+  _findTimer: null,
   activeTableEl: null,
   activeCellEl: null,
   onChangeCallback: null,
@@ -8968,12 +9449,88 @@ const WordStudio = {
 
     document.getElementById("word-btn-find")?.addEventListener("click", () => {
       const bar = document.getElementById("word-find-bar");
-      bar.classList.toggle("open");
-      // Solves r/excel & Word rant: always focus "Find what", NEVER accidentally focus "Replace with"!
-      if (bar.classList.contains("open")) document.getElementById("word-find-input")?.focus();
+      if (bar?.classList.contains("open")) this.closeFindBar();
+      else this.openFindBar({ showReplace: false });
     });
+    document.getElementById("word-find-toggle-replace")?.addEventListener("click", () => {
+      const bar = document.getElementById("word-find-bar");
+      if (!bar) return;
+      const expanded = bar.classList.toggle("show-replace");
+      const btn = document.getElementById("word-find-toggle-replace");
+      if (btn) btn.textContent = expanded ? "▾ 替换" : "▸ 替换";
+      if (expanded) document.getElementById("word-replace-input")?.focus();
+    });
+    const wordFindInp = document.getElementById("word-find-input");
+    if (wordFindInp) {
+      wordFindInp.addEventListener("input", () => {
+        if (this._findTimer) clearTimeout(this._findTimer);
+        this._findTimer = setTimeout(() => this.runFind({ scroll: true }), 80);
+      });
+      wordFindInp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          this.navigateFind(e.shiftKey ? -1 : 1);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          this.closeFindBar();
+        }
+      });
+    }
+    document.getElementById("word-replace-input")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        this.executeReplaceOne();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        this.closeFindBar();
+      }
+    });
+    document.getElementById("word-find-prev")?.addEventListener("click", () => this.navigateFind(-1));
+    document.getElementById("word-find-next")?.addEventListener("click", () => this.navigateFind(1));
+    document.getElementById("word-find-case")?.addEventListener("click", (e) => {
+      this.findState.caseSensitive = !this.findState.caseSensitive;
+      e.currentTarget.classList.toggle("active", this.findState.caseSensitive);
+      this.runFind({ scroll: true });
+    });
+    document.getElementById("word-find-whole")?.addEventListener("click", (e) => {
+      this.findState.wholeWord = !this.findState.wholeWord;
+      e.currentTarget.classList.toggle("active", this.findState.wholeWord);
+      this.runFind({ scroll: true });
+    });
+    document.getElementById("word-find-regex")?.addEventListener("click", (e) => {
+      this.findState.useRegex = !this.findState.useRegex;
+      e.currentTarget.classList.toggle("active", this.findState.useRegex);
+      this.runFind({ scroll: true });
+    });
+    document.getElementById("word-replace-one")?.addEventListener("click", () => this.executeReplaceOne());
     document.getElementById("word-replace-exec")?.addEventListener("click", () => this.executeReplaceAll());
-    document.getElementById("word-find-close")?.addEventListener("click", () => document.getElementById("word-find-bar")?.classList.remove("open"));
+    document.getElementById("word-find-close")?.addEventListener("click", () => this.closeFindBar());
+
+    // New practical Office insert & tools actions
+    document.getElementById("word-btn-page-setup")?.addEventListener("click", () => this.openPageSetupModal());
+    document.getElementById("word-btn-link")?.addEventListener("click", () => this.openLinkModal());
+    document.getElementById("word-btn-codeblock")?.addEventListener("click", () => {
+      this.insertHtmlAtEndOrSelection(`<pre class="word-code-block"><code>// 代码示例\nconsole.log("AirOffice");</code></pre><p></p>`);
+    });
+    document.getElementById("word-btn-hr")?.addEventListener("click", () => {
+      this.insertHtmlAtEndOrSelection(`<hr style="border:none;border-top:1px solid var(--border-strong);margin:18px 0;"/><p></p>`);
+    });
+    document.getElementById("word-btn-pagebreak")?.addEventListener("click", () => {
+      this.insertHtmlAtEndOrSelection(`<div class="word-page-break" contenteditable="false"></div><p></p>`);
+      showToast("已插入分页符");
+    });
+    document.getElementById("word-btn-datetime")?.addEventListener("click", () => {
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      const str = `${now.getFullYear()}年${pad(now.getMonth() + 1)}月${pad(now.getDate())}日 ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      this.insertHtmlAtEndOrSelection(`<span>${str}</span>`);
+    });
+    document.getElementById("word-btn-wordcount")?.addEventListener("click", () => this.openWordCountModal());
+    document.getElementById("word-btn-case-convert")?.addEventListener("click", () => this.openCaseConvertModal());
+    document.getElementById("word-btn-print")?.addEventListener("click", () => {
+      this.clearFindHighlights();
+      window.print();
+    });
 
     const layoutBtn = document.getElementById("word-btn-fluid");
     if (layoutBtn) {
@@ -8981,13 +9538,18 @@ const WordStudio = {
         this.state.fluidLayout = !this.state.fluidLayout;
         this.paperEl.classList.toggle("fluid-mode", this.state.fluidLayout);
         layoutBtn.classList.toggle("active", this.state.fluidLayout);
-        showToast(this.state.fluidLayout ? "已切换为宽幅流式阅读视图" : "已切换为标准 A4 纸张印刷视图");
+        showToast(this.state.fluidLayout ? "已切换宽幅视图" : "已恢复 A4 视图");
       };
     }
 
-    document.getElementById("word-btn-toggle-outline")?.addEventListener("click", () => {
-      document.getElementById("word-left-pane")?.classList.toggle("collapsed");
-    });
+    const toggleOutline = (forceCollapsed = null) => {
+      const pane = document.getElementById("word-left-pane");
+      if (!pane) return;
+      const collapsed = forceCollapsed === null ? pane.classList.toggle("collapsed") : (pane.classList.toggle("collapsed", forceCollapsed), forceCollapsed);
+      document.getElementById("word-btn-toggle-outline")?.classList.toggle("active", !collapsed);
+    };
+    document.getElementById("word-btn-toggle-outline")?.addEventListener("click", () => toggleOutline());
+    document.getElementById("word-outline-close")?.addEventListener("click", () => toggleOutline(true));
 
     document.getElementById("word-export-docx")?.addEventListener("click", () => this.exportDocx());
     document.getElementById("word-export-md")?.addEventListener("click", () => this.exportMarkdown());
@@ -9585,6 +10147,7 @@ const WordStudio = {
   },
 
   setMode(mode, { silent = false, skipRender = false, allowEmpty = false } = {}) {
+    this.clearFindHighlights();
     const prevMode = this.state.mode;
     this.state.mode = mode;
     const studioEl = document.getElementById("studio-word");
@@ -9594,6 +10157,10 @@ const WordStudio = {
       this.toggleStructuredFullscreen(false);
     }
 
+    const modeLabels = { wysiwyg: "富文本", "split-md": "MD分屏", "raw-md": "MD源码", json: "结构化" };
+    const modeLblEl = document.getElementById("word-mode-label");
+    if (modeLblEl) modeLblEl.textContent = modeLabels[mode] || "富文本";
+
     document.querySelectorAll("[data-word-mode]").forEach(b => {
       b.classList.toggle("active", b.getAttribute("data-word-mode") === mode);
     });
@@ -9602,24 +10169,21 @@ const WordStudio = {
     this.splitResizer?.classList.toggle("active", mode === "split-md" || mode === "json");
 
     const paneHeaderTitle = this.mdSplitPane?.querySelector(".pane-header span:first-child");
-    const paneHeaderSub = this.mdSplitPane?.querySelector(".pane-header span:last-child");
 
     if (mode === "json") {
       const kindLabels = {
-        json: "JSON / JSONC / JSONL 原始源码（未修改前绝不改动）",
-        yaml: "YAML / YML 原始源码（未修改前绝不改动）",
-        xml:  "XML / PLIST / SVG 原始源码（未修改前绝不改动）",
-        conf: "CONF / INI / TOML / ENV 原始源码（未修改前绝不改动）"
+        json: "JSON 源码",
+        yaml: "YAML 源码",
+        xml:  "XML 源码",
+        conf: "CONF 源码"
       };
-      if (paneHeaderTitle) paneHeaderTitle.textContent = kindLabels[this.state.structuredKind] || kindLabels.json;
-      if (paneHeaderSub) paneHeaderSub.textContent = "⇄ 拖动中间竖线可左右缩放 · 右侧只读结构化预览";
+      if (paneHeaderTitle) paneHeaderTitle.textContent = kindLabels[this.state.structuredKind] || "JSON 源码";
       const seed = (allowEmpty || (this.state.jsonSource && this.state.jsonSource.length > 0))
         ? (this.state.jsonSource ?? "")
         : (prevMode === "wysiwyg" && /^\s*[\[{]/.test(this.editor.innerText || "") ? this.editor.innerText.trim() : JSON.stringify({
-            app: "AirOffice 轻氧办公",
-            version: "1.4.0",
-            supportedStructured: ["JSON / JSONC / JSONL", "YAML / YML", "XML / PLIST / SVG", "CONF / INI / TOML / ENV"],
-            guarantees: { nonDestructivePreview: true, draggableSplitResizer: true, rightPaneFullscreen: true }
+            app: "AirOffice",
+            version: "1.5.0",
+            formats: ["JSON / JSONC / JSONL", "YAML / YML", "XML / PLIST / SVG", "CONF / INI / TOML / ENV"]
           }, null, 2));
       this.mdTextarea.value = seed;
       this.state.jsonSource = seed;
@@ -9637,10 +10201,9 @@ const WordStudio = {
       if (!skipRender) {
         this.renderStructuredPreview(seed, { applyToTextarea: false });
       }
-      if (!silent) showToast("已开启结构化无损预览（支持 JSON / YAML / XML / CONF，拖动中线缩放，点击全屏放大右侧）");
+      if (!silent) showToast("已切换结构化预览");
     } else if (mode === "split-md") {
-      if (paneHeaderTitle) paneHeaderTitle.textContent = "GFM Markdown 实时源码编辑器";
-      if (paneHeaderSub) paneHeaderSub.textContent = "⇄ 拖动中间竖线可左右缩放";
+      if (paneHeaderTitle) paneHeaderTitle.textContent = "Markdown 源码";
       if (prevMode !== "json") {
         this.mdTextarea.value = this._largeDocState?.fullText ?? htmlToMarkdown(this.editor);
       }
@@ -9648,10 +10211,9 @@ const WordStudio = {
       this.mdSplitPane.style.flex = "0 0 auto";
       this.mdSplitPane.style.width = this.state.splitWidthPx > 0 ? `${this.state.splitWidthPx}px` : "46%";
       this.paperEl.parentElement.style.display = "block";
-      if (!silent) showToast("已开启 Markdown ⇄ 富文本双栏实时编辑预览（可拖动中间竖线调节比例）");
+      if (!silent) showToast("已开启 Markdown 分屏");
     } else if (mode === "raw-md") {
-      if (paneHeaderTitle) paneHeaderTitle.textContent = "GFM Markdown 纯源码模式";
-      if (paneHeaderSub) paneHeaderSub.textContent = "极速专注编写";
+      if (paneHeaderTitle) paneHeaderTitle.textContent = "Markdown 源码";
       if (prevMode !== "json") {
         this.mdTextarea.value = this._largeDocState?.fullText ?? htmlToMarkdown(this.editor);
       }
@@ -9659,7 +10221,7 @@ const WordStudio = {
       this.mdSplitPane.style.flex = "1 1 auto";
       this.mdSplitPane.style.width = "";
       this.paperEl.parentElement.style.display = "none";
-      if (!silent) showToast("已切换至纯 Markdown 源码专注模式");
+      if (!silent) showToast("已切换 Markdown 源码");
     } else {
       if (prevMode === "split-md" || prevMode === "raw-md") {
         const mdVal = this.mdTextarea.value;
@@ -9676,6 +10238,9 @@ const WordStudio = {
       this.paperEl.parentElement.style.display = "block";
     }
     if (mode !== "json") this.refreshOutlineAndStats();
+    if (document.getElementById("word-find-bar")?.classList.contains("open")) {
+      this.runFind({ scroll: false });
+    }
   },
 
   toggleStructuredFullscreen(force = null) {
@@ -10118,6 +10683,277 @@ const WordStudio = {
     showToast("已完成「一键净排 + 中英文盘古自动留白」：杂乱粘贴格式已彻底洗净");
   },
 
+  /* ---------- Full Find & Replace Engine (WYSIWYG / Markdown / Structured) ---------- */
+  openFindBar({ showReplace = false } = {}) {
+    const bar = document.getElementById("word-find-bar");
+    const inp = document.getElementById("word-find-input");
+    const toggleBtn = document.getElementById("word-find-toggle-replace");
+    if (!bar || !inp) return;
+    bar.classList.add("open");
+    bar.classList.toggle("show-replace", !!showReplace);
+    if (toggleBtn) toggleBtn.textContent = showReplace ? "▾ 替换" : "▸ 替换";
+    document.getElementById("word-btn-find")?.classList.add("active");
+
+    // Pre-fill from current short single-line selection if available
+    let selText = "";
+    if (this.state.mode === "raw-md" || this.state.mode === "split-md" || this.state.mode === "json") {
+      const ta = this.mdTextarea;
+      if (ta && ta.selectionEnd > ta.selectionStart) {
+        selText = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+      }
+    }
+    if (!selText) selText = window.getSelection()?.toString() || "";
+    if (selText && selText.length <= 80 && !selText.includes("\n")) {
+      inp.value = selText;
+    }
+
+    inp.focus();
+    inp.select();
+    if (inp.value) this.runFind({ scroll: true });
+  },
+
+  closeFindBar() {
+    const bar = document.getElementById("word-find-bar");
+    if (!bar) return;
+    bar.classList.remove("open", "show-replace");
+    const toggleBtn = document.getElementById("word-find-toggle-replace");
+    if (toggleBtn) toggleBtn.textContent = "▸ 替换";
+    document.getElementById("word-btn-find")?.classList.remove("active");
+    this.clearFindHighlights();
+    this.findState.matches = [];
+    this.findState.sourceMatches = [];
+    this.findState.activeIdx = -1;
+    const countEl = document.getElementById("word-find-count");
+    if (countEl) { countEl.textContent = ""; countEl.classList.remove("no-match"); }
+  },
+
+  clearFindHighlights() {
+    if (!this.editor) return;
+    const marks = this.editor.querySelectorAll("mark.air-find-hit");
+    if (marks.length === 0) return;
+    const touchedParents = new Set();
+    for (let i = 0; i < marks.length; i++) {
+      const m = marks[i];
+      const p = m.parentNode;
+      if (!p) continue;
+      p.replaceChild(document.createTextNode(m.textContent || ""), m);
+      touchedParents.add(p);
+    }
+    touchedParents.forEach(p => p.normalize());
+  },
+
+  buildFindRegex(query) {
+    if (!query) return { regex: null, error: null };
+    const flags = this.findState.caseSensitive ? "g" : "gi";
+    try {
+      let pat = this.findState.useRegex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, "\\<script type="module" src="./js/app.js"></script>");
+      if (this.findState.wholeWord) {
+        pat = `(?:^|(?<=[^\\w\\u4e00-\\u9fa5]))(?:${pat})(?=$|[^\\w\\u4e00-\\u9fa5])`;
+      }
+      const rx = new RegExp(pat, flags);
+      return { regex: rx, error: null };
+    } catch (err) {
+      return { regex: null, error: err.message };
+    }
+  },
+
+  highlightEditorMatches(regex, maxMarks = 1500) {
+    const hits = [];
+    if (!this.editor || !regex) return hits;
+    const walker = document.createTreeWalker(this.editor, NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) => {
+        if (!node.nodeValue) return NodeFilter.FILTER_REJECT;
+        const p = node.parentElement;
+        if (!p || p.closest(".large-chunk-banner, script, style, .word-page-break")) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    const textNodes = [];
+    while (walker.nextNode()) textNodes.push(walker.currentNode);
+
+    for (let i = 0; i < textNodes.length && hits.length < maxMarks; i++) {
+      const tn = textNodes[i];
+      const text = tn.nodeValue;
+      regex.lastIndex = 0;
+      let m;
+      let lastIdx = 0;
+      let frag = null;
+      while ((m = regex.exec(text)) !== null && hits.length < maxMarks) {
+        if (m[0].length === 0) { regex.lastIndex++; continue; }
+        if (!frag) frag = document.createDocumentFragment();
+        if (m.index > lastIdx) frag.appendChild(document.createTextNode(text.slice(lastIdx, m.index)));
+        const mark = document.createElement("mark");
+        mark.className = "air-find-hit";
+        mark.textContent = m[0];
+        frag.appendChild(mark);
+        hits.push(mark);
+        lastIdx = m.index + m[0].length;
+      }
+      if (frag) {
+        if (lastIdx < text.length) frag.appendChild(document.createTextNode(text.slice(lastIdx)));
+        tn.parentNode?.replaceChild(frag, tn);
+      }
+    }
+    return hits;
+  },
+
+  updateFindCountBadge(activeIdx, total, errorMsg = "") {
+    const countEl = document.getElementById("word-find-count");
+    if (!countEl) return;
+    if (errorMsg) {
+      countEl.textContent = "正则无效";
+      countEl.classList.add("no-match");
+      return;
+    }
+    const q = document.getElementById("word-find-input")?.value || "";
+    if (!q) {
+      countEl.textContent = "";
+      countEl.classList.remove("no-match");
+      return;
+    }
+    if (total <= 0) {
+      countEl.textContent = "无结果";
+      countEl.classList.add("no-match");
+    } else {
+      countEl.textContent = `${activeIdx + 1} / ${total}`;
+      countEl.classList.remove("no-match");
+    }
+  },
+
+  runFind({ scroll = true, keepIdx = 0 } = {}) {
+    this.clearFindHighlights();
+    const query = document.getElementById("word-find-input")?.value || "";
+    this.findState.query = query;
+    this.findState.matches = [];
+    this.findState.sourceMatches = [];
+    this.findState.activeIdx = -1;
+
+    if (!query) {
+      this.updateFindCountBadge(-1, 0);
+      return;
+    }
+    const { regex, error } = this.buildFindRegex(query);
+    if (error || !regex) {
+      this.updateFindCountBadge(-1, 0, error || "invalid");
+      return;
+    }
+
+    const isSourceMode = this.state.mode === "raw-md" || this.state.mode === "split-md" || this.state.mode === "json";
+    if (isSourceMode && this.mdTextarea) {
+      const src = this.mdTextarea.value || "";
+      const sHits = [];
+      let m;
+      regex.lastIndex = 0;
+      while ((m = regex.exec(src)) !== null && sHits.length < 10_000) {
+        if (m[0].length === 0) { regex.lastIndex++; continue; }
+        sHits.push({ start: m.index, end: m.index + m[0].length });
+      }
+      this.findState.sourceMatches = sHits;
+      // Also highlight preview pane when split or structured preview is visible
+      if (this.state.mode === "split-md" || this.state.mode === "json") {
+        this.findState.matches = this.highlightEditorMatches(new RegExp(regex.source, regex.flags), 500);
+      }
+      if (sHits.length > 0) {
+        this.findState.activeIdx = Math.max(0, Math.min(keepIdx, sHits.length - 1));
+        this.focusActiveFindMatch(scroll);
+      }
+      this.updateFindCountBadge(this.findState.activeIdx, sHits.length);
+      return;
+    }
+
+    const hits = this.highlightEditorMatches(regex, 1500);
+    this.findState.matches = hits;
+    if (hits.length > 0) {
+      this.findState.activeIdx = Math.max(0, Math.min(keepIdx, hits.length - 1));
+      this.focusActiveFindMatch(scroll);
+    }
+    this.updateFindCountBadge(this.findState.activeIdx, hits.length);
+  },
+
+  focusActiveFindMatch(scroll = true) {
+    const isSourceMode = this.state.mode === "raw-md" || this.state.mode === "split-md" || this.state.mode === "json";
+    if (isSourceMode && this.mdTextarea) {
+      const list = this.findState.sourceMatches;
+      const idx = this.findState.activeIdx;
+      if (idx < 0 || idx >= list.length) return;
+      const hit = list[idx];
+      if (scroll) {
+        const linesBefore = (this.mdTextarea.value.slice(0, hit.start).match(/\n/g) || []).length;
+        const lineHeightPx = 22.6;
+        this.mdTextarea.scrollTop = Math.max(0, linesBefore * lineHeightPx - this.mdTextarea.clientHeight * 0.35);
+        this.mdTextarea.setSelectionRange(hit.start, hit.end);
+      }
+      if (this.findState.matches.length > 0) {
+        this.findState.matches.forEach((m, i) => m.classList.toggle("active", i === (idx % this.findState.matches.length)));
+        if (scroll) this.findState.matches[idx % this.findState.matches.length]?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      this.updateFindCountBadge(idx, list.length);
+      return;
+    }
+
+    const hits = this.findState.matches;
+    const idx = this.findState.activeIdx;
+    if (idx < 0 || idx >= hits.length) return;
+    hits.forEach((m, i) => m.classList.toggle("active", i === idx));
+    if (scroll) hits[idx].scrollIntoView({ behavior: "smooth", block: "center" });
+    this.updateFindCountBadge(idx, hits.length);
+  },
+
+  navigateFind(delta) {
+    const query = document.getElementById("word-find-input")?.value || "";
+    if (!query) return;
+    const isSourceMode = this.state.mode === "raw-md" || this.state.mode === "split-md" || this.state.mode === "json";
+    const total = isSourceMode ? this.findState.sourceMatches.length : this.findState.matches.length;
+    if (total === 0) {
+      this.runFind({ scroll: true });
+      return;
+    }
+    this.findState.activeIdx = (this.findState.activeIdx + delta + total) % total;
+    this.focusActiveFindMatch(true);
+  },
+
+  executeReplaceOne() {
+    const findVal = document.getElementById("word-find-input")?.value || "";
+    const repVal = document.getElementById("word-replace-input")?.value || "";
+    if (!findVal) {
+      showToast("请输入要查找的内容", "!");
+      document.getElementById("word-find-input")?.focus();
+      return;
+    }
+    const isSourceMode = this.state.mode === "raw-md" || this.state.mode === "split-md" || this.state.mode === "json";
+    if (isSourceMode && this.mdTextarea) {
+      if (this.findState.sourceMatches.length === 0) this.runFind({ scroll: false });
+      const idx = this.findState.activeIdx;
+      const hit = this.findState.sourceMatches[idx];
+      if (!hit) { showToast(`未找到“${findVal}”`); return; }
+      const src = this.mdTextarea.value;
+      const matchedStr = src.slice(hit.start, hit.end);
+      const { regex } = this.buildFindRegex(findVal);
+      const singleRx = regex ? new RegExp(regex.source, regex.flags.replace("g", "")) : null;
+      const replaced = (this.findState.useRegex && singleRx) ? matchedStr.replace(singleRx, repVal) : repVal;
+      this.mdTextarea.value = src.slice(0, hit.start) + replaced + src.slice(hit.end);
+      this.mdTextarea.dispatchEvent(new Event("input", { bubbles: true }));
+      this.runFind({ scroll: true, keepIdx: idx });
+      showToast("已替换当前匹配项");
+      return;
+    }
+
+    if (this.findState.matches.length === 0) this.runFind({ scroll: false });
+    const idx = this.findState.activeIdx;
+    const mark = this.findState.matches[idx];
+    if (!mark || !mark.parentNode) { showToast(`未找到“${findVal}”`); return; }
+    const { regex } = this.buildFindRegex(findVal);
+    const singleRx = regex ? new RegExp(regex.source, regex.flags.replace("g", "")) : null;
+    const replaced = (this.findState.useRegex && singleRx) ? (mark.textContent || "").replace(singleRx, repVal) : repVal;
+    const p = mark.parentNode;
+    p.replaceChild(document.createTextNode(replaced), mark);
+    p.normalize();
+    this.clearFindHighlights();
+    this.syncFromWysiwyg();
+    this.runFind({ scroll: true, keepIdx: idx });
+    showToast("已替换当前匹配项");
+  },
+
   executeReplaceAll() {
     const findInput = document.getElementById("word-find-input");
     const findVal = findInput?.value || "";
@@ -10127,21 +10963,200 @@ const WordStudio = {
       findInput?.focus();
       return;
     }
+    const { regex, error } = this.buildFindRegex(findVal);
+    if (error || !regex) {
+      showToast("正则表达式语法有误", "!");
+      return;
+    }
+
+    const isSourceMode = this.state.mode === "raw-md" || this.state.mode === "split-md" || this.state.mode === "json";
+    if (isSourceMode && this.mdTextarea) {
+      let count = 0;
+      const nextVal = this.mdTextarea.value.replace(regex, (...args) => {
+        count++;
+        if (this.findState.useRegex) {
+          return String(args[0]).replace(new RegExp(regex.source, regex.flags.replace("g", "")), repVal);
+        }
+        return repVal;
+      });
+      if (count > 0) {
+        this.mdTextarea.value = nextVal;
+        this.mdTextarea.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      this.runFind({ scroll: false });
+      findInput?.focus();
+      showToast(count > 0 ? `已全部替换 ${count} 处` : `未找到“${findVal}”`);
+      return;
+    }
+
+    this.clearFindHighlights();
     let count = 0;
     const walker = document.createTreeWalker(this.editor, NodeFilter.SHOW_TEXT, null);
     const nodes = [];
     while (walker.nextNode()) nodes.push(walker.currentNode);
     for (const n of nodes) {
-      if (n.nodeValue.includes(findVal)) {
-        const parts = n.nodeValue.split(findVal);
-        count += parts.length - 1;
-        n.nodeValue = parts.join(repVal);
+      if (n.parentElement?.closest(".large-chunk-banner, script, style")) continue;
+      regex.lastIndex = 0;
+      if (regex.test(n.nodeValue)) {
+        regex.lastIndex = 0;
+        n.nodeValue = n.nodeValue.replace(regex, (m0) => {
+          count++;
+          if (this.findState.useRegex) {
+            return m0.replace(new RegExp(regex.source, regex.flags.replace("g", "")), repVal);
+          }
+          return repVal;
+        });
       }
     }
     this.syncFromWysiwyg();
-    // Keep focus on Find field for rapid consecutive searches (r/excel & Word rant fix!)
+    this.runFind({ scroll: false });
     findInput?.focus();
-    showToast(count > 0 ? `已全部替换 ${count} 处“${findVal}”` : `未找到“${findVal}”`);
+    showToast(count > 0 ? `已全部替换 ${count} 处` : `未找到“${findVal}”`);
+  },
+
+  /* ---------- Practical Office Word Tools: Page Setup, Hyperlink, Word Count, Case Convert ---------- */
+  openPageSetupModal() {
+    openModal({
+      title: "页面设置",
+      bodyHtml: `
+        <div class="dialog-field">
+          <label>纸张方向</label>
+          <select id="ps-orient" class="dialog-input">
+            <option value="portrait" ${this.state.pageOrientation === "portrait" ? "selected" : ""}>A4 纵向（标准文档）</option>
+            <option value="landscape" ${this.state.pageOrientation === "landscape" ? "selected" : ""}>A4 横向（宽表格 / 报表）</option>
+          </select>
+        </div>
+        <div class="dialog-field">
+          <label>页边距</label>
+          <select id="ps-margin" class="dialog-input">
+            <option value="standard" ${this.state.pageMargin === "standard" ? "selected" : ""}>标准边距</option>
+            <option value="narrow" ${this.state.pageMargin === "narrow" ? "selected" : ""}>窄边距（容纳更多内容）</option>
+            <option value="wide" ${this.state.pageMargin === "wide" ? "selected" : ""}>宽边距（阅读 / 批注友好）</option>
+          </select>
+        </div>
+      `,
+      confirmText: "应用设置",
+      onConfirm: () => {
+        const orient = document.getElementById("ps-orient")?.value || "portrait";
+        const margin = document.getElementById("ps-margin")?.value || "standard";
+        this.state.pageOrientation = orient;
+        this.state.pageMargin = margin;
+        this.paperEl.classList.toggle("page-landscape", orient === "landscape");
+        this.paperEl.classList.toggle("margin-narrow", margin === "narrow");
+        this.paperEl.classList.toggle("margin-wide", margin === "wide");
+        showToast(`页面已设为：${orient === "landscape" ? "横向" : "纵向"} · ${margin === "narrow" ? "窄边距" : margin === "wide" ? "宽边距" : "标准边距"}`);
+        this.notifyChanged();
+      }
+    });
+  },
+
+  openLinkModal() {
+    const selText = window.getSelection()?.toString().trim() || "";
+    openModal({
+      title: "插入超链接",
+      bodyHtml: `
+        <div class="dialog-field"><label>显示文字</label><input id="word-link-text" class="dialog-input" value="${escapeXml(selText || "参考链接")}"/></div>
+        <div class="dialog-field"><label>链接地址 (URL)</label><input id="word-link-url" class="dialog-input" placeholder="https://example.com" value="https://"/></div>
+      `,
+      confirmText: "插入",
+      onConfirm: () => {
+        const text = document.getElementById("word-link-text")?.value.trim() || "链接";
+        const url = document.getElementById("word-link-url")?.value.trim() || "";
+        if (!url || url === "https://") { showToast("请输入有效链接地址", "!"); return; }
+        this.insertHtmlAtEndOrSelection(`<a href="${escapeXml(url)}" target="_blank" rel="noopener" style="color:var(--mod-word);text-decoration:underline;">${escapeXml(text)}</a>`);
+        showToast("已插入超链接");
+      }
+    });
+  },
+
+  openWordCountModal() {
+    const raw = this._largeDocState?.fullText ?? (this.state.mode === "raw-md" || this.state.mode === "json" ? this.mdTextarea.value : (this.editor?.textContent || ""));
+    let charsWithSpace = raw.length;
+    let charsNoSpace = 0;
+    let cjk = 0;
+    let latinWords = 0;
+    let inLatin = false;
+    for (let i = 0; i < raw.length; i++) {
+      const code = raw.charCodeAt(i);
+      const ws = code <= 32 || code === 160 || code === 0x3000;
+      if (ws) { inLatin = false; continue; }
+      charsNoSpace++;
+      if (code >= 0x4e00 && code <= 0x9fa5) { cjk++; inLatin = false; }
+      else if (!inLatin) { latinWords++; inLatin = true; }
+    }
+    const words = cjk + latinWords;
+    const paras = this.editor ? this.editor.querySelectorAll("p, li, blockquote").length : 0;
+    const headings = this.editor ? this.editor.querySelectorAll("h1, h2, h3").length : 0;
+    const tables = this.editor ? this.editor.querySelectorAll("table").length : 0;
+    const readMin = Math.max(1, Math.ceil(words / 350));
+
+    openModal({
+      title: "字数与文档统计",
+      bodyHtml: `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px;">
+          <div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);"><div style="font-size:11px;color:var(--ink-tertiary);">总字数（中文+英文词）</div><div style="font-size:18px;font-weight:700;font-family:var(--font-mono);margin-top:2px;">${words.toLocaleString()}</div></div>
+          <div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);"><div style="font-size:11px;color:var(--ink-tertiary);">预计阅读时长</div><div style="font-size:18px;font-weight:700;font-family:var(--font-mono);margin-top:2px;">约 ${readMin} 分钟</div></div>
+          <div style="padding:8px 12px;border-radius:8px;background:var(--bg-subtle);">字符数（不含空格）：<strong>${charsNoSpace.toLocaleString()}</strong></div>
+          <div style="padding:8px 12px;border-radius:8px;background:var(--bg-subtle);">字符数（含空格）：<strong>${charsWithSpace.toLocaleString()}</strong></div>
+          <div style="padding:8px 12px;border-radius:8px;background:var(--bg-subtle);">中文汉字：<strong>${cjk.toLocaleString()}</strong> · 英文词：<strong>${latinWords.toLocaleString()}</strong></div>
+          <div style="padding:8px 12px;border-radius:8px;background:var(--bg-subtle);">段落 <strong>${paras}</strong> · 标题 <strong>${headings}</strong> · 表格 <strong>${tables}</strong></div>
+        </div>
+      `,
+      hideFooter: true
+    });
+  },
+
+  openCaseConvertModal() {
+    const transformText = (txt, mode) => {
+      if (mode === "upper") return txt.toUpperCase();
+      if (mode === "lower") return txt.toLowerCase();
+      if (mode === "title") return txt.replace(/\b([a-zA-Z])([a-zA-Z]*)/g, (_, a, b) => a.toUpperCase() + b.toLowerCase());
+      if (mode === "halfwidth") {
+        return txt.replace(/[\uFF01-\uFF5E]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/\u3000/g, " ");
+      }
+      if (mode === "cn-punct") {
+        return txt.replace(/([\u4e00-\u9fa5]),/g, "$1，").replace(/([\u4e00-\u9fa5]);/g, "$1；").replace(/([\u4e00-\u9fa5]):/g, "$1：").replace(/([\u4e00-\u9fa5])\?/g, "$1？").replace(/([\u4e00-\u9fa5])!/g, "$1！");
+      }
+      return txt;
+    };
+
+    openModal({
+      title: "大小写与标点/全半角转换",
+      bodyHtml: `
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <button type="button" class="btn" data-case-op="upper">全部大写 (UPPERCASE)</button>
+          <button type="button" class="btn" data-case-op="lower">全部小写 (lowercase)</button>
+          <button type="button" class="btn" data-case-op="title">英文词首大写 (Title Case)</button>
+          <button type="button" class="btn" data-case-op="halfwidth">全角数字字母转半角 (１２３ → 123)</button>
+          <button type="button" class="btn" data-case-op="cn-punct">中文后半角标点规范为全角 (,;:?! → ，；：？！)</button>
+        </div>
+      `,
+      hideFooter: true,
+      onMount: (body, close) => {
+        body.querySelectorAll("[data-case-op]").forEach(btn => {
+          btn.onclick = () => {
+            const op = btn.getAttribute("data-case-op");
+            this.clearFindHighlights();
+            const sel = window.getSelection();
+            if (sel && !sel.isCollapsed && this.editor.contains(sel.anchorNode)) {
+              const converted = transformText(sel.toString(), op);
+              document.execCommand("insertText", false, converted);
+            } else {
+              const walker = document.createTreeWalker(this.editor, NodeFilter.SHOW_TEXT, null);
+              const nodes = [];
+              while (walker.nextNode()) nodes.push(walker.currentNode);
+              for (const n of nodes) {
+                if (n.parentElement?.closest("pre, code, script, style")) continue;
+                n.nodeValue = transformText(n.nodeValue, op);
+              }
+            }
+            this.syncFromWysiwyg();
+            close();
+            showToast("文本转换完成");
+          };
+        });
+      }
+    });
   },
 
   setWatermark(text) {
@@ -10348,25 +11363,27 @@ const WordStudio = {
   },
 
   exportMarkdown() {
+    this.clearFindHighlights();
     const md = this._largeDocState?.fullText ?? (this.state.mode === "wysiwyg" ? htmlToMarkdown(this.editor) : this.mdTextarea.value);
     triggerDownload(`${this.state.title}.md`, md, "text/markdown;charset=utf-8");
-    showToast(`已导出 GFM Markdown 文档 (${this.state.title}.md)`);
+    showToast(`已导出 Markdown 文档 (${this.state.title}.md)`);
   },
 
   exportRtf() {
     const paras = this.extractBlocksForExport().map(b => b.text || (b.rows ? b.rows.map(r => r.join(" | ")).join("\n") : "")).filter(Boolean);
     triggerDownload(`${this.state.title}.rtf`, exportRtfFromText(paras), "application/rtf");
-    showToast(`已导出跨平台富文本 (${this.state.title}.rtf)`);
+    showToast(`已导出富文本 (${this.state.title}.rtf)`);
   },
 
   exportPdf() {
     const lines = this.extractBlocksForExport().flatMap(b => b.rows ? b.rows.map(r => r.join("  |  ")) : [b.text || ""]).filter(Boolean);
     const pdfBytes = buildPdfBinary([{ title: this.state.title, textLines: lines }], this.state.title);
     triggerDownload(`${this.state.title}.pdf`, pdfBytes, "application/pdf");
-    showToast(`已零付费墙直出高清 PDF (${this.state.title}.pdf)`);
+    showToast(`已导出 PDF (${this.state.title}.pdf)`);
   },
 
   async importFile(file, detected = null) {
+    this.closeFindBar();
     const name = file.name.toLowerCase();
     const kind = detected?.kind || "";
     const rawExt = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "";
@@ -10425,7 +11442,7 @@ const WordStudio = {
     this.state.title = baseTitle;
     if (this.state.mode !== "wysiwyg" && !this._largeDocState) this.mdTextarea.value = htmlToMarkdown(this.editor);
     this.refreshOutlineAndStats();
-    showToast(`已自适应识别并无损导入${detected?.label ? `（${detected.label}）` : ""}：${file.name}`);
+    showToast(`已打开${detected?.label ? `（${detected.label}）` : ""}：${file.name}`);
   },
 
   getSerializableState() {
@@ -10438,7 +11455,8 @@ const WordStudio = {
       // Skip serializing huge DOM into localStorage on autosave (Vault also caps >1.8MB)
       return { ...this.state, html: "" };
     }
-    return { ...this.state, html: this.editor ? this.editor.innerHTML : "" };
+    const cleanHtml = this.editor ? this.editor.innerHTML.replace(/<mark class="air-find-hit(?:\s+active)?">([\s\S]*?)<\/mark>/gi, "$1") : "";
+    return { ...this.state, html: cleanHtml };
   },
 
   notifyChanged() {
@@ -11192,15 +12210,21 @@ const ExcelStudio = {
         const targetR = Math.min(this.ROWS - 1, r2 + 1);
         let formula = `=${fn}(${rangeRef})`;
         if (fn === "IF") formula = `=IF(${colIndexToLetter(c1)}${r1 + 1}>0,"达标","待跟进")`;
-        if (fn === "XLOOKUP") formula = `=XLOOKUP(${colIndexToLetter(c1)}${r1 + 1},A2:A6,B2:B6,"未匹配")`;
+        else if (fn === "XLOOKUP") formula = `=XLOOKUP(${colIndexToLetter(c1)}${r1 + 1},A2:A6,B2:B6,"未匹配")`;
+        else if (fn === "SUMIF") formula = `=SUMIF(${rangeRef},">0")`;
+        else if (fn === "COUNTIF") formula = `=COUNTIF(${rangeRef},">0")`;
         this.setCellRaw(targetR, c1, formula);
         this.selectSingleCell(targetR, c1);
-        showToast(`已在 ${colIndexToLetter(c1)}${targetR + 1} 自动生成 ${fn} 公式`);
+        showToast(`已在 ${colIndexToLetter(c1)}${targetR + 1} 生成 ${fn} 公式`);
       };
     });
 
     document.getElementById("excel-btn-bold")?.addEventListener("click", () => this.toggleSelectionProp("bold"));
     document.getElementById("excel-btn-italic")?.addEventListener("click", () => this.toggleSelectionProp("italic"));
+    document.getElementById("excel-btn-wrap-text")?.addEventListener("click", () => this.toggleSelectionProp("wrap"));
+    document.getElementById("excel-btn-borders")?.addEventListener("click", () => this.toggleSelectionProp("border"));
+    document.getElementById("excel-btn-dec-inc")?.addEventListener("click", () => this.adjustDecimals(1));
+    document.getElementById("excel-btn-dec-dec")?.addEventListener("click", () => this.adjustDecimals(-1));
     document.querySelectorAll("[data-excel-align]").forEach(btn => {
       btn.onclick = () => this.setSelectionProp("align", btn.getAttribute("data-excel-align"));
     });
@@ -11211,9 +12235,17 @@ const ExcelStudio = {
     if (fmtSel) {
       fmtSel.onchange = () => {
         this.setSelectionProp("fmt", fmtSel.value);
-        showToast(`单元格显示格式已设为：${fmtSel.options[fmtSel.selectedIndex].text}`);
+        showToast(`单元格格式已设为：${fmtSel.options[fmtSel.selectedIndex].text}`);
       };
     }
+
+    document.getElementById("excel-btn-ins-row")?.addEventListener("click", () => this.insertRowAtActive());
+    document.getElementById("excel-btn-del-row")?.addEventListener("click", () => this.deleteActiveRow());
+    document.getElementById("excel-btn-ins-col")?.addEventListener("click", () => this.insertColAtActive());
+    document.getElementById("excel-btn-del-col")?.addEventListener("click", () => this.deleteActiveCol());
+    document.getElementById("excel-btn-text-to-cols")?.addEventListener("click", () => this.openTextToColumnsModal());
+    document.getElementById("excel-btn-transpose")?.addEventListener("click", () => this.transposeCurrentSheet());
+    document.getElementById("excel-btn-fill-blanks")?.addEventListener("click", () => this.openFillBlanksModal());
 
     document.getElementById("excel-btn-parse-id")?.addEventListener("click", () => this.oneClickParseIdCards());
     document.getElementById("excel-btn-merge")?.addEventListener("click", () => this.mergeCurrentSelection());
@@ -11223,6 +12255,52 @@ const ExcelStudio = {
     document.getElementById("excel-btn-sort-desc")?.addEventListener("click", () => this.sortByActiveColumn(false));
     document.getElementById("excel-btn-dedupe")?.addEventListener("click", () => this.deduplicateRows());
     document.getElementById("excel-btn-trim")?.addEventListener("click", () => this.cleanAllWhitespace());
+
+    // Excel Cell-Level Find & Replace controls
+    this.findState = { query: "", caseSensitive: false, exactMatch: false, matches: [], activeIdx: -1 };
+    document.getElementById("excel-btn-find")?.addEventListener("click", () => {
+      const bar = document.getElementById("excel-find-bar");
+      if (bar?.classList.contains("open")) this.closeFindBar();
+      else this.openFindBar({ showReplace: false });
+    });
+    document.getElementById("excel-find-toggle-replace")?.addEventListener("click", () => {
+      const bar = document.getElementById("excel-find-bar");
+      if (!bar) return;
+      const expanded = bar.classList.toggle("show-replace");
+      const btn = document.getElementById("excel-find-toggle-replace");
+      if (btn) btn.textContent = expanded ? "▾ 替换" : "▸ 替换";
+      if (expanded) document.getElementById("excel-replace-input")?.focus();
+    });
+    const xlFindInp = document.getElementById("excel-find-input");
+    if (xlFindInp) {
+      xlFindInp.addEventListener("input", () => {
+        if (this._xlFindTimer) clearTimeout(this._xlFindTimer);
+        this._xlFindTimer = setTimeout(() => this.runFind({ jump: true }), 90);
+      });
+      xlFindInp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); this.navigateFind(e.shiftKey ? -1 : 1); }
+        else if (e.key === "Escape") { e.preventDefault(); this.closeFindBar(); }
+      });
+    }
+    document.getElementById("excel-replace-input")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); this.executeReplaceOne(); }
+      else if (e.key === "Escape") { e.preventDefault(); this.closeFindBar(); }
+    });
+    document.getElementById("excel-find-prev")?.addEventListener("click", () => this.navigateFind(-1));
+    document.getElementById("excel-find-next")?.addEventListener("click", () => this.navigateFind(1));
+    document.getElementById("excel-find-case")?.addEventListener("click", (e) => {
+      this.findState.caseSensitive = !this.findState.caseSensitive;
+      e.currentTarget.classList.toggle("active", this.findState.caseSensitive);
+      this.runFind({ jump: true });
+    });
+    document.getElementById("excel-find-exact")?.addEventListener("click", (e) => {
+      this.findState.exactMatch = !this.findState.exactMatch;
+      e.currentTarget.classList.toggle("active", this.findState.exactMatch);
+      this.runFind({ jump: true });
+    });
+    document.getElementById("excel-replace-one")?.addEventListener("click", () => this.executeReplaceOne());
+    document.getElementById("excel-replace-exec")?.addEventListener("click", () => this.executeReplaceAll());
+    document.getElementById("excel-find-close")?.addEventListener("click", () => this.closeFindBar());
 
     const filterInput = document.getElementById("excel-filter-input");
     if (filterInput) {
@@ -11764,13 +12842,435 @@ const ExcelStudio = {
     });
   },
 
+  /* ---------- Practical Office Excel Tools: Row/Col Ops, Decimals, Split, Transpose, Fill Blanks ---------- */
+  adjustDecimals(delta) {
+    if (this.isBigSheet()) return;
+    this.pushUndoSnapshot();
+    const sheet = this.currentSheet();
+    const { r1, c1, r2, c2 } = this.normalizedSelection();
+    for (let r = r1; r <= r2; r++) {
+      for (let c = c1; c <= c2; c++) {
+        const k = `${r},${c}`;
+        const cell = sheet.cells[k];
+        if (!cell) continue;
+        const cur = Number.isInteger(cell.decimals) ? cell.decimals : 2;
+        cell.decimals = Math.max(0, Math.min(6, cur + delta));
+      }
+    }
+    this.renderGrid();
+    this.notifyChanged();
+  },
+
+  insertRowAtActive() {
+    if (this.isBigSheet()) { showToast("超大表只读结构暂不支持插入整行", "i"); return; }
+    this.pushUndoSnapshot();
+    const sheet = this.currentSheet();
+    const targetR = this.state.activeCell.r;
+    const nextCells = {};
+    for (const [k, v] of Object.entries(sheet.cells)) {
+      const [r, c] = k.split(",").map(Number);
+      nextCells[r >= targetR ? `${r + 1},${c}` : k] = v;
+    }
+    sheet.cells = nextCells;
+    if (Array.isArray(sheet.merges)) {
+      sheet.merges.forEach(m => { if (m.r1 >= targetR) { m.r1++; m.r2++; } else if (m.r2 >= targetR) m.r2++; });
+    }
+    this.recalcAndRender();
+    showToast(`已在第 ${targetR + 1} 行上方插入新行`);
+    this.notifyChanged();
+  },
+
+  deleteActiveRow() {
+    if (this.isBigSheet()) { showToast("超大表暂不支持删除整行", "i"); return; }
+    this.pushUndoSnapshot();
+    const sheet = this.currentSheet();
+    const targetR = this.state.activeCell.r;
+    const nextCells = {};
+    for (const [k, v] of Object.entries(sheet.cells)) {
+      const [r, c] = k.split(",").map(Number);
+      if (r === targetR) continue;
+      nextCells[r > targetR ? `${r - 1},${c}` : k] = v;
+    }
+    sheet.cells = nextCells;
+    if (Array.isArray(sheet.merges)) {
+      sheet.merges = sheet.merges.filter(m => !(m.r1 === targetR && m.r2 === targetR)).map(m => ({
+        ...m,
+        r1: m.r1 > targetR ? m.r1 - 1 : m.r1,
+        r2: m.r2 >= targetR ? Math.max(m.r1, m.r2 - 1) : m.r2
+      }));
+    }
+    this.recalcAndRender();
+    showToast(`已删除第 ${targetR + 1} 行`);
+    this.notifyChanged();
+  },
+
+  insertColAtActive() {
+    if (this.isBigSheet()) { showToast("超大表暂不支持插入整列", "i"); return; }
+    this.pushUndoSnapshot();
+    const sheet = this.currentSheet();
+    const targetC = this.state.activeCell.c;
+    const nextCells = {};
+    for (const [k, v] of Object.entries(sheet.cells)) {
+      const [r, c] = k.split(",").map(Number);
+      nextCells[c >= targetC ? `${r},${c + 1}` : k] = v;
+    }
+    sheet.cells = nextCells;
+    if (Array.isArray(sheet.merges)) {
+      sheet.merges.forEach(m => { if (m.c1 >= targetC) { m.c1++; m.c2++; } else if (m.c2 >= targetC) m.c2++; });
+    }
+    this.recalcAndRender();
+    showToast(`已在 ${colIndexToLetter(targetC)} 列左侧插入新列`);
+    this.notifyChanged();
+  },
+
+  deleteActiveCol() {
+    if (this.isBigSheet()) { showToast("超大表暂不支持删除整列", "i"); return; }
+    this.pushUndoSnapshot();
+    const sheet = this.currentSheet();
+    const targetC = this.state.activeCell.c;
+    const nextCells = {};
+    for (const [k, v] of Object.entries(sheet.cells)) {
+      const [r, c] = k.split(",").map(Number);
+      if (c === targetC) continue;
+      nextCells[c > targetC ? `${r},${c - 1}` : k] = v;
+    }
+    sheet.cells = nextCells;
+    if (Array.isArray(sheet.merges)) {
+      sheet.merges = sheet.merges.filter(m => !(m.c1 === targetC && m.c2 === targetC)).map(m => ({
+        ...m,
+        c1: m.c1 > targetC ? m.c1 - 1 : m.c1,
+        c2: m.c2 >= targetC ? Math.max(m.c1, m.c2 - 1) : m.c2
+      }));
+    }
+    this.recalcAndRender();
+    showToast(`已删除 ${colIndexToLetter(targetC)} 列`);
+    this.notifyChanged();
+  },
+
+  openTextToColumnsModal() {
+    if (this.isBigSheet()) { showToast("超大表暂不支持就地分列", "i"); return; }
+    const col = this.state.activeCell.c;
+    openModal({
+      title: `数据分列（${colIndexToLetter(col)} 列）`,
+      bodyHtml: `
+        <div class="dialog-field">
+          <label>分隔符号</label>
+          <select id="xl-split-delim" class="dialog-input">
+            <option value=",">英文逗号 (,)</option>
+            <option value="，">中文逗号 (，)</option>
+            <option value="-">短横线 (-)</option>
+            <option value="/">斜杠 (/)</option>
+            <option value=" ">空格</option>
+            <option value="|">竖线 (|)</option>
+            <option value=";">分号 (;)</option>
+          </select>
+        </div>
+      `,
+      confirmText: "执行分列",
+      onConfirm: () => {
+        const delim = document.getElementById("xl-split-delim")?.value || ",";
+        this.pushUndoSnapshot();
+        const sheet = this.currentSheet();
+        let splitRows = 0;
+        let maxParts = 1;
+        const parsed = [];
+        for (let r = 0; r < this.ROWS; r++) {
+          const cell = sheet.cells[`${r},${col}`];
+          if (!cell || cell.raw === "" || cell.raw == null) continue;
+          const parts = String(cell.value ?? cell.raw).split(delim);
+          if (parts.length > 1) {
+            splitRows++;
+            if (parts.length > maxParts) maxParts = parts.length;
+            parsed.push({ r, parts });
+          }
+        }
+        if (splitRows === 0) { showToast(`未在 ${colIndexToLetter(col)} 列找到分隔符“${delim}”`, "i"); return; }
+        const extraCols = maxParts - 1;
+        // Shift columns to the right of `col` so existing data is never overwritten!
+        const nextCells = {};
+        for (const [k, v] of Object.entries(sheet.cells)) {
+          const [r, c] = k.split(",").map(Number);
+          nextCells[c > col ? `${r},${c + extraCols}` : k] = v;
+        }
+        for (const item of parsed) {
+          item.parts.forEach((p, idx) => {
+            nextCells[`${item.r},${col + idx}`] = { ...(nextCells[`${item.r},${col + idx}`] || {}), raw: p.trim() };
+          });
+        }
+        sheet.cells = nextCells;
+        this.recalcAndRender();
+        showToast(`已将 ${colIndexToLetter(col)} 列拆分为 ${maxParts} 列（共处理 ${splitRows} 行）`);
+        this.notifyChanged();
+      }
+    });
+  },
+
+  transposeCurrentSheet() {
+    if (this.isBigSheet()) { showToast("超大表暂不支持行列转置", "i"); return; }
+    this.pushUndoSnapshot();
+    const sheet = this.currentSheet();
+    const nextCells = {};
+    let moved = 0;
+    for (const [k, v] of Object.entries(sheet.cells)) {
+      const [r, c] = k.split(",").map(Number);
+      if (v.raw === "" || v.raw == null) continue;
+      nextCells[`${c},${r}`] = { ...v };
+      moved++;
+    }
+    sheet.cells = nextCells;
+    sheet.merges = [];
+    this.recalcAndRender();
+    showToast(`已完成行列转置（共转置 ${moved} 个单元格）`);
+    this.notifyChanged();
+  },
+
+  openFillBlanksModal() {
+    if (this.isBigSheet()) { showToast("超大表暂不支持批量填白", "i"); return; }
+    const col = this.state.activeCell.c;
+    openModal({
+      title: `填充空白单元格（${colIndexToLetter(col)} 列）`,
+      bodyHtml: `
+        <div class="dialog-field">
+          <label>填充方式</label>
+          <select id="xl-fill-mode" class="dialog-input">
+            <option value="down">向下沿用上一行非空值</option>
+            <option value="custom">统一填入指定默认值</option>
+          </select>
+        </div>
+        <div class="dialog-field">
+          <label>默认值（选择“指定默认值”时生效）</label>
+          <input id="xl-fill-val" class="dialog-input" value="0" />
+        </div>
+      `,
+      confirmText: "填充空白",
+      onConfirm: () => {
+        const mode = document.getElementById("xl-fill-mode")?.value || "down";
+        const customVal = document.getElementById("xl-fill-val")?.value ?? "0";
+        this.pushUndoSnapshot();
+        const sheet = this.currentSheet();
+        let maxDataRow = 0;
+        for (const k of Object.keys(sheet.cells)) {
+          const [r] = k.split(",").map(Number);
+          if (sheet.cells[k]?.raw !== "" && r > maxDataRow) maxDataRow = r;
+        }
+        let filled = 0;
+        let lastVal = "";
+        for (let r = 1; r <= maxDataRow; r++) {
+          const cell = sheet.cells[`${r},${col}`];
+          const isEmpty = !cell || cell.raw === "" || cell.raw == null;
+          if (!isEmpty) {
+            lastVal = cell.raw;
+          } else {
+            const nextRaw = mode === "down" ? lastVal : customVal;
+            if (nextRaw !== "") {
+              sheet.cells[`${r},${col}`] = { ...(cell || {}), raw: nextRaw };
+              filled++;
+            }
+          }
+        }
+        this.recalcAndRender();
+        showToast(filled > 0 ? `已填充 ${filled} 个空白单元格` : "该列数据区无空白单元格");
+        this.notifyChanged();
+      }
+    });
+  },
+
+  /* ---------- Full Excel Cell-Level Find & Replace Engine ---------- */
+  openFindBar({ showReplace = false } = {}) {
+    const bar = document.getElementById("excel-find-bar");
+    const inp = document.getElementById("excel-find-input");
+    const toggleBtn = document.getElementById("excel-find-toggle-replace");
+    if (!bar || !inp) return;
+    bar.classList.add("open");
+    bar.classList.toggle("show-replace", !!showReplace);
+    if (toggleBtn) toggleBtn.textContent = showReplace ? "▾ 替换" : "▸ 替换";
+    document.getElementById("excel-btn-find")?.classList.add("active");
+    inp.focus();
+    inp.select();
+    if (inp.value) this.runFind({ jump: true });
+  },
+
+  closeFindBar() {
+    const bar = document.getElementById("excel-find-bar");
+    if (!bar) return;
+    bar.classList.remove("open", "show-replace");
+    const toggleBtn = document.getElementById("excel-find-toggle-replace");
+    if (toggleBtn) toggleBtn.textContent = "▸ 替换";
+    document.getElementById("excel-btn-find")?.classList.remove("active");
+    this.findState.matches = [];
+    this.findState.activeIdx = -1;
+    const countEl = document.getElementById("excel-find-count");
+    if (countEl) { countEl.textContent = ""; countEl.classList.remove("no-match"); }
+    this.applyFindHighlightInDom();
+  },
+
+  cellMatchesFind(text, query) {
+    if (!query) return false;
+    const src = this.findState.caseSensitive ? String(text ?? "") : String(text ?? "").toLowerCase();
+    const q = this.findState.caseSensitive ? query : query.toLowerCase();
+    return this.findState.exactMatch ? src === q : src.includes(q);
+  },
+
+  runFind({ jump = true, keepIdx = 0 } = {}) {
+    const query = document.getElementById("excel-find-input")?.value || "";
+    this.findState.query = query;
+    this.findState.matches = [];
+    this.findState.activeIdx = -1;
+    const countEl = document.getElementById("excel-find-count");
+    if (!query) {
+      if (countEl) { countEl.textContent = ""; countEl.classList.remove("no-match"); }
+      this.applyFindHighlightInDom();
+      return;
+    }
+
+    const sheet = this.currentSheet();
+    const hits = [];
+    if (this.isBigSheet(sheet)) {
+      const rows = this._bigPageCache?.rows || [];
+      for (const rowObj of rows) {
+        const vals = rowObj.values || [];
+        for (let c = 0; c < vals.length; c++) {
+          if (this.cellMatchesFind(vals[c], query)) hits.push({ r: rowObj.r, c });
+        }
+      }
+    } else {
+      const keys = Object.keys(sheet.cells || {});
+      const coords = [];
+      for (const k of keys) {
+        const cell = sheet.cells[k];
+        if (!cell) continue;
+        const text = this.formatDisplayValue(cell) || String(cell.raw ?? "");
+        if (this.cellMatchesFind(text, query) || this.cellMatchesFind(cell.raw, query)) {
+          const [r, c] = k.split(",").map(Number);
+          coords.push({ r, c });
+        }
+      }
+      coords.sort((a, b) => (a.r - b.r) || (a.c - b.c));
+      hits.push(...coords);
+    }
+
+    this.findState.matches = hits;
+    if (hits.length > 0) {
+      this.findState.activeIdx = Math.max(0, Math.min(keepIdx, hits.length - 1));
+      if (countEl) { countEl.textContent = `${this.findState.activeIdx + 1} / ${hits.length}`; countEl.classList.remove("no-match"); }
+      if (jump) this.jumpToExcelMatch(this.findState.activeIdx);
+      else this.applyFindHighlightInDom();
+    } else {
+      if (countEl) { countEl.textContent = "无结果"; countEl.classList.add("no-match"); }
+      this.applyFindHighlightInDom();
+    }
+  },
+
+  jumpToExcelMatch(idx) {
+    const hit = this.findState.matches[idx];
+    if (!hit) return;
+    const targetPage = Math.floor(hit.r / this.PAGE_ROWS) * this.PAGE_ROWS;
+    if (this.ROWS > this.PAGE_ROWS && targetPage !== this.pageStartRow && !this.isBigSheet()) {
+      this.pageStartRow = targetPage;
+      this.state.activeCell = { r: hit.r, c: hit.c };
+      this.state.selection = { r1: hit.r, c1: hit.c, r2: hit.r, c2: hit.c };
+      this.renderGrid();
+      this.updateFormulaBarAndStats();
+    } else {
+      this.selectSingleCell(hit.r, hit.c);
+      this.applyFindHighlightInDom();
+    }
+    const td = this.tableEl?.querySelector(`td[data-r="${hit.r}"][data-c="${hit.c}"]`);
+    td?.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+    const countEl = document.getElementById("excel-find-count");
+    if (countEl && this.findState.matches.length > 0) {
+      countEl.textContent = `${idx + 1} / ${this.findState.matches.length}`;
+      countEl.classList.remove("no-match");
+    }
+  },
+
+  navigateFind(delta) {
+    const total = this.findState.matches.length;
+    if (total === 0) { this.runFind({ jump: true }); return; }
+    this.findState.activeIdx = (this.findState.activeIdx + delta + total) % total;
+    this.jumpToExcelMatch(this.findState.activeIdx);
+  },
+
+  applyFindHighlightInDom() {
+    if (!this.tableEl) return;
+    const hitSet = new Set(this.findState.matches.map(m => `${m.r},${m.c}`));
+    const active = this.findState.matches[this.findState.activeIdx];
+    const activeKey = active ? `${active.r},${active.c}` : "";
+    this.tableEl.querySelectorAll("td[data-r]").forEach(td => {
+      const k = `${td.getAttribute("data-r")},${td.getAttribute("data-c")}`;
+      td.classList.toggle("excel-find-hit", hitSet.has(k));
+      td.classList.toggle("active", k === activeKey);
+    });
+  },
+
+  replaceInText(src, query, repVal) {
+    if (this.findState.exactMatch) return repVal;
+    const esc = query.replace(/[.*+?^${}()|[\]\\]/g, "\\<script type="module" src="./js/app.js"></script>");
+    const rx = new RegExp(esc, this.findState.caseSensitive ? "g" : "gi");
+    return String(src ?? "").replace(rx, () => repVal);
+  },
+
+  executeReplaceOne() {
+    const query = document.getElementById("excel-find-input")?.value || "";
+    const repVal = document.getElementById("excel-replace-input")?.value || "";
+    if (!query) { showToast("请输入要查找的内容", "!"); return; }
+    if (this.findState.matches.length === 0) this.runFind({ jump: false });
+    const idx = this.findState.activeIdx;
+    const hit = this.findState.matches[idx];
+    if (!hit) { showToast(`未找到“${query}”`); return; }
+    const sheet = this.currentSheet();
+    const curRaw = this.getCellRawForSheet(sheet, hit.r, hit.c);
+    const nextRaw = this.replaceInText(curRaw, query, repVal);
+    this.setCellRaw(hit.r, hit.c, nextRaw);
+    this.runFind({ jump: true, keepIdx: idx });
+    showToast(`已替换 ${colIndexToLetter(hit.c)}${hit.r + 1}`);
+  },
+
+  executeReplaceAll() {
+    const query = document.getElementById("excel-find-input")?.value || "";
+    const repVal = document.getElementById("excel-replace-input")?.value || "";
+    if (!query) { showToast("请输入要查找的内容", "!"); return; }
+    if (this.findState.matches.length === 0) this.runFind({ jump: false });
+    const hits = this.findState.matches.slice();
+    if (hits.length === 0) { showToast(`未找到“${query}”`); return; }
+    const sheet = this.currentSheet();
+    if (!this.isBigSheet(sheet)) this.pushUndoSnapshot();
+    let count = 0;
+    for (const hit of hits) {
+      const curRaw = this.getCellRawForSheet(sheet, hit.r, hit.c);
+      const nextRaw = this.replaceInText(curRaw, query, repVal);
+      if (nextRaw !== curRaw) {
+        if (this.isBigSheet(sheet)) {
+          this.setCellRaw(hit.r, hit.c, nextRaw);
+        } else {
+          const k = `${hit.r},${hit.c}`;
+          sheet.cells[k] = { ...(sheet.cells[k] || {}), raw: nextRaw };
+        }
+        count++;
+      }
+    }
+    if (!this.isBigSheet(sheet)) {
+      this.recalcAndRender();
+      this.notifyChanged();
+    }
+    this.runFind({ jump: false });
+    showToast(`已替换 ${count} 个单元格`);
+  },
+
   formatDisplayValue(cell) {
     if (!cell || cell.value === "" || cell.value == null) return "";
     const v = cell.value;
     if (typeof v === "number" && Number.isFinite(v)) {
+      if (Number.isInteger(cell.decimals)) {
+        if (cell.fmt === "currency") return "¥ " + v.toLocaleString("zh-CN", { minimumFractionDigits: cell.decimals, maximumFractionDigits: cell.decimals });
+        if (cell.fmt === "percent") return (v * 100).toFixed(cell.decimals) + "%";
+        return v.toLocaleString("zh-CN", { minimumFractionDigits: cell.decimals, maximumFractionDigits: cell.decimals });
+      }
       if (cell.fmt === "currency") return "¥ " + v.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       if (cell.fmt === "percent") return (v * 100).toFixed(1) + "%";
       if (cell.fmt === "thousands") return v.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+      if (cell.fmt === "integer") return Math.round(v).toLocaleString("zh-CN");
+      if (cell.fmt === "fixed2") return v.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       return Number.isInteger(v) ? String(v) : String(Math.round(v * 10000) / 10000);
     }
     return String(v);
@@ -12089,8 +13589,10 @@ const ExcelStudio = {
         }
 
         const shieldHtml = cell?.isIdShield && disp ? `<span class="id-shield-tag" title="长数字/含E产品编码无损护盾已激活">ID</span>` : "";
+        const extraCls = [cell?.wrap ? "cell-wrap" : "", cell?.border ? "cell-border" : ""].filter(Boolean).join(" ");
+        const clsAttr = extraCls ? ` class="${extraCls}"` : "";
 
-        parts.push(`<td data-r="${r}" data-c="${c}"${spanAttrs} style="${styleStr}">${barHtml}<span class="cell-text-layer">${shieldHtml}${escapeXml(disp)}</span></td>`);
+        parts.push(`<td data-r="${r}" data-c="${c}"${clsAttr}${spanAttrs} style="${styleStr}">${barHtml}<span class="cell-text-layer">${shieldHtml}${escapeXml(disp)}</span></td>`);
       }
       parts.push(`</tr>`);
     }
@@ -12098,6 +13600,7 @@ const ExcelStudio = {
     this.tableEl.innerHTML = parts.join("");
 
     this.highlightSelectionInDom();
+    this.applyFindHighlightInDom();
     this.renderPagerBar(totalLogicalRows, false);
   },
 
@@ -12235,7 +13738,9 @@ const ExcelStudio = {
       if (nums.length > 0) {
         const sum = nums.reduce((a, b) => a + b, 0);
         const avg = sum / nums.length;
-        statEl.textContent = `计数 ${nonEmpty} · 求和 ${sum.toLocaleString("zh-CN", { maximumFractionDigits: 2 })} · 均值 ${avg.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`;
+        const fmtN = (n) => n.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+        const extra = nums.length > 1 ? ` · 最小 ${fmtN(Math.min(...nums))} · 最大 ${fmtN(Math.max(...nums))}` : "";
+        statEl.textContent = `计数 ${nonEmpty} · 求和 ${fmtN(sum)} · 均值 ${fmtN(avg)}${extra}`;
       } else {
         statEl.textContent = `${colIndexToLetter(c)}${r + 1} · ${this.ROWS.toLocaleString()} 行 × ${this.COLS} 列`;
       }
@@ -12610,6 +14115,10 @@ const PptStudio = {
 
   dragCtx: null,
   artboardScale: 1,
+  userZoom: 1,
+  undoStack: [],
+  redoStack: [],
+  findState: { query: "", matches: [], activeIdx: -1 },
   onChangeCallback: null,
 
   init(onChange) {
@@ -12637,9 +14146,42 @@ const PptStudio = {
   fitArtboardToViewport() {
     const vp = this.artboardEl?.parentElement;
     if (!vp || !this.artboardEl || vp.clientWidth < 100) return;
-    const s = Math.min(1, (vp.clientWidth - 36) / 960, (vp.clientHeight - 36) / 540);
-    this.artboardScale = Math.max(0.35, s);
+    const base = Math.min(1, (vp.clientWidth - 36) / 960, (vp.clientHeight - 36) / 540);
+    this.artboardScale = Math.max(0.35, base * (this.userZoom || 1));
     this.artboardEl.style.transform = `scale(${this.artboardScale.toFixed(3)})`;
+  },
+
+  pushUndoSnapshot() {
+    const snap = JSON.stringify({ slides: this.state.slides, activeSlideIdx: this.state.activeSlideIdx });
+    if (this.undoStack[this.undoStack.length - 1] !== snap) {
+      this.undoStack.push(snap);
+      if (this.undoStack.length > 35) this.undoStack.shift();
+      this.redoStack = [];
+    }
+  },
+
+  undo() {
+    if (this.undoStack.length === 0) { showToast("已回到最早步骤", "i"); return; }
+    this.redoStack.push(JSON.stringify({ slides: this.state.slides, activeSlideIdx: this.state.activeSlideIdx }));
+    const prev = JSON.parse(this.undoStack.pop());
+    this.state.slides = prev.slides;
+    this.state.activeSlideIdx = Math.min(prev.activeSlideIdx, Math.max(0, prev.slides.length - 1));
+    this.state.selectedElId = null;
+    this.renderAll();
+    showToast("已撤销上一步");
+    this.notifyChanged();
+  },
+
+  redo() {
+    if (this.redoStack.length === 0) { showToast("没有可重做的步骤", "i"); return; }
+    this.undoStack.push(JSON.stringify({ slides: this.state.slides, activeSlideIdx: this.state.activeSlideIdx }));
+    const next = JSON.parse(this.redoStack.pop());
+    this.state.slides = next.slides;
+    this.state.activeSlideIdx = Math.min(next.activeSlideIdx, Math.max(0, next.slides.length - 1));
+    this.state.selectedElId = null;
+    this.renderAll();
+    showToast("已重做");
+    this.notifyChanged();
   },
 
   currentSlide() {
@@ -12651,12 +14193,14 @@ const PptStudio = {
   },
 
   bindToolbar() {
+    document.getElementById("ppt-btn-undo")?.addEventListener("click", () => this.undo());
+    document.getElementById("ppt-btn-redo")?.addEventListener("click", () => this.redo());
+
     document.getElementById("ppt-btn-add-slide")?.addEventListener("click", () => {
       const layoutSel = document.getElementById("ppt-layout-select");
       this.addSlideWithLayout(layoutSel ? layoutSel.value : "cards");
     });
 
-    // Solves r/powerpoint 20-year rant: 1-Click Pure Blank Slide with ZERO annoying "Click to add title" boxes!
     document.getElementById("ppt-btn-pure-blank")?.addEventListener("click", () => {
       this.addSlideWithLayout("pure-blank");
     });
@@ -12664,26 +14208,31 @@ const PptStudio = {
     document.getElementById("ppt-btn-dup-slide")?.addEventListener("click", () => {
       const cur = this.currentSlide();
       if (!cur) return;
+      this.pushUndoSnapshot();
       const copy = JSON.parse(JSON.stringify(cur));
       copy.id = `s_${Date.now()}`;
       copy.elements.forEach((e, i) => { e.id = `el_${Date.now()}_${i}`; });
       this.state.slides.splice(this.state.activeSlideIdx + 1, 0, copy);
       this.state.activeSlideIdx++;
       this.renderAll();
-      showToast("已复制当前幻灯片");
+      showToast("已复制当前页");
       this.notifyChanged();
     });
+
+    document.getElementById("ppt-btn-move-up")?.addEventListener("click", () => this.moveSlide(-1));
+    document.getElementById("ppt-btn-move-down")?.addEventListener("click", () => this.moveSlide(1));
 
     document.getElementById("ppt-btn-del-slide")?.addEventListener("click", () => {
       if (this.state.slides.length <= 1) {
         showToast("至少保留 1 页幻灯片", "i");
         return;
       }
+      this.pushUndoSnapshot();
       this.state.slides.splice(this.state.activeSlideIdx, 1);
       this.state.activeSlideIdx = Math.max(0, this.state.activeSlideIdx - 1);
       this.state.selectedElId = null;
       this.renderAll();
-      showToast("已删除该页幻灯片");
+      showToast("已删除该页");
       this.notifyChanged();
     });
 
@@ -12691,13 +14240,55 @@ const PptStudio = {
       btn.onclick = () => this.insertElement(btn.getAttribute("data-ppt-insert"));
     });
 
+    const pptImgInp = document.getElementById("ppt-img-upload");
+    document.getElementById("ppt-btn-insert-img")?.addEventListener("click", () => pptImgInp?.click());
+    if (pptImgInp) {
+      pptImgInp.onchange = (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          this.insertElement("image", { imgUrl: reader.result, title: f.name });
+        };
+        reader.readAsDataURL(f);
+        pptImgInp.value = "";
+      };
+    }
+
     document.querySelectorAll("[data-ppt-align]").forEach(btn => {
       btn.onclick = () => this.alignElement(btn.getAttribute("data-ppt-align"));
     });
+    document.getElementById("ppt-btn-dist-h")?.addEventListener("click", () => this.distributeElementsHorizontally());
     document.getElementById("ppt-btn-autotidy")?.addEventListener("click", () => this.autoTidyCurrentSlide());
 
     const themeSel = document.getElementById("ppt-theme-select");
     if (themeSel) themeSel.onchange = () => this.applyGlobalTheme(themeSel.value);
+
+    document.getElementById("ppt-btn-toggle-inspector")?.addEventListener("click", (e) => {
+      const pane = document.getElementById("ppt-right-pane");
+      if (!pane) return;
+      const collapsed = pane.classList.toggle("collapsed");
+      e.currentTarget.classList.toggle("active", !collapsed);
+      this.fitArtboardToViewport();
+    });
+
+    // PPT Deck Find Bar
+    document.getElementById("ppt-btn-find")?.addEventListener("click", () => {
+      const bar = document.getElementById("ppt-find-bar");
+      if (bar?.classList.contains("open")) this.closeFindBar();
+      else this.openFindBar();
+    });
+    const pptFindInp = document.getElementById("ppt-find-input");
+    if (pptFindInp) {
+      pptFindInp.addEventListener("input", () => this.runFind({ jump: true }));
+      pptFindInp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); this.navigateFind(e.shiftKey ? -1 : 1); }
+        else if (e.key === "Escape") { e.preventDefault(); this.closeFindBar(); }
+      });
+    }
+    document.getElementById("ppt-find-prev")?.addEventListener("click", () => this.navigateFind(-1));
+    document.getElementById("ppt-find-next")?.addEventListener("click", () => this.navigateFind(1));
+    document.getElementById("ppt-find-close")?.addEventListener("click", () => this.closeFindBar());
 
     if (this.notesInput) {
       this.notesInput.oninput = () => {
@@ -12725,6 +14316,16 @@ const PptStudio = {
     document.getElementById("ppt-export-md")?.addEventListener("click", () => this.exportAsMarkdownSlides());
     document.getElementById("ppt-export-pdf")?.addEventListener("click", () => this.exportAsPdf());
     document.getElementById("ppt-export-html")?.addEventListener("click", () => this.exportStandaloneHtmlDeck());
+
+    document.addEventListener("keydown", (e) => {
+      if (!document.getElementById("studio-ppt")?.classList.contains("active")) return;
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+        e.preventDefault(); this.undo();
+      } else if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) {
+        e.preventDefault(); this.redo();
+      }
+    });
   },
 
   bindCanvasDragAndPresent() {
@@ -12851,30 +14452,52 @@ const PptStudio = {
     this.notifyChanged();
   },
 
-  insertElement(kind) {
+  moveSlide(delta) {
+    const idx = this.state.activeSlideIdx;
+    const next = idx + delta;
+    if (next < 0 || next >= this.state.slides.length) {
+      showToast(delta < 0 ? "已在第一页" : "已在最后一页", "i");
+      return;
+    }
+    this.pushUndoSnapshot();
+    const [s] = this.state.slides.splice(idx, 1);
+    this.state.slides.splice(next, 0, s);
+    this.state.activeSlideIdx = next;
+    this.renderAll();
+    showToast(`已移至第 ${next + 1} 页`);
+    this.notifyChanged();
+  },
+
+  insertElement(kind, extra = {}) {
     const slide = this.currentSlide();
     if (!slide) return;
+    this.pushUndoSnapshot();
     const t = this.currentTheme();
     const id = `el_${Date.now()}`;
     let el;
     if (kind === "heading") {
       el = { id, type: "heading", x: 96, y: 96, w: 560, h: 60, text: "双击编辑大标题内容", color: t.fg, fontSize: 32, fontWeight: 700 };
     } else if (kind === "card") {
-      el = { id, type: "card", x: 120, y: 170, w: 280, h: 210, title: "洞察卡片标题", text: "双击此处直接编辑要点描述，支持自由拖拽磁吸对齐。", bg: t.cardBg, color: t.fg, accent: t.accent };
+      el = { id, type: "card", x: 120, y: 170, w: 280, h: 210, title: "洞察卡片标题", text: "双击此处编辑要点描述，支持自由拖拽对齐。", bg: t.cardBg, color: t.fg, accent: t.accent };
     } else if (kind === "metric") {
       el = { id, type: "metric", x: 160, y: 180, w: 250, h: 160, value: "+128%", label: "关键增长指标", bg: t.cardBg, color: t.accent, subColor: t.sub };
     } else if (kind === "chart") {
-      el = { id, type: "chart", x: 140, y: 140, w: 460, h: 280, chartTitle: "新增数据对比图", labels: ["A组", "B组", "C组", "D组"], values: [35, 58, 74, 96], accent: t.accent, bg: t.cardBg, fg: t.fg };
+      el = { id, type: "chart", x: 140, y: 140, w: 460, h: 280, chartTitle: "数据对比图", labels: ["A组", "B组", "C组", "D组"], values: [35, 58, 74, 96], accent: t.accent, bg: t.cardBg, fg: t.fg };
+    } else if (kind === "table") {
+      el = { id, type: "table", x: 120, y: 160, w: 540, h: 190, bg: t.cardBg, color: t.fg, rows: [["项目", "Q1 实际", "Q2 目标"], ["华东大区", "¥ 420万", "¥ 510万"], ["华南大区", "¥ 360万", "¥ 440万"]] };
+    } else if (kind === "shape") {
+      el = { id, type: "callout", x: 160, y: 160, w: 240, h: 64, text: "关键结论标签", bg: t.accent, color: "#ffffff", fontSize: 16 };
+    } else if (kind === "image" && extra.imgUrl) {
+      el = { id, type: "image", x: 180, y: 120, w: 420, h: 260, imgUrl: extra.imgUrl, title: extra.title || "图片" };
     } else if (kind === "line") {
-      // Solves r/powerpoint rant: 100% Orthogonal Straight Line (never slightly crooked by 0.4 degrees!)
       el = { id, type: "shape", x: 72, y: 138, w: 816, h: 2, bg: t.accent };
     } else {
-      el = { id, type: "text", x: 110, y: 150, w: 460, h: 48, text: "双击编辑正文段落说明", color: t.sub, fontSize: 18 };
+      el = { id, type: "text", x: 110, y: 150, w: 460, h: 48, text: "双击编辑正文段落", color: t.sub, fontSize: 18 };
     }
     slide.elements.push(el);
     this.state.selectedElId = id;
     this.renderAll();
-    showToast(kind === "line" ? "已插入 0° 绝对水平正交直线（绝不出现歪斜锚点！）" : "已插入画布元素");
+    showToast(kind === "line" ? "已插入水平正交直线" : "已插入元素");
     this.notifyChanged();
   },
 
@@ -12882,22 +14505,115 @@ const PptStudio = {
     const slide = this.currentSlide();
     const el = slide?.elements.find(x => x.id === this.state.selectedElId) || slide?.elements[0];
     if (!el) return;
+    this.pushUndoSnapshot();
     if (dir === "left") el.x = 72;
     else if (dir === "center") el.x = Math.round((960 - el.w) / 2);
     else if (dir === "right") el.x = 960 - 72 - el.w;
     else if (dir === "top") el.y = 56;
     else if (dir === "middle") el.y = Math.round((540 - el.h) / 2);
+    else if (dir === "bottom") el.y = 540 - 48 - el.h;
     this.renderAll();
-    showToast("已完成像素级精准对齐");
+    showToast("已完成对齐");
     this.notifyChanged();
+  },
+
+  distributeElementsHorizontally() {
+    const slide = this.currentSlide();
+    const els = (slide?.elements || []).filter(e => e.w < 700 && e.type !== "shape");
+    if (els.length < 2) { showToast("当前页需至少 2 个独立元素才能水平等距分布", "i"); return; }
+    this.pushUndoSnapshot();
+    const sorted = els.slice().sort((a, b) => a.x - b.x);
+    const totalW = 816;
+    const sumW = sorted.reduce((s, e) => s + e.w, 0);
+    const gap = Math.max(12, Math.floor((totalW - sumW) / Math.max(1, sorted.length - 1)));
+    let curX = 72;
+    for (const e of sorted) {
+      e.x = Math.min(960 - 48 - e.w, curX);
+      curX += e.w + gap;
+    }
+    this.renderAll();
+    showToast("已完成水平等距分布");
+    this.notifyChanged();
+  },
+
+  openFindBar() {
+    const bar = document.getElementById("ppt-find-bar");
+    const inp = document.getElementById("ppt-find-input");
+    if (!bar || !inp) return;
+    bar.classList.add("open");
+    document.getElementById("ppt-btn-find")?.classList.add("active");
+    inp.focus();
+    inp.select();
+    if (inp.value) this.runFind({ jump: true });
+  },
+
+  closeFindBar() {
+    const bar = document.getElementById("ppt-find-bar");
+    if (!bar) return;
+    bar.classList.remove("open");
+    document.getElementById("ppt-btn-find")?.classList.remove("active");
+    this.findState = { query: "", matches: [], activeIdx: -1 };
+    const countEl = document.getElementById("ppt-find-count");
+    if (countEl) { countEl.textContent = ""; countEl.classList.remove("no-match"); }
+    this.artboardEl?.querySelectorAll(".ppt-find-hit").forEach(n => n.classList.remove("ppt-find-hit"));
+  },
+
+  runFind({ jump = true } = {}) {
+    const q = (document.getElementById("ppt-find-input")?.value || "").trim().toLowerCase();
+    this.findState.query = q;
+    this.findState.matches = [];
+    this.findState.activeIdx = -1;
+    const countEl = document.getElementById("ppt-find-count");
+    if (!q) {
+      if (countEl) { countEl.textContent = ""; countEl.classList.remove("no-match"); }
+      this.artboardEl?.querySelectorAll(".ppt-find-hit").forEach(n => n.classList.remove("ppt-find-hit"));
+      return;
+    }
+    const hits = [];
+    this.state.slides.forEach((s, sIdx) => {
+      for (const el of (s.elements || [])) {
+        const hay = [el.text, el.title, el.value, el.label, el.chartTitle, ...(el.rows ? el.rows.flat() : [])].filter(Boolean).join(" ").toLowerCase();
+        if (hay.includes(q)) hits.push({ slideIdx: sIdx, elId: el.id });
+      }
+      if ((s.notes || "").toLowerCase().includes(q)) hits.push({ slideIdx: sIdx, elId: null });
+    });
+    this.findState.matches = hits;
+    if (hits.length === 0) {
+      if (countEl) { countEl.textContent = "无结果"; countEl.classList.add("no-match"); }
+      this.artboardEl?.querySelectorAll(".ppt-find-hit").forEach(n => n.classList.remove("ppt-find-hit"));
+      return;
+    }
+    this.findState.activeIdx = 0;
+    if (jump) this.jumpToPptMatch(0);
+  },
+
+  jumpToPptMatch(idx) {
+    const hit = this.findState.matches[idx];
+    if (!hit) return;
+    this.state.activeSlideIdx = hit.slideIdx;
+    if (hit.elId) this.state.selectedElId = hit.elId;
+    this.renderAll();
+    if (hit.elId) {
+      this.artboardEl?.querySelector(`.ppt-el[data-el-id="${hit.elId}"]`)?.classList.add("ppt-find-hit");
+    }
+    const countEl = document.getElementById("ppt-find-count");
+    if (countEl) { countEl.textContent = `${idx + 1} / ${this.findState.matches.length}`; countEl.classList.remove("no-match"); }
+  },
+
+  navigateFind(delta) {
+    const total = this.findState.matches.length;
+    if (total === 0) { this.runFind({ jump: true }); return; }
+    this.findState.activeIdx = (this.findState.activeIdx + delta + total) % total;
+    this.jumpToPptMatch(this.findState.activeIdx);
   },
 
   autoTidyCurrentSlide() {
     const slide = this.currentSlide();
     if (!slide || !slide.elements.length) return;
+    this.pushUndoSnapshot();
     const eyebrows = slide.elements.filter(e => e.type === "badge" || (e.type === "text" && e.y < 80 && (e.fontSize || 18) <= 14));
     const headings = slide.elements.filter(e => e.type === "heading");
-    const blocks = slide.elements.filter(e => e.type === "card" || e.type === "metric" || e.type === "chart");
+    const blocks = slide.elements.filter(e => e.type === "card" || e.type === "metric" || e.type === "chart" || e.type === "table");
     const texts = slide.elements.filter(e => e.type === "text" && !eyebrows.includes(e));
 
     let curY = 48;
@@ -12919,13 +14635,14 @@ const PptStudio = {
 
     texts.forEach(t => { t.x = 72; t.y = Math.min(482, curY); t.w = 816; curY += (t.h || 40) + 10; });
     this.renderAll();
-    showToast("已完成「一键瑞士网格智能排版」：所有元素间距与边距已自动规整！");
+    showToast("已完成智能网格排版");
     this.notifyChanged();
   },
 
   applyGlobalTheme(themeKey) {
     const t = STAGE_THEMES[themeKey];
     if (!t) return;
+    this.pushUndoSnapshot();
     this.state.themeKey = themeKey;
     for (const slide of this.state.slides) {
       slide.bg = t.bg;
@@ -12936,17 +14653,19 @@ const PptStudio = {
         else if (el.type === "card") { el.bg = t.cardBg; el.color = t.fg; el.accent = t.accent; }
         else if (el.type === "metric") { el.bg = t.cardBg; el.color = t.accent; el.subColor = t.sub; }
         else if (el.type === "chart") { el.bg = t.cardBg; el.fg = t.fg; el.accent = t.accent; }
-        else if (el.type === "shape") { el.bg = t.accent; }
+        else if (el.type === "table") { el.bg = t.cardBg; el.color = t.fg; }
+        else if (el.type === "shape" || el.type === "callout") { el.bg = t.accent; }
       }
     }
     this.renderAll();
-    showToast(`已一键全局换肤为「${t.name}」高定配色`);
+    showToast(`已切换配色：${t.name}`);
     this.notifyChanged();
   },
 
   deleteSelectedElement() {
     const slide = this.currentSlide();
     if (!slide || !this.state.selectedElId) return;
+    this.pushUndoSnapshot();
     slide.elements = slide.elements.filter(e => e.id !== this.state.selectedElId);
     this.state.selectedElId = null;
     this.renderAll();
@@ -12957,6 +14676,19 @@ const PptStudio = {
   renderElementInnerHtml(el, editable = true) {
     if (el.type === "badge") {
       return `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border-radius:99px;background:${el.bg || "rgba(212,168,106,0.16)"};color:${el.color || "#d4a86a"};font-size:${el.fontSize || 11}px;font-weight:700;letter-spacing:0.12em;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text)}</div>`;
+    }
+    if (el.type === "callout") {
+      return `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border-radius:10px;background:${el.bg || "#d4a86a"};color:${el.color || "#ffffff"};font-size:${el.fontSize || 16}px;font-weight:650;padding:8px 14px;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text || "")}</div>`;
+    }
+    if (el.type === "image") {
+      return `<img src="${el.imgUrl || ""}" alt="${escapeXml(el.title || "图片")}" style="width:100%;height:100%;object-fit:contain;border-radius:8px;pointer-events:none;"/>`;
+    }
+    if (el.type === "table") {
+      const rows = el.rows || [["列1", "列2"], ["数据1", "数据2"]];
+      const rowsHtml = rows.map((r, ri) =>
+        `<tr>${r.map(c => ri === 0 ? `<th ${editable ? 'contenteditable="true"' : ""}>${escapeXml(c)}</th>` : `<td ${editable ? 'contenteditable="true"' : ""}>${escapeXml(c)}</td>`).join("")}</tr>`
+      ).join("");
+      return `<div style="width:100%;height:100%;background:${el.bg || "#1f1d1a"};color:${el.color || "#f5f1e8"};border-radius:10px;padding:12px;overflow:auto;"><table class="ppt-mini-table">${rowsHtml}</table></div>`;
     }
     if (el.type === "shape") {
       return `<div style="width:100%;height:100%;background:${el.bg || "#d4a86a"};border-radius:4px;"></div>`;
@@ -13299,14 +15031,16 @@ const PptStudio = {
    ========================================================================== */
 const PdfStudio = {
   state: {
-    title: "未命名轻氧PDF",
+    title: "未命名 PDF",
     activePageIdx: 0,
     inlineEditMode: false,
     cleanMeetingView: false,
+    showPageNumbers: true,
     watermark: "",
     pages: []
   },
 
+  findState: { query: "", matches: [], activeIdx: -1 },
   onSendToProse: null,
   onChangeCallback: null,
 
@@ -13324,38 +15058,73 @@ const PdfStudio = {
   },
 
   bindToolbar() {
-    // NEW Pain-Point Killer: Direct In-Place PDF Text Editing (Solves Acrobat typo editing nightmare!)
     const editBtn = document.getElementById("pdf-btn-edit-text");
     if (editBtn) {
       editBtn.onclick = () => {
         this.state.inlineEditMode = !this.state.inlineEditMode;
         editBtn.classList.toggle("active", this.state.inlineEditMode);
         this.renderViewport();
-        showToast(this.state.inlineEditMode
-          ? "已开启「PDF 原地直接改字模式」：点击页面任意段落即可直接修改错别字与金额，零字体崩溃！"
-          : "已锁定 PDF 正文段落");
+        showToast(this.state.inlineEditMode ? "已开启原地改字模式" : "已锁定正文");
       };
     }
 
-    // NEW Pain-Point Killer: 1-Click Clean Screen-Share Meeting Reading Mode!
     const cleanViewBtn = document.getElementById("pdf-btn-clean-view");
     if (cleanViewBtn) {
       cleanViewBtn.onclick = () => {
         this.state.cleanMeetingView = !this.state.cleanMeetingView;
         document.getElementById("studio-pdf")?.classList.toggle("clean-meeting-view", this.state.cleanMeetingView);
         cleanViewBtn.classList.toggle("active", this.state.cleanMeetingView);
-        showToast(this.state.cleanMeetingView
-          ? "已进入「会议投屏纯净阅读视图」：一键收起两侧冗杂边栏，共享屏幕清爽专业！"
-          : "已恢复双侧边栏编辑视图");
+        showToast(this.state.cleanMeetingView ? "已进入纯净视图" : "已恢复编辑视图");
       };
     }
+
+    document.getElementById("pdf-btn-toggle-inspector")?.addEventListener("click", (e) => {
+      const pane = document.getElementById("pdf-right-pane");
+      if (!pane) return;
+      const collapsed = pane.classList.toggle("collapsed");
+      e.currentTarget.classList.toggle("active", !collapsed);
+    });
+
+    // PDF Full-Text Find Bar
+    document.getElementById("pdf-btn-find")?.addEventListener("click", () => {
+      const bar = document.getElementById("pdf-find-bar");
+      if (bar?.classList.contains("open")) this.closeFindBar();
+      else this.openFindBar();
+    });
+    const pdfFindInp = document.getElementById("pdf-find-input");
+    if (pdfFindInp) {
+      pdfFindInp.addEventListener("input", () => this.runFind({ jump: true }));
+      pdfFindInp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); this.navigateFind(e.shiftKey ? -1 : 1); }
+        else if (e.key === "Escape") { e.preventDefault(); this.closeFindBar(); }
+      });
+    }
+    document.getElementById("pdf-find-prev")?.addEventListener("click", () => this.navigateFind(-1));
+    document.getElementById("pdf-find-next")?.addEventListener("click", () => this.navigateFind(1));
+    document.getElementById("pdf-find-close")?.addEventListener("click", () => this.closeFindBar());
+
+    document.getElementById("pdf-btn-add-page")?.addEventListener("click", () => {
+      this.state.pages.splice(this.state.activePageIdx + 1, 0, {
+        title: `新建页面（第 ${this.state.activePageIdx + 2} 页）`,
+        rotation: 0,
+        textLines: ["点击顶部「✎ 改字」即可直接输入或修改内容。"],
+        annotations: []
+      });
+      this.state.activePageIdx++;
+      this.renderAll();
+      showToast("已新增空白页");
+      this.notifyChanged();
+    });
+
+    document.getElementById("pdf-btn-move-up")?.addEventListener("click", () => this.movePage(-1));
+    document.getElementById("pdf-btn-move-down")?.addEventListener("click", () => this.movePage(1));
 
     document.getElementById("pdf-btn-rotate")?.addEventListener("click", () => {
       const pg = this.currentPage();
       if (!pg) return;
       pg.rotation = ((pg.rotation || 0) + 90) % 360;
       this.renderAll();
-      showToast(`第 ${this.state.activePageIdx + 1} 页已顺时针旋转至 ${pg.rotation}°`);
+      showToast(`第 ${this.state.activePageIdx + 1} 页已旋转至 ${pg.rotation}°`);
       this.notifyChanged();
     });
 
@@ -13365,7 +15134,7 @@ const PdfStudio = {
       const num = this.state.activePageIdx + 1;
       const bytes = buildPdfBinary([pg], `${this.state.title}_第${num}页`);
       triggerDownload(`${this.state.title}_提取第${num}页.pdf`, bytes, "application/pdf");
-      showToast(`已零会员墙免费拆分提取第 ${num} 页为独立 PDF！`);
+      showToast(`已提取第 ${num} 页`);
     });
 
     document.getElementById("pdf-btn-delete-page")?.addEventListener("click", () => {
@@ -13376,18 +15145,18 @@ const PdfStudio = {
       this.state.pages.splice(this.state.activePageIdx, 1);
       this.state.activePageIdx = Math.max(0, this.state.activePageIdx - 1);
       this.renderAll();
-      showToast("已移除选中 PDF 页面");
+      showToast("已移除选中页");
       this.notifyChanged();
     });
 
     const mergeInput = document.getElementById("pdf-merge-input");
     document.getElementById("pdf-btn-merge")?.addEventListener("click", () => {
       openModal({
-        title: "PDF 本地无损合并（零上传 · 零页数限制）",
-        bodyHtml: `<p style="font-size:12.5px;color:var(--ink-secondary);margin-top:0;">选择另一份本地 <code>.pdf</code> 文件合并至当前文档末尾，或一键追加标准签署附件页：</p>
+        title: "合并 PDF",
+        bodyHtml: `<p style="font-size:12.5px;color:var(--ink-secondary);margin-top:0;">选择另一份本地 <code>.pdf</code> 文件合并至当前文档末尾，或追加标准签署附件页：</p>
           <div style="display:flex;gap:10px;margin-top:12px;">
-            <button type="button" class="btn" id="pdf-modal-pick-file">选择本地 PDF 文件合并...</button>
-            <button type="button" class="btn btn-primary" id="pdf-modal-append-addendum">一键追加「补充签署附件页」</button>
+            <button type="button" class="btn" id="pdf-modal-pick-file">选择本地 PDF 文件...</button>
+            <button type="button" class="btn btn-primary" id="pdf-modal-append-addendum">追加签署附件页</button>
           </div>`,
         hideFooter: true,
         onMount: (body, close) => {
@@ -13397,9 +15166,9 @@ const PdfStudio = {
               title: `补充协议附件页（第 ${this.state.pages.length + 1} 页）`,
               rotation: 0,
               textLines: [
-                "附件一：数据本地化与安全合规承诺书",
-                "1. 本文件全部合并、电子签章与脱敏操作均在用户终端本地内存中完成，零云端留存。",
-                "2. 合并时间戳：" + new Date().toISOString(),
+                "附件一：补充确认事项",
+                "1. 本附件为原合同有效组成部分，具有同等效力。",
+                "2. 合并时间：" + new Date().toISOString().slice(0, 10),
                 "签署确认栏：________________________"
               ],
               annotations: []
@@ -13407,7 +15176,7 @@ const PdfStudio = {
             this.state.activePageIdx = this.state.pages.length - 1;
             this.renderAll();
             close();
-            showToast(`已无损合并新页面（当前共 ${this.state.pages.length} 页）`);
+            showToast(`已合并新页面（共 ${this.state.pages.length} 页）`);
             this.notifyChanged();
           };
         }
@@ -13421,7 +15190,7 @@ const PdfStudio = {
         const parsed = parsePdfBuffer(await f.arrayBuffer());
         for (const p of parsed.pages) this.state.pages.push({ ...p, rotation: 0, annotations: [] });
         this.renderAll();
-        showToast(`已成功合并 ${f.name}（新增 ${parsed.pages.length} 页）`);
+        showToast(`已合并 ${f.name}（新增 ${parsed.pages.length} 页）`);
         mergeInput.value = "";
         this.notifyChanged();
       };
@@ -13432,7 +15201,7 @@ const PdfStudio = {
       if (!pg) return;
       pg.highlightedIdx = ((pg.highlightedIdx ?? 1) + 1) % Math.max(1, pg.textLines.length);
       this.renderAll();
-      showToast("已添加重点荧光高亮标记");
+      showToast("已添加高亮标记");
       this.notifyChanged();
     });
 
@@ -13445,10 +15214,10 @@ const PdfStudio = {
         type: "sticky",
         x: 440,
         y: 110 + (pg.annotations.length * 36) % 240,
-        text: "审阅批注：条款已核对无误，可进入归档流程。"
+        text: "审阅批注：条款已核对无误。"
       });
       this.renderAll();
-      showToast("已添加 PDF 审阅便签（支持自由拖拽定位）");
+      showToast("已添加便签批注");
       this.notifyChanged();
     });
 
@@ -13461,10 +15230,10 @@ const PdfStudio = {
         type: "text",
         x: 96,
         y: 490,
-        text: "补充批注文字（双击可改 · 拖拽移位）"
+        text: "补充文字（双击可改 · 拖拽移位）"
       });
       this.renderAll();
-      showToast("已在 PDF 页面添加自由文本框");
+      showToast("已添加自由文本框");
       this.notifyChanged();
     });
 
@@ -13477,10 +15246,10 @@ const PdfStudio = {
         type: "redact",
         x: 160,
         y: 230,
-        text: "████████████ [已脱敏机密字段]"
+        text: "████████████ [已脱敏]"
       });
       this.renderAll();
-      showToast("已插入敏感信息黑条脱敏遮罩");
+      showToast("已插入黑条脱敏遮罩");
       this.notifyChanged();
     });
 
@@ -13495,24 +15264,106 @@ const PdfStudio = {
         type: "seal",
         x: 490,
         y: 410,
-        text: "轻氧办公认证\n电子核准章"
+        text: "电子核准章"
       });
       this.renderAll();
-      showToast("已加盖企业电子印章（可自由拖拽至落款签署处）");
+      showToast("已加盖电子印章");
       this.notifyChanged();
     });
 
     document.getElementById("pdf-btn-watermark")?.addEventListener("click", () => {
-      this.state.watermark = this.state.watermark ? "" : "AIROFFICE · 严禁外传";
+      this.state.watermark = this.state.watermark ? "" : "AIROFFICE · 内部资料";
       this.renderAll();
-      showToast(this.state.watermark ? "已添加全局防伪水印（再次点击可一键清除）" : "已一键清除 PDF 水印");
+      showToast(this.state.watermark ? "已添加水印" : "已清除水印");
       this.notifyChanged();
+    });
+
+    document.getElementById("pdf-btn-page-numbers")?.addEventListener("click", () => {
+      this.state.showPageNumbers = !this.state.showPageNumbers;
+      this.renderViewport();
+      showToast(this.state.showPageNumbers ? "已显示页码" : "已隐藏页码");
     });
 
     document.getElementById("pdf-btn-to-word")?.addEventListener("click", () => this.convertPdfToProse());
     document.getElementById("pdf-export-docx")?.addEventListener("click", () => this.exportPdfAsDocx());
     document.getElementById("pdf-export-md")?.addEventListener("click", () => this.exportPdfAsMarkdown());
+    document.getElementById("pdf-btn-print")?.addEventListener("click", () => window.print());
     document.getElementById("pdf-export-pdf")?.addEventListener("click", () => this.exportStandardPdf());
+  },
+
+  movePage(delta) {
+    const idx = this.state.activePageIdx;
+    const next = idx + delta;
+    if (next < 0 || next >= this.state.pages.length) {
+      showToast(delta < 0 ? "已在第一页" : "已在最后一页", "i");
+      return;
+    }
+    const [pg] = this.state.pages.splice(idx, 1);
+    this.state.pages.splice(next, 0, pg);
+    this.state.activePageIdx = next;
+    this.renderAll();
+    showToast(`已移至第 ${next + 1} 页`);
+    this.notifyChanged();
+  },
+
+  openFindBar() {
+    const bar = document.getElementById("pdf-find-bar");
+    const inp = document.getElementById("pdf-find-input");
+    if (!bar || !inp) return;
+    bar.classList.add("open");
+    document.getElementById("pdf-btn-find")?.classList.add("active");
+    inp.focus();
+    inp.select();
+    if (inp.value) this.runFind({ jump: true });
+  },
+
+  closeFindBar() {
+    const bar = document.getElementById("pdf-find-bar");
+    if (!bar) return;
+    bar.classList.remove("open");
+    document.getElementById("pdf-btn-find")?.classList.remove("active");
+    this.findState = { query: "", matches: [], activeIdx: -1 };
+    const countEl = document.getElementById("pdf-find-count");
+    if (countEl) { countEl.textContent = ""; countEl.classList.remove("no-match"); }
+    this.renderViewport();
+  },
+
+  runFind({ jump = true } = {}) {
+    const q = (document.getElementById("pdf-find-input")?.value || "").trim();
+    this.findState.query = q;
+    this.findState.matches = [];
+    this.findState.activeIdx = -1;
+    this.renderViewport();
+    const countEl = document.getElementById("pdf-find-count");
+    if (!q) {
+      if (countEl) { countEl.textContent = ""; countEl.classList.remove("no-match"); }
+      return;
+    }
+    const marks = Array.from(this.viewportEl?.querySelectorAll("mark.pdf-find-hit") || []);
+    this.findState.matches = marks;
+    if (marks.length === 0) {
+      if (countEl) { countEl.textContent = "无结果"; countEl.classList.add("no-match"); }
+      return;
+    }
+    this.findState.activeIdx = 0;
+    this.focusPdfFindMatch(jump);
+  },
+
+  focusPdfFindMatch(scroll = true) {
+    const marks = this.findState.matches;
+    const idx = this.findState.activeIdx;
+    if (idx < 0 || idx >= marks.length) return;
+    marks.forEach((m, i) => m.classList.toggle("active", i === idx));
+    if (scroll) marks[idx].scrollIntoView({ behavior: "smooth", block: "center" });
+    const countEl = document.getElementById("pdf-find-count");
+    if (countEl) { countEl.textContent = `${idx + 1} / ${marks.length}`; countEl.classList.remove("no-match"); }
+  },
+
+  navigateFind(delta) {
+    const total = this.findState.matches.length;
+    if (total === 0) { this.runFind({ jump: true }); return; }
+    this.findState.activeIdx = (this.findState.activeIdx + delta + total) % total;
+    this.focusPdfFindMatch(true);
   },
 
   openSignaturePadModal() {
@@ -13664,6 +15515,15 @@ const PdfStudio = {
   renderViewport() {
     if (!this.viewportEl) return;
     const editableAttr = this.state.inlineEditMode ? 'contenteditable="true"' : 'contenteditable="false"';
+    const q = (this.findState?.query || "").trim();
+    const qRx = q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\<script type="module" src="./js/app.js"></script>"), "gi") : null;
+    const highlightText = (raw) => {
+      const escaped = escapeXml(raw || "");
+      if (!qRx || this.state.inlineEditMode) return escaped;
+      qRx.lastIndex = 0;
+      return escaped.replace(qRx, (m) => `<mark class="pdf-find-hit">${m}</mark>`);
+    };
+
     this.viewportEl.innerHTML = this.state.pages.map((pg, pIdx) => {
       const wmHtml = this.state.watermark
         ? `<div class="word-Watermark-layer">${Array(8).fill(`<span>${escapeXml(this.state.watermark)}</span>`).join("")}</div>`
@@ -13672,7 +15532,7 @@ const PdfStudio = {
       const linesHtml = (pg.textLines || []).map((line, lIdx) => {
         const isHl = pg.highlightedIdx === lIdx;
         const hlStyle = isHl ? "background:#fef08a;padding:2px 4px;border-radius:3px;" : "";
-        return `<p class="pdf-editable-line" ${editableAttr} data-pdf-pidx="${pIdx}" data-pdf-lidx="${lIdx}" style="margin:0 0 14px;font-size:14.5px;line-height:1.75;color:#23211e;"><span style="${hlStyle}">${escapeXml(line)}</span></p>`;
+        return `<p class="pdf-editable-line" ${editableAttr} data-pdf-pidx="${pIdx}" data-pdf-lidx="${lIdx}" style="margin:0 0 14px;font-size:14.5px;line-height:1.75;color:#23211e;"><span style="${hlStyle}">${highlightText(line)}</span></p>`;
       }).join("");
 
       const annotsHtml = (pg.annotations || []).map(a => {
@@ -13688,11 +15548,8 @@ const PdfStudio = {
       return `
         <div class="pdf-page-frame" id="pdf-page-dom-${pIdx}" style="transform:rotate(${pg.rotation || 0}deg);">
           ${wmHtml}
-          <div style="display:flex;justify-content:space-between;font-size:11px;color:#78716c;border-bottom:1px solid #e7e5e4;padding-bottom:10px;margin-bottom:24px;">
-            <span></span>
-            <span>${pIdx + 1} / ${this.state.pages.length}</span>
-          </div>
-          <h2 class="pdf-editable-line" ${editableAttr} data-pdf-title-pidx="${pIdx}" style="margin:0 0 20px;font-size:21px;color:#181715;font-family:var(--font-serif);">${escapeXml(pg.title || "")}</h2>
+          ${this.state.showPageNumbers ? `<div style="display:flex;justify-content:space-between;font-size:11px;color:#78716c;border-bottom:1px solid #e7e5e4;padding-bottom:10px;margin-bottom:24px;"><span></span><span>${pIdx + 1} / ${this.state.pages.length}</span></div>` : ""}
+          <h2 class="pdf-editable-line" ${editableAttr} data-pdf-title-pidx="${pIdx}" style="margin:0 0 20px;font-size:21px;color:#181715;font-family:var(--font-serif);">${highlightText(pg.title || "")}</h2>
           <div>${linesHtml}</div>
           <div class="pdf-annotation-layer">${annotsHtml}</div>
         </div>
@@ -13852,20 +15709,12 @@ const AirOfficeApp = {
     if (!hasNativeFlag) return;
 
     window.__airNativeDesktop = { isNativeDesktop: true };
-    const pill = document.querySelector(".zero-bloat-pill");
-    if (pill) {
-      pill.textContent = "● 本地离线桌面版";
-    }
 
     fetch("/api/desktop-info")
       .then(r => (r.ok ? r.json() : null))
       .then(info => {
         if (info && info.isNativeDesktop) {
           window.__airNativeDesktop = info;
-          const osLabel = info.os === "windows" ? "Windows" : info.os === "darwin" ? "macOS" : "Linux";
-          if (pill) {
-            pill.textContent = `● ${osLabel} 离线桌面版`;
-          }
           const updBtn = document.getElementById("btn-cloud-update");
           if (updBtn && info.version) {
             updBtn.textContent = `v${info.version}`;
@@ -13891,13 +15740,13 @@ const AirOfficeApp = {
           const btn = document.getElementById("btn-cloud-update");
           if (!btn) return;
           if (st.hasUpdate && st.latestManifest) {
-            btn.textContent = `✦ v${st.latestManifest.version} 可升级`;
+            btn.textContent = `✦ v${st.latestManifest.version}`;
             btn.style.background = "hsla(156, 72%, 40%, 0.14)";
             btn.style.borderColor = "hsla(156, 72%, 40%, 0.45)";
             btn.style.color = "var(--status-ok)";
             btn.style.fontWeight = "600";
           } else {
-            btn.textContent = `v${st.localVersion || "1.4.0"}`;
+            btn.textContent = `v${st.localVersion || "1.5.0"}`;
           }
         })
         .catch(() => {});
@@ -13916,52 +15765,30 @@ const AirOfficeApp = {
     }
     this._lastUpdateStatus = st;
 
-    const localVer = st?.localVersion || "1.4.0";
+    const localVer = st?.localVersion || "1.5.0";
     const remoteVer = st?.latestManifest?.version || localVer;
     const hasUpdate = !!st?.hasUpdate;
-    const cacheBytes = Number(st?.updateCacheBytes || 0);
-    const cleanedItems = Number(st?.cleanedItemsTotal || 0);
-    const cleanedBytes = Number(st?.cleanedBytesTotal || 0);
-    const fmtSize = (b) => b >= 1024 * 1024 ? `${(b / 1048576).toFixed(2)} MB` : b >= 1024 ? `${(b / 1024).toFixed(1)} KB` : `${b} B`;
 
     const statusBanner = !window.__airNativeDesktop
-      ? `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">当前为网页预览；安装桌面版后支持一键无感升级与旧包自动清理。</div>`
+      ? `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">当前版本 v${escapeXml(localVer)}</div>`
       : hasUpdate
-        ? `<div style="padding:10px 12px;border-radius:8px;background:hsla(156,72%,40%,0.12);border:1px solid hsla(156,72%,40%,0.35);font-size:12.5px;color:var(--ink-primary);"><strong>发现新版 v${escapeXml(remoteVer)}</strong><div style="margin-top:4px;color:var(--ink-secondary);">${escapeXml(st.latestManifest?.notes || "")}</div></div>`
-        : `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">${st?.checkError ? `离线：${escapeXml(st.checkError)}` : `✓ 当前已是最新 v${escapeXml(localVer)}`}</div>`;
+        ? `<div style="padding:10px 12px;border-radius:8px;background:hsla(156,72%,40%,0.12);border:1px solid hsla(156,72%,40%,0.35);font-size:12.5px;color:var(--ink-primary);"><strong>发现新版本 v${escapeXml(remoteVer)}</strong><div style="margin-top:4px;color:var(--ink-secondary);">${escapeXml(st.latestManifest?.notes || "")}</div></div>`
+        : `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">${st?.checkError ? `网络未连接：${escapeXml(st.checkError)}` : `✓ 当前已是最新 v${escapeXml(localVer)}`}</div>`;
 
     openModal({
-      title: "AirOffice 云端无感升级 & 零残留空间管理",
+      title: "版本更新",
       bodyHtml: `
         <div style="display:flex;flex-direction:column;gap:12px;">
           ${statusBanner}
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;">
-            <div style="padding:10px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);">
-              <div style="color:var(--ink-tertiary);">本地版本</div>
-              <div style="font-family:var(--font-mono);font-weight:700;margin-top:2px;">v${escapeXml(localVer)}</div>
-            </div>
-            <div style="padding:10px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);">
-              <div style="color:var(--ink-tertiary);">临时包占用</div>
-              <div id="upd-cache-metric" style="font-family:var(--font-mono);font-weight:700;margin-top:2px;color:var(--status-ok);">${fmtSize(cacheBytes)}（已清理 ${cleanedItems} 项 / ${fmtSize(cleanedBytes)}）</div>
-            </div>
-          </div>
-          <div id="upd-progress-row" style="display:none;font-size:12px;font-family:var(--font-mono);color:var(--mod-word);">正在拉取并校验更新包...</div>
+          <div id="upd-progress-row" style="display:none;font-size:12px;font-family:var(--font-mono);color:var(--mod-word);">正在下载更新...</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            ${window.__airNativeDesktop ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">${hasUpdate ? `立即升级至 v${escapeXml(remoteVer)}` : "重新拉取最新包"}</button>` : ""}
-            ${window.__airNativeDesktop ? `<button type="button" class="btn btn-sm" id="btn-purge-upd-cache">清理更新缓存</button>` : ""}
-            <a class="btn btn-sm" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener">官方主页 ↗</a>
+            ${window.__airNativeDesktop ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">${hasUpdate ? `立即更新至 v${escapeXml(remoteVer)}` : "重新检查并更新"}</button>` : ""}
+            <a class="btn btn-sm" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener">发布主页 ↗</a>
           </div>
         </div>
       `,
       hideFooter: true,
       onMount: (body, close) => {
-        body.querySelector("#btn-purge-upd-cache")?.addEventListener("click", async () => {
-          const r = await fetch("/api/update/cleanup", { method: "POST" });
-          const j = await r.json();
-          const el = body.querySelector("#upd-cache-metric");
-          if (el) el.textContent = `${fmtSize(j.updateCacheBytes || 0)}（已释放 ${fmtSize(j.freedBytes || 0)}）`;
-          showToast(`已清理 ${j.removed || 0} 项临时文件`);
-        });
         body.querySelector("#btn-run-seamless-upd")?.addEventListener("click", async (ev) => {
           const runBtn = ev.currentTarget;
           runBtn.disabled = true;
@@ -13973,7 +15800,7 @@ const AirOfficeApp = {
               const sr = await fetch("/api/update/status");
               const s = await sr.json();
               if (prog && s.progressPct) {
-                prog.textContent = `升级进度：${s.progressPct}%（${s.downloadState}）`;
+                prog.textContent = `更新进度：${s.progressPct}%`;
               }
             } catch (_) {}
           }, 350);
@@ -13982,20 +15809,20 @@ const AirOfficeApp = {
             const res = await resp.json();
             clearInterval(poll);
             if (res && res.ok) {
-              if (prog) prog.textContent = res.message || "正在原子替换并重启...";
-              showToast(res.message || "升级已启动，正在自动重启");
+              if (prog) prog.textContent = res.message || "正在替换并重启...";
+              showToast(res.message || "更新已启动，即将重启");
               setTimeout(() => close(), 1200);
             } else {
               runBtn.disabled = false;
-              runBtn.textContent = "重试升级";
-              if (prog) prog.textContent = `升级失败：${res?.error || "网络异常"}`;
-              showToast(`云端升级失败：${res?.error || "请检查网络"}`, "!");
+              runBtn.textContent = "重试更新";
+              if (prog) prog.textContent = `更新失败：${res?.error || "网络异常"}`;
+              showToast(`更新失败：${res?.error || "请检查网络"}`, "!");
             }
           } catch (err) {
             clearInterval(poll);
             runBtn.disabled = false;
-            runBtn.textContent = "重试升级";
-            showToast("无法连接本地升级服务", "!");
+            runBtn.textContent = "重试更新";
+            showToast("无法连接本地更新服务", "!");
           }
         });
       }
@@ -14149,14 +15976,23 @@ const AirOfficeApp = {
     document.getElementById("btn-painpoints-hub")?.addEventListener("click", () => this.openPainPointsHub());
     document.getElementById("btn-time-machine")?.addEventListener("click", () => this.openTimeMachineModal());
     document.getElementById("btn-cloud-update")?.addEventListener("click", () => this.openCloudUpdateModal());
+    document.getElementById("btn-menu-update")?.addEventListener("click", () => this.openCloudUpdateModal());
+
+    document.getElementById("status-metric-primary")?.addEventListener("click", () => {
+      if (this.activeModule === "word") WordStudio.openWordCountModal?.();
+    });
+
+    this.zoomPct = 100;
+    document.getElementById("btn-zoom-out")?.addEventListener("click", () => this.setZoom(this.zoomPct - 10));
+    document.getElementById("btn-zoom-in")?.addEventListener("click", () => this.setZoom(this.zoomPct + 10));
+    document.getElementById("btn-zoom-reset")?.addEventListener("click", () => this.setZoom(100));
 
     document.getElementById("btn-clean-cache")?.addEventListener("click", async () => {
       const n = Vault.clearVaultCache();
       if (window.__airNativeDesktop) {
         try { await fetch("/api/update/cleanup", { method: "POST" }); } catch (_) {}
       }
-      this.updateStorageTelemetry();
-      showToast(`已清理 ${n} 项本地缓存`);
+      showToast(`已清理 ${n} 项临时数据`);
     });
 
     document.getElementById("btn-open-cmd")?.addEventListener("click", () => this.openCommandPalette());
@@ -14175,19 +16011,67 @@ const AirOfficeApp = {
     }
 
     document.addEventListener("keydown", (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      const key = e.key.toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && key === "k") {
         e.preventDefault();
         this.openCommandPalette();
+      } else if ((e.metaKey || e.ctrlKey) && key === "f") {
+        if (this.activeModule === "word") {
+          e.preventDefault();
+          WordStudio.openFindBar?.({ showReplace: false });
+        } else if (this.activeModule === "excel") {
+          e.preventDefault();
+          ExcelStudio.openFindBar?.({ showReplace: false });
+        } else if (this.activeModule === "ppt") {
+          e.preventDefault();
+          PptStudio.openFindBar?.();
+        } else if (this.activeModule === "pdf") {
+          e.preventDefault();
+          PdfStudio.openFindBar?.();
+        }
+      } else if ((e.metaKey || e.ctrlKey) && key === "h") {
+        if (this.activeModule === "word") {
+          e.preventDefault();
+          WordStudio.openFindBar?.({ showReplace: true });
+        } else if (this.activeModule === "excel") {
+          e.preventDefault();
+          ExcelStudio.openFindBar?.({ showReplace: true });
+        }
       } else if (e.key === "Escape") {
         this.closeAllDropdowns();
         this.closeCommandPalette();
         document.getElementById("universal-modal")?.classList.remove("open");
         document.getElementById("app-shell")?.classList.remove("zen-mode");
+        WordStudio.closeFindBar?.();
+        ExcelStudio.closeFindBar?.();
+        PptStudio.closeFindBar?.();
+        PdfStudio.closeFindBar?.();
         if (WordStudio.state?.structuredFullscreen) {
           WordStudio.toggleStructuredFullscreen(false);
         }
       }
     });
+  },
+
+  setZoom(pct) {
+    const next = Math.max(60, Math.min(180, Math.round(pct / 10) * 10));
+    this.zoomPct = next;
+    const lbl = document.getElementById("btn-zoom-reset");
+    if (lbl) lbl.textContent = `${next}%`;
+    const scale = next / 100;
+    if (this.activeModule === "word") {
+      const paper = document.getElementById("word-paper");
+      if (paper) paper.style.zoom = next === 100 ? "" : String(scale);
+    } else if (this.activeModule === "excel") {
+      const tbl = document.getElementById("excel-grid-table");
+      if (tbl) tbl.style.zoom = next === 100 ? "" : String(scale);
+    } else if (this.activeModule === "ppt") {
+      PptStudio.userZoom = scale;
+      PptStudio.fitArtboardToViewport();
+    } else if (this.activeModule === "pdf") {
+      const vp = document.getElementById("pdf-pages-viewport");
+      if (vp) vp.style.zoom = next === 100 ? "" : String(scale);
+    }
   },
 
   switchModule(mod) {
@@ -14204,6 +16088,9 @@ const AirOfficeApp = {
     document.querySelectorAll(".studio-view").forEach(v => {
       v.classList.toggle("active", v.id === `studio-${mod}`);
     });
+
+    const zoomWrap = document.getElementById("status-zoom-wrap");
+    if (zoomWrap) zoomWrap.style.display = mod === "templates" ? "none" : "inline-flex";
 
     const pill = document.getElementById("active-module-pill");
     if (pill) {
@@ -14336,31 +16223,27 @@ const AirOfficeApp = {
     });
   },
 
-  updateStorageTelemetry() {
-    const kb = (Vault.getStorageFootprintBytes() / 1024).toFixed(1);
-    const pill = document.getElementById("status-storage-pill");
-    if (pill) pill.textContent = `缓存 ${kb} KB`;
-  },
+  updateStorageTelemetry() {},
 
   openTimeMachineModal() {
-    if (this.activeModule === "word") Vault.createSnapshot("word", WordStudio.state.title, WordStudio.getSerializableState(), "AirDoc快照");
-    else if (this.activeModule === "excel") Vault.createSnapshot("excel", ExcelStudio.state.title, ExcelStudio.getSerializableState(), "AirSheet快照");
-    else if (this.activeModule === "ppt") Vault.createSnapshot("ppt", PptStudio.state.title, PptStudio.getSerializableState(), "AirSlide快照");
-    else if (this.activeModule === "pdf") Vault.createSnapshot("pdf", PdfStudio.state.title, PdfStudio.getSerializableState(), "AirPDF快照");
+    if (this.activeModule === "word") Vault.createSnapshot("word", WordStudio.state.title, WordStudio.getSerializableState(), "文字快照");
+    else if (this.activeModule === "excel") Vault.createSnapshot("excel", ExcelStudio.state.title, ExcelStudio.getSerializableState(), "表格快照");
+    else if (this.activeModule === "ppt") Vault.createSnapshot("ppt", PptStudio.state.title, PptStudio.getSerializableState(), "演示快照");
+    else if (this.activeModule === "pdf") Vault.createSnapshot("pdf", PdfStudio.state.title, PdfStudio.getSerializableState(), "PDF快照");
 
     const snaps = Vault.getSnapshots();
     const listHtml = snaps.map(s => `
       <div class="pain-card" style="align-items:center;">
         <div>
           <h4>[${MODULE_META[s.module]?.label || s.module}] ${escapeXml(s.title)}</h4>
-          <p>快照时间：${s.createdAt} · 异步非阻塞快照</p>
+          <p>${s.createdAt}</p>
         </div>
-        <button type="button" class="btn btn-sm" data-restore-snap="${s.id}">一键回滚</button>
+        <button type="button" class="btn btn-sm" data-restore-snap="${s.id}">恢复</button>
       </div>
     `).join("") || `<p style="color:var(--ink-tertiary);">暂无历史快照</p>`;
 
     openModal({
-      title: "本地时光机 · 历史版本秒级回滚（根治崩溃丢稿与自动保存假死）",
+      title: "历史版本",
       bodyHtml: `<div class="pain-grid">${listHtml}</div>`,
       hideFooter: true,
       onMount: (body, close) => {
@@ -14374,7 +16257,7 @@ const AirOfficeApp = {
             else if (snap.module === "pdf") PdfStudio.loadTemplatePayload(snap.data);
             this.switchModule(snap.module);
             close();
-            showToast(`已回滚至 ${snap.createdAt} 的历史版本`);
+            showToast(`已恢复至 ${snap.createdAt}`);
           };
         });
       }
@@ -14383,16 +16266,16 @@ const AirOfficeApp = {
 
   openPainPointsHub() {
     const items = [
-      { title: "1. 斩杀 Word 末尾死活删不掉的幽灵空白页 & 失控自动编号", desc: "新增「斩空白页」一键清除表格后顽固空页；「多级编号」可逆生成 1/1.1/1.1.1 且绝不劫持回车乱改字体。", action: "word-blank", btn: "实测斩空白页" },
-      { title: "2. 终结 Word 反人类表格操作与插图乱飞崩溃", desc: "点击表格即弹「智能表格操控条」（一键增删行列/均分自适应列宽/切学术三线表）；高清大图自动无感防崩溃压缩。", action: "word-tbl", btn: "体验智能表格" },
-      { title: "3. 根治 Excel 18位身份证 & 含E产品编码(123E45)变科学计数法", desc: "长数字与 123E45 型 SKU 自动开启 ID 精度护盾；漏写公式右括号静默自动补全，彻底消除刺耳报错弹窗。", action: "excel-id", btn: "实测护盾解析" },
-      { title: "4. 根治 Excel 冻结错行、###列宽截断、粘贴带脏边框与合并报错", desc: "内置「一键锁定首行表头/首列」「自适应全列宽」「默认纯值防污染粘贴」「独立撤销栈」及「拆解合并向下填充」。", action: "excel-fit", btn: "实测自适应列宽" },
-      { title: "5. 根治 PPT 烦了20年的“单击添加标题”框 & 底层遮挡线条点不中", desc: "支持一键新建 100% 纯净空白页、0° 绝对水平正交直线，右侧配备「图层透视树」一键选中任何被遮挡底层元素。", action: "ppt-blank", btn: "实测纯净空白页" },
-      { title: "6. 根治 PDF 改错别字崩字体、开会投屏边栏挤占与会员付费墙", desc: "支持「✎ 原地直接改字」「投屏纯净阅读模式」，以及 100% 免费的本地合并拆分、手写签名、红章与转 Word。", action: "pdf-edit", btn: "实测原地改PDF" }
+      { title: "1. 清除 Word 末尾空白页 & 多级标题编号", desc: "一键清除多余空页与可逆多级标题编号（1 / 1.1 / 1.1.1）。", action: "word-blank", btn: "执行" },
+      { title: "2. 智能表格操控 & 大图防卡顿压缩", desc: "点击表格弹出快捷增删行列/均分列宽/三线表操控条。", action: "word-tbl", btn: "体验" },
+      { title: "3. 18 位身份证 & 含 E 编码精度护盾", desc: "长数字与 123E45 编码原样保留，公式缺括号自动补全。", action: "excel-id", btn: "解析" },
+      { title: "4. 冻结表头 / 自适应列宽 / 纯值粘贴", desc: "锁定表头首列、自适应列宽、纯值粘贴与拆解合并填充。", action: "excel-fit", btn: "适配" },
+      { title: "5. 纯净空白页 & 图层透视树", desc: "无占位框空白页、0° 水平正交直线与底层元素直接选取。", action: "ppt-blank", btn: "新建" },
+      { title: "6. PDF 原地改字 & 签章转 Word", desc: "支持原地编辑文字、纯净视图、手写签名、红章与转 Word。", action: "pdf-edit", btn: "体验" }
     ];
 
     openModal({
-      title: "全网抓取的 28 大 Office / WPS 用户吐槽 vs AirOffice 根治矩阵",
+      title: "快捷效率工具",
       bodyHtml: `<div class="pain-grid">${items.map(it => `
         <div class="pain-card">
           <div><h4>${it.title}</h4><p>${it.desc}</p></div>
@@ -14419,31 +16302,46 @@ const AirOfficeApp = {
 
   getCommands() {
     return [
-      { cat: "导航", label: "打开 25 套大师高定模板馆", run: () => this.switchModule("templates") },
-      { cat: "导航", label: "切换至 AirDoc 文字 (DOCX / Markdown 双栖写作)", run: () => this.switchModule("word") },
-      { cat: "导航", label: "切换至 AirSheet 表格 (46函数 / ID与E编码护盾)", run: () => this.switchModule("excel") },
-      { cat: "导航", label: "切换至 AirSlide 演示 (16:9 磁吸对齐与图层透视)", run: () => this.switchModule("ppt") },
-      { cat: "导航", label: "切换至 AirPDF 版式 (零付费墙原地改字与签章)", run: () => this.switchModule("pdf") },
-      { cat: "AirDoc", label: "斩杀文档末尾幽灵空白页与多余空行", run: () => { this.switchModule("word"); WordStudio.killGhostBlankPages(); } },
-      { cat: "AirDoc", label: "一键生成/撤销纯净多级标题编号 (1 / 1.1 / 1.1.1)", run: () => { this.switchModule("word"); WordStudio.toggleDeterministicNumbering(); } },
-      { cat: "AirDoc", label: "开启 Markdown ⇄ 富文本左右分屏实时预览", run: () => { this.switchModule("word"); WordStudio.setMode("split-md"); } },
-      { cat: "AirDoc", label: "打开结构化只读预览工作台（JSON / YAML / XML / CONF / INI / TOML）", run: () => { this.switchModule("word"); WordStudio.setMode("json"); } },
-      { cat: "AirDoc", label: "切换右侧结构化预览全屏 / 退出全屏", run: () => { this.switchModule("word"); if (WordStudio.state.mode !== "json") WordStudio.setMode("json", { silent: true }); WordStudio.toggleStructuredFullscreen(); } },
-      { cat: "AirDoc", label: "手动整理当前结构化源码排版（2空格缩进）", run: () => { this.switchModule("word"); WordStudio.formatCurrentJson({ indent: 2 }); } },
-      { cat: "AirDoc", label: "一键净排 + 中英文自动盘古留白", run: () => { this.switchModule("word"); WordStudio.oneClickCleanTypography(); } },
-      { cat: "AirDoc", label: "插入标准学术三线表并展开智能表格操控条", run: () => { this.switchModule("word"); WordStudio.insertTable(true); } },
-      { cat: "AirSheet", label: "一键自适应全部列宽（彻底消灭 ### 截断）", run: () => { this.switchModule("excel"); ExcelStudio.autoFitAllColumns(); } },
-      { cat: "AirSheet", label: "切换锁定首行表头 / 首列冻结", run: () => { this.switchModule("excel"); document.getElementById("excel-btn-freeze")?.click(); } },
-      { cat: "AirSheet", label: "一键解析 18 位身份证（提取生日/年龄/性别）", run: () => { this.switchModule("excel"); ExcelStudio.oneClickParseIdCards(); } },
-      { cat: "AirSheet", label: "拆解合并单元格并自动向下填充数据", run: () => { this.switchModule("excel"); ExcelStudio.unmergeAndAutoFillDown(); } },
-      { cat: "AirSheet", label: "生成一键数据透视汇总表（免 GETPIVOTDATA）", run: () => { this.switchModule("excel"); ExcelStudio.openInstantPivotModal(); } },
-      { cat: "AirSlide", label: "新建 100% 纯净无占位框空白幻灯片", run: () => { this.switchModule("ppt"); PptStudio.addSlideWithLayout("pure-blank"); } },
-      { cat: "AirSlide", label: "一键瑞士网格智能规整排版", run: () => { this.switchModule("ppt"); PptStudio.autoTidyCurrentSlide(); } },
-      { cat: "AirSlide", label: "启动全屏激光笔剧场放映", run: () => { this.switchModule("ppt"); PptStudio.startPresentation(); } },
-      { cat: "AirPDF", label: "开启 PDF 原地直接改错别字模式", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-edit-text")?.click(); } },
-      { cat: "AirPDF", label: "开启会议投屏纯净阅读视图（隐藏两侧边栏）", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-clean-view")?.click(); } },
-      { cat: "AirPDF", label: "PDF 一键免费无损转入 AirDoc 继续编辑", run: () => { this.switchModule("pdf"); PdfStudio.convertPdfToProse(); } },
-      { cat: "系统", label: "检查云端新版 / 一键桌面无感升级（自动删除旧包与安装包）", run: () => this.openCloudUpdateModal() }
+      { cat: "导航", label: "打开模板馆", run: () => this.switchModule("templates") },
+      { cat: "导航", label: "切换至文字工作台", run: () => this.switchModule("word") },
+      { cat: "导航", label: "切换至表格工作台", run: () => this.switchModule("excel") },
+      { cat: "导航", label: "切换至演示工作台", run: () => this.switchModule("ppt") },
+      { cat: "导航", label: "切换至 PDF 工作台", run: () => this.switchModule("pdf") },
+      { cat: "文字", label: "查找与替换 (⌘F / ⌘H)", run: () => { this.switchModule("word"); WordStudio.openFindBar({ showReplace: true }); } },
+      { cat: "文字", label: "字数与阅读统计详情", run: () => { this.switchModule("word"); WordStudio.openWordCountModal(); } },
+      { cat: "文字", label: "页面设置（横向/纵向、页边距）", run: () => { this.switchModule("word"); WordStudio.openPageSetupModal(); } },
+      { cat: "文字", label: "大小写 / 全半角转换", run: () => { this.switchModule("word"); WordStudio.openCaseConvertModal(); } },
+      { cat: "文字", label: "插入超链接 / 分页符 / 代码块", run: () => { this.switchModule("word"); WordStudio.openLinkModal(); } },
+      { cat: "文字", label: "清除空白页", run: () => { this.switchModule("word"); WordStudio.killGhostBlankPages(); } },
+      { cat: "文字", label: "切换多级标题编号 (1 / 1.1 / 1.1.1)", run: () => { this.switchModule("word"); WordStudio.toggleDeterministicNumbering(); } },
+      { cat: "文字", label: "Markdown ⇄ 富文本分屏预览", run: () => { this.switchModule("word"); WordStudio.setMode("split-md"); } },
+      { cat: "文字", label: "结构化预览 (JSON / YAML / XML / CONF)", run: () => { this.switchModule("word"); WordStudio.setMode("json"); } },
+      { cat: "文字", label: "结构化预览全屏切换", run: () => { this.switchModule("word"); if (WordStudio.state.mode !== "json") WordStudio.setMode("json", { silent: true }); WordStudio.toggleStructuredFullscreen(); } },
+      { cat: "文字", label: "整理结构化源码 (2空格)", run: () => { this.switchModule("word"); WordStudio.formatCurrentJson({ indent: 2 }); } },
+      { cat: "文字", label: "一键净排 + 中英文留白", run: () => { this.switchModule("word"); WordStudio.oneClickCleanTypography(); } },
+      { cat: "文字", label: "插入三线表", run: () => { this.switchModule("word"); WordStudio.insertTable(true); } },
+      { cat: "文字", label: "打印当前文档", run: () => { this.switchModule("word"); window.print(); } },
+      { cat: "表格", label: "查找与替换单元格 (⌘F / ⌘H)", run: () => { this.switchModule("excel"); ExcelStudio.openFindBar({ showReplace: true }); } },
+      { cat: "表格", label: "上方插入行 / 左侧插入列", run: () => { this.switchModule("excel"); ExcelStudio.insertRowAtActive(); } },
+      { cat: "表格", label: "数据分列（按分隔符拆分为多列）", run: () => { this.switchModule("excel"); ExcelStudio.openTextToColumnsModal(); } },
+      { cat: "表格", label: "行列转置", run: () => { this.switchModule("excel"); ExcelStudio.transposeCurrentSheet(); } },
+      { cat: "表格", label: "填充空白单元格", run: () => { this.switchModule("excel"); ExcelStudio.openFillBlanksModal(); } },
+      { cat: "表格", label: "自适应全部列宽", run: () => { this.switchModule("excel"); ExcelStudio.autoFitAllColumns(); } },
+      { cat: "表格", label: "冻结表头 / 首列", run: () => { this.switchModule("excel"); document.getElementById("excel-btn-freeze")?.click(); } },
+      { cat: "表格", label: "解析 18 位身份证", run: () => { this.switchModule("excel"); ExcelStudio.oneClickParseIdCards(); } },
+      { cat: "表格", label: "拆解合并单元格并向下填充", run: () => { this.switchModule("excel"); ExcelStudio.unmergeAndAutoFillDown(); } },
+      { cat: "表格", label: "数据透视汇总", run: () => { this.switchModule("excel"); ExcelStudio.openInstantPivotModal(); } },
+      { cat: "演示", label: "搜索全部幻灯片 (⌘F)", run: () => { this.switchModule("ppt"); PptStudio.openFindBar(); } },
+      { cat: "演示", label: "新建空白幻灯片", run: () => { this.switchModule("ppt"); PptStudio.addSlideWithLayout("pure-blank"); } },
+      { cat: "演示", label: "水平等距分布元素", run: () => { this.switchModule("ppt"); PptStudio.distributeElementsHorizontally(); } },
+      { cat: "演示", label: "智能网格排版", run: () => { this.switchModule("ppt"); PptStudio.autoTidyCurrentSlide(); } },
+      { cat: "演示", label: "全屏放映", run: () => { this.switchModule("ppt"); PptStudio.startPresentation(); } },
+      { cat: "PDF", label: "查找 PDF 全文 (⌘F)", run: () => { this.switchModule("pdf"); PdfStudio.openFindBar(); } },
+      { cat: "PDF", label: "开启 PDF 原地改字", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-edit-text")?.click(); } },
+      { cat: "PDF", label: "纯净视图", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-clean-view")?.click(); } },
+      { cat: "PDF", label: "PDF 转入文字编辑", run: () => { this.switchModule("pdf"); PdfStudio.convertPdfToProse(); } },
+      { cat: "系统", label: "检查版本更新", run: () => this.openCloudUpdateModal() },
+      { cat: "系统", label: "快捷效率工具一览", run: () => this.openPainPointsHub() }
     ];
   },
 
