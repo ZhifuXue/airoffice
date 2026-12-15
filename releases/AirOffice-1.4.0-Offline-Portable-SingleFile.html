@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AirOffice 轻氧办公 — 2.9MB 瞬启 · 零广告 · 根治 28 大办公痛点的新一代极简 Office</title>
-  <meta name="description" content="AirOffice (轻氧办公)：2.9MB 瞬启的新一代零广告极简高定 Office 套件，包含 AirDoc 文字 (DOCX/MD)、AirSheet 表格 (XLSX/CSV)、AirSlide 演示 (PPTX) 与 AirPDF 版式 (零付费墙原地改字 PDF)。" />
+  <title>AirOffice 轻氧办公</title>
+  <meta name="description" content="AirOffice 轻氧办公 — 轻量离线本地桌面办公套件（AirDoc / AirSheet / AirSlide / AirPDF）。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2IiBmaWxsPSJub25lIj4KICA8cmVjdCB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiIgcng9IjU2IiBmaWxsPSIjMTUxNDEyIi8+CiAgPHJlY3QgeD0iMTIiIHk9IjEyIiB3aWR0aD0iMjMyIiBoZWlnaHQ9IjIzMiIgcng9IjQ2IiBzdHJva2U9IiNENEE4NkEiIHN0cm9rZS1vcGFjaXR5PSIwLjM0IiBzdHJva2Utd2lkdGg9IjIiLz4KICA8cGF0aCBkPSJNMTI4IDQ4TDE5NCAxOTZIMTY1TDE1MCAxNjBIMTA2TDkxIDE5Nkg2MkwxMjggNDhaTTEyOCA4OUwxMTQgMTM0SDE0MkwxMjggODlaIiBmaWxsPSIjRjVGMUU4Ii8+CiAgPHBhdGggZD0iTTg0IDE0N0MxMTIgMTM0IDE0NCAxMzQgMTcyIDE0NyIgc3Ryb2tlPSIjRDRBODZBIiBzdHJva2Utd2lkdGg9IjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L3N2Zz4K" />
   <style>
 /* ==========================================================================
@@ -599,16 +599,19 @@ button {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* Precision Toolbar (Replaces bloated 300-icon Ribbon!) */
+/* Precision Toolbar — Single-Row Minimalist Bar with Collapsible Dropdown Menus */
 .precision-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px 6px;
-  padding: 7px 14px;
+  gap: 4px 6px;
+  padding: 5px 14px;
+  min-height: 40px;
   background: var(--bg-elevated);
   border-bottom: 1px solid var(--border-hairline);
   flex-shrink: 0;
+  position: relative;
+  z-index: 24;
 }
 
 .tool-cluster {
@@ -616,13 +619,160 @@ button {
   align-items: center;
   gap: 3px;
   padding-right: 8px;
-  margin-right: 4px;
+  margin-right: 2px;
   border-right: 1px solid var(--border-hairline);
 }
 
 .tool-cluster:last-child {
   border-right: none;
   padding-right: 0;
+  margin-right: 0;
+}
+
+.tool-spacer {
+  flex: 1;
+}
+
+.tb-dropdown {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.tb-dropdown-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  transition: all var(--transition-fast);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tb-dropdown-trigger:hover,
+.tb-dropdown.open > .tb-dropdown-trigger {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+  border-color: var(--border-hairline);
+}
+
+.tb-dropdown-trigger.primary {
+  background: var(--accent-primary);
+  color: var(--ink-on-accent);
+  font-weight: 600;
+}
+
+.tb-dropdown-trigger.primary:hover,
+.tb-dropdown.open > .tb-dropdown-trigger.primary {
+  background: var(--accent-primary-hover);
+  color: var(--ink-on-accent);
+  border-color: transparent;
+}
+
+.tb-caret {
+  font-size: 9px;
+  opacity: 0.65;
+  transition: transform var(--transition-fast);
+}
+
+.tb-dropdown.open > .tb-dropdown-trigger .tb-caret {
+  transform: rotate(180deg);
+}
+
+.tb-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  min-width: 176px;
+  max-width: 280px;
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 120;
+}
+
+.tb-dropdown.align-right > .tb-menu {
+  left: auto;
+  right: 0;
+}
+
+.tb-dropdown.open > .tb-menu {
+  display: flex;
+  animation: studioFadeIn 120ms var(--ease-out);
+}
+
+.tb-menu .tool-chip,
+.tb-menu .btn {
+  width: 100%;
+  justify-content: flex-start;
+  height: 30px;
+  padding: 0 10px;
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-weight: 500;
+  border-radius: 6px;
+}
+
+.tb-menu .tool-chip:hover,
+.tb-menu .btn:hover {
+  background: var(--bg-hover);
+}
+
+.tb-menu .tool-chip.active {
+  background: var(--bg-active);
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.tb-menu .tool-chip.highlight-solve {
+  background: transparent;
+  color: var(--ink-primary);
+  font-weight: 500;
+}
+
+.tb-menu .tool-chip.highlight-solve:hover {
+  background: var(--accent-gold-soft);
+  color: var(--accent-gold);
+}
+
+.tb-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+}
+
+.tb-menu-row label {
+  font-size: 11.5px;
+  color: var(--ink-tertiary);
+  white-space: nowrap;
+  min-width: 34px;
+}
+
+.tb-menu-row .tool-select {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  font-size: 11.5px;
+}
+
+.tb-menu-sep {
+  height: 1px;
+  background: var(--border-hairline);
+  margin: 4px 4px;
 }
 
 .tool-select {
@@ -720,36 +870,29 @@ button {
 .gallery-scroll {
   flex: 1;
   overflow-y: auto;
-  padding: 28px 36px 48px;
+  padding: 20px 32px 44px;
   background: var(--bg-app);
 }
 
 .gallery-hero {
   max-width: 1220px;
-  margin: 0 auto 24px;
+  margin: 0 auto 16px;
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 18px;
-  padding-bottom: 20px;
+  gap: 12px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--border-hairline);
 }
 
 .gallery-hero h1 {
-  margin: 0 0 6px;
+  margin: 0;
   font-family: var(--font-serif);
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--ink-primary);
-}
-
-.gallery-hero p {
-  margin: 0;
-  font-size: 13.5px;
-  color: var(--ink-secondary);
-  max-width: 640px;
 }
 
 .gallery-quick-blank {
@@ -760,7 +903,7 @@ button {
 
 .gallery-controls {
   max-width: 1220px;
-  margin: 0 auto 22px;
+  margin: 0 auto 18px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1787,12 +1930,48 @@ body.resizing-split {
   color: var(--ink-secondary);
 }
 
-/* Academic Three-Line Table, Zebra Table & Repeating Multi-Page Print Headers! */
+/* Academic Three-Line Table, Zebra Table, Complex DOCX Tables & Repeating Multi-Page Print Headers */
+.docx-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 16px 0;
+  border-radius: 6px;
+}
+
+.docx-table-wrap > table {
+  margin: 0 !important;
+}
+
 .word-editor table {
   width: 100%;
   border-collapse: collapse;
   margin: 18px 0;
   font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.word-editor table.docx-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  border: 1px solid hsla(24, 12%, 50%, 0.28);
+}
+
+.word-editor table.docx-table.docx-has-colgroup {
+  table-layout: fixed;
+}
+
+.word-editor table.docx-table.docx-wide-table {
+  min-width: 780px;
+  table-layout: auto;
+}
+
+.word-editor table.docx-nested-table {
+  margin: 6px 0 2px;
+  font-size: 12.5px;
+  width: 100%;
+  border: 1px solid hsla(24, 12%, 50%, 0.22);
 }
 
 .word-editor table thead {
@@ -1806,8 +1985,22 @@ body.resizing-split {
 .word-editor table th,
 .word-editor table td {
   border: 1px solid hsla(24, 12%, 50%, 0.24);
-  padding: 8px 12px;
+  padding: 7px 10px;
   text-align: left;
+  vertical-align: middle;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.word-editor table td .tc-p,
+.word-editor table th .tc-p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.word-editor table td .tc-p + .tc-p,
+.word-editor table th .tc-p + .tc-p {
+  margin-top: 4px;
 }
 
 .word-editor table th {
@@ -2302,24 +2495,45 @@ body.resizing-split {
 }
 
 .ppt-notes-drawer {
-  height: 82px;
   background: var(--bg-surface);
   border-top: 1px solid var(--border-hairline);
-  padding: 8px 16px;
+  padding: 0 16px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
   flex-shrink: 0;
 }
 
+.ppt-notes-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 28px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-tertiary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.ppt-notes-toggle:hover {
+  color: var(--ink-primary);
+}
+
 .ppt-notes-drawer textarea {
-  flex: 1;
+  display: none;
+  height: 64px;
+  margin-bottom: 8px;
   border: none;
   resize: none;
   outline: none;
   background: transparent;
   font-size: 12.5px;
   color: var(--ink-secondary);
+}
+
+.ppt-notes-drawer.open textarea {
+  display: block;
 }
 
 .presenter-overlay {
@@ -2518,32 +2732,32 @@ body.resizing-split {
 </head>
 <body>
   <div class="app-shell" id="app-shell">
-    <!-- Left Architectural Navigation Rail -->
-    <nav class="nav-rail" aria-label="AirOffice 主工作台切换">
-      <div class="brand-mark" title="AirOffice 轻氧办公 · 给办公一口纯净氧气">A</div>
+    <!-- Left Navigation Rail -->
+    <nav class="nav-rail" aria-label="主工作台">
+      <div class="brand-mark" title="AirOffice 轻氧办公">A</div>
 
       <div class="rail-group">
-        <button type="button" class="rail-btn active" id="nav-templates" data-module="templates" title="25 套大师高定模板馆">
+        <button type="button" class="rail-btn active" id="nav-templates" data-module="templates" title="模板馆">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-          <span>模板馆</span>
+          <span>模板</span>
         </button>
 
-        <button type="button" class="rail-btn" id="nav-word" data-module="word" title="AirDoc 文字 — Word 富文本与 Markdown 分屏写作 (.docx/.md/.rtf/.odt)">
+        <button type="button" class="rail-btn" id="nav-word" data-module="word" title="AirDoc 文字 (.docx / .md / .json / .yaml / .xml / .conf)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
           <span>文字</span>
         </button>
 
-        <button type="button" class="rail-btn" id="nav-excel" data-module="excel" title="AirSheet 表格 — 46函数、身份证/E编码护盾与图表 (.xlsx/.csv/.ods/.json)">
+        <button type="button" class="rail-btn" id="nav-excel" data-module="excel" title="AirSheet 表格 (.xlsx / .csv / .tsv / .ods)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>
           <span>表格</span>
         </button>
 
-        <button type="button" class="rail-btn" id="nav-ppt" data-module="ppt" title="AirSlide 演示 — 16:9 磁吸对齐、图层透视与高定演示 (.pptx/.odp/.md)">
+        <button type="button" class="rail-btn" id="nav-ppt" data-module="ppt" title="AirSlide 演示 (.pptx / .odp / .md)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4M8 21h8"/></svg>
           <span>演示</span>
         </button>
 
-        <button type="button" class="rail-btn" id="nav-pdf" data-module="pdf" title="AirPDF 版式 — 零付费墙本地原地改字/签章/合并/转Word (.pdf)">
+        <button type="button" class="rail-btn" id="nav-pdf" data-module="pdf" title="AirPDF 版式 (.pdf)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15h6"/></svg>
           <span>PDF</span>
         </button>
@@ -2552,13 +2766,13 @@ body.resizing-split {
       <div class="rail-spacer"></div>
 
       <div class="rail-group">
-        <button type="button" class="rail-btn" id="btn-painpoints-hub" title="查看全网 28 大 Office/WPS 用户吐槽根治矩阵">
+        <button type="button" class="rail-btn" id="btn-painpoints-hub" title="效率特性一览">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          <span>痛点盾</span>
+          <span>特性</span>
         </button>
-        <button type="button" class="rail-btn" id="btn-time-machine" title="本地时光机 · 历史版本秒级回滚">
+        <button type="button" class="rail-btn" id="btn-time-machine" title="本地历史版本">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
-          <span>时光机</span>
+          <span>历史</span>
         </button>
       </div>
     </nav>
@@ -2566,224 +2780,258 @@ body.resizing-split {
     <!-- Top Precision Header -->
     <header class="top-header">
       <div class="doc-identity">
-        <span class="module-pill templates" id="active-module-pill">高定模板馆</span>
-        <input type="text" class="doc-title-input" id="doc-title-input" value="AirOffice 轻氧办公 · 25套大师高定模板馆" aria-label="文档标题" />
-        <span class="vault-badge" title="非阻塞异步本地持久化，永不卡顿假死">
+        <span class="module-pill templates" id="active-module-pill">模板馆</span>
+        <input type="text" class="doc-title-input" id="doc-title-input" value="AirOffice" aria-label="文档标题" />
+        <span class="vault-badge" title="本地异步保存">
           <span class="vault-dot"></span>
-          <span id="vault-status-text">毫秒级本地已存</span>
+          <span id="vault-status-text">已保存</span>
         </span>
       </div>
 
-      <button type="button" class="cmd-trigger" id="btn-open-cmd" title="打开全局极速命令面板">
-        <span>搜索全部 70+ 办公功能、痛点急救指令与格式导出...</span>
+      <button type="button" class="cmd-trigger" id="btn-open-cmd" title="打开命令面板">
+        <span>搜索功能或导出...</span>
         <span class="kbd-hint">⌘K</span>
       </button>
 
       <div class="header-actions">
         <input type="file" id="global-file-input" accept=".docx,.doc,.md,.markdown,.txt,.rtf,.odt,.html,.htm,.xlsx,.csv,.tsv,.ods,.json,.jsonc,.jsonl,.ndjson,.geojson,.xml,.plist,.xhtml,.xaml,.svg,.yaml,.yml,.conf,.cfg,.ini,.toml,.env,.properties,.cnf,.log,.pptx,.odp,.pdf" style="display:none;" />
-        <button type="button" class="btn btn-sm" id="btn-open-file" title="按文件魔数与内容自适应识别：支持 DOCX/XLSX/PPTX/PDF/MD/JSON/YAML/XML/CONF/INI/TOML/ENV/CSV/RTF/HTML/TXT">打开多格式文件</button>
+        <button type="button" class="btn btn-sm" id="btn-open-file" title="自适应识别 DOCX/XLSX/PPTX/PDF/MD/JSON/YAML/XML/CONF/CSV 等">打开文件</button>
 
-        <select class="tool-select" id="theme-switcher-select" aria-label="界面主题切换">
-          <option value="ivory">宣纸暖白 · Ivory</option>
-          <option value="slate">极简银灰 · Slate</option>
-          <option value="obsidian">曜石黑金 · Obsidian</option>
-          <option value="sage">护眼松石 · Sage</option>
+        <select class="tool-select" id="theme-switcher-select" aria-label="主题">
+          <option value="ivory">暖白</option>
+          <option value="slate">银灰</option>
+          <option value="obsidian">黑金</option>
+          <option value="sage">松石</option>
         </select>
 
-        <button type="button" class="btn btn-sm btn-ghost" id="btn-zen-mode" title="隐藏一切工具栏进入心流沉浸模式">沉浸模式</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="btn-zen-mode" title="专注模式 (Esc 退出)">专注</button>
       </div>
     </header>
 
     <!-- Main Studio Stage -->
     <main class="workspace-stage">
 
-      <!-- ==================== 0. DESIGNER TEMPLATE GALLERY ==================== -->
-      <section class="studio-view active" id="studio-templates" aria-label="高定模板馆">
+      <!-- ==================== 0. TEMPLATE GALLERY ==================== -->
+      <section class="studio-view active" id="studio-templates" aria-label="模板馆">
         <div class="gallery-scroll">
           <div class="gallery-hero">
-            <div>
-              <h1>AirOffice · 给办公一口纯净氧气。</h1>
-              <p>彻底告别 4GB 臃肿软件、套娃会员弹窗与反人类排版顽疾。根治全网 28 大 Office 槽点，内置 25 套大师级高定免费模板，原生互通 <code>.docx</code> <code>.xlsx</code> <code>.pptx</code> <code>.pdf</code> <code>.md</code> <code>.json</code> <code>.yaml</code> <code>.xml</code> <code>.conf</code> 等二十余种格式。</p>
-            </div>
+            <h1>AirOffice</h1>
             <div class="gallery-quick-blank">
-              <button type="button" class="btn" data-blank-module="word" id="blank-btn-word">+ 新建文字 (DOCX/MD)</button>
-              <button type="button" class="btn" data-blank-module="excel" id="blank-btn-excel">+ 新建表格 (XLSX)</button>
-              <button type="button" class="btn" data-blank-module="ppt" id="blank-btn-ppt">+ 新建演示 (PPTX)</button>
-              <button type="button" class="btn" data-blank-module="pdf" id="blank-btn-pdf">+ 新建 PDF 工作台</button>
+              <button type="button" class="btn btn-sm" data-blank-module="word" id="blank-btn-word">+ 文字</button>
+              <button type="button" class="btn btn-sm" data-blank-module="excel" id="blank-btn-excel">+ 表格</button>
+              <button type="button" class="btn btn-sm" data-blank-module="ppt" id="blank-btn-ppt">+ 演示</button>
+              <button type="button" class="btn btn-sm" data-blank-module="pdf" id="blank-btn-pdf">+ PDF</button>
             </div>
           </div>
 
           <div class="gallery-controls">
             <div class="filter-tabs" id="gallery-filter-tabs">
-              <button type="button" class="filter-tab active" data-gallery-filter="all">全部高定模板 (25)</button>
-              <button type="button" class="filter-tab" data-gallery-filter="word">AirDoc · 文档与公文 (7)</button>
-              <button type="button" class="filter-tab" data-gallery-filter="excel">AirSheet · 财务与护盾表 (6)</button>
-              <button type="button" class="filter-tab" data-gallery-filter="ppt">AirSlide · 多页完整演示 (8)</button>
-              <button type="button" class="filter-tab" data-gallery-filter="pdf">AirPDF · 签章与研报 (4)</button>
+              <button type="button" class="filter-tab active" data-gallery-filter="all">全部 (25)</button>
+              <button type="button" class="filter-tab" data-gallery-filter="word">文字 (7)</button>
+              <button type="button" class="filter-tab" data-gallery-filter="excel">表格 (6)</button>
+              <button type="button" class="filter-tab" data-gallery-filter="ppt">演示 (8)</button>
+              <button type="button" class="filter-tab" data-gallery-filter="pdf">PDF (4)</button>
             </div>
-            <input type="search" class="gallery-search" id="gallery-search-input" placeholder="搜索模板（如：黑金、三线表、身份证、述职）..." />
+            <input type="search" class="gallery-search" id="gallery-search-input" placeholder="搜索模板..." />
           </div>
 
           <div class="template-grid" id="template-grid"></div>
         </div>
       </section>
 
-      <!-- ==================== 1. AIRDOC STUDIO (WORD + LIVE MARKDOWN + STRUCTURED CONFIG) ==================== -->
-      <section class="studio-view" id="studio-word" aria-label="AirDoc 文字工作室">
+      <!-- ==================== 1. AIRDOC STUDIO (SINGLE-ROW COLLAPSIBLE TOOLBAR) ==================== -->
+      <section class="studio-view" id="studio-word" aria-label="AirDoc 文字">
         <div class="precision-toolbar">
           <div class="tool-cluster">
-            <button type="button" class="tool-chip active" data-word-mode="wysiwyg" id="word-mode-wysiwyg">富文本排版</button>
-            <button type="button" class="tool-chip highlight-solve" data-word-mode="split-md" id="word-mode-split">MD 分屏实时预览</button>
-            <button type="button" class="tool-chip" data-word-mode="raw-md" id="word-mode-raw">纯 MD 源码</button>
-            <button type="button" class="tool-chip highlight-solve" data-word-mode="json" id="word-mode-json" title="无损只读结构化预览与可选整理排版：支持 JSON/YAML/XML/CONF/INI/TOML/ENV">结构化预览 (JSON/YAML/XML/CONF)</button>
+            <button type="button" class="tool-chip active" data-word-mode="wysiwyg" id="word-mode-wysiwyg">富文本</button>
+            <button type="button" class="tool-chip" data-word-mode="split-md" id="word-mode-split">MD分屏</button>
+            <button type="button" class="tool-chip" data-word-mode="raw-md" id="word-mode-raw">MD源码</button>
+            <button type="button" class="tool-chip" data-word-mode="json" id="word-mode-json" title="JSON / YAML / XML / CONF 只读结构化预览">结构化</button>
           </div>
 
           <div class="tool-cluster">
-            <select class="tool-select" id="word-block-select" aria-label="段落层级">
-              <option value="p">正文段落</option>
-              <option value="h1">一级标题 H1</option>
-              <option value="h2">二级标题 H2</option>
-              <option value="h3">三级标题 H3</option>
-              <option value="blockquote">重点引文框</option>
+            <select class="tool-select" id="word-block-select" aria-label="段落">
+              <option value="p">正文</option>
+              <option value="h1">标题 1</option>
+              <option value="h2">标题 2</option>
+              <option value="h3">标题 3</option>
+              <option value="blockquote">引文</option>
             </select>
-            <select class="tool-select" id="word-font-select" aria-label="全局锁定字体（回车绝不乱变字体）">
-              <option value="sans">现代无衬线 (锁定)</option>
-              <option value="serif">人文宋体衬线 (锁定)</option>
-              <option value="kaiti">公文楷体 (锁定)</option>
-              <option value="mono">等宽代码体 (锁定)</option>
-            </select>
-            <select class="tool-select" id="word-fontsize-select" aria-label="字号">
-              <option value="13px">小号 13</option>
-              <option value="15px" selected>标准 15</option>
-              <option value="18px">中号 18</option>
-              <option value="22px">大号 22</option>
-              <option value="28px">特大 28</option>
-            </select>
-            <select class="tool-select" id="word-lineheight-select" aria-label="行距">
-              <option value="1.4">紧凑 1.4x</option>
-              <option value="1.72" selected>舒适 1.72x</option>
-              <option value="2.0">疏朗 2.0x</option>
-            </select>
-          </div>
-
-          <div class="tool-cluster">
             <button type="button" class="icon-btn" data-word-cmd="bold" id="word-cmd-bold" title="加粗"><strong>B</strong></button>
             <button type="button" class="icon-btn" data-word-cmd="italic" id="word-cmd-italic" title="斜体"><em>I</em></button>
             <button type="button" class="icon-btn" data-word-cmd="underline" id="word-cmd-underline" title="下划线"><u>U</u></button>
             <input type="color" class="color-swatch-input" id="word-forecolor" value="#181715" title="文字颜色" />
-            <input type="color" class="color-swatch-input" id="word-hilitecolor" value="#fef08a" title="荧光高亮底色" />
-            <button type="button" class="tool-chip" id="word-btn-painter" title="格式刷">格式刷</button>
           </div>
 
           <div class="tool-cluster">
-            <button type="button" class="icon-btn" data-word-cmd="justifyLeft" title="左对齐">≡</button>
-            <button type="button" class="icon-btn" data-word-cmd="justifyCenter" title="居中">≣</button>
-            <button type="button" class="icon-btn" data-word-cmd="insertUnorderedList" title="项目符号">•</button>
-            <button type="button" class="tool-chip" id="word-btn-checklist">待办清单</button>
-            <button type="button" class="tool-chip" id="word-btn-table">商业表</button>
-            <button type="button" class="tool-chip" id="word-btn-threeline-table">学术三线表</button>
-            <button type="button" class="tool-chip highlight-solve" id="word-btn-smart-img" title="插入绝不乱飞、绝不挤崩文字的智能图卡">防乱跑图卡</button>
-            <input type="file" id="word-img-upload" accept="image/*" style="display:none;" />
-            <button type="button" class="tool-chip" onclick="document.getElementById('word-img-upload').click()" title="自动无损压缩超高清大图，杜绝Word贴大图卡死崩溃">传本地图</button>
+            <div class="tb-dropdown" id="dd-word-typo">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-word-typo">排版 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <div class="tb-menu-row">
+                  <label>字体</label>
+                  <select class="tool-select" id="word-font-select" aria-label="锁定字体">
+                    <option value="sans">无衬线</option>
+                    <option value="serif">宋体衬线</option>
+                    <option value="kaiti">楷体</option>
+                    <option value="mono">等宽体</option>
+                  </select>
+                </div>
+                <div class="tb-menu-row">
+                  <label>字号</label>
+                  <select class="tool-select" id="word-fontsize-select" aria-label="字号">
+                    <option value="13px">13</option>
+                    <option value="15px" selected>15</option>
+                    <option value="18px">18</option>
+                    <option value="22px">22</option>
+                    <option value="28px">28</option>
+                  </select>
+                </div>
+                <div class="tb-menu-row">
+                  <label>行距</label>
+                  <select class="tool-select" id="word-lineheight-select" aria-label="行距">
+                    <option value="1.4">1.4x</option>
+                    <option value="1.72" selected>1.72x</option>
+                    <option value="2.0">2.0x</option>
+                  </select>
+                </div>
+                <div class="tb-menu-row">
+                  <label>高亮</label>
+                  <input type="color" class="color-swatch-input" id="word-hilitecolor" value="#fef08a" title="荧光底色" />
+                  <button type="button" class="icon-btn" data-word-cmd="justifyLeft" title="左对齐">≡</button>
+                  <button type="button" class="icon-btn" data-word-cmd="justifyCenter" title="居中">≣</button>
+                </div>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="word-btn-painter">格式刷</button>
+                <button type="button" class="tool-chip highlight-solve" id="word-btn-clean-format">一键净排</button>
+                <button type="button" class="tool-chip highlight-solve" id="word-btn-kill-blanks">清除空白页</button>
+                <button type="button" class="tool-chip highlight-solve" id="word-btn-auto-number">多级编号</button>
+                <button type="button" class="tool-chip" id="word-btn-indent2em">首行缩进</button>
+                <button type="button" class="tool-chip" id="word-btn-cover-skip">首页无页码</button>
+                <button type="button" class="tool-chip" id="word-btn-fluid">宽幅视图</button>
+              </div>
+            </div>
+
+            <div class="tb-dropdown" id="dd-word-insert">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-word-insert">插入 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="tool-chip" id="word-btn-table">商业表格</button>
+                <button type="button" class="tool-chip" id="word-btn-threeline-table">三线表</button>
+                <button type="button" class="tool-chip" data-word-cmd="insertUnorderedList">项目符号</button>
+                <button type="button" class="tool-chip" id="word-btn-checklist">待办清单</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip highlight-solve" id="word-btn-smart-img">防乱跑图卡</button>
+                <input type="file" id="word-img-upload" accept="image/*" style="display:none;" />
+                <button type="button" class="tool-chip" onclick="document.getElementById('word-img-upload').click()">本地图片</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="word-btn-insert-toc">自动目录</button>
+                <button type="button" class="tool-chip" id="word-btn-watermark">水印</button>
+                <button type="button" class="tool-chip" id="word-btn-comment">批注</button>
+              </div>
+            </div>
+
+            <button type="button" class="tool-chip" id="word-btn-find">查找</button>
+            <button type="button" class="tool-chip" id="word-btn-toggle-outline" title="展开/收起大纲">大纲</button>
           </div>
 
-          <div class="tool-cluster">
-            <button type="button" class="tool-chip highlight-solve" id="word-btn-clean-format" title="洗净网页/微信粘贴杂乱底色并自动完成中英文盘古留白">一键净排</button>
-            <button type="button" class="tool-chip highlight-solve" id="word-btn-kill-blanks" title="根治Word表格末尾死活删不掉的幽灵空白页与多余空行">斩空白页</button>
-            <button type="button" class="tool-chip highlight-solve" id="word-btn-auto-number" title="纯净可逆多级标题编号 (1 / 1.1 / 1.1.1)，绝不劫持回车乱缩进">多级编号</button>
-            <button type="button" class="tool-chip" id="word-btn-indent2em">首行2字符</button>
-            <button type="button" class="tool-chip" id="word-btn-insert-toc">自动目录</button>
-            <button type="button" class="tool-chip highlight-solve" id="word-btn-cover-skip" title="免分节符一键实现封面无页码、次页起算">首页无页码</button>
-            <button type="button" class="tool-chip" id="word-btn-watermark">防伪水印</button>
-            <button type="button" class="tool-chip" id="word-btn-comment">批注</button>
-            <button type="button" class="tool-chip" id="word-btn-find">查找替换</button>
-            <button type="button" class="tool-chip" id="word-btn-fluid">宽幅视图</button>
-          </div>
+          <div class="tool-spacer"></div>
 
           <div class="tool-cluster">
-            <button type="button" class="btn btn-sm btn-primary" id="word-export-docx">导出 .docx</button>
-            <button type="button" class="btn btn-sm" id="word-export-md">导出 .md</button>
-            <button type="button" class="btn btn-sm" id="word-export-json">.json/配置</button>
-            <button type="button" class="btn btn-sm" id="word-export-rtf">.rtf</button>
-            <button type="button" class="btn btn-sm" id="word-export-pdf">直出 .pdf</button>
+            <div class="tb-dropdown align-right" id="dd-word-export">
+              <button type="button" class="tb-dropdown-trigger primary" data-dropdown-toggle="dd-word-export">导出 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="btn btn-sm" id="word-export-docx">Word (.docx)</button>
+                <button type="button" class="btn btn-sm" id="word-export-md">Markdown (.md)</button>
+                <button type="button" class="btn btn-sm" id="word-export-json">配置 / JSON</button>
+                <button type="button" class="btn btn-sm" id="word-export-rtf">富文本 (.rtf)</button>
+                <button type="button" class="btn btn-sm" id="word-export-pdf">PDF (.pdf)</button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <!-- Smart Contextual Table Quick-Bar (Solves "Tables in Word are awful!") -->
+        <!-- Contextual Table Quick-Bar (opens only when clicking inside a table) -->
         <div class="word-table-quickbar" id="word-table-quickbar">
-          <span style="font-size:12px;font-weight:600;color:var(--mod-word);">智能表格操控条：</span>
-          <button type="button" class="btn btn-sm" id="word-tbl-add-row">+ 下方插行</button>
-          <button type="button" class="btn btn-sm" id="word-tbl-add-col">+ 右侧插列</button>
-          <button type="button" class="btn btn-sm" id="word-tbl-del-row">- 删当前行</button>
-          <button type="button" class="btn btn-sm" id="word-tbl-autofit">一键均分自适应列宽</button>
-          <button type="button" class="btn btn-sm" id="word-tbl-style">切换三线表 / 斑马纹</button>
+          <span style="font-size:12px;font-weight:600;color:var(--mod-word);">表格</span>
+          <button type="button" class="btn btn-sm" id="word-tbl-add-row">+ 行</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-add-col">+ 列</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-del-row">- 删行</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-autofit">均分列宽</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-style">切换样式</button>
           <button type="button" class="btn btn-sm btn-ghost" id="word-tbl-close">收起</button>
         </div>
 
-        <!-- Smart Non-Destructive Structured Preview & Optional Formatting Quick-Bar (JSON/YAML/XML/CONF) -->
+        <!-- Structured Config / Data Bar (opens only in JSON/YAML/XML/CONF mode) -->
         <div class="word-json-quickbar" id="word-json-quickbar">
-          <select class="tool-select" id="struct-kind-select" aria-label="结构化解析格式" style="height:28px;font-size:12px;font-weight:600;">
-            <option value="json">JSON / JSONC / JSONL</option>
-            <option value="yaml">YAML / YML</option>
-            <option value="xml">XML / PLIST / SVG</option>
-            <option value="conf">CONF / INI / TOML / ENV</option>
+          <select class="tool-select" id="struct-kind-select" aria-label="格式" style="height:26px;font-size:12px;font-weight:600;">
+            <option value="json">JSON</option>
+            <option value="yaml">YAML</option>
+            <option value="xml">XML</option>
+            <option value="conf">CONF / INI / ENV</option>
           </select>
-          <button type="button" class="btn btn-sm btn-primary" id="json-btn-fullscreen" title="将右侧结构化视图切换为全屏（按 Esc 退出）">⛶ 右侧结构化全屏</button>
-          <button type="button" class="btn btn-sm" id="struct-btn-view-tree" title="以可折叠树状结构只读预览（不改动原文）">🌳 结构树</button>
-          <button type="button" class="btn btn-sm" id="struct-btn-view-pretty" title="以语法高亮代码只读预览（不改动原文）">🎨 高亮预览</button>
-          <button type="button" class="btn btn-sm" id="json-btn-pretty2" title="手动将左侧源码整理为 2 空格缩进">✨ 整理(2空格)</button>
-          <button type="button" class="btn btn-sm" id="json-btn-pretty4" title="手动将左侧源码整理为 4 空格缩进">4空格</button>
-          <button type="button" class="btn btn-sm" id="json-btn-minify" title="手动压缩为紧凑单行（适用于 JSON / XML）">⚡ 压缩</button>
-          <button type="button" class="btn btn-sm" id="json-btn-sort-keys" title="手动按键名 A→Z 排序">🔤 键排序</button>
-          <button type="button" class="btn btn-sm" id="json-btn-restore-orig" style="display:none;color:var(--status-danger);" title="放弃手动修改，100% 恢复打开时的原始文件内容">↺ 还原原文</button>
-          <button type="button" class="btn btn-sm" id="json-btn-to-excel">📊 转表格</button>
-          <button type="button" class="btn btn-sm" id="json-btn-copy">📋 复制</button>
-          <button type="button" class="btn btn-sm" id="json-btn-export">⬇ 导出</button>
-          <span id="struct-dirty-badge" style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:hsla(156,72%,40%,0.12);color:var(--status-ok);">🔒 原文未改动</span>
+          <button type="button" class="btn btn-sm btn-primary" id="json-btn-fullscreen" title="结构化全屏 (Esc 退出)">⛶ 全屏</button>
+          <button type="button" class="btn btn-sm" id="struct-btn-view-tree">结构树</button>
+          <button type="button" class="btn btn-sm" id="struct-btn-view-pretty">高亮</button>
+          <div class="tb-dropdown" id="dd-struct-ops">
+            <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-struct-ops">整理与操作 <span class="tb-caret">▾</span></button>
+            <div class="tb-menu">
+              <button type="button" class="btn btn-sm" id="json-btn-pretty2">整理 (2空格)</button>
+              <button type="button" class="btn btn-sm" id="json-btn-pretty4">整理 (4空格)</button>
+              <button type="button" class="btn btn-sm" id="json-btn-minify">压缩</button>
+              <button type="button" class="btn btn-sm" id="json-btn-sort-keys">键名排序</button>
+              <button type="button" class="btn btn-sm" id="json-btn-restore-orig" style="display:none;color:var(--status-danger);">还原原文</button>
+              <div class="tb-menu-sep"></div>
+              <button type="button" class="btn btn-sm" id="json-btn-to-excel">转为表格</button>
+              <button type="button" class="btn btn-sm" id="json-btn-copy">复制</button>
+              <button type="button" class="btn btn-sm" id="json-btn-export">导出</button>
+            </div>
+          </div>
+          <span id="struct-dirty-badge" style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:hsla(156,72%,40%,0.12);color:var(--status-ok);">🔒 未改动</span>
           <span id="json-status-badge" style="margin-left:auto;font-family:var(--font-mono);font-size:11.5px;color:var(--status-ok);"></span>
         </div>
 
         <div class="word-find-bar" id="word-find-bar">
-          <input type="text" class="dialog-input" id="word-find-input" placeholder="输入查找内容..." style="height:28px;width:180px;" />
-          <input type="text" class="dialog-input" id="word-replace-input" placeholder="替换为..." style="height:28px;width:180px;" />
+          <input type="text" class="dialog-input" id="word-find-input" placeholder="查找..." style="height:28px;width:170px;" />
+          <input type="text" class="dialog-input" id="word-replace-input" placeholder="替换为..." style="height:28px;width:170px;" />
           <button type="button" class="btn btn-sm btn-primary" id="word-replace-exec">全部替换</button>
           <button type="button" class="btn btn-sm btn-ghost" id="word-find-close">关闭</button>
         </div>
 
         <div class="studio-body" id="word-studio-body">
-          <aside class="side-pane">
-            <div class="pane-header"><span>实时同步大纲</span></div>
+          <aside class="side-pane" id="word-left-pane">
+            <div class="pane-header">
+              <span>大纲</span>
+              <button type="button" onclick="document.getElementById('word-left-pane').classList.add('collapsed')" style="font-size:11px;color:var(--ink-tertiary);">收起</button>
+            </div>
             <div class="pane-content" id="word-outline-list"></div>
           </aside>
 
           <div id="word-md-pane" style="display:none;width:46%;flex:0 0 auto;min-width:220px;background:var(--bg-surface);flex-direction:column;">
             <div class="pane-header">
-              <span>GFM Markdown 实时源码编辑器</span>
-              <span style="color:var(--status-ok);text-transform:none;">⇄ 右侧画布零延迟同步渲染</span>
+              <span>源码</span>
             </div>
-            <textarea id="word-md-source" spellcheck="false" style="flex:1;width:100%;border:none;outline:none;resize:none;padding:20px 22px;font-family:var(--font-mono);font-size:13.5px;line-height:1.68;background:var(--bg-surface);color:var(--ink-primary);" placeholder="# 输入 Markdown 标题、表格、代码块或任务清单..."></textarea>
+            <textarea id="word-md-source" spellcheck="false" style="flex:1;width:100%;border:none;outline:none;resize:none;padding:20px 22px;font-family:var(--font-mono);font-size:13.5px;line-height:1.68;background:var(--bg-surface);color:var(--ink-primary);" placeholder="输入 Markdown 或配置源码..."></textarea>
           </div>
 
-          <div id="word-split-resizer" class="word-split-resizer" role="separator" aria-orientation="vertical" aria-label="左右拖动调整源码与预览宽度" title="按住左右拖动放大/缩小（双击恢复默认比例）"></div>
+          <div id="word-split-resizer" class="word-split-resizer" role="separator" aria-orientation="vertical" aria-label="拖动调整宽度" title="拖动调整分屏宽度（双击重置）"></div>
 
           <div class="word-canvas-scroll">
             <div class="word-paper" id="word-paper">
               <div class="word-Watermark-layer" id="word-watermark-layer"></div>
               <div class="word-header-zone">
-                <span id="word-header-left" contenteditable="true">AIROFFICE · AIRDOC</span>
-                <span id="word-header-right" contenteditable="true">2027 EDITION</span>
+                <span id="word-header-left" contenteditable="true">AIROFFICE</span>
+                <span id="word-header-right" contenteditable="true"></span>
               </div>
               <div class="word-editor" id="word-editor" contenteditable="true" spellcheck="false"></div>
               <div class="word-footer-zone">
-                <span>AirOffice 轻氧办公 · 纯净无损排版引擎</span>
-                <span id="word-footer-pagenum">第 1 页 · 共 1 页</span>
+                <span></span>
+                <span id="word-footer-pagenum">1 / 1</span>
               </div>
             </div>
           </div>
 
           <aside class="side-pane right collapsed" id="word-right-pane">
             <div class="pane-header">
-              <span>审阅批注栏</span>
+              <span>批注</span>
               <button type="button" onclick="document.getElementById('word-right-pane').classList.add('collapsed')" style="font-size:11px;color:var(--ink-tertiary);">收起</button>
             </div>
             <div class="pane-content" id="word-comments-list"></div>
@@ -2798,77 +3046,105 @@ body.resizing-split {
         <button type="button" data-word-cmd="removeFormat">清格式</button>
       </div>
 
-      <!-- ==================== 2. AIRSHEET STUDIO (EXCEL + 46 FORMULAS + E/ID SHIELD) ==================== -->
-      <section class="studio-view" id="studio-excel" aria-label="AirSheet 表格工作室">
+      <!-- ==================== 2. AIRSHEET STUDIO (SINGLE-ROW COLLAPSIBLE TOOLBAR) ==================== -->
+      <section class="studio-view" id="studio-excel" aria-label="AirSheet 表格">
         <div class="precision-toolbar">
           <div class="tool-cluster">
-            <button type="button" class="tool-chip" id="excel-btn-undo" title="独立工作簿撤销栈 (Ctrl+Z)，绝不跨表误撤">↶ 撤销</button>
-            <button type="button" class="tool-chip" id="excel-btn-redo" title="重做 (Ctrl+Y)">↷ 重做</button>
-          </div>
-
-          <div class="tool-cluster">
-            <button type="button" class="tool-chip" data-excel-quickfn="SUM" id="excel-fn-sum">∑ 求和</button>
-            <button type="button" class="tool-chip" data-excel-quickfn="AVERAGE" id="excel-fn-avg">x̄ 均值</button>
-            <button type="button" class="tool-chip" data-excel-quickfn="IF" id="excel-fn-if">IF 判定</button>
-            <button type="button" class="tool-chip highlight-solve" data-excel-quickfn="XLOOKUP" id="excel-fn-xlookup" title="支持反向查找与未匹配默认值">XLOOKUP</button>
+            <button type="button" class="icon-btn" id="excel-btn-undo" title="撤销 (Ctrl+Z)">↶</button>
+            <button type="button" class="icon-btn" id="excel-btn-redo" title="重做 (Ctrl+Y)">↷</button>
           </div>
 
           <div class="tool-cluster">
             <button type="button" class="icon-btn" id="excel-btn-bold" title="加粗"><strong>B</strong></button>
             <button type="button" class="icon-btn" id="excel-btn-italic" title="斜体"><em>I</em></button>
-            <button type="button" class="icon-btn" data-excel-align="left" title="左对齐">⇤</button>
-            <button type="button" class="icon-btn" data-excel-align="center" title="居中">⇔</button>
-            <button type="button" class="icon-btn" data-excel-align="right" title="右对齐">⇥</button>
-            <input type="color" class="color-swatch-input" id="excel-fg-color" value="#181715" title="文字颜色" />
-            <input type="color" class="color-swatch-input" id="excel-bg-color" value="#eef6f2" title="单元格底色" />
             <select class="tool-select" id="excel-numfmt-select" aria-label="数值格式">
-              <option value="general">常规 / ID·含E编码护盾</option>
-              <option value="currency">货币 (¥ 0.00)</option>
-              <option value="thousands">千分位 (1,234)</option>
-              <option value="percent">百分比 (%)</option>
+              <option value="general">常规</option>
+              <option value="currency">货币 ¥</option>
+              <option value="thousands">千分位</option>
+              <option value="percent">百分比 %</option>
             </select>
           </div>
 
           <div class="tool-cluster">
-            <button type="button" class="tool-chip highlight-solve active" id="excel-btn-freeze" title="一键锁定首行表头与首列，再也不会像传统冻结窗格那样冻错行！">锁定表头/首列</button>
-            <button type="button" class="tool-chip highlight-solve" id="excel-btn-autofit" title="一键自适应全部列宽，彻底消灭 ### 截断">自适应全列宽</button>
-            <button type="button" class="tool-chip highlight-solve active" id="excel-btn-paste-values" title="默认纯值防污染粘贴：自动剥离外部丑边框与怪底色，且无视合并区大小">纯值粘贴护盾</button>
+            <div class="tb-dropdown" id="dd-excel-fn">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-excel-fn">公式 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="tool-chip" data-excel-quickfn="SUM" id="excel-fn-sum">∑ 求和</button>
+                <button type="button" class="tool-chip" data-excel-quickfn="AVERAGE" id="excel-fn-avg">x̄ 均值</button>
+                <button type="button" class="tool-chip" data-excel-quickfn="IF" id="excel-fn-if">IF 判定</button>
+                <button type="button" class="tool-chip highlight-solve" data-excel-quickfn="XLOOKUP" id="excel-fn-xlookup">XLOOKUP</button>
+              </div>
+            </div>
+
+            <div class="tb-dropdown" id="dd-excel-fmt">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-excel-fmt">格式 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <div class="tb-menu-row">
+                  <label>对齐</label>
+                  <button type="button" class="icon-btn" data-excel-align="left" title="左对齐">⇤</button>
+                  <button type="button" class="icon-btn" data-excel-align="center" title="居中">⇔</button>
+                  <button type="button" class="icon-btn" data-excel-align="right" title="右对齐">⇥</button>
+                </div>
+                <div class="tb-menu-row">
+                  <label>色彩</label>
+                  <input type="color" class="color-swatch-input" id="excel-fg-color" value="#181715" title="文字颜色" />
+                  <input type="color" class="color-swatch-input" id="excel-bg-color" value="#eef6f2" title="单元格底色" />
+                </div>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="excel-btn-merge">合并单元格</button>
+                <button type="button" class="tool-chip highlight-solve" id="excel-btn-unmerge-fill">拆解合并并填充</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="excel-btn-databars">数据条</button>
+                <button type="button" class="tool-chip" id="excel-btn-heatscale">热力色阶</button>
+              </div>
+            </div>
+
+            <div class="tb-dropdown" id="dd-excel-data">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-excel-data">数据 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="tool-chip" id="excel-btn-sort-asc">升序 A→Z</button>
+                <button type="button" class="tool-chip" id="excel-btn-sort-desc">降序 Z→A</button>
+                <button type="button" class="tool-chip" id="excel-btn-dedupe">去重</button>
+                <button type="button" class="tool-chip" id="excel-btn-trim">清除空格</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip highlight-solve" id="excel-btn-parse-id">解析身份证</button>
+                <button type="button" class="tool-chip highlight-solve" id="excel-btn-pivot">透视汇总</button>
+              </div>
+            </div>
+
+            <div class="tb-dropdown" id="dd-excel-view">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-excel-view">视图 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="tool-chip active" id="excel-btn-freeze">冻结表头/首列</button>
+                <button type="button" class="tool-chip" id="excel-btn-autofit">自适应列宽</button>
+                <button type="button" class="tool-chip active" id="excel-btn-paste-values">纯值粘贴</button>
+                <button type="button" class="tool-chip" id="excel-btn-chart">图表侧栏</button>
+              </div>
+            </div>
           </div>
 
-          <div class="tool-cluster">
-            <button type="button" class="tool-chip highlight-solve" id="excel-btn-parse-id" title="无需写MID公式，一键从18位身份证提取生日、年龄与性别">身份证一键解析</button>
-            <button type="button" class="tool-chip" id="excel-btn-merge">合并</button>
-            <button type="button" class="tool-chip highlight-solve" id="excel-btn-unmerge-fill" title="一键拆解合并单元格并自动向下填充空白格，彻底打通排序与透视">拆解合并并填充</button>
-          </div>
+          <input type="search" class="tool-select" id="excel-filter-input" placeholder="筛选行..." style="width:128px;" />
+
+          <div class="tool-spacer"></div>
 
           <div class="tool-cluster">
-            <button type="button" class="tool-chip" id="excel-btn-sort-asc">升序 A→Z</button>
-            <button type="button" class="tool-chip" id="excel-btn-sort-desc">降序 Z→A</button>
-            <button type="button" class="tool-chip" id="excel-btn-dedupe">一键去重</button>
-            <button type="button" class="tool-chip" id="excel-btn-trim">洗隐藏空格</button>
-            <input type="search" class="tool-select" id="excel-filter-input" placeholder="输入关键词秒级筛选行..." style="width:146px;" />
-          </div>
-
-          <div class="tool-cluster">
-            <button type="button" class="tool-chip" id="excel-btn-databars">视觉数据条</button>
-            <button type="button" class="tool-chip" id="excel-btn-heatscale">热力色阶</button>
-            <button type="button" class="tool-chip" id="excel-btn-chart">联动图表</button>
-            <button type="button" class="tool-chip highlight-solve" id="excel-btn-pivot">一键透视表</button>
-          </div>
-
-          <div class="tool-cluster">
-            <button type="button" class="btn btn-sm btn-primary" id="excel-export-xlsx">导出 .xlsx</button>
-            <button type="button" class="btn btn-sm" id="excel-export-csv">导出 .csv</button>
-            <button type="button" class="btn btn-sm" id="excel-export-json">.json</button>
-            <button type="button" class="btn btn-sm" id="excel-export-pdf">.pdf</button>
+            <div class="tb-dropdown align-right" id="dd-excel-export">
+              <button type="button" class="tb-dropdown-trigger primary" data-dropdown-toggle="dd-excel-export">导出 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="btn btn-sm" id="excel-export-xlsx">Excel (.xlsx)</button>
+                <button type="button" class="btn btn-sm" id="excel-export-csv">CSV (.csv)</button>
+                <button type="button" class="btn btn-sm" id="excel-export-json">JSON (.json)</button>
+                <button type="button" class="btn btn-sm" id="excel-export-pdf">PDF (.pdf)</button>
+              </div>
+            </div>
           </div>
         </div>
 
         <div class="excel-formula-strip">
           <div class="cell-coord-box" id="excel-coord-box">B2</div>
           <span class="fx-badge">fx</span>
-          <input type="text" class="formula-input" id="excel-formula-input" placeholder="输入数值、18位身份证、含E编码(如123E45防变科学计数法)或公式(漏写右括号自动静默补全)..." />
-          <span class="excel-diagnostic-pill" id="excel-diag-pill">✓ 46函数引擎与身份证/E编码护盾就绪</span>
+          <input type="text" class="formula-input" id="excel-formula-input" placeholder="输入内容或 =公式" />
+          <span class="excel-diagnostic-pill" id="excel-diag-pill" style="display:none;"></span>
         </div>
 
         <div class="excel-stage-wrap">
@@ -2876,19 +3152,16 @@ body.resizing-split {
             <table class="excel-table freeze-row1" id="excel-grid-table"></table>
           </div>
 
-          <aside class="excel-chart-panel open" id="excel-chart-panel">
+          <aside class="excel-chart-panel" id="excel-chart-panel">
             <div class="pane-header">
-              <span id="excel-chart-heading">实时联动数据图</span>
+              <span id="excel-chart-heading">图表</span>
               <div style="display:flex;gap:4px;">
                 <button type="button" class="tool-chip active" data-chart-type="bar" style="height:22px;padding:0 6px;font-size:11px;">柱状</button>
                 <button type="button" class="tool-chip" data-chart-type="line" style="height:22px;padding:0 6px;font-size:11px;">折线</button>
                 <button type="button" class="tool-chip" data-chart-type="donut" style="height:22px;padding:0 6px;font-size:11px;">环形</button>
               </div>
             </div>
-            <div style="padding:18px 14px;" id="excel-chart-svg-wrap"></div>
-            <div style="padding:0 16px 16px;font-size:11.5px;color:var(--ink-tertiary);line-height:1.55;">
-              提示：修改左侧任意单元格数值或公式，上方矢量图表毫秒级实时重绘。生成的透视表支持直接坐标引用，绝不产生讨厌的 <code>GETPIVOTDATA</code>。
-            </div>
+            <div style="padding:16px 14px;" id="excel-chart-svg-wrap"></div>
           </aside>
         </div>
 
@@ -2896,65 +3169,92 @@ body.resizing-split {
 
         <div class="excel-sheet-bar">
           <div class="sheet-tabs" id="excel-sheet-tabs"></div>
-          <button type="button" class="btn btn-sm" id="excel-btn-add-sheet">+ 新建工作表</button>
+          <button type="button" class="btn btn-sm" id="excel-btn-add-sheet">+ 新建表</button>
         </div>
       </section>
 
-      <!-- ==================== 3. AIRSLIDE STUDIO (PPT + LAYER TREE + PURE BLANK) ==================== -->
-      <section class="studio-view" id="studio-ppt" aria-label="AirSlide 演示工作室">
+      <!-- ==================== 3. AIRSLIDE STUDIO (SINGLE-ROW COLLAPSIBLE TOOLBAR) ==================== -->
+      <section class="studio-view" id="studio-ppt" aria-label="AirSlide 演示">
         <div class="precision-toolbar">
           <div class="tool-cluster">
-            <select class="tool-select" id="ppt-layout-select" aria-label="新建幻灯片版式">
-              <option value="cards">三栏核心洞察版式</option>
-              <option value="cover">高冲击力封面版式</option>
-              <option value="metrics">北极星大数字指标版式</option>
-              <option value="chart">数据图表+结论双栏</option>
+            <button type="button" class="tool-chip" id="ppt-btn-pure-blank" title="新建空白页">+ 空白页</button>
+            <div class="tb-dropdown" id="dd-ppt-page">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-ppt-page">页面 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <div class="tb-menu-row">
+                  <label>版式</label>
+                  <select class="tool-select" id="ppt-layout-select" aria-label="版式">
+                    <option value="cards">三栏洞察</option>
+                    <option value="cover">封面</option>
+                    <option value="metrics">指标大数字</option>
+                    <option value="chart">图表双栏</option>
+                  </select>
+                </div>
+                <button type="button" class="tool-chip" id="ppt-btn-add-slide">+ 新建版式页</button>
+                <button type="button" class="tool-chip" id="ppt-btn-dup-slide">复制当前页</button>
+                <button type="button" class="tool-chip" id="ppt-btn-del-slide">删除当前页</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="tool-cluster">
+            <div class="tb-dropdown" id="dd-ppt-insert">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-ppt-insert">插入 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="tool-chip" data-ppt-insert="heading">+ 标题</button>
+                <button type="button" class="tool-chip" data-ppt-insert="text">+ 正文</button>
+                <button type="button" class="tool-chip" data-ppt-insert="card">+ 洞察卡</button>
+                <button type="button" class="tool-chip" data-ppt-insert="metric">+ KPI 指标</button>
+                <button type="button" class="tool-chip" data-ppt-insert="chart">+ 图表</button>
+                <button type="button" class="tool-chip highlight-solve" data-ppt-insert="line">+ 正交直线</button>
+              </div>
+            </div>
+
+            <div class="tb-dropdown" id="dd-ppt-align">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-ppt-align">对齐 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <div class="tb-menu-row">
+                  <label>对齐</label>
+                  <button type="button" class="icon-btn" data-ppt-align="left" title="左对齐">⇤</button>
+                  <button type="button" class="icon-btn" data-ppt-align="center" title="水平居中">⇔</button>
+                  <button type="button" class="icon-btn" data-ppt-align="middle" title="垂直居中">⇕</button>
+                </div>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip highlight-solve" id="ppt-btn-autotidy">智能网格排版</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="tool-cluster">
+            <select class="tool-select" id="ppt-theme-select" aria-label="配色">
+              <option value="obsidianGold">曜石黑金</option>
+              <option value="nordicLinen">北欧亚麻</option>
+              <option value="executiveNavy">麦肯锡深蓝</option>
+              <option value="carbonIce">科技冰青</option>
+              <option value="kyotoStone">京都暖石</option>
+              <option value="emeraldForest">松石翠影</option>
             </select>
-            <button type="button" class="tool-chip" id="ppt-btn-add-slide">+ 版式页</button>
-            <button type="button" class="tool-chip highlight-solve" id="ppt-btn-pure-blank" title="彻底告别烦了20年的“单击此处添加标题”虚线占位框">+ 纯净空白页</button>
-            <button type="button" class="tool-chip" id="ppt-btn-dup-slide">复制页</button>
-            <button type="button" class="tool-chip" id="ppt-btn-del-slide">删页</button>
+            <button type="button" class="tool-chip highlight-solve" id="ppt-btn-present">▶ 放映</button>
           </div>
 
-          <div class="tool-cluster">
-            <button type="button" class="tool-chip" data-ppt-insert="heading">+ 标题</button>
-            <button type="button" class="tool-chip" data-ppt-insert="text">+ 正文</button>
-            <button type="button" class="tool-chip" data-ppt-insert="card">+ 洞察卡</button>
-            <button type="button" class="tool-chip" data-ppt-insert="metric">+ KPI数字</button>
-            <button type="button" class="tool-chip" data-ppt-insert="chart">+ 原生图表</button>
-            <button type="button" class="tool-chip highlight-solve" data-ppt-insert="line" title="0°绝对水平正交直线，绝不因连接锚点歪斜">+ 正交直线</button>
-          </div>
+          <div class="tool-spacer"></div>
 
           <div class="tool-cluster">
-            <button type="button" class="icon-btn" data-ppt-align="left" title="左边距对齐">⇤</button>
-            <button type="button" class="icon-btn" data-ppt-align="center" title="水平居中对齐">⇔</button>
-            <button type="button" class="icon-btn" data-ppt-align="middle" title="垂直居中对齐">⇕</button>
-            <button type="button" class="tool-chip highlight-solve" id="ppt-btn-autotidy" title="一键将散乱元素对齐至瑞士72px黄金网格">一键智能排版</button>
-          </div>
-
-          <div class="tool-cluster">
-            <select class="tool-select" id="ppt-theme-select" aria-label="一键全局高定配色换肤">
-              <option value="obsidianGold">全局换肤：曜石黑金</option>
-              <option value="nordicLinen">全局换肤：北欧亚麻</option>
-              <option value="executiveNavy">全局换肤：麦肯锡深蓝</option>
-              <option value="carbonIce">全局换肤：科技冰青</option>
-              <option value="kyotoStone">全局换肤：京都暖石</option>
-              <option value="emeraldForest">全局换肤：松石翠影</option>
-            </select>
-            <button type="button" class="tool-chip highlight-solve" id="ppt-btn-present">▶ 全屏激光笔放映</button>
-          </div>
-
-          <div class="tool-cluster">
-            <button type="button" class="btn btn-sm btn-primary" id="ppt-export-pptx">导出 .pptx</button>
-            <button type="button" class="btn btn-sm" id="ppt-export-md">导出 .slides.md</button>
-            <button type="button" class="btn btn-sm" id="ppt-export-html">独立网页包</button>
-            <button type="button" class="btn btn-sm" id="ppt-export-pdf">讲义 .pdf</button>
+            <div class="tb-dropdown align-right" id="dd-ppt-export">
+              <button type="button" class="tb-dropdown-trigger primary" data-dropdown-toggle="dd-ppt-export">导出 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="btn btn-sm" id="ppt-export-pptx">PowerPoint (.pptx)</button>
+                <button type="button" class="btn btn-sm" id="ppt-export-md">Markdown (.slides.md)</button>
+                <button type="button" class="btn btn-sm" id="ppt-export-html">独立网页 (.html)</button>
+                <button type="button" class="btn btn-sm" id="ppt-export-pdf">讲义 (.pdf)</button>
+              </div>
+            </div>
           </div>
         </div>
 
         <div class="studio-body">
           <aside class="ppt-filmstrip">
-            <div class="pane-header"><span>幻灯片胶片栏</span></div>
+            <div class="pane-header"><span>幻灯片</span></div>
             <div class="slide-thumb-list" id="ppt-thumb-list"></div>
           </aside>
 
@@ -2965,63 +3265,83 @@ body.resizing-split {
                 <div class="ppt-guide-line horizontal" id="ppt-guide-h"></div>
               </div>
             </div>
-            <div class="ppt-notes-drawer">
-              <div style="font-size:11px;font-weight:600;color:var(--ink-tertiary);">演讲者逐字稿备注 (Speaker Notes)</div>
-              <textarea id="ppt-notes-input" placeholder="输入本页演讲提示词与控场要点..."></textarea>
+            <div class="ppt-notes-drawer" id="ppt-notes-drawer">
+              <button type="button" class="ppt-notes-toggle" id="ppt-btn-toggle-notes">
+                <span>演讲备注</span>
+                <span id="ppt-notes-caret">▸</span>
+              </button>
+              <textarea id="ppt-notes-input" placeholder="输入本页备注..."></textarea>
             </div>
           </div>
 
           <aside class="side-pane right">
-            <div class="pane-header"><span>属性与图层透视树</span></div>
+            <div class="pane-header"><span>属性与图层</span></div>
             <div class="pane-content" id="ppt-inspector-content"></div>
           </aside>
         </div>
       </section>
 
-      <!-- ==================== 4. AIRPDF STUDIO (INLINE TEXT EDIT + MEETING VIEW) ==================== -->
-      <section class="studio-view" id="studio-pdf" aria-label="AirPDF 版式工作室">
+      <!-- ==================== 4. AIRPDF STUDIO (SINGLE-ROW COLLAPSIBLE TOOLBAR) ==================== -->
+      <section class="studio-view" id="studio-pdf" aria-label="AirPDF 版式">
         <div class="precision-toolbar">
           <div class="tool-cluster">
-            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-edit-text" title="直接点击PDF正文段落即可原地修改错别字与数字，零字体崩溃">✎ 原地直接改字</button>
-            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-clean-view" title="一键收起两侧冗杂边栏，在线会议共享屏幕清爽专业">投屏纯净阅读</button>
+            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-edit-text" title="直接点击正文原地修改文字">✎ 改字</button>
+            <button type="button" class="tool-chip" id="pdf-btn-clean-view" title="隐藏边栏纯净阅读">纯净视图</button>
           </div>
 
           <div class="tool-cluster">
-            <button type="button" class="tool-chip" id="pdf-btn-rotate">↻ 旋转90°</button>
-            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-extract" title="零会员费按页拆分提取独立PDF">提取当前页</button>
-            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-merge" title="本地合并多份PDF，无页数限制">PDF合并</button>
-            <input type="file" id="pdf-merge-input" accept=".pdf" style="display:none;" />
-            <button type="button" class="tool-chip" id="pdf-btn-delete-page">删页</button>
+            <div class="tb-dropdown" id="dd-pdf-page">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-pdf-page">页面 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="tool-chip" id="pdf-btn-rotate">↻ 旋转 90°</button>
+                <button type="button" class="tool-chip" id="pdf-btn-extract">提取当前页</button>
+                <button type="button" class="tool-chip" id="pdf-btn-merge">合并 PDF</button>
+                <input type="file" id="pdf-merge-input" accept=".pdf" style="display:none;" />
+                <button type="button" class="tool-chip" id="pdf-btn-delete-page">删除当前页</button>
+              </div>
+            </div>
+
+            <div class="tb-dropdown" id="dd-pdf-annot">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-pdf-annot">批注签章 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="tool-chip" id="pdf-btn-highlight">荧光高亮</button>
+                <button type="button" class="tool-chip" id="pdf-btn-sticky">便签批注</button>
+                <button type="button" class="tool-chip" id="pdf-btn-freetext">添加文字</button>
+                <button type="button" class="tool-chip" id="pdf-btn-redact">黑条脱敏</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip highlight-solve" id="pdf-btn-sign">✒ 手写签名</button>
+                <button type="button" class="tool-chip highlight-solve" id="pdf-btn-seal">★ 企业红章</button>
+                <button type="button" class="tool-chip" id="pdf-btn-watermark">水印</button>
+              </div>
+            </div>
           </div>
 
-          <div class="tool-cluster">
-            <button type="button" class="tool-chip" id="pdf-btn-highlight">荧光高亮</button>
-            <button type="button" class="tool-chip" id="pdf-btn-sticky">审阅便签</button>
-            <button type="button" class="tool-chip" id="pdf-btn-freetext">添加文字</button>
-            <button type="button" class="tool-chip" id="pdf-btn-redact" title="永久遮蔽合同金额或身份证号等敏感隐私">黑条脱敏</button>
-            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-sign">✒ 手写电子签名</button>
-            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-seal">★ 盖企业红章</button>
-            <button type="button" class="tool-chip" id="pdf-btn-watermark">防伪水印/去水印</button>
-          </div>
+          <div class="tool-spacer"></div>
 
           <div class="tool-cluster">
-            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-to-word" title="零会员费一键将PDF全文转入AirDoc文字继续编辑">一键转Word编辑</button>
-            <button type="button" class="btn btn-sm" id="pdf-export-docx">转存 .docx</button>
-            <button type="button" class="btn btn-sm" id="pdf-export-md">转存 .md</button>
-            <button type="button" class="btn btn-sm btn-primary" id="pdf-export-pdf">导出签章 .pdf</button>
+            <div class="tb-dropdown align-right" id="dd-pdf-export">
+              <button type="button" class="tb-dropdown-trigger primary" data-dropdown-toggle="dd-pdf-export">转换导出 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="btn btn-sm" id="pdf-btn-to-word">转入文字编辑</button>
+                <button type="button" class="btn btn-sm" id="pdf-export-docx">转存 .docx</button>
+                <button type="button" class="btn btn-sm" id="pdf-export-md">转存 .md</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="btn btn-sm" id="pdf-export-pdf">导出 .pdf</button>
+              </div>
+            </div>
           </div>
         </div>
 
         <div class="studio-body">
           <aside class="side-pane">
-            <div class="pane-header"><span>PDF 页面缩略导航</span></div>
+            <div class="pane-header"><span>页面</span></div>
             <div class="pane-content" id="pdf-thumb-list"></div>
           </aside>
 
           <div class="pdf-viewport" id="pdf-pages-viewport"></div>
 
           <aside class="side-pane right">
-            <div class="pane-header"><span>本地安全与页面状态</span></div>
+            <div class="pane-header"><span>属性</span></div>
             <div class="pane-content" id="pdf-inspector-content"></div>
           </aside>
         </div>
@@ -3029,16 +3349,16 @@ body.resizing-split {
 
     </main>
 
-    <!-- Bottom Telemetry & Zero-Bloat Status Bar -->
+    <!-- Bottom Minimal Status Bar -->
     <footer class="status-bar">
       <div class="status-cluster">
-        <span class="zero-bloat-pill">● AirOffice 轻氧内核 · 零广告 · 零会员墙 · 28项痛点已根治</span>
-        <span id="status-metric-primary">精选 25 套原创高定模板</span>
+        <span class="zero-bloat-pill">● 本地离线</span>
+        <span id="status-metric-primary">25 套模板</span>
       </div>
       <div class="status-cluster">
-        <button type="button" id="btn-cloud-update" title="检查云端新版与桌面端无感热更新（自动删除旧包与清理安装包）" style="padding:1px 8px;border-radius:999px;background:var(--bg-subtle);border:1px solid var(--border-hairline);color:var(--ink-secondary);font-size:11px;font-family:var(--font-mono);">v1.3.5 · 云端更新</button>
-        <span id="status-storage-pill">零膨胀监控：本地缓存仅 0.0 KB</span>
-        <button type="button" id="btn-clean-cache" style="color:var(--ink-secondary);text-decoration:underline;font-size:11px;">一键清空缓存</button>
+        <button type="button" id="btn-cloud-update" title="检查云端更新" style="padding:1px 8px;border-radius:999px;background:var(--bg-subtle);border:1px solid var(--border-hairline);color:var(--ink-secondary);font-size:11px;font-family:var(--font-mono);">v1.4.0</button>
+        <span id="status-storage-pill">缓存 0.0 KB</span>
+        <button type="button" id="btn-clean-cache" style="color:var(--ink-secondary);text-decoration:underline;font-size:11px;">清理</button>
       </div>
     </footer>
   </div>
@@ -3051,7 +3371,7 @@ body.resizing-split {
       <span id="ppt-present-counter" style="font-family:var(--font-mono);padding:0 8px;">1 / 5</span>
       <button type="button" class="btn btn-sm" id="ppt-present-next">下一页 →</button>
       <button type="button" class="btn btn-sm" id="ppt-present-laser">● 激光笔</button>
-      <button type="button" class="btn btn-sm" id="ppt-present-exit">退出放映 (Esc)</button>
+      <button type="button" class="btn btn-sm" id="ppt-present-exit">退出 (Esc)</button>
     </div>
     <div class="laser-dot" id="ppt-laser-dot"></div>
   </div>
@@ -3059,12 +3379,12 @@ body.resizing-split {
   <!-- ⌘K Global Command Palette Modal -->
   <div class="modal-backdrop" id="cmd-modal">
     <div class="modal-panel">
-      <input type="text" class="cmd-input" id="cmd-search-input" placeholder="输入功能关键词（如：斩空白页、三线表、身份证、冻结表头、自适应列宽、原地改PDF、换肤）..." />
+      <input type="text" class="cmd-input" id="cmd-search-input" placeholder="输入功能或格式关键词..." />
       <div class="cmd-list" id="cmd-results-list"></div>
     </div>
   </div>
 
-  <!-- Universal Non-Blocking Architectural Dialog Modal -->
+  <!-- Universal Dialog Modal -->
   <div class="modal-backdrop" id="universal-modal">
     <div class="modal-panel">
       <div class="modal-header">
@@ -3187,7 +3507,72 @@ function buildZip(files) {
   out.set(eocd, pos);
   return out;
 }
-async function readZip(buffer) {
+
+function readUint64LE(view, offset) {
+  const lo = view.getUint32(offset, true);
+  const hi = view.getUint32(offset + 4, true);
+  return hi * 4294967296 + lo;
+}
+
+function parseZipExtra64(view, extraStart, extraLen, compSize, uncompSize, localOffset) {
+  let pos = extraStart;
+  const end = extraStart + extraLen;
+  while (pos + 4 <= end) {
+    const headerId = view.getUint16(pos, true);
+    const dataSize = view.getUint16(pos + 2, true);
+    let p = pos + 4;
+    if (headerId === 0x0001) {
+      if (uncompSize === 0xffffffff && p + 8 <= pos + 4 + dataSize) {
+        uncompSize = readUint64LE(view, p);
+        p += 8;
+      }
+      if (compSize === 0xffffffff && p + 8 <= pos + 4 + dataSize) {
+        compSize = readUint64LE(view, p);
+        p += 8;
+      }
+      if (localOffset === 0xffffffff && p + 8 <= pos + 4 + dataSize) {
+        localOffset = readUint64LE(view, p);
+        p += 8;
+      }
+      break;
+    }
+    pos += 4 + dataSize;
+  }
+  return { compSize, uncompSize, localOffset };
+}
+
+function createSliceReadableStream(bytes, chunkSize = 262144) {
+  let offset = 0;
+  return new ReadableStream({
+    pull(controller) {
+      if (offset >= bytes.length) {
+        controller.close();
+        return;
+      }
+      const end = Math.min(bytes.length, offset + chunkSize);
+      controller.enqueue(bytes.subarray(offset, end));
+      offset = end;
+    }
+  });
+}
+
+async function decompressBytes(rawSlice, method) {
+  if (method === 0) return rawSlice;
+  if (method === 8 && typeof DecompressionStream !== "undefined") {
+    const stream = createSliceReadableStream(rawSlice).pipeThrough(new DecompressionStream("deflate-raw"));
+    const resp = new Response(stream);
+    return new Uint8Array(await resp.arrayBuffer());
+  }
+  return rawSlice;
+}
+async function readZip(buffer, options = {}) {
+  const lazy = !!options.lazy;
+  const isBlob = typeof Blob !== "undefined" && buffer instanceof Blob;
+
+  if (isBlob) {
+    return readZipFromBlob(buffer, { lazy: options.lazy !== false });
+  }
+
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let eocdPos = -1;
@@ -3199,42 +3584,207 @@ async function readZip(buffer) {
   }
   if (eocdPos < 0) throw new Error("无效的 ZIP/OOXML 文件结构");
 
-  const count = view.getUint16(eocdPos + 10, true);
+  let count = view.getUint16(eocdPos + 10, true);
   let cdPos = view.getUint32(eocdPos + 16, true);
+
+  // Full ZIP64 End of Central Directory support (for >4GB or >65535-entry archives)
+  if ((count === 0xffff || cdPos === 0xffffffff) && eocdPos >= 20) {
+    const locPos = eocdPos - 20;
+    if (view.getUint32(locPos, true) === 0x07064b50) {
+      const z64Pos = readUint64LE(view, locPos + 8);
+      if (z64Pos >= 0 && z64Pos + 56 <= bytes.length && view.getUint32(z64Pos, true) === 0x06064b50) {
+        count = readUint64LE(view, z64Pos + 32);
+        cdPos = readUint64LE(view, z64Pos + 48);
+      }
+    }
+  }
+
+  const metaMap = new Map();
   const entries = new Map();
 
   for (let idx = 0; idx < count; idx++) {
-    if (view.getUint32(cdPos, true) !== 0x02014b50) break;
+    if (cdPos + 46 > bytes.length || view.getUint32(cdPos, true) !== 0x02014b50) break;
     const method = view.getUint16(cdPos + 10, true);
-    const compSize = view.getUint32(cdPos + 20, true);
+    let compSize = view.getUint32(cdPos + 20, true);
+    let uncompSize = view.getUint32(cdPos + 24, true);
     const nameLen = view.getUint16(cdPos + 28, true);
     const extraLen = view.getUint16(cdPos + 30, true);
     const commentLen = view.getUint16(cdPos + 32, true);
-    const localOffset = view.getUint32(cdPos + 42, true);
+    let localOffset = view.getUint32(cdPos + 42, true);
     const name = decoder.decode(bytes.subarray(cdPos + 46, cdPos + 46 + nameLen));
+
+    if (compSize === 0xffffffff || uncompSize === 0xffffffff || localOffset === 0xffffffff) {
+      const ext64 = parseZipExtra64(view, cdPos + 46 + nameLen, extraLen, compSize, uncompSize, localOffset);
+      compSize = ext64.compSize;
+      uncompSize = ext64.uncompSize;
+      localOffset = ext64.localOffset;
+    }
 
     const lNameLen = view.getUint16(localOffset + 26, true);
     const lExtraLen = view.getUint16(localOffset + 28, true);
     const dataStart = localOffset + 30 + lNameLen + lExtraLen;
-    const rawSlice = bytes.subarray(dataStart, dataStart + compSize);
+    metaMap.set(name, { method, compSize, uncompSize, dataStart });
 
-    let dataBytes = rawSlice;
-    if (method === 8 && typeof DecompressionStream !== "undefined") {
-      const ds = new DecompressionStream("deflate-raw");
-      const writer = ds.writable.getWriter();
-      writer.write(rawSlice);
-      writer.close();
-      const resp = new Response(ds.readable);
-      dataBytes = new Uint8Array(await resp.arrayBuffer());
+    if (!lazy) {
+      const rawSlice = bytes.subarray(dataStart, dataStart + compSize);
+      const dataBytes = await decompressBytes(rawSlice, method);
+      entries.set(name, dataBytes);
     }
-    entries.set(name, dataBytes);
     cdPos += 46 + nameLen + extraLen + commentLen;
   }
+
+  const getBytesAsync = async (n) => {
+    if (entries.has(n)) return entries.get(n);
+    const m = metaMap.get(n);
+    if (!m) return undefined;
+    const rawSlice = bytes.subarray(m.dataStart, m.dataStart + m.compSize);
+    const out = await decompressBytes(rawSlice, m.method);
+    if (out.length < 8 * 1024 * 1024) entries.set(n, out);
+    return out;
+  };
+
+  const getStream = (n) => {
+    const m = metaMap.get(n);
+    if (!m) return null;
+    const rawSlice = bytes.subarray(m.dataStart, m.dataStart + m.compSize);
+    const baseStream = createSliceReadableStream(rawSlice);
+    if (m.method === 8 && typeof DecompressionStream !== "undefined") {
+      return baseStream.pipeThrough(new DecompressionStream("deflate-raw"));
+    }
+    return baseStream;
+  };
+
   return {
-    has: (n) => entries.has(n),
+    has: (n) => metaMap.has(n),
     getText: (n) => entries.has(n) ? decoder.decode(entries.get(n)) : "",
     getBytes: (n) => entries.get(n),
-    names: () => Array.from(entries.keys())
+    getTextAsync: async (n) => {
+      const b = await getBytesAsync(n);
+      return b ? decoder.decode(b) : "";
+    },
+    getBytesAsync,
+    getStream,
+    getEntryMeta: (n) => metaMap.get(n),
+    names: () => Array.from(metaMap.keys())
+  };
+}
+async function readZipFromBlob(blob, options = {}) {
+  const lazy = options.lazy !== false;
+  const totalSize = blob.size;
+  const tailLen = Math.min(totalSize, 65557);
+  const tailOffset = totalSize - tailLen;
+  const tailBuf = await blob.slice(tailOffset, totalSize).arrayBuffer();
+  const tailBytes = new Uint8Array(tailBuf);
+  const tailView = new DataView(tailBuf);
+
+  let eocdLocal = -1;
+  for (let i = tailBytes.length - 22; i >= 0; i--) {
+    if (tailView.getUint32(i, true) === 0x06054b50) {
+      eocdLocal = i;
+      break;
+    }
+  }
+  if (eocdLocal < 0) throw new Error("无效的 ZIP/OOXML 文件结构");
+
+  let count = tailView.getUint16(eocdLocal + 10, true);
+  let cdSize = tailView.getUint32(eocdLocal + 12, true);
+  let cdPos = tailView.getUint32(eocdLocal + 16, true);
+
+  if ((count === 0xffff || cdPos === 0xffffffff || cdSize === 0xffffffff) && eocdLocal >= 20) {
+    const locLocal = eocdLocal - 20;
+    if (tailView.getUint32(locLocal, true) === 0x07064b50) {
+      const z64Abs = readUint64LE(tailView, locLocal + 8);
+      if (z64Abs >= 0 && z64Abs + 56 <= totalSize) {
+        const z64Buf = await blob.slice(z64Abs, z64Abs + 56).arrayBuffer();
+        const z64View = new DataView(z64Buf);
+        if (z64View.getUint32(0, true) === 0x06064b50) {
+          count = readUint64LE(z64View, 32);
+          cdSize = readUint64LE(z64View, 40);
+          cdPos = readUint64LE(z64View, 48);
+        }
+      }
+    }
+  }
+
+  const cdBuf = await blob.slice(cdPos, Math.min(totalSize, cdPos + cdSize)).arrayBuffer();
+  const cdBytes = new Uint8Array(cdBuf);
+  const cdView = new DataView(cdBuf);
+
+  const metaMap = new Map();
+  let p = 0;
+  for (let idx = 0; idx < count; idx++) {
+    if (p + 46 > cdBytes.length || cdView.getUint32(p, true) !== 0x02014b50) break;
+    const method = cdView.getUint16(p + 10, true);
+    let compSize = cdView.getUint32(p + 20, true);
+    let uncompSize = cdView.getUint32(p + 24, true);
+    const nameLen = cdView.getUint16(p + 28, true);
+    const extraLen = cdView.getUint16(p + 30, true);
+    const commentLen = cdView.getUint16(p + 32, true);
+    let localOffset = cdView.getUint32(p + 42, true);
+    const name = decoder.decode(cdBytes.subarray(p + 46, p + 46 + nameLen));
+
+    if (compSize === 0xffffffff || uncompSize === 0xffffffff || localOffset === 0xffffffff) {
+      const ext64 = parseZipExtra64(cdView, p + 46 + nameLen, extraLen, compSize, uncompSize, localOffset);
+      compSize = ext64.compSize;
+      uncompSize = ext64.uncompSize;
+      localOffset = ext64.localOffset;
+    }
+
+    metaMap.set(name, { method, compSize, uncompSize, localOffset, dataStart: -1 });
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+
+  const resolveDataStart = async (m) => {
+    if (m.dataStart >= 0) return m.dataStart;
+    const lhdrBuf = await blob.slice(m.localOffset, m.localOffset + 30).arrayBuffer();
+    const lv = new DataView(lhdrBuf);
+    const lNameLen = lv.getUint16(26, true);
+    const lExtraLen = lv.getUint16(28, true);
+    m.dataStart = m.localOffset + 30 + lNameLen + lExtraLen;
+    return m.dataStart;
+  };
+
+  const getStreamAsync = async (n) => {
+    const m = metaMap.get(n);
+    if (!m) return null;
+    const ds = await resolveDataStart(m);
+    const sliceBlob = blob.slice(ds, ds + m.compSize);
+    const baseStream = typeof sliceBlob.stream === "function"
+      ? sliceBlob.stream()
+      : createSliceReadableStream(new Uint8Array(await sliceBlob.arrayBuffer()));
+    if (m.method === 8 && typeof DecompressionStream !== "undefined") {
+      return baseStream.pipeThrough(new DecompressionStream("deflate-raw"));
+    }
+    return baseStream;
+  };
+
+  const getBytesAsync = async (n) => {
+    const stream = await getStreamAsync(n);
+    if (!stream) return undefined;
+    const resp = new Response(stream);
+    return new Uint8Array(await resp.arrayBuffer());
+  };
+
+  const entries = new Map();
+  if (!lazy) {
+    for (const name of metaMap.keys()) {
+      entries.set(name, await getBytesAsync(name));
+    }
+  }
+
+  return {
+    has: (n) => metaMap.has(n),
+    getText: (n) => entries.has(n) ? decoder.decode(entries.get(n)) : "",
+    getBytes: (n) => entries.get(n),
+    getTextAsync: async (n) => {
+      const b = await getBytesAsync(n);
+      return b ? decoder.decode(b) : "";
+    },
+    getBytesAsync,
+    getStreamAsync,
+    getStream: (n) => null,
+    getEntryMeta: (n) => metaMap.get(n),
+    names: () => Array.from(metaMap.keys())
   };
 }
 function escapeXml(str) {
@@ -3246,7 +3796,17 @@ function escapeXml(str) {
     .replace(/'/g, "&apos;");
 }
 function unescapeXml(str) {
-  return String(str ?? "")
+  const s = String(str ?? "");
+  if (!s.includes("&")) return s;
+  return s
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+      const cp = parseInt(hex, 16);
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const cp = parseInt(dec, 10);
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
@@ -3291,7 +3851,7 @@ function exportDocxFromBlocks(blocks, title = "Atelier Document") {
   const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>
 </Relationships>`;
 
   const wordRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -3342,6 +3902,448 @@ function bytesToDataUrl(bytes, ext) {
   if (typeof btoa === "function") return `data:${mime};base64,${btoa(bin)}`;
   return `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;
 }
+
+/* --- Tag-Depth-Aware Linear-Time OOXML Scanner (handles nested tables, SDTs, tracked changes) --- */
+function findXmlTagEnd(xml, startIdx) {
+  let quote = "";
+  for (let i = startIdx + 1; i < xml.length; i++) {
+    const ch = xml[i];
+    if (quote) {
+      if (ch === quote) quote = "";
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === ">") {
+      let prev = i - 1;
+      while (prev > startIdx && /\s/.test(xml[prev])) prev--;
+      return { endIdx: i, selfClosing: xml[prev] === "/" };
+    }
+  }
+  return { endIdx: xml.length - 1, selfClosing: true };
+}
+
+function findMatchingXmlClose(xml, tagName, searchStart) {
+  let depth = 1;
+  let pos = searchStart;
+  const openPrefix = `<${tagName}`;
+  const closePrefix = `</${tagName}`;
+  const len = xml.length;
+
+  while (pos < len) {
+    const lt = xml.indexOf("<", pos);
+    if (lt === -1) return { innerEnd: len, outerEnd: len };
+
+    if (xml.startsWith("<!--", lt)) {
+      const cEnd = xml.indexOf("-->", lt + 4);
+      pos = cEnd === -1 ? len : cEnd + 3;
+      continue;
+    }
+    if (xml.startsWith("<![CDATA[", lt)) {
+      const cdEnd = xml.indexOf("]]>", lt + 9);
+      pos = cdEnd === -1 ? len : cdEnd + 3;
+      continue;
+    }
+
+    if (xml.startsWith(closePrefix, lt)) {
+      const after = xml[lt + closePrefix.length];
+      if (after === ">" || after === " " || after === "\t" || after === "\r" || after === "\n") {
+        const gt = xml.indexOf(">", lt + closePrefix.length);
+        depth--;
+        if (depth === 0) {
+          return { innerEnd: lt, outerEnd: gt === -1 ? len : gt + 1 };
+        }
+        pos = gt === -1 ? len : gt + 1;
+        continue;
+      }
+    } else if (xml.startsWith(openPrefix, lt)) {
+      const after = xml[lt + openPrefix.length];
+      if (after === ">" || after === "/" || after === " " || after === "\t" || after === "\r" || after === "\n") {
+        const { endIdx, selfClosing } = findXmlTagEnd(xml, lt);
+        if (!selfClosing) depth++;
+        pos = endIdx + 1;
+        continue;
+      }
+    }
+    pos = lt + 1;
+  }
+  return { innerEnd: len, outerEnd: len };
+}
+
+const DOCX_UNWRAP_TAGS = new Set([
+  "w:sdt", "w:sdtContent", "w:ins", "w:smartTag", "w:customXml",
+  "w:hyperlink", "mc:AlternateContent", "mc:Choice"
+]);
+
+function iterDirectXmlElements(xml, wantedSet, unwrapSet = DOCX_UNWRAP_TAGS) {
+  const results = [];
+  const scan = (src) => {
+    let pos = 0;
+    const len = src.length;
+    while (pos < len) {
+      const lt = src.indexOf("<", pos);
+      if (lt === -1) break;
+      if (src.startsWith("<!--", lt)) {
+        const cEnd = src.indexOf("-->", lt + 4);
+        pos = cEnd === -1 ? len : cEnd + 3;
+        continue;
+      }
+      if (src.startsWith("<![CDATA[", lt)) {
+        const cdEnd = src.indexOf("]]>", lt + 9);
+        pos = cdEnd === -1 ? len : cdEnd + 3;
+        continue;
+      }
+      if (src[lt + 1] === "?" || src[lt + 1] === "!" || src[lt + 1] === "/") {
+        const gt = src.indexOf(">", lt + 2);
+        pos = gt === -1 ? len : gt + 1;
+        continue;
+      }
+
+      let nameEnd = lt + 1;
+      while (nameEnd < len && !/[\s/>]/.test(src[nameEnd])) nameEnd++;
+      const tagName = src.slice(lt + 1, nameEnd);
+      const { endIdx, selfClosing } = findXmlTagEnd(src, lt);
+      const openTag = src.slice(lt, endIdx + 1);
+
+      let inner = "";
+      let nextPos = endIdx + 1;
+      if (!selfClosing) {
+        const closeInfo = findMatchingXmlClose(src, tagName, endIdx + 1);
+        inner = src.slice(endIdx + 1, closeInfo.innerEnd);
+        nextPos = closeInfo.outerEnd;
+      }
+
+      if (wantedSet.has(tagName)) {
+        results.push({ tag: tagName, openTag, inner, selfClosing });
+      } else if (unwrapSet.has(tagName) && inner) {
+        scan(inner);
+      }
+      pos = nextPos;
+    }
+  };
+  scan(xml);
+  return results;
+}
+
+function getDirectChildXml(xml, tagName) {
+  const found = iterDirectXmlElements(xml, new Set([tagName]), new Set());
+  return found.length > 0 ? found[0] : null;
+}
+
+function hexLuminance(hex6) {
+  const r = parseInt(hex6.slice(0, 2), 16);
+  const g = parseInt(hex6.slice(2, 4), 16);
+  const b = parseInt(hex6.slice(4, 6), 16);
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
+function mapDocxAlign(jcVal) {
+  if (!jcVal) return "";
+  const v = jcVal.toLowerCase();
+  if (v === "center") return "center";
+  if (v === "right" || v === "end") return "right";
+  if (v === "both" || v === "distribute") return "justify";
+  if (v === "left" || v === "start") return "left";
+  return "";
+}
+
+function isDocxToggleOn(rPr, tagName) {
+  const re = new RegExp(`<${tagName}\\b([^>]*)>`, "i");
+  const m = rPr.match(re);
+  if (!m) return false;
+  const attrs = m[1] || "";
+  if (/w:val="(?:0|false|off|none)"/i.test(attrs)) return false;
+  return true;
+}
+
+function extractDocxRunHtml(runInner, relMediaMap, skipBold = false) {
+  const rPrEl = getDirectChildXml(runInner, "w:rPr");
+  const rPr = rPrEl ? rPrEl.inner : "";
+  const isBold = !skipBold && isDocxToggleOn(rPr, "w:b");
+  const isItalic = isDocxToggleOn(rPr, "w:i");
+  const isUnderline = isDocxToggleOn(rPr, "w:u");
+  const isStrike = isDocxToggleOn(rPr, "w:strike");
+  const colorM = rPr.match(/<w:color\s+[^>]*w:val="([0-9A-Fa-f]{6})"/i);
+  const colorHex = colorM && !/^(?:000000|auto)$/i.test(colorM[1]) ? `#${colorM[1]}` : "";
+
+  const parts = [];
+  const children = iterDirectXmlElements(
+    runInner,
+    new Set(["w:t", "w:br", "w:cr", "w:tab", "w:drawing", "w:pict", "w:object"]),
+    new Set(["mc:AlternateContent", "mc:Choice"])
+  );
+
+  for (const ch of children) {
+    if (ch.tag === "w:t") {
+      parts.push(escapeXml(unescapeXml(ch.inner)));
+    } else if (ch.tag === "w:br" || ch.tag === "w:cr") {
+      parts.push("<br/>");
+    } else if (ch.tag === "w:tab") {
+      parts.push("&emsp;");
+    } else {
+      const embedM = ch.inner.match(/r:embed="([^"]+)"/) || ch.inner.match(/r:id="([^"]+)"/);
+      if (embedM) {
+        const dataUrl = relMediaMap.get(embedM[1]);
+        if (dataUrl) {
+          parts.push(`<img src="${dataUrl}" alt="文档插图" style="max-width:100%;height:auto;vertical-align:middle;border-radius:4px;"/>`);
+        }
+      }
+    }
+  }
+
+  let out = parts.join("");
+  if (!out) return "";
+  if (isBold) out = `<strong>${out}</strong>`;
+  if (isItalic) out = `<em>${out}</em>`;
+  if (isUnderline) out = `<u>${out}</u>`;
+  if (isStrike) out = `<del>${out}</del>`;
+  if (colorHex) out = `<span style="color:${colorHex};">${out}</span>`;
+  return out;
+}
+
+function parseDocxParagraph(pInner, relMediaMap) {
+  const pPrEl = getDirectChildXml(pInner, "w:pPr");
+  const pPr = pPrEl ? pPrEl.inner : "";
+  const styleM = pPr.match(/<w:pStyle\s+[^>]*w:val="([^"]+)"/i);
+  const style = styleM ? styleM[1].toLowerCase() : "";
+  const jcM = pPr.match(/<w:jc\s+[^>]*w:val="([^"]+)"/i);
+  const align = mapDocxAlign(jcM ? jcM[1] : "");
+  const hasListNum = /<w:numPr[\s>]/.test(pPr);
+  const isHeading = style.includes("heading") || style === "1" || style === "2" || style === "3" || style === "title" || style === "subtitle";
+
+  const pieces = [];
+  const items = iterDirectXmlElements(pInner, new Set(["w:r", "w:t"]), DOCX_UNWRAP_TAGS);
+  for (const it of items) {
+    if (it.tag === "w:r") {
+      const h = extractDocxRunHtml(it.inner, relMediaMap, isHeading);
+      if (h) pieces.push(h);
+    } else if (it.tag === "w:t") {
+      pieces.push(escapeXml(unescapeXml(it.inner)));
+    }
+  }
+  const html = pieces.join("");
+  const plainText = html.replace(/<[^>]+>/g, "").trim();
+  return { html, plainText, style, align, hasListNum };
+}
+
+function parseDocxTable(tblInner, relMediaMap, isNested = false) {
+  const tblPrEl = getDirectChildXml(tblInner, "w:tblPr");
+  const tblPr = tblPrEl ? tblPrEl.inner : "";
+  const tblGridEl = getDirectChildXml(tblInner, "w:tblGrid");
+  const gridCols = [];
+  if (tblGridEl) {
+    const colRe = /<w:gridCol\s+[^>]*w:w="(\d+)"/gi;
+    let cm;
+    while ((cm = colRe.exec(tblGridEl.inner)) !== null) {
+      gridCols.push(Number(cm[1]) || 0);
+    }
+  }
+
+  const isThreeLineHint = /<w:insideV\s+[^>]*w:val="(?:none|nil)"/i.test(tblPr)
+    && !/<w:top\s+[^>]*w:val="(?:none|nil)"/i.test(tblPr);
+
+  const trEls = iterDirectXmlElements(tblInner, new Set(["w:tr"]), DOCX_UNWRAP_TAGS);
+  if (trEls.length === 0) return "";
+
+  const activeVMerge = [];
+  const rowModels = [];
+  let maxCols = gridCols.length;
+  const fallbackColW = [];
+
+  for (let rIdx = 0; rIdx < trEls.length; rIdx++) {
+    const trInner = trEls[rIdx].inner;
+    const trPrEl = getDirectChildXml(trInner, "w:trPr");
+    const trPr = trPrEl ? trPrEl.inner : "";
+    const isTblHeader = isDocxToggleOn(trPr, "w:tblHeader");
+    const gridBeforeM = trPr.match(/<w:gridBefore\s+[^>]*w:val="(\d+)"/i);
+    const gridBefore = gridBeforeM ? Math.max(0, Number(gridBeforeM[1])) : 0;
+
+    const tcEls = iterDirectXmlElements(trInner, new Set(["w:tc"]), DOCX_UNWRAP_TAGS);
+    const cells = [];
+    let colIdx = 0;
+
+    if (gridBefore > 0) {
+      cells.push({
+        colStart: 0,
+        colspan: gridBefore,
+        rowspan: 1,
+        html: "&nbsp;",
+        align: "",
+        vAlign: "middle",
+        bg: "",
+        darkBg: false,
+        hasNestedTable: false,
+        skip: false
+      });
+      for (let c = 0; c < gridBefore; c++) activeVMerge[c] = null;
+      colIdx += gridBefore;
+    }
+
+    for (const tcEl of tcEls) {
+      const tcInner = tcEl.inner;
+      const tcPrEl = getDirectChildXml(tcInner, "w:tcPr");
+      const tcPr = tcPrEl ? tcPrEl.inner : "";
+
+      const spanM = tcPr.match(/<w:gridSpan\s+[^>]*w:val="(\d+)"/i);
+      const colspan = spanM ? Math.max(1, Number(spanM[1])) : 1;
+
+      const vMergeM = tcPr.match(/<w:vMerge\b([^>]*)>/i);
+      let vMergeMode = "none";
+      if (vMergeM) {
+        vMergeMode = /w:val="restart"/i.test(vMergeM[1] || "") ? "restart" : "continue";
+      }
+
+      if (vMergeMode === "continue") {
+        const anchor = activeVMerge[colIdx];
+        if (anchor && anchor._lastMergedRow !== rIdx) {
+          anchor.rowspan += 1;
+          anchor._lastMergedRow = rIdx;
+        }
+        colIdx += colspan;
+        continue;
+      }
+
+      if (colspan === 1 && !fallbackColW[colIdx]) {
+        const tcWM = tcPr.match(/<w:tcW\s+[^>]*w:w="(\d+)"[^>]*w:type="dxa"/i);
+        if (tcWM) fallbackColW[colIdx] = Number(tcWM[1]) || 0;
+      }
+
+      const shdM = tcPr.match(/<w:shd\s+[^>]*w:fill="([0-9A-Fa-f]{6})"/i);
+      const rawFill = shdM ? shdM[1].toUpperCase() : "";
+      const bg = rawFill && rawFill !== "FFFFFF" && rawFill !== "AUTO" ? `#${rawFill}` : "";
+      const darkBg = !!rawFill && rawFill !== "FFFFFF" && hexLuminance(rawFill) < 130;
+
+      const vAlignM = tcPr.match(/<w:vAlign\s+[^>]*w:val="(top|center|bottom)"/i);
+      const vAlign = vAlignM ? (vAlignM[1].toLowerCase() === "center" ? "middle" : vAlignM[1].toLowerCase()) : "middle";
+
+      const cellBlocks = iterDirectXmlElements(tcInner, new Set(["w:p", "w:tbl"]), DOCX_UNWRAP_TAGS);
+      const renderedBlocks = [];
+      let cellAlign = "";
+      let hasNestedTable = false;
+
+      for (const cb of cellBlocks) {
+        if (cb.tag === "w:tbl") {
+          hasNestedTable = true;
+          const nestedHtml = parseDocxTable(cb.inner, relMediaMap, true);
+          if (nestedHtml) renderedBlocks.push({ type: "tbl", html: nestedHtml });
+        } else {
+          const parsedP = parseDocxParagraph(cb.inner, relMediaMap);
+          if (!cellAlign && parsedP.align) cellAlign = parsedP.align;
+          if (parsedP.html.trim()) {
+            renderedBlocks.push({ type: "p", html: parsedP.html, align: parsedP.align });
+          }
+        }
+      }
+
+      let cellHtml = "&nbsp;";
+      if (renderedBlocks.length === 1 && renderedBlocks[0].type === "p") {
+        cellHtml = renderedBlocks[0].html;
+      } else if (renderedBlocks.length > 0) {
+        cellHtml = renderedBlocks.map(b => {
+          if (b.type === "tbl") return b.html;
+          const aStyle = b.align && b.align !== cellAlign ? ` style="text-align:${b.align};"` : "";
+          return `<div class="tc-p"${aStyle}>${b.html}</div>`;
+        }).join("");
+      }
+
+      const cellObj = {
+        colStart: colIdx,
+        colspan,
+        rowspan: 1,
+        _lastMergedRow: rIdx,
+        html: cellHtml,
+        align: cellAlign,
+        vAlign,
+        bg,
+        darkBg,
+        hasNestedTable
+      };
+      cells.push(cellObj);
+
+      for (let c = colIdx; c < colIdx + colspan; c++) {
+        activeVMerge[c] = vMergeMode === "restart" ? cellObj : null;
+      }
+      colIdx += colspan;
+    }
+
+    if (colIdx > maxCols) maxCols = colIdx;
+    rowModels.push({ isTblHeader, cells, colCount: colIdx });
+  }
+
+  // Compute proportional column widths from <w:tblGrid> or fallback <w:tcW>
+  const effectiveWidths = gridCols.length === maxCols && gridCols.every(w => w > 0)
+    ? gridCols
+    : (fallbackColW.length === maxCols && fallbackColW.every(w => w > 0) ? fallbackColW : null);
+
+  let colgroupHtml = "";
+  if (effectiveWidths && effectiveWidths.length > 0) {
+    const sumW = effectiveWidths.reduce((a, b) => a + b, 0);
+    if (sumW > 0) {
+      const minPct = Math.min(8, 100 / Math.max(effectiveWidths.length * 2, 1));
+      const rawPcts = effectiveWidths.map(w => Math.max(minPct, (w / sumW) * 100));
+      const normSum = rawPcts.reduce((a, b) => a + b, 0);
+      colgroupHtml = `<colgroup>${rawPcts.map(p => `<col style="width:${((p / normSum) * 100).toFixed(2)}%;"/>`).join("")}</colgroup>`;
+    }
+  }
+
+  // Determine safe <thead> row boundary so rowspan NEVER crosses <thead> into <tbody>!
+  let headerRows = 0;
+  while (headerRows < rowModels.length && rowModels[headerRows].isTblHeader) headerRows++;
+  if (headerRows === 0 && rowModels.length >= 2) {
+    const r0 = rowModels[0];
+    const hasCrossSpan = r0.cells.some(c => c.rowspan > 1);
+    const hasNested = r0.cells.some(c => c.hasNestedTable);
+    if (!hasCrossSpan && !hasNested) {
+      headerRows = 1;
+    }
+  }
+  if (headerRows > 0) {
+    let maxHeaderReach = headerRows;
+    for (let r = 0; r < maxHeaderReach && r < rowModels.length; r++) {
+      for (const c of rowModels[r].cells) {
+        if (r + c.rowspan > maxHeaderReach) maxHeaderReach = r + c.rowspan;
+      }
+    }
+    if (maxHeaderReach > headerRows) {
+      headerRows = maxHeaderReach < rowModels.length ? maxHeaderReach : 0;
+    }
+  }
+
+  const renderRow = (row, isHeaderRow) => {
+    const tag = isHeaderRow ? "th" : "td";
+    const tds = row.cells.map(c => {
+      const attrs = [];
+      if (c.colspan > 1) attrs.push(`colspan="${c.colspan}"`);
+      if (c.rowspan > 1) attrs.push(`rowspan="${c.rowspan}"`);
+      const styles = [];
+      if (c.align) styles.push(`text-align:${c.align}`);
+      if (c.vAlign && c.vAlign !== "middle") styles.push(`vertical-align:${c.vAlign}`);
+      if (c.bg) styles.push(`background:${c.bg}`);
+      if (c.darkBg) styles.push(`color:#ffffff`);
+      if (styles.length) attrs.push(`style="${styles.join(";")};"`);
+      const attrStr = attrs.length ? " " + attrs.join(" ") : "";
+      return `<${tag}${attrStr}>${c.html}</${tag}>`;
+    }).join("");
+    return `<tr>${tds}</tr>`;
+  };
+
+  const cls = ["docx-table"];
+  if (isThreeLineHint) cls.push("three-line-table");
+  if (isNested) cls.push("docx-nested-table");
+  if (!isNested && maxCols >= 7) cls.push("docx-wide-table");
+  if (colgroupHtml) cls.push("docx-has-colgroup");
+
+  let tableHtml = `<table class="${cls.join(" ")}" data-cols="${maxCols}">${colgroupHtml}`;
+  if (headerRows > 0) {
+    tableHtml += `<thead>${rowModels.slice(0, headerRows).map(r => renderRow(r, true)).join("")}</thead>`;
+    tableHtml += `<tbody>${rowModels.slice(headerRows).map(r => renderRow(r, false)).join("")}</tbody>`;
+  } else {
+    tableHtml += `<tbody>${rowModels.map(r => renderRow(r, false)).join("")}</tbody>`;
+  }
+  tableHtml += `</table>`;
+
+  return isNested ? tableHtml : `<div class="docx-table-wrap">${tableHtml}</div>`;
+}
 async function importDocxBuffer(buffer) {
   const zip = await readZip(buffer);
   const xml = zip.getText("word/document.xml");
@@ -3365,67 +4367,39 @@ async function importDocxBuffer(buffer) {
     }
   }
 
-  const extractParagraphInner = (pXml) => {
-    const parts = [];
-    const tokenRe = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|r:embed="([^"]+)"/g;
-    let tm;
-    while ((tm = tokenRe.exec(pXml)) !== null) {
-      if (tm[1] !== undefined) {
-        parts.push(escapeXml(unescapeXml(tm[1])));
-      } else if (tm[2] !== undefined) {
-        const dataUrl = relMediaMap.get(tm[2]);
-        if (dataUrl) {
-          parts.push(`<img src="${dataUrl}" alt="文档插图" style="max-width:100%;height:auto;vertical-align:middle;border-radius:4px;"/>`);
-        } else {
-          parts.push(`<span class="inline-doc-chip" title="关联文档图标">📄</span>`);
-        }
-      }
-    }
-    return parts.join("");
-  };
-
-  const bodyMatch = xml.match(/<w:body[^>]*>([\s\S]*?)<\/w:body>/);
-  const bodyXml = bodyMatch ? bodyMatch[1] : xml;
+  const bodyEl = getDirectChildXml(xml.replace(/^[\s\S]*?<w:document[^>]*>/, ""), "w:body");
+  const bodyXml = bodyEl ? bodyEl.inner : xml;
+  const blocks = iterDirectXmlElements(bodyXml, new Set(["w:p", "w:tbl"]), DOCX_UNWRAP_TAGS);
 
   const htmlParts = [];
-  const blockRe = /<w:tbl[\s>][\s\S]*?<\/w:tbl>|<w:p[\s>][\s\S]*?<\/w:p>/g;
-  let bm;
-  while ((bm = blockRe.exec(bodyXml)) !== null) {
-    const chunk = bm[0];
-    if (chunk.startsWith("<w:tbl")) {
-      const trs = chunk.match(/<w:tr[\s>][\s\S]*?<\/w:tr>/g) || [];
-      if (trs.length === 0) continue;
-      let tHtml = `<table class="zebra-table">`;
-      trs.forEach((trXml, rIdx) => {
-        const tcs = trXml.match(/<w:tc[\s>][\s\S]*?<\/w:tc>/g) || [];
-        const cellTag = rIdx === 0 ? "th" : "td";
-        const rowHtml = tcs.map(tcXml => {
-          const ps = tcXml.match(/<w:p[\s>][\s\S]*?<\/w:p>/g) || [tcXml];
-          const txt = ps.map(extractParagraphInner).filter(Boolean).join("<br/>");
-          return `<${cellTag}>${txt || "&nbsp;"}</${cellTag}>`;
-        }).join("");
-        if (rIdx === 0) tHtml += `<thead><tr>${rowHtml}</tr></thead><tbody>`;
-        else tHtml += `<tr>${rowHtml}</tr>`;
-      });
-      tHtml += `</tbody></table>`;
-      htmlParts.push(tHtml);
+  for (const blk of blocks) {
+    if (blk.tag === "w:tbl") {
+      const tblHtml = parseDocxTable(blk.inner, relMediaMap, false);
+      if (tblHtml) htmlParts.push(tblHtml);
       continue;
     }
 
-    const styleMatch = chunk.match(/<w:pStyle\s+w:val="([^"]+)"/);
-    const style = styleMatch ? styleMatch[1].toLowerCase() : "";
-    const inner = extractParagraphInner(chunk);
-    if (!inner.trim()) continue;
-    if (style.includes("heading1") || style === "1") htmlParts.push(`<h1>${inner}</h1>`);
-    else if (style.includes("heading2") || style === "2") htmlParts.push(`<h2>${inner}</h2>`);
-    else if (style.includes("heading3") || style === "3") htmlParts.push(`<h3>${inner}</h3>`);
-    else if (style.includes("quote")) htmlParts.push(`<blockquote>${inner}</blockquote>`);
-    else htmlParts.push(`<p>${inner}</p>`);
+    const p = parseDocxParagraph(blk.inner, relMediaMap);
+    if (!p.html.trim()) continue;
+    const alignAttr = p.align && p.align !== "left" ? ` style="text-align:${p.align};"` : "";
+    const content = p.hasListNum && !p.style.includes("heading") ? `• ${p.html}` : p.html;
+
+    if (p.style.includes("heading1") || p.style === "1" || p.style === "title") {
+      htmlParts.push(`<h1${alignAttr}>${content}</h1>`);
+    } else if (p.style.includes("heading2") || p.style === "2" || p.style === "subtitle") {
+      htmlParts.push(`<h2${alignAttr}>${content}</h2>`);
+    } else if (p.style.includes("heading3") || p.style === "3") {
+      htmlParts.push(`<h3${alignAttr}>${content}</h3>`);
+    } else if (p.style.includes("quote")) {
+      htmlParts.push(`<blockquote${alignAttr}>${content}</blockquote>`);
+    } else {
+      htmlParts.push(`<p${alignAttr}>${content}</p>`);
+    }
   }
   return htmlParts.join("\n") || "<p></p>";
 }
 
-/* ---------- 3. Authentic Excel (.xlsx) & CSV Export / Import ---------- */
+/* ---------- 3. Authentic Excel (.xlsx) & Streaming Multi-Million-Row Engine ---------- */
 function colIndexToLetter(idx) {
   let s = "";
   let n = idx + 1;
@@ -3533,57 +4507,345 @@ function exportXlsx(sheets) {
 
   return buildZip(files);
 }
-async function importXlsxBuffer(buffer) {
-  const zip = await readZip(buffer);
+
+async function streamXmlElements(readableStream, closeTag, onElement, onYield = null) {
+  const reader = readableStream.getReader();
+  const td = new TextDecoder("utf-8");
+  let buf = "";
+  const closeLen = closeTag.length;
+  let elemCount = 0;
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (value) buf += td.decode(value, { stream: true });
+      if (done) buf += td.decode();
+
+      let searchFrom = 0;
+      while (true) {
+        const endIdx = buf.indexOf(closeTag, searchFrom);
+        if (endIdx === -1) break;
+        const segment = buf.slice(searchFrom, endIdx + closeLen);
+        onElement(segment);
+        searchFrom = endIdx + closeLen;
+        elemCount++;
+        if (elemCount % 25000 === 0) {
+          if (onYield) onYield(elemCount);
+          await new Promise(resolve => setTimeout(resolve, 0));
+        }
+      }
+
+      if (searchFrom > 0) {
+        buf = buf.slice(searchFrom);
+      } else if (buf.length > 4 * 1024 * 1024) {
+        const openTag = "<" + closeTag.slice(2, -1);
+        const lastOpen = buf.lastIndexOf(openTag);
+        buf = lastOpen >= 0 ? buf.slice(lastOpen) : buf.slice(-262144);
+      }
+
+      if (done) break;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function parseSharedStringItem(siXml) {
+  const cleaned = siXml.includes("<rPh") ? siXml.replace(/<rPh[\s>][\s\S]*?<\/rPh>/g, "") : siXml;
+  let out = "";
+  let pos = 0;
+  while (true) {
+    const tIdx = cleaned.indexOf("<t", pos);
+    if (tIdx === -1) break;
+    const ch = cleaned[tIdx + 2];
+    if (ch !== ">" && ch !== " " && ch !== "/") {
+      pos = tIdx + 2;
+      continue;
+    }
+    const gt = cleaned.indexOf(">", tIdx + 2);
+    if (gt === -1) break;
+    if (cleaned[gt - 1] === "/") {
+      pos = gt + 1;
+      continue;
+    }
+    const closeT = cleaned.indexOf("</t>", gt + 1);
+    if (closeT === -1) break;
+    out += unescapeXml(cleaned.slice(gt + 1, closeT));
+    pos = closeT + 4;
+  }
+  return out;
+}
+
+function extractXmlAttr(tagStr, attrName) {
+  const needle = ` ${attrName}="`;
+  const idx = tagStr.indexOf(needle);
+  if (idx === -1) return "";
+  const valStart = idx + needle.length;
+  const valEnd = tagStr.indexOf('"', valStart);
+  return valEnd === -1 ? "" : tagStr.slice(valStart, valEnd);
+}
+
+function extractSimpleTagText(xml, tagName) {
+  const open = `<${tagName}`;
+  const close = `</${tagName}>`;
+  let pos = 0;
+  while (true) {
+    const idx = xml.indexOf(open, pos);
+    if (idx === -1) return null;
+    const after = xml[idx + open.length];
+    if (after !== ">" && after !== " " && after !== "/") {
+      pos = idx + open.length;
+      continue;
+    }
+    const gt = xml.indexOf(">", idx + open.length);
+    if (gt === -1) return null;
+    if (xml[gt - 1] === "/") return "";
+    const end = xml.indexOf(close, gt + 1);
+    if (end === -1) return null;
+    return xml.slice(gt + 1, end);
+  }
+}
+
+function parseCellCoordFast(refStr) {
+  let c = 0;
+  let i = 0;
+  while (i < refStr.length) {
+    const code = refStr.charCodeAt(i);
+    if (code >= 65 && code <= 90) {
+      c = c * 26 + (code - 64);
+      i++;
+    } else if (code >= 97 && code <= 122) {
+      c = c * 26 + (code - 96);
+      i++;
+    } else {
+      break;
+    }
+  }
+  if (i === 0 || i >= refStr.length) return null;
+  const r = parseInt(refStr.slice(i), 10) - 1;
+  if (!Number.isFinite(r) || r < 0) return null;
+  return { r, c: c - 1 };
+}
+async function importXlsxBuffer(input, options = {}) {
+  const onProgress = typeof options.onProgress === "function" ? options.onProgress : null;
+  const bigRowThreshold = options.bigRowThreshold ?? 20_000;
+  const zip = await readZip(input, { lazy: true });
+
+  const getEntryStream = async (name) => {
+    if (typeof zip.getStreamAsync === "function") return await zip.getStreamAsync(name);
+    return zip.getStream(name);
+  };
+
+  // 1. Stream xl/sharedStrings.xml without allocating giant full XML string
   const sharedStrings = [];
-  const ssXml = zip.getText("xl/sharedStrings.xml");
-  if (ssXml) {
-    const siList = ssXml.match(/<si[\s>][\s\S]*?<\/si>/g) || [];
-    for (const si of siList) {
-      const ts = si.match(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g) || [];
-      sharedStrings.push(ts.map(t => unescapeXml(t.replace(/^<t(?:\s[^>]*)?>/, "").replace(/<\/t>$/, ""))).join(""));
+  if (zip.has("xl/sharedStrings.xml")) {
+    const ssStream = await getEntryStream("xl/sharedStrings.xml");
+    if (ssStream) {
+      await streamXmlElements(ssStream, "</si>", (seg) => {
+        const start = seg.lastIndexOf("<si");
+        if (start !== -1) sharedStrings.push(parseSharedStringItem(seg.slice(start)));
+      });
     }
   }
 
-  const wbXml = zip.getText("xl/workbook.xml");
-  const sheetNames = [];
-  const sMatches = wbXml.match(/<sheet\s+[^>]*name="([^"]+)"/g) || [];
-  for (const sm of sMatches) {
-    const m = sm.match(/name="([^"]+)"/);
-    if (m) sheetNames.push(unescapeXml(m[1]));
+  // 2. Resolve exact worksheet paths & names from xl/workbook.xml + xl/_rels/workbook.xml.rels
+  const wbXml = await zip.getTextAsync("xl/workbook.xml");
+  const relsXml = await zip.getTextAsync("xl/_rels/workbook.xml.rels");
+  const relTargetMap = new Map();
+  if (relsXml) {
+    const relRe = /<Relationship\s+([^>]+?)\/?>/g;
+    let rm;
+    while ((rm = relRe.exec(relsXml)) !== null) {
+      const attrs = " " + rm[1];
+      const id = extractXmlAttr(attrs, "Id");
+      const target = extractXmlAttr(attrs, "Target");
+      if (id && target) {
+        const clean = target.replace(/^\/+/, "").replace(/^\.\.\//, "");
+        const full = clean.startsWith("xl/") ? clean : `xl/${clean}`;
+        relTargetMap.set(id, full);
+      }
+    }
+  }
+
+  const sheetSpecs = [];
+  if (wbXml) {
+    const sheetRe = /<sheet\s+([^>]+?)\/?>/g;
+    let sm;
+    while ((sm = sheetRe.exec(wbXml)) !== null) {
+      const attrs = " " + sm[1];
+      const name = unescapeXml(extractXmlAttr(attrs, "name") || `Sheet${sheetSpecs.length + 1}`);
+      const rId = extractXmlAttr(attrs, "r:id");
+      const targetPath = rId ? relTargetMap.get(rId) : "";
+      if (targetPath && zip.has(targetPath)) {
+        sheetSpecs.push({ name, path: targetPath });
+      } else {
+        sheetSpecs.push({ name, path: "" });
+      }
+    }
+  }
+
+  const fallbackFiles = zip.names()
+    .filter(n => /^xl\/worksheets\/sheet\d+\.xml$/i.test(n))
+    .sort((a, b) => {
+      const na = parseInt(a.match(/sheet(\d+)\.xml/i)?.[1] || "0", 10);
+      const nb = parseInt(b.match(/sheet(\d+)\.xml/i)?.[1] || "0", 10);
+      return na - nb;
+    });
+
+  if (sheetSpecs.length === 0) {
+    fallbackFiles.forEach((p, idx) => sheetSpecs.push({ name: `Sheet${idx + 1}`, path: p }));
+  } else {
+    sheetSpecs.forEach((sp, idx) => {
+      if (!sp.path && fallbackFiles[idx]) sp.path = fallbackFiles[idx];
+    });
   }
 
   const sheets = [];
-  const sheetFiles = zip.names().filter(n => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort();
-  sheetFiles.forEach((sf, idx) => {
-    const xml = zip.getText(sf);
-    const cells = {};
-    const cMatches = xml.match(/<c\s+[^>]*>[\s\S]*?<\/c>/g) || [];
-    for (const cXml of cMatches) {
-      const refM = cXml.match(/\br="([A-Z]+)(\d+)"/);
-      if (!refM) continue;
-      const col = letterToColIndex(refM[1]);
-      const row = Number(refM[2]) - 1;
-      const typeM = cXml.match(/\bt="([^"]+)"/);
-      const type = typeM ? typeM[1] : "";
-      const fM = cXml.match(/<f(?:\s[^>]*)?>([\s\S]*?)<\/f>/);
-      const vM = cXml.match(/<v>([\s\S]*?)<\/v>/);
-      const tM = cXml.match(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/);
+  for (let sIdx = 0; sIdx < sheetSpecs.length; sIdx++) {
+    const spec = sheetSpecs[sIdx];
+    if (!spec.path || !zip.has(spec.path)) continue;
 
-      let raw = "";
-      if (fM) {
-        raw = "=" + unescapeXml(fM[1]);
-      } else if (type === "s" && vM) {
-        raw = sharedStrings[Number(vM[1])] ?? "";
-      } else if (type === "inlineStr" && tM) {
-        raw = unescapeXml(tM[1]);
-      } else if (vM) {
-        raw = unescapeXml(vM[1]);
+    const sheetStream = await getEntryStream(spec.path);
+    if (!sheetStream) continue;
+
+    let isBig = false;
+    let cells = {};
+    let cellCount = 0;
+    let bigRows = null;
+    let maxRow = -1;
+    let maxCol = 0;
+    let lastRowIdx = -1;
+    let parsedRowCounter = 0;
+
+    const promoteToBig = () => {
+      if (isBig) return;
+      isBig = true;
+      bigRows = [];
+      const rowBuckets = new Map();
+      for (const [k, cell] of Object.entries(cells)) {
+        const comma = k.indexOf(",");
+        const r = Number(k.slice(0, comma));
+        const c = Number(k.slice(comma + 1));
+        let arr = rowBuckets.get(r);
+        if (!arr) { arr = []; rowBuckets.set(r, arr); }
+        arr[c] = cell.raw ?? "";
       }
-      cells[`${row},${col}`] = { raw };
+      for (const [r, arr] of rowBuckets.entries()) {
+        while (bigRows.length < r) bigRows.push("");
+        for (let i = 0; i < arr.length; i++) if (arr[i] === undefined) arr[i] = "";
+        bigRows[r] = arr.join("\x1f");
+      }
+      cells = {};
+    };
+
+    await streamXmlElements(sheetStream, "</row>", (seg) => {
+      const rowOpenIdx = seg.lastIndexOf("<row");
+      if (rowOpenIdx === -1) return;
+      const rowXml = seg.slice(rowOpenIdx);
+      const rowTagEnd = rowXml.indexOf(">");
+      if (rowTagEnd === -1) return;
+      const rowHeader = rowXml.slice(0, rowTagEnd + 1);
+      const rAttr = extractXmlAttr(rowHeader, "r");
+      const rowIdx = rAttr ? (parseInt(rAttr, 10) - 1) : (lastRowIdx + 1);
+      if (!Number.isFinite(rowIdx) || rowIdx < 0) return;
+      lastRowIdx = rowIdx;
+      if (rowIdx > maxRow) maxRow = rowIdx;
+
+      if (!isBig && (rowIdx >= bigRowThreshold || cellCount >= 100_000)) {
+        promoteToBig();
+      }
+
+      let rowArr = isBig ? [] : null;
+      let pos = rowTagEnd + 1;
+      let lastCol = -1;
+
+      while (true) {
+        const cStart = rowXml.indexOf("<c", pos);
+        if (cStart === -1) break;
+        const afterC = rowXml[cStart + 2];
+        if (afterC !== " " && afterC !== ">" && afterC !== "/") {
+          pos = cStart + 2;
+          continue;
+        }
+        const cTagEnd = rowXml.indexOf(">", cStart + 2);
+        if (cTagEnd === -1) break;
+        const selfClose = rowXml[cTagEnd - 1] === "/";
+        const cOpen = rowXml.slice(cStart, cTagEnd + 1);
+
+        let cInner = "";
+        if (selfClose) {
+          pos = cTagEnd + 1;
+          // Still advance column counter if r omitted
+          const refStr = extractXmlAttr(cOpen, "r");
+          const coord = refStr ? parseCellCoordFast(refStr) : null;
+          lastCol = coord ? coord.c : (lastCol + 1);
+          continue;
+        }
+        const cClose = rowXml.indexOf("</c>", cTagEnd + 1);
+        if (cClose === -1) break;
+        cInner = rowXml.slice(cTagEnd + 1, cClose);
+        pos = cClose + 4;
+
+        const refStr = extractXmlAttr(cOpen, "r");
+        const coord = refStr ? parseCellCoordFast(refStr) : null;
+        const colIdx = coord ? coord.c : (lastCol + 1);
+        const actualRow = coord ? coord.r : rowIdx;
+        lastCol = colIdx;
+        if (colIdx > maxCol) maxCol = colIdx;
+
+        const type = extractXmlAttr(cOpen, "t");
+        const fTxt = !isBig ? extractSimpleTagText(cInner, "f") : null;
+        const vTxt = extractSimpleTagText(cInner, "v");
+
+        let raw = "";
+        if (fTxt !== null && fTxt !== "") {
+          raw = "=" + unescapeXml(fTxt);
+        } else if (type === "s" && vTxt !== null) {
+          raw = sharedStrings[parseInt(vTxt, 10)] ?? "";
+        } else if (type === "inlineStr") {
+          raw = parseSharedStringItem(cInner);
+        } else if (type === "b" && vTxt !== null) {
+          raw = vTxt === "1" ? "TRUE" : "FALSE";
+        } else if (vTxt !== null) {
+          raw = unescapeXml(vTxt);
+        }
+
+        if (raw === "") continue;
+
+        if (isBig) {
+          rowArr[colIdx] = raw;
+        } else {
+          cells[`${actualRow},${colIdx}`] = { raw };
+          cellCount++;
+        }
+      }
+
+      if (isBig) {
+        while (bigRows.length < rowIdx) bigRows.push("");
+        for (let i = 0; i < rowArr.length; i++) if (rowArr[i] === undefined) rowArr[i] = "";
+        bigRows[rowIdx] = rowArr.join("\x1f");
+      }
+
+      parsedRowCounter++;
+    }, () => {
+      if (onProgress) onProgress({ sheetName: spec.name, rowsParsed: parsedRowCounter, isBig });
+    });
+
+    if (isBig) {
+      sheets.push({
+        name: spec.name,
+        merges: [],
+        cells: {},
+        isBig: true,
+        bigRows,
+        totalRows: Math.max(bigRows.length, maxRow + 1),
+        totalCols: Math.max(1, maxCol + 1),
+        edits: {}
+      });
+    } else {
+      sheets.push({ name: spec.name, merges: [], cells });
     }
-    sheets.push({ name: sheetNames[idx] || `Sheet${idx + 1}`, cells });
-  });
+  }
   return sheets;
 }
 function exportCsv(grid2D) {
@@ -3628,6 +4890,107 @@ function parseCsv(text) {
     rows.push(row);
   }
   return rows;
+}
+
+/* --- Streaming Byte-Offset Indexer for Multi-Million-Row CSV / TSV Files (8 bytes/row RAM!) --- */
+async function indexLargeDelimitedFile(file, isTsv = false, onProgress = null) {
+  const fileSize = file.size || 0;
+  let cap = 65536;
+  let offsets = new Float64Array(cap);
+  let rowCount = 0;
+  let inQuotes = false;
+
+  const pushOffset = (off) => {
+    if (rowCount >= cap) {
+      cap *= 2;
+      const next = new Float64Array(cap);
+      next.set(offsets);
+      offsets = next;
+    }
+    offsets[rowCount++] = off;
+  };
+
+  const CHUNK_SIZE = 2 * 1024 * 1024;
+  let chunkStart = 0;
+  let chunkNum = 0;
+
+  while (chunkStart < fileSize) {
+    const chunkEnd = Math.min(fileSize, chunkStart + CHUNK_SIZE);
+    const buf = await file.slice(chunkStart, chunkEnd).arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let i = 0;
+
+    if (chunkStart === 0) {
+      if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+        i = 3;
+      }
+      if (i < bytes.length) pushOffset(i);
+    }
+
+    // Fast SIMD memchr path whenever current chunk has no unclosed or embedded double-quotes!
+    if (isTsv || (!inQuotes && bytes.indexOf(34, i) === -1)) {
+      let nl = bytes.indexOf(10, i);
+      while (nl !== -1) {
+        const nextRowPos = chunkStart + nl + 1;
+        if (nextRowPos < fileSize) pushOffset(nextRowPos);
+        nl = bytes.indexOf(10, nl + 1);
+      }
+    } else {
+      for (; i < bytes.length; i++) {
+        const b = bytes[i];
+        if (b === 34) {
+          inQuotes = !inQuotes;
+        } else if (b === 10 && !inQuotes) {
+          const nextRowPos = chunkStart + i + 1;
+          if (nextRowPos < fileSize) pushOffset(nextRowPos);
+        }
+      }
+    }
+
+    chunkStart = chunkEnd;
+    chunkNum++;
+    if (onProgress && chunkNum % 4 === 0) {
+      onProgress({ rowsIndexed: rowCount, bytesRead: chunkStart, totalBytes: fileSize });
+      await new Promise(r => setTimeout(r, 0));
+    }
+  }
+
+  const finalOffsets = offsets.subarray(0, rowCount);
+  const sample = await readDelimitedPage(file, { offsets: finalOffsets, isTsv, fileSize }, 0, 20);
+  let maxCols = 1;
+  for (const r of sample.rows) {
+    if (r.values.length > maxCols) maxCols = r.values.length;
+  }
+
+  return {
+    offsets: finalOffsets,
+    totalRows: rowCount,
+    totalCols: maxCols,
+    isTsv,
+    fileSize,
+    headerValues: sample.rows[0]?.values || []
+  };
+}
+async function readDelimitedPage(file, index, startRow, limit = 200) {
+  const { offsets, isTsv, fileSize } = index;
+  const total = offsets.length;
+  if (total === 0 || startRow >= total) return { rows: [], totalRows: total };
+  const safeStart = Math.max(0, Math.min(startRow, total - 1));
+  const endRow = Math.min(total, safeStart + limit);
+  const startByte = offsets[safeStart];
+  const endByte = endRow < total ? offsets[endRow] : fileSize;
+
+  const buf = await file.slice(startByte, endByte).arrayBuffer();
+  const text = decoder.decode(buf).replace(/\r?\n$/, "");
+  const parsed = isTsv
+    ? text.replace(/\r\n/g, "\n").split("\n").map(l => l.split("\t"))
+    : parseCsv(text);
+
+  const rows = [];
+  for (let i = 0; i < parsed.length && safeStart + i < endRow; i++) {
+    rows.push({ r: safeStart + i, values: parsed[i] });
+  }
+  return { rows, totalRows: total };
 }
 
 /* ---------- 4. Authentic PowerPoint (.pptx) Export & Import ---------- */
@@ -4449,11 +5812,12 @@ function domNodesToMarkdown(container) {
     } else if (tag === "ol") {
       const items = Array.from(child.querySelectorAll(":scope > li")).map((li, i) => `${i + 1}. ${inlineNodeToMd(li).trim()}`);
       blocks.push(items.join("\n"));
-    } else if (tag === "table") {
-      const trs = Array.from(child.querySelectorAll("tr"));
+    } else if (tag === "table" || (child.classList?.contains("docx-table-wrap") && child.querySelector(":scope > table"))) {
+      const tbl = tag === "table" ? child : child.querySelector(":scope > table");
+      const trs = Array.from(tbl.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr"));
       if (trs.length > 0) {
         const matrix = trs.map(tr =>
-          Array.from(tr.querySelectorAll("th,td")).map(cell => inlineNodeToMd(cell).trim().replace(/\|/g, "\\|"))
+          Array.from(tr.querySelectorAll(":scope > th, :scope > td")).map(cell => inlineNodeToMd(cell).trim().replace(/\n+/g, " ").replace(/\|/g, "\\|"))
         );
         const colCount = Math.max(...matrix.map(r => r.length), 1);
         const norm = matrix.map(r => {
@@ -5897,6 +7261,20 @@ function decodeTextBytesSmart(bytes) {
 async function detectAdaptiveFileType(file) {
   const name = (file?.name || "").toLowerCase();
   const ext = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "";
+  const fileSize = typeof file?.size === "number" ? file.size : 0;
+
+  // 0. Zero-OOM fast-path for huge spreadsheets (> 8 MB .xlsx / .csv / .tsv): inspect only 64KB header!
+  if (fileSize > 8 * 1024 * 1024 && (ext === ".xlsx" || ext === ".csv" || ext === ".tsv") && typeof file.slice === "function") {
+    const headBuf = await file.slice(0, 65536).arrayBuffer();
+    const headBytes = new Uint8Array(headBuf);
+    if (ext === ".xlsx" && headBytes.length >= 4 && headBytes[0] === 0x50 && headBytes[1] === 0x4b && headBytes[2] === 0x03 && headBytes[3] === 0x04) {
+      return { kind: "xlsx", module: "excel", label: "超大 Excel 工作簿 (.xlsx 流式引擎)", isLargeFile: true };
+    }
+    if (ext === ".csv" || ext === ".tsv") {
+      return { kind: ext.slice(1), module: "excel", label: ext === ".tsv" ? "超大 TSV 表格 (流式索引)" : "超大 CSV 表格 (流式索引)", isLargeFile: true };
+    }
+  }
+
   const buf = await readFileBufferSafe(file);
   const bytes = new Uint8Array(buf);
 
@@ -5906,11 +7284,11 @@ async function detectAdaptiveFileType(file) {
   }
   if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
     try {
-      const zip = await readZip(buf);
+      const zip = await readZip(buf, { lazy: true });
       if (zip.has("word/document.xml")) return { kind: "docx", module: "word", label: "Word (.docx)", buffer: buf };
       if (zip.has("xl/workbook.xml")) return { kind: "xlsx", module: "excel", label: "Excel (.xlsx)", buffer: buf };
       if (zip.has("ppt/presentation.xml")) return { kind: "pptx", module: "ppt", label: "PowerPoint (.pptx)", buffer: buf };
-      const mime = zip.getText("mimetype").toLowerCase();
+      const mime = (await zip.getTextAsync("mimetype")).toLowerCase();
       if (mime.includes("spreadsheet")) return { kind: "ods", module: "excel", label: "OpenDocument 表格 (.ods)", buffer: buf };
       if (mime.includes("presentation")) return { kind: "odp", module: "ppt", label: "OpenDocument 演示 (.odp)", buffer: buf };
       if (zip.has("content.xml")) return { kind: "odt", module: "word", label: "OpenDocument 文档 (.odt)", buffer: buf };
@@ -7607,6 +8985,10 @@ const WordStudio = {
       };
     }
 
+    document.getElementById("word-btn-toggle-outline")?.addEventListener("click", () => {
+      document.getElementById("word-left-pane")?.classList.toggle("collapsed");
+    });
+
     document.getElementById("word-export-docx")?.addEventListener("click", () => this.exportDocx());
     document.getElementById("word-export-md")?.addEventListener("click", () => this.exportMarkdown());
     document.getElementById("word-export-json")?.addEventListener("click", () => this.exportJson());
@@ -8235,7 +9617,7 @@ const WordStudio = {
         ? (this.state.jsonSource ?? "")
         : (prevMode === "wysiwyg" && /^\s*[\[{]/.test(this.editor.innerText || "") ? this.editor.innerText.trim() : JSON.stringify({
             app: "AirOffice 轻氧办公",
-            version: "1.3.5",
+            version: "1.4.0",
             supportedStructured: ["JSON / JSONC / JSONL", "YAML / YML", "XML / PLIST / SVG", "CONF / INI / TOML / ENV"],
             guarantees: { nonDestructivePreview: true, draggableSplitResizer: true, rightPaneFullscreen: true }
           }, null, 2));
@@ -8303,7 +9685,7 @@ const WordStudio = {
     document.getElementById("studio-word")?.classList.toggle("struct-preview-fullscreen", next);
     const fsBtn = document.getElementById("json-btn-fullscreen");
     if (fsBtn) {
-      fsBtn.textContent = next ? "⤢ 退出结构化全屏" : "⛶ 右侧结构化全屏";
+      fsBtn.textContent = next ? "⤢ 退出全屏" : "⛶ 全屏";
     }
     this.editor?.querySelectorAll("[data-toggle-struct-fs]").forEach(b => {
       b.textContent = next ? "⤢ 退出全屏" : "⛶ 全屏预览";
@@ -8772,21 +10154,19 @@ const WordStudio = {
   updatePageFooterNumbering() {
     const footerRight = document.getElementById("word-footer-pagenum");
     if (!footerRight) return;
-    footerRight.textContent = this.state.coverSkipPageNum
-      ? "封面页（已开启首页隐藏页码 · 次页起算第 1 页）"
-      : "第 1 页 · 共 1 页";
+    footerRight.textContent = this.state.coverSkipPageNum ? "封面" : "1 / 1";
   },
 
   renderComments() {
     if (!this.commentsEl) return;
     if (this.state.comments.length === 0) {
-      this.commentsEl.innerHTML = `<div style="font-size:12px;color:var(--ink-tertiary);padding:8px 0;">暂无批注。选中文本点击顶部「批注」即可添加审阅意见。</div>`;
+      this.commentsEl.innerHTML = `<div style="font-size:12px;color:var(--ink-tertiary);padding:8px 0;">暂无批注</div>`;
       return;
     }
     this.commentsEl.innerHTML = this.state.comments.map(c => `
       <div class="word-comment-card" data-cmt-id="${c.id}">
         <div style="display:flex;justify-content:space-between;color:var(--ink-tertiary);margin-bottom:4px;">
-          <span>审阅批注 · ${c.time}</span>
+          <span>${c.time}</span>
           <button type="button" data-resolve-cmt="${c.id}" style="color:var(--status-ok);font-weight:600;font-size:11px;">✓ 解决</button>
         </div>
         <div style="font-size:11px;color:var(--ink-tertiary);margin-bottom:4px;border-left:2px solid var(--accent-gold);padding-left:6px;">“${escapeXml(c.quote)}”</div>
@@ -8799,7 +10179,7 @@ const WordStudio = {
         const id = btn.getAttribute("data-resolve-cmt");
         this.state.comments = this.state.comments.filter(x => x.id !== id);
         this.renderComments();
-        showToast("批注已标记解决");
+        showToast("批注已解决");
       };
     });
   },
@@ -8821,7 +10201,7 @@ const WordStudio = {
     const headings = Array.from(this.editor.querySelectorAll("h1, h2, h3"));
     if (this.outlineEl) {
       if (headings.length === 0) {
-        this.outlineEl.innerHTML = `<div style="font-size:12px;color:var(--ink-tertiary);padding:6px;">输入一级/二级标题后自动生成实时导航大纲</div>`;
+        this.outlineEl.innerHTML = `<div style="font-size:12px;color:var(--ink-tertiary);padding:6px;">暂无标题</div>`;
       } else {
         const shownHeadings = headings.slice(0, 200);
         this.outlineEl.innerHTML = shownHeadings.map((h, i) => {
@@ -8866,7 +10246,7 @@ const WordStudio = {
 
     const statEl = document.getElementById("status-metric-primary");
     if (statEl && document.getElementById("studio-word")?.classList.contains("active")) {
-      statEl.textContent = `字数 ${wordCount.toLocaleString()}  ·  字符 ${charsNoSpace.toLocaleString()}  ·  标题 ${headings.length}  ·  预计阅读 ${readMin} 分钟`;
+      statEl.textContent = `${wordCount.toLocaleString()} 字 · ${headings.length} 标题 · 约 ${readMin} 分钟`;
     }
   },
 
@@ -8946,11 +10326,13 @@ const WordStudio = {
         blocks.push({ type: "quote", text: (el.textContent || "").trim() });
       } else if (tag === "ul" || tag === "ol") {
         el.querySelectorAll("li").forEach(li => blocks.push({ type: "li", text: (li.textContent || "").trim() }));
-      } else if (tag === "table") {
-        const rows = Array.from(el.querySelectorAll("tr")).map(tr =>
-          Array.from(tr.querySelectorAll("th,td")).map(c => (c.textContent || "").trim())
+      } else if (tag === "table" || (el.classList?.contains("docx-table-wrap") && el.querySelector(":scope > table"))) {
+        const tbl = tag === "table" ? el : el.querySelector(":scope > table");
+        const directRows = Array.from(tbl.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr"));
+        const rows = directRows.map(tr =>
+          Array.from(tr.querySelectorAll(":scope > th, :scope > td")).map(c => (c.textContent || "").trim())
         );
-        blocks.push({ type: "table", rows });
+        if (rows.length > 0) blocks.push({ type: "table", rows });
       } else {
         const txt = (el.textContent || "").trim();
         if (txt) blocks.push({ type: "p", text: txt });
@@ -9569,6 +10951,8 @@ const ExcelStudio = {
   PAGE_ROWS: 200,
   pageStartRow: 0,
   _filterTimer: null,
+  _bigPageCache: null,
+  _bigPageReqSeq: 0,
   state: {
     title: "未命名轻氧表格",
     activeSheetIdx: 0,
@@ -9581,7 +10965,7 @@ const ExcelStudio = {
     freezeFirstCol: false,
     purePasteOnly: true,
     colWidths: {},
-    showChart: true,
+    showChart: false,
     chartType: "bar",
     chartRange: "A2:B7",
     chartTitle: "实时数据联动图表",
@@ -9647,8 +11031,41 @@ const ExcelStudio = {
     });
   },
 
+  isBigSheet(sheet = this.currentSheet()) {
+    return !!sheet?.isBig;
+  },
+
+  getCellRawForSheet(sheet, r, c) {
+    if (!sheet) return "";
+    if (!sheet.isBig) return sheet.cells?.[`${r},${c}`]?.raw ?? "";
+    const editKey = `${r},${c}`;
+    if (sheet.edits && Object.prototype.hasOwnProperty.call(sheet.edits, editKey)) {
+      return sheet.edits[editKey];
+    }
+    if (this._bigPageCache?.rowMap?.has(r)) {
+      const rowVals = this._bigPageCache.rowMap.get(r);
+      return rowVals?.[c] ?? "";
+    }
+    if (r === 0 && Array.isArray(sheet.headerValues)) {
+      return sheet.headerValues[c] ?? "";
+    }
+    if (Array.isArray(sheet.bigRows) && r >= 0 && r < sheet.bigRows.length) {
+      const line = sheet.bigRows[r];
+      return line ? (line.split("\x1f")[c] ?? "") : "";
+    }
+    return "";
+  },
+
   syncSheetDimensions() {
     const sheet = this.currentSheet();
+    if (this.isBigSheet(sheet)) {
+      this.ROWS = Math.max(this.MIN_ROWS, Number(sheet.totalRows) || 0);
+      this.COLS = Math.max(this.MIN_COLS, Math.min(100, Number(sheet.totalCols) || this.MIN_COLS));
+      const maxStart = Math.max(0, Math.floor((this.ROWS - 1) / this.PAGE_ROWS) * this.PAGE_ROWS);
+      if (this.pageStartRow > maxStart) this.pageStartRow = maxStart;
+      if (this.pageStartRow < 0) this.pageStartRow = 0;
+      return;
+    }
     let maxR = -1;
     let maxC = -1;
     const keys = Object.keys(sheet.cells || {});
@@ -9673,6 +11090,7 @@ const ExcelStudio = {
   },
 
   pushUndoSnapshot() {
+    if (this.isBigSheet()) return;
     const cellCount = Object.keys(this.currentSheet()?.cells || {}).length;
     if (cellCount > 10_000) return; // Skip heavy deep-JSON snapshot on huge sheets to guarantee zero lag
     const snap = JSON.stringify(this.state.sheets);
@@ -9812,11 +11230,15 @@ const ExcelStudio = {
         const apply = () => {
           this.state.filterQuery = filterInput.value.trim().toLowerCase();
           this.pageStartRow = 0;
-          this.renderGrid();
+          if (this.isBigSheet()) {
+            this.fetchAndRenderBigPage();
+          } else {
+            this.renderGrid();
+          }
         };
         if (this._filterTimer) clearTimeout(this._filterTimer);
-        if (this.ROWS > this.PAGE_ROWS) {
-          this._filterTimer = setTimeout(apply, 140);
+        if (this.ROWS > this.PAGE_ROWS || this.isBigSheet()) {
+          this._filterTimer = setTimeout(apply, this.isBigSheet() ? 220 : 140);
         } else {
           apply();
         }
@@ -9983,8 +11405,12 @@ const ExcelStudio = {
         this.pageStartRow = targetPageStart;
         this.state.activeCell = { r: nr, c: nc };
         this.state.selection = { r1: nr, c1: nc, r2: nr, c2: nc };
-        this.renderGrid();
-        this.updateFormulaBarAndStats();
+        if (this.isBigSheet()) {
+          this.fetchAndRenderBigPage();
+        } else {
+          this.renderGrid();
+          this.updateFormulaBarAndStats();
+        }
         return;
       }
     }
@@ -9992,11 +11418,37 @@ const ExcelStudio = {
   },
 
   setCellRaw(r, c, rawVal) {
-    this.pushUndoSnapshot();
     const sheet = this.currentSheet();
+    const valStr = autoBalanceFormulaParens(String(rawVal ?? ""));
+    if (this.isBigSheet(sheet)) {
+      sheet.edits = sheet.edits || {};
+      sheet.edits[`${r},${c}`] = valStr;
+      if (r === 0 && Array.isArray(sheet.headerValues)) sheet.headerValues[c] = valStr;
+      if (this._bigPageCache?.rowMap?.has(r)) {
+        const arr = this._bigPageCache.rowMap.get(r);
+        arr[c] = valStr;
+      }
+      if (sheet.remoteSessionId) {
+        fetch("/api/bigsheet/edit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sessionId: sheet.remoteSessionId,
+            sheetIdx: sheet.remoteSheetIdx ?? this.state.activeSheetIdx,
+            row: r,
+            col: c,
+            value: valStr
+          })
+        }).catch(() => {});
+      }
+      this.renderGrid();
+      this.updateFormulaBarAndStats();
+      return;
+    }
+    this.pushUndoSnapshot();
     const key = `${r},${c}`;
     const existing = sheet.cells[key] || {};
-    sheet.cells[key] = { ...existing, raw: autoBalanceFormulaParens(String(rawVal ?? "")) };
+    sheet.cells[key] = { ...existing, raw: valStr };
     this.recalcAndRender();
     if (isProtectedLongId(rawVal)) {
       showToast("已自动启用「智能编码精度护盾」：18 位身份证与含 E 编码原样保存，绝不变科学计数法！");
@@ -10005,6 +11457,7 @@ const ExcelStudio = {
   },
 
   toggleSelectionProp(prop) {
+    if (this.isBigSheet()) return;
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
@@ -10021,6 +11474,7 @@ const ExcelStudio = {
   },
 
   setSelectionProp(prop, val) {
+    if (this.isBigSheet()) return;
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
@@ -10035,9 +11489,15 @@ const ExcelStudio = {
   },
 
   clearSelectionValues() {
-    this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
+    if (this.isBigSheet(sheet)) {
+      for (let r = r1; r <= r2; r++) {
+        for (let c = c1; c <= c2; c++) this.setCellRaw(r, c, "");
+      }
+      return;
+    }
+    this.pushUndoSnapshot();
     for (let r = r1; r <= r2; r++) {
       for (let c = c1; c <= c2; c++) {
         if (sheet.cells[`${r},${c}`]) sheet.cells[`${r},${c}`].raw = "";
@@ -10319,13 +11779,29 @@ const ExcelStudio = {
   recalcAndRender() {
     this.syncSheetDimensions();
     const sheet = this.currentSheet();
+    if (this.isBigSheet(sheet)) {
+      if (this.diagPill) {
+        const modeTag = sheet.remoteSessionId ? "磁盘流式" : (sheet.blobIndex ? "分片索引" : "紧凑流式");
+        this.diagPill.style.display = "inline-flex";
+        this.diagPill.textContent = `⚡ ${modeTag} · ${this.ROWS.toLocaleString()} 行`;
+        this.diagPill.classList.remove("warn");
+      }
+      this.renderSheetTabs();
+      this.fetchAndRenderBigPage();
+      this.renderChart();
+      return;
+    }
+
+    this._bigPageCache = null;
     const diags = recalcSheetCells(sheet.cells);
     if (this.diagPill) {
       if (diags.length > 0) {
+        this.diagPill.style.display = "inline-flex";
         this.diagPill.textContent = `⚠ ${diags[0]}`;
         this.diagPill.classList.add("warn");
       } else {
-        this.diagPill.textContent = "✓ 46函数引擎与身份证/E编码护盾就绪";
+        this.diagPill.style.display = "none";
+        this.diagPill.textContent = "";
         this.diagPill.classList.remove("warn");
       }
     }
@@ -10333,6 +11809,132 @@ const ExcelStudio = {
     this.renderGrid();
     this.updateFormulaBarAndStats();
     this.renderChart();
+  },
+
+  async fetchAndRenderBigPage() {
+    const sheet = this.currentSheet();
+    if (!this.isBigSheet(sheet)) return;
+    const reqId = ++this._bigPageReqSeq;
+    const start = Math.max(0, this.pageStartRow);
+    const limit = this.PAGE_ROWS;
+    const q = this.state.filterQuery || "";
+
+    try {
+      let rows = [];
+      let totalLogicalRows = sheet.totalRows || 0;
+      let headerValues = sheet.headerValues || [];
+      let truncated = false;
+
+      if (sheet.remoteSessionId) {
+        const qs = new URLSearchParams({
+          session: sheet.remoteSessionId,
+          sheet: String(sheet.remoteSheetIdx ?? this.state.activeSheetIdx),
+          start: String(start),
+          limit: String(limit),
+          q
+        });
+        const resp = await fetch(`/api/bigsheet/page?${qs.toString()}`);
+        const data = await resp.json();
+        if (reqId !== this._bigPageReqSeq) return;
+        if (!data || !data.ok) throw new Error(data?.error || "大表分页读取失败");
+        rows = data.rows || [];
+        totalLogicalRows = q ? (data.matchedTotal ?? rows.length) : (data.totalRows ?? totalLogicalRows);
+        headerValues = data.header || headerValues;
+        truncated = !!data.truncated;
+        if (data.totalCols && data.totalCols > sheet.totalCols) {
+          sheet.totalCols = data.totalCols;
+          this.COLS = Math.max(this.MIN_COLS, Math.min(100, sheet.totalCols));
+        }
+      } else if (sheet.blobIndex && sheet.blobFile) {
+        headerValues = sheet.blobIndex.headerValues || headerValues;
+        if (!q) {
+          const page = await readDelimitedPage(sheet.blobFile, sheet.blobIndex, start, limit);
+          if (reqId !== this._bigPageReqSeq) return;
+          rows = page.rows;
+          totalLogicalRows = page.totalRows;
+        } else {
+          // Stream-scan up to 50,000 matches on browser Blob without full-file decode!
+          const matchedRows = [];
+          const total = sheet.blobIndex.totalRows;
+          const batchSize = 2000;
+          let matchedTotal = 0;
+          for (let offset = 0; offset < total; offset += batchSize) {
+            if (reqId !== this._bigPageReqSeq) return;
+            const chunk = await readDelimitedPage(sheet.blobFile, sheet.blobIndex, offset, batchSize);
+            for (const rowObj of chunk.rows) {
+              const hit = rowObj.r === 0 || rowObj.values.some(v => String(v).toLowerCase().includes(q));
+              if (hit) {
+                if (matchedTotal >= start && matchedRows.length < limit) matchedRows.push(rowObj);
+                matchedTotal++;
+                if (matchedTotal >= 50000) { truncated = true; break; }
+              }
+            }
+            if (truncated) break;
+          }
+          rows = matchedRows;
+          totalLogicalRows = matchedTotal;
+        }
+      } else if (Array.isArray(sheet.bigRows)) {
+        const total = sheet.bigRows.length;
+        headerValues = sheet.bigRows[0] ? sheet.bigRows[0].split("\x1f") : headerValues;
+        if (!q) {
+          const end = Math.min(total, start + limit);
+          for (let r = start; r < end; r++) {
+            const line = sheet.bigRows[r] || "";
+            rows.push({ r, values: line ? line.split("\x1f") : [] });
+          }
+          totalLogicalRows = total;
+        } else {
+          let matchedTotal = 0;
+          for (let r = 0; r < total; r++) {
+            const line = sheet.bigRows[r] || "";
+            const hit = r === 0 || line.toLowerCase().includes(q);
+            if (hit) {
+              if (matchedTotal >= start && rows.length < limit) {
+                rows.push({ r, values: line ? line.split("\x1f") : [] });
+              }
+              matchedTotal++;
+              if (matchedTotal >= 50000) { truncated = true; break; }
+            }
+          }
+          totalLogicalRows = matchedTotal;
+        }
+      }
+
+      if (reqId !== this._bigPageReqSeq) return;
+
+      // Apply local edit overlays
+      const edits = sheet.edits || {};
+      const rowMap = new Map();
+      const applyEdits = (rIdx, rawVals) => {
+        const vals = Array.isArray(rawVals) ? rawVals.slice() : [];
+        for (let c = 0; c < this.COLS; c++) {
+          const ek = `${rIdx},${c}`;
+          if (Object.prototype.hasOwnProperty.call(edits, ek)) vals[c] = edits[ek];
+        }
+        return vals;
+      };
+
+      const finalRows = [];
+      const hasRow0 = rows.some(x => x.r === 0);
+      if (start > 0 && !hasRow0 && headerValues && headerValues.length > 0) {
+        const hVals = applyEdits(0, headerValues);
+        finalRows.push({ r: 0, values: hVals });
+        rowMap.set(0, hVals);
+      }
+      for (const item of rows) {
+        const vals = applyEdits(item.r, item.values);
+        finalRows.push({ r: item.r, values: vals });
+        rowMap.set(item.r, vals);
+      }
+
+      this._bigPageCache = { rows: finalRows, rowMap, totalLogicalRows, headerValues, truncated };
+      this.renderGrid();
+      this.updateFormulaBarAndStats();
+    } catch (err) {
+      if (reqId !== this._bigPageReqSeq) return;
+      showToast(`大表格分页加载失败：${err.message}`, "!");
+    }
   },
 
   renderSheetTabs() {
@@ -10354,6 +11956,40 @@ const ExcelStudio = {
     const sheet = this.currentSheet();
     this.tableEl.classList.toggle("freeze-row1", !!this.state.freezeHeader);
     this.tableEl.classList.toggle("freeze-col0", !!this.state.freezeFirstCol);
+
+    if (this.isBigSheet(sheet)) {
+      const cache = this._bigPageCache || { rows: [], totalLogicalRows: sheet.totalRows || 0, truncated: false };
+      const parts = [`<thead><tr><th class="corner-hdr"></th>`];
+      for (let c = 0; c < this.COLS; c++) {
+        const w = this.state.colWidths[c] ? ` style="width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;"` : "";
+        parts.push(`<th${w}>${colIndexToLetter(c)}</th>`);
+      }
+      parts.push(`</tr></thead><tbody>`);
+
+      for (let idx = 0; idx < cache.rows.length; idx++) {
+        const rowObj = cache.rows[idx];
+        const r = rowObj.r;
+        const vals = rowObj.values || [];
+        parts.push(`<tr><th class="row-hdr">${r + 1}</th>`);
+        for (let c = 0; c < this.COLS; c++) {
+          const raw = vals[c] ?? "";
+          const isShield = raw !== "" && isProtectedLongId(raw);
+          const isNum = !isShield && raw !== "" && /^[+-]?\d+(\.\d+)?$/.test(raw.trim());
+          const align = isNum ? "right" : "left";
+          let styleStr = `text-align:${align};`;
+          if (this.state.colWidths[c]) styleStr += `width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;`;
+          if (r === 0) styleStr += "font-weight:650;background:var(--bg-subtle);";
+          const shieldHtml = isShield ? `<span class="id-shield-tag" title="长数字/含E编码无损护盾">ID</span>` : "";
+          parts.push(`<td data-r="${r}" data-c="${c}" style="${styleStr}"><span class="cell-text-layer">${shieldHtml}${escapeXml(raw)}</span></td>`);
+        }
+        parts.push(`</tr>`);
+      }
+      parts.push(`</tbody>`);
+      this.tableEl.innerHTML = parts.join("");
+      this.highlightSelectionInDom();
+      this.renderPagerBar(cache.totalLogicalRows, cache.truncated);
+      return;
+    }
 
     const getColMax = (col) => {
       let max = 0;
@@ -10380,7 +12016,7 @@ const ExcelStudio = {
       }
     }
 
-    // Build windowed row indices (max PAGE_ROWS = 200 rows in DOM -> <35ms even for 20,000-row CSV!)
+    // Build windowed row indices (max PAGE_ROWS = 200 rows in DOM)
     let totalLogicalRows = this.ROWS;
     let renderRowIndices = [];
     if (this.state.filterQuery) {
@@ -10410,7 +12046,7 @@ const ExcelStudio = {
     } else {
       const start = this.pageStartRow;
       const end = Math.min(this.ROWS, start + this.PAGE_ROWS);
-      if (start > 0) renderRowIndices.push(0); // Keep header row visible across pages
+      if (start > 0) renderRowIndices.push(0);
       for (let r = start; r < end; r++) renderRowIndices.push(r);
     }
 
@@ -10462,10 +12098,10 @@ const ExcelStudio = {
     this.tableEl.innerHTML = parts.join("");
 
     this.highlightSelectionInDom();
-    this.renderPagerBar(totalLogicalRows);
+    this.renderPagerBar(totalLogicalRows, false);
   },
 
-  renderPagerBar(totalRows) {
+  renderPagerBar(totalRows, truncated = false) {
     if (!this.pagerEl) return;
     if (totalRows <= this.PAGE_ROWS) {
       this.pagerEl.style.display = "none";
@@ -10476,18 +12112,41 @@ const ExcelStudio = {
     const curPage = Math.min(totalPages, Math.floor(this.pageStartRow / this.PAGE_ROWS) + 1);
     const startDisp = this.pageStartRow + 1;
     const endDisp = Math.min(totalRows, this.pageStartRow + this.PAGE_ROWS);
+    const truncNote = truncated ? "+" : "";
 
     this.pagerEl.style.display = "flex";
     this.pagerEl.innerHTML = `
-      <span>⚡ 大表极速分页视窗：当前显示第 <strong>${startDisp.toLocaleString()}–${endDisp.toLocaleString()}</strong> 行（共 <strong>${totalRows.toLocaleString()}</strong> 行 × ${this.COLS} 列 · 全部数据 100% 完整参与计算与导出）</span>
+      <span>第 <strong>${startDisp.toLocaleString()}–${endDisp.toLocaleString()}</strong> 行 / 共 <strong>${totalRows.toLocaleString()}${truncNote}</strong> 行 × ${this.COLS} 列</span>
       <div class="pager-actions">
+        <input type="number" id="excel-jump-row-input" class="tool-select" min="1" max="${totalRows}" placeholder="跳至行号" style="width:90px;height:24px;font-size:11.5px;" />
+        <button type="button" class="btn btn-sm" id="excel-jump-row-btn" style="height:24px;padding:0 8px;">跳转</button>
         <button type="button" class="btn btn-sm" data-excel-page="first" ${curPage <= 1 ? "disabled" : ""}>首页</button>
         <button type="button" class="btn btn-sm" data-excel-page="prev" ${curPage <= 1 ? "disabled" : ""}>上一页</button>
-        <span style="font-family:var(--font-mono);font-weight:600;">${curPage} / ${totalPages}</span>
+        <span style="font-family:var(--font-mono);font-weight:600;">${curPage.toLocaleString()} / ${totalPages.toLocaleString()}</span>
         <button type="button" class="btn btn-sm" data-excel-page="next" ${curPage >= totalPages ? "disabled" : ""}>下一页</button>
         <button type="button" class="btn btn-sm" data-excel-page="last" ${curPage >= totalPages ? "disabled" : ""}>末页</button>
       </div>
     `;
+
+    const applyPage = () => {
+      if (this.isBigSheet()) this.fetchAndRenderBigPage();
+      else this.renderGrid();
+      this.tableEl?.parentElement?.scrollTo({ top: 0 });
+    };
+
+    const doJump = () => {
+      const inp = document.getElementById("excel-jump-row-input");
+      const targetRow = Math.max(1, Math.min(totalRows, parseInt(inp?.value || "1", 10) || 1));
+      this.pageStartRow = Math.floor((targetRow - 1) / this.PAGE_ROWS) * this.PAGE_ROWS;
+      this.state.activeCell = { r: targetRow - 1, c: 0 };
+      this.state.selection = { r1: targetRow - 1, c1: 0, r2: targetRow - 1, c2: 0 };
+      applyPage();
+    };
+    document.getElementById("excel-jump-row-btn")?.addEventListener("click", doJump);
+    document.getElementById("excel-jump-row-input")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); doJump(); }
+    });
+
     this.pagerEl.querySelectorAll("[data-excel-page]").forEach(btn => {
       btn.onclick = () => {
         const act = btn.getAttribute("data-excel-page");
@@ -10495,8 +12154,7 @@ const ExcelStudio = {
         else if (act === "prev") this.pageStartRow = Math.max(0, this.pageStartRow - this.PAGE_ROWS);
         else if (act === "next") this.pageStartRow = Math.min((totalPages - 1) * this.PAGE_ROWS, this.pageStartRow + this.PAGE_ROWS);
         else if (act === "last") this.pageStartRow = (totalPages - 1) * this.PAGE_ROWS;
-        this.renderGrid();
-        this.tableEl?.parentElement?.scrollTo({ top: 0 });
+        applyPage();
       };
     });
   },
@@ -10517,7 +12175,7 @@ const ExcelStudio = {
     const td = this.tableEl?.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
     if (!td) return;
     this.editingCoord = { r, c };
-    const raw = this.currentSheet().cells[`${r},${c}`]?.raw ?? "";
+    const raw = this.getCellRawForSheet(this.currentSheet(), r, c);
     td.innerHTML = `<input type="text" class="excel-cell-editor" id="excel-active-editor"/>`;
     const inp = td.querySelector("input");
     inp.value = raw;
@@ -10551,7 +12209,15 @@ const ExcelStudio = {
     const { r, c } = this.state.activeCell;
     const sheet = this.currentSheet();
     if (this.coordBox) this.coordBox.textContent = `${colIndexToLetter(c)}${r + 1}`;
-    if (this.formulaInput) this.formulaInput.value = sheet.cells[`${r},${c}`]?.raw ?? "";
+    if (this.formulaInput) this.formulaInput.value = this.getCellRawForSheet(sheet, r, c);
+
+    const statEl = document.getElementById("status-metric-primary");
+    if (this.isBigSheet(sheet)) {
+      if (statEl && document.getElementById("studio-excel")?.classList.contains("active")) {
+        statEl.textContent = `${colIndexToLetter(c)}${r + 1} · ${this.ROWS.toLocaleString()} 行 × ${this.COLS} 列`;
+      }
+      return;
+    }
 
     const { r1, c1, r2, c2 } = this.normalizedSelection();
     const nums = [];
@@ -10565,14 +12231,13 @@ const ExcelStudio = {
         }
       }
     }
-    const statEl = document.getElementById("status-metric-primary");
     if (statEl && document.getElementById("studio-excel")?.classList.contains("active")) {
       if (nums.length > 0) {
         const sum = nums.reduce((a, b) => a + b, 0);
         const avg = sum / nums.length;
-        statEl.textContent = `计数 ${nonEmpty}  ·  求和 ${sum.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}  ·  均值 ${avg.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}  ·  最大 ${Math.max(...nums)}`;
+        statEl.textContent = `计数 ${nonEmpty} · 求和 ${sum.toLocaleString("zh-CN", { maximumFractionDigits: 2 })} · 均值 ${avg.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`;
       } else {
-        statEl.textContent = `选中 ${colIndexToLetter(c)}${r + 1}  ·  非空 ${nonEmpty}  ·  总规模 ${this.ROWS.toLocaleString()} 行 × ${this.COLS} 列`;
+        statEl.textContent = `${colIndexToLetter(c)}${r + 1} · ${this.ROWS.toLocaleString()} 行 × ${this.COLS} 列`;
       }
     }
   },
@@ -10591,13 +12256,15 @@ const ExcelStudio = {
 
     const items = [];
     for (let r = r1; r <= r2; r++) {
-      const label = String(sheet.cells[`${r},${labelCol}`]?.value ?? `行${r + 1}`);
-      const val = Number(sheet.cells[`${r},${valCol}`]?.value);
+      const rawLabel = this.isBigSheet(sheet) ? this.getCellRawForSheet(sheet, r, labelCol) : sheet.cells[`${r},${labelCol}`]?.value;
+      const rawVal = this.isBigSheet(sheet) ? this.getCellRawForSheet(sheet, r, valCol) : sheet.cells[`${r},${valCol}`]?.value;
+      const label = String(rawLabel ?? `行${r + 1}`);
+      const val = Number(rawVal);
       if (Number.isFinite(val)) items.push({ label: label.slice(0, 8), val });
     }
 
     if (items.length === 0) {
-      this.chartSvgWrap.innerHTML = `<div style="padding:24px;text-align:center;color:var(--ink-tertiary);font-size:12.5px;">框选含数值的单元格区域后点击「联动图表」即可实时可视化</div>`;
+      this.chartSvgWrap.innerHTML = `<div style="padding:24px;text-align:center;color:var(--ink-tertiary);font-size:12.5px;">框选含数值区域后点击「图表」生成可视化</div>`;
       return;
     }
 
@@ -10653,10 +12320,11 @@ const ExcelStudio = {
   loadTemplatePayload(payload) {
     this.undoStack = [];
     this.redoStack = [];
+    this._bigPageCache = null;
     this.pageStartRow = 0;
     this.state.colWidths = {};
     this.state.title = payload.title || "未命名轻氧表格";
-    this.state.showChart = payload.showChart !== false;
+    this.state.showChart = false;
     this.state.chartType = payload.chartType || "bar";
     this.state.chartRange = payload.chartRange || "A2:B7";
     this.state.chartTitle = payload.chartTitle || "实时联动数据图";
@@ -10674,6 +12342,9 @@ const ExcelStudio = {
 
   extractGrid2D() {
     const sheet = this.currentSheet();
+    if (this.isBigSheet(sheet)) {
+      return (this._bigPageCache?.rows || []).map(r => r.values || []);
+    }
     let maxR = 0, maxC = 0;
     for (const [k, cell] of Object.entries(sheet.cells)) {
       if (cell && (cell.raw || cell.value !== "")) {
@@ -10694,14 +12365,65 @@ const ExcelStudio = {
   },
 
   exportAsXlsx() {
+    if (this.isBigSheet()) {
+      showToast("超大表格请使用「导出 .csv」流式直存磁盘，避免浏览器内存溢出", "i");
+      return;
+    }
     const bytes = exportXlsx(this.state.sheets);
     triggerDownload(`${this.state.title}.xlsx`, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    showToast(`已导出标准 Excel 工作簿 (${this.state.title}.xlsx · 长数字与E编码精度零损)`);
+    showToast(`已导出标准 Excel 工作簿 (${this.state.title}.xlsx)`);
   },
 
-  exportAsCsv() {
+  async exportAsCsv() {
+    const sheet = this.currentSheet();
+    if (this.isBigSheet(sheet)) {
+      if (sheet.remoteSessionId) {
+        try {
+          const resp = await fetch("/api/bigsheet/export-csv", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              sessionId: sheet.remoteSessionId,
+              sheetIdx: sheet.remoteSheetIdx ?? this.state.activeSheetIdx,
+              filename: `${this.state.title}.csv`
+            })
+          });
+          const res = await resp.json();
+          if (res?.canceled) return;
+          if (!res?.ok) throw new Error(res?.error || "导出失败");
+          showToast(`已流式直存 ${(res.rows || 0).toLocaleString()} 行至 ${res.savedPath}`);
+        } catch (err) {
+          showToast(`大表格导出失败：${err.message}`, "!");
+        }
+        return;
+      }
+      if (Array.isArray(sheet.bigRows)) {
+        const parts = ["\uFEFF"];
+        const edits = sheet.edits || {};
+        for (let r = 0; r < sheet.bigRows.length; r++) {
+          const cols = (sheet.bigRows[r] || "").split("\x1f");
+          for (let c = 0; c < this.COLS; c++) {
+            const ek = `${r},${c}`;
+            if (Object.prototype.hasOwnProperty.call(edits, ek)) cols[c] = edits[ek];
+          }
+          parts.push(cols.map(v => {
+            const s = String(v ?? "");
+            return (s.includes(",") || s.includes('"') || s.includes("\n")) ? `"${s.replace(/"/g, '""')}"` : s;
+          }).join(",") + "\r\n");
+        }
+        const blob = new Blob(parts, { type: "text/csv;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${this.state.title}.csv`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        showToast(`已导出 ${sheet.bigRows.length.toLocaleString()} 行 CSV (${this.state.title}.csv)`);
+        return;
+      }
+    }
     triggerDownload(`${this.state.title}.csv`, exportCsv(this.extractGrid2D()), "text/csv;charset=utf-8");
-    showToast(`已导出 UTF-8 BOM 防乱码 CSV (${this.state.title}.csv)`);
+    showToast(`已导出 UTF-8 BOM CSV (${this.state.title}.csv)`);
   },
 
   exportAsJson() {
@@ -10713,13 +12435,44 @@ const ExcelStudio = {
       return o;
     });
     triggerDownload(`${this.state.title}.json`, JSON.stringify(objs, null, 2), "application/json;charset=utf-8");
-    showToast(`已导出结构化 JSON 数据 (${this.state.title}.json)`);
+    showToast(`已导出 JSON (${this.state.title}.json)`);
   },
 
   exportAsPdf() {
-    const lines = this.extractGrid2D().map(r => r.join("   |   "));
+    const lines = this.extractGrid2D().slice(0, 200).map(r => r.join("   |   "));
     triggerDownload(`${this.state.title}.pdf`, buildPdfBinary([{ title: this.state.title, textLines: lines }], this.state.title), "application/pdf");
-    showToast(`已导出表格报表 PDF (${this.state.title}.pdf)`);
+    showToast(`已导出 PDF (${this.state.title}.pdf)`);
+  },
+
+  async loadRemoteBigSheet(meta) {
+    this.undoStack = [];
+    this.redoStack = [];
+    this._bigPageCache = null;
+    this.pageStartRow = 0;
+    this.state.filterQuery = "";
+    this.state.colWidths = {};
+    this.state.showChart = false;
+    const filterInp = document.getElementById("excel-filter-input");
+    if (filterInp) filterInp.value = "";
+
+    const rawSheets = Array.isArray(meta.sheets) && meta.sheets.length > 0 ? meta.sheets : [{ idx: 0, name: "Sheet1", totalRows: 0, totalCols: 12, header: [] }];
+    this.state.sheets = rawSheets.map(s => ({
+      name: s.name || `Sheet${s.idx + 1}`,
+      merges: [],
+      cells: {},
+      isBig: true,
+      remoteSessionId: meta.sessionId,
+      remoteSheetIdx: s.idx,
+      totalRows: s.totalRows || 0,
+      totalCols: s.totalCols || 12,
+      headerValues: s.header || [],
+      edits: {}
+    }));
+    this.state.activeSheetIdx = 0;
+    this.state.title = (meta.filename || "大数据表格").replace(/\.[^.]+$/, "");
+    this.recalcAndRender();
+    const firstRows = this.state.sheets[0]?.totalRows || 0;
+    showToast(`⚡ 流式引擎已就绪：${meta.filename}（${firstRows.toLocaleString()} 行 × ${this.COLS} 列）`);
   },
 
   async importFile(file, detected = null) {
@@ -10727,38 +12480,95 @@ const ExcelStudio = {
     const kind = detected?.kind || "";
     this.undoStack = [];
     this.redoStack = [];
+    this._bigPageCache = null;
     this.pageStartRow = 0;
+    this.state.filterQuery = "";
+    this.state.showChart = false;
+    const filterInp = document.getElementById("excel-filter-input");
+    if (filterInp) filterInp.value = "";
+
+    const updateProgress = (msg) => {
+      if (this.diagPill) {
+        this.diagPill.style.display = "inline-flex";
+        this.diagPill.textContent = msg;
+      }
+    };
+
     if (kind === "xlsx" || name.endsWith(".xlsx")) {
-      this.state.sheets = (await importXlsxBuffer(detected?.buffer ?? await file.arrayBuffer())).map(s => ({ ...s, merges: [] }));
+      // Stream directly from Blob for large .xlsx (>4MB) to avoid giant contiguous ArrayBuffer!
+      const useBlobStream = typeof Blob !== "undefined" && file instanceof Blob && !detected?.buffer;
+      const source = useBlobStream ? file : (detected?.buffer ?? file);
+      const sheets = await importXlsxBuffer(source, {
+        onProgress: ({ sheetName, rowsParsed }) => updateProgress(`⚡ 流式解析 ${sheetName}：${rowsParsed.toLocaleString()} 行...`)
+      });
+      this.state.sheets = sheets.map(s => ({ ...s, merges: s.merges || [] }));
     } else if (kind === "ods" || name.endsWith(".ods")) {
       this.state.sheets = (await importOdsBuffer(detected?.buffer ?? await file.arrayBuffer())).map(s => ({ ...s, merges: [] }));
     } else if (kind === "json" || name.endsWith(".json")) {
       this.state.sheets = [{ name: "JSON数据表", merges: [], cells: jsonToSheetCells(detected?.text ?? await file.text()) }];
     } else {
-      const text = detected?.text ?? await file.text();
       const isTsv = kind === "tsv" || name.endsWith(".tsv");
-      const rows = isTsv
-        ? text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n").filter(l => l !== "").map(l => l.split("\t"))
-        : parseCsv(text);
-      const cells = {};
-      for (let r = 0; r < rows.length; r++) {
-        const row = rows[r];
-        for (let c = 0; c < row.length; c++) {
-          const val = row[c];
-          if (val !== "") cells[`${r},${c}`] = { raw: val, bold: r === 0 };
+      const fileSize = typeof file?.size === "number" ? file.size : 0;
+      if (fileSize > 3 * 1024 * 1024 && typeof file.slice === "function") {
+        // Multi-million-row CSV/TSV browser streaming indexer (8 bytes/row RAM!)
+        const idx = await indexLargeDelimitedFile(file, isTsv, ({ rowsIndexed }) => {
+          updateProgress(`⚡ 流式索引：已扫描 ${rowsIndexed.toLocaleString()} 行...`);
+        });
+        this.state.sheets = [{
+          name: file.name,
+          merges: [],
+          cells: {},
+          isBig: true,
+          blobFile: file,
+          blobIndex: idx,
+          totalRows: idx.totalRows,
+          totalCols: idx.totalCols,
+          headerValues: idx.headerValues,
+          edits: {}
+        }];
+      } else {
+        const text = detected?.text ?? await file.text();
+        const rows = isTsv
+          ? text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n").filter(l => l !== "").map(l => l.split("\t"))
+          : parseCsv(text);
+        if (rows.length > 20_000) {
+          const bigRows = rows.map(r => r.join("\x1f"));
+          const maxC = rows.slice(0, 50).reduce((m, r) => Math.max(m, r.length), 1);
+          this.state.sheets = [{
+            name: "导入数据",
+            merges: [],
+            cells: {},
+            isBig: true,
+            bigRows,
+            totalRows: bigRows.length,
+            totalCols: maxC,
+            headerValues: rows[0] || [],
+            edits: {}
+          }];
+        } else {
+          const cells = {};
+          for (let r = 0; r < rows.length; r++) {
+            const row = rows[r];
+            for (let c = 0; c < row.length; c++) {
+              const val = row[c];
+              if (val !== "") cells[`${r},${c}`] = { raw: val, bold: r === 0 };
+            }
+          }
+          this.state.sheets = [{ name: "导入数据", merges: [], cells }];
         }
       }
-      this.state.sheets = [{ name: "导入数据", merges: [], cells }];
     }
     this.state.activeSheetIdx = 0;
     this.state.title = file.name.replace(/\.[^.]+$/, "") || "导入数据表";
     this.recalcAndRender();
-    const rowNote = this.ROWS > this.PAGE_ROWS ? `（共 ${this.ROWS.toLocaleString()} 行 · 极速分页视窗）` : "";
-    showToast(`已自适应识别并无损载入${detected?.label ? `（${detected.label}）` : "数据表"}${rowNote}：${file.name}`);
+    const rowNote = this.ROWS > this.PAGE_ROWS ? `（${this.ROWS.toLocaleString()} 行 · 流式分页）` : "";
+    showToast(`已载入 ${file.name}${rowNote}`);
   },
 
   getSerializableState() {
-    // Vault.scheduleSave already serializes once; avoid redundant double JSON.parse(JSON.stringify) on huge workbooks!
+    if (this.isBigSheet()) {
+      return { title: this.state.title, sheets: [] };
+    }
     const totalCells = Object.keys(this.currentSheet()?.cells || {}).length;
     if (totalCells > 15_000) {
       return { title: this.state.title, sheets: [] };
@@ -10895,6 +12705,15 @@ const PptStudio = {
         if (s) { s.notes = this.notesInput.value; this.notifyChanged(); }
       };
     }
+
+    document.getElementById("ppt-btn-toggle-notes")?.addEventListener("click", () => {
+      const drawer = document.getElementById("ppt-notes-drawer");
+      const caret = document.getElementById("ppt-notes-caret");
+      if (!drawer) return;
+      const open = drawer.classList.toggle("open");
+      if (caret) caret.textContent = open ? "▾" : "▸";
+      this.fitArtboardToViewport();
+    });
 
     document.getElementById("ppt-btn-present")?.addEventListener("click", () => this.startPresentation());
     document.getElementById("ppt-present-prev")?.addEventListener("click", () => this.stepPresentation(-1));
@@ -11838,7 +13657,7 @@ const PdfStudio = {
     const statEl = document.getElementById("status-metric-primary");
     if (statEl && document.getElementById("studio-pdf")?.classList.contains("active")) {
       const annotCount = this.state.pages.reduce((s, p) => s + (p.annotations?.length || 0), 0);
-      statEl.textContent = `共 ${this.state.pages.length} 页  ·  签章/批注 ${annotCount} 处  ·  工作状态实时自动持久化`;
+      statEl.textContent = `${this.state.pages.length} 页 · 批注 ${annotCount}`;
     }
   },
 
@@ -11870,8 +13689,8 @@ const PdfStudio = {
         <div class="pdf-page-frame" id="pdf-page-dom-${pIdx}" style="transform:rotate(${pg.rotation || 0}deg);">
           ${wmHtml}
           <div style="display:flex;justify-content:space-between;font-size:11px;color:#78716c;border-bottom:1px solid #e7e5e4;padding-bottom:10px;margin-bottom:24px;">
-            <span>AIROFFICE · AIRPDF LOCAL ENGINE</span>
-            <span>PAGE ${pIdx + 1} OF ${this.state.pages.length}</span>
+            <span></span>
+            <span>${pIdx + 1} / ${this.state.pages.length}</span>
           </div>
           <h2 class="pdf-editable-line" ${editableAttr} data-pdf-title-pidx="${pIdx}" style="margin:0 0 20px;font-size:21px;color:#181715;font-family:var(--font-serif);">${escapeXml(pg.title || "")}</h2>
           <div>${linesHtml}</div>
@@ -11932,24 +13751,14 @@ const PdfStudio = {
     const pg = this.currentPage();
     this.inspectorEl.innerHTML = `
       <div class="inspector-group">
-        <h4>AirPDF 零付费墙特权（全部免费）</h4>
-        <div style="font-size:12px;color:var(--status-ok);line-height:1.8;font-weight:500;">
-          ✓ 原地直接改错别字（零字体崩溃）<br/>
-          ✓ 会议投屏一键收起两侧边栏<br/>
-          ✓ 一键无损转 Word / Markdown<br/>
-          ✓ 多文件本地合并与单页提取拆分<br/>
-          ✓ 手写电子签名、红章与隐私脱敏
-        </div>
+        <h4>第 ${this.state.activePageIdx + 1} / ${this.state.pages.length} 页</h4>
+        <div class="inspector-row"><span>旋转</span><span>${pg?.rotation || 0}°</span></div>
+        <div class="inspector-row"><span>批注</span><span>${pg?.annotations?.length || 0}</span></div>
       </div>
-      <div class="inspector-group">
-        <h4>当前页属性 (第 ${this.state.activePageIdx + 1} 页)</h4>
-        <div class="inspector-row"><span>旋转角度</span><span>${pg?.rotation || 0}°</span></div>
-        <div class="inspector-row"><span>批注/签章数</span><span>${pg?.annotations?.length || 0} 个</span></div>
-      </div>
-      <button type="button" class="btn btn-sm" id="pdf-clear-annots" style="width:100%;">清空当前页批注与签章</button>
+      <button type="button" class="btn btn-sm" id="pdf-clear-annots" style="width:100%;">清空本页批注</button>
     `;
     document.getElementById("pdf-clear-annots")?.addEventListener("click", () => {
-      if (pg) { pg.annotations = []; pg.highlightedIdx = -1; this.renderAll(); showToast("已清空当前页全部批注"); }
+      if (pg) { pg.annotations = []; pg.highlightedIdx = -1; this.renderAll(); showToast("已清空本页批注"); }
     });
   },
 
@@ -11995,11 +13804,11 @@ const PdfStudio = {
 
 
 const MODULE_META = {
-  templates: { label: "高定模板馆", cls: "templates" },
-  word:      { label: "AirDoc · 文字", cls: "word" },
-  excel:     { label: "AirSheet · 表格", cls: "excel" },
-  ppt:       { label: "AirSlide · 演示", cls: "ppt" },
-  pdf:       { label: "AirPDF · 版式", cls: "pdf" }
+  templates: { label: "模板馆", cls: "templates" },
+  word:      { label: "文字", cls: "word" },
+  excel:     { label: "表格", cls: "excel" },
+  ppt:       { label: "演示", cls: "ppt" },
+  pdf:       { label: "PDF", cls: "pdf" }
 };
 const AirOfficeApp = {
   activeModule: "templates",
@@ -12045,7 +13854,7 @@ const AirOfficeApp = {
     window.__airNativeDesktop = { isNativeDesktop: true };
     const pill = document.querySelector(".zero-bloat-pill");
     if (pill) {
-      pill.textContent = "● AirOffice 本地离线桌面版 · 原生磁盘直存 · 零联网零广告";
+      pill.textContent = "● 本地离线桌面版";
     }
 
     fetch("/api/desktop-info")
@@ -12053,15 +13862,13 @@ const AirOfficeApp = {
       .then(info => {
         if (info && info.isNativeDesktop) {
           window.__airNativeDesktop = info;
-          const osLabel = info.os === "windows" ? "Windows 原生离线桌面版"
-            : info.os === "darwin" ? "macOS 原生离线桌面版"
-            : "Linux 原生离线桌面版";
+          const osLabel = info.os === "windows" ? "Windows" : info.os === "darwin" ? "macOS" : "Linux";
           if (pill) {
-            pill.textContent = `● AirOffice ${osLabel} v${info.version} · 原生磁盘直存 · 零联网零广告`;
+            pill.textContent = `● ${osLabel} 离线桌面版`;
           }
           const updBtn = document.getElementById("btn-cloud-update");
           if (updBtn && info.version) {
-            updBtn.textContent = `v${info.version} · 云端更新`;
+            updBtn.textContent = `v${info.version}`;
           }
           this.initCloudUpdater();
         }
@@ -12070,7 +13877,7 @@ const AirOfficeApp = {
 
     window.addEventListener("airoffice:native-saved", (e) => {
       const savedPath = e.detail?.savedPath || e.detail?.filename || "";
-      showToast(`已保存到本地磁盘：${savedPath}`);
+      showToast(`已保存：${savedPath}`);
     });
   },
 
@@ -12084,13 +13891,13 @@ const AirOfficeApp = {
           const btn = document.getElementById("btn-cloud-update");
           if (!btn) return;
           if (st.hasUpdate && st.latestManifest) {
-            btn.textContent = `✦ 发现新版 v${st.latestManifest.version} · 无感升级`;
+            btn.textContent = `✦ v${st.latestManifest.version} 可升级`;
             btn.style.background = "hsla(156, 72%, 40%, 0.14)";
             btn.style.borderColor = "hsla(156, 72%, 40%, 0.45)";
             btn.style.color = "var(--status-ok)";
             btn.style.fontWeight = "600";
           } else {
-            btn.textContent = `v${st.localVersion || "1.3.5"} · 已是最新`;
+            btn.textContent = `v${st.localVersion || "1.4.0"}`;
           }
         })
         .catch(() => {});
@@ -12109,7 +13916,7 @@ const AirOfficeApp = {
     }
     this._lastUpdateStatus = st;
 
-    const localVer = st?.localVersion || "1.3.5";
+    const localVer = st?.localVersion || "1.4.0";
     const remoteVer = st?.latestManifest?.version || localVer;
     const hasUpdate = !!st?.hasUpdate;
     const cacheBytes = Number(st?.updateCacheBytes || 0);
@@ -12118,10 +13925,10 @@ const AirOfficeApp = {
     const fmtSize = (b) => b >= 1024 * 1024 ? `${(b / 1048576).toFixed(2)} MB` : b >= 1024 ? `${(b / 1024).toFixed(1)} KB` : `${b} B`;
 
     const statusBanner = !window.__airNativeDesktop
-      ? `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">当前为静态预览模式；安装本地桌面端（Windows <code>.exe</code> / macOS <code>.zip/.dmg</code>）后，将自动启用每小时双校验巡检与<strong>一键无感覆盖升级 + 旧包与安装包零残留清理</strong>。</div>`
+      ? `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">当前为网页预览；安装桌面版后支持一键无感升级与旧包自动清理。</div>`
       : hasUpdate
-        ? `<div style="padding:10px 12px;border-radius:8px;background:hsla(156,72%,40%,0.12);border:1px solid hsla(156,72%,40%,0.35);font-size:12.5px;color:var(--ink-primary);"><strong>发现云端新版 v${escapeXml(remoteVer)}</strong>（${st.reason === "newer_build_timestamp" ? "同版本号新构建补丁" : "新版本发布"}）<div style="margin-top:4px;color:var(--ink-secondary);">${escapeXml(st.latestManifest?.notes || "")}</div></div>`
-        : `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">${st?.checkError ? `离线提示：${escapeXml(st.checkError)}` : `✓ 当前已是最新云端构建（v${escapeXml(localVer)}），后台每小时静默巡检。`}</div>`;
+        ? `<div style="padding:10px 12px;border-radius:8px;background:hsla(156,72%,40%,0.12);border:1px solid hsla(156,72%,40%,0.35);font-size:12.5px;color:var(--ink-primary);"><strong>发现新版 v${escapeXml(remoteVer)}</strong><div style="margin-top:4px;color:var(--ink-secondary);">${escapeXml(st.latestManifest?.notes || "")}</div></div>`
+        : `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">${st?.checkError ? `离线：${escapeXml(st.checkError)}` : `✓ 当前已是最新 v${escapeXml(localVer)}`}</div>`;
 
     openModal({
       title: "AirOffice 云端无感升级 & 零残留空间管理",
@@ -12130,22 +13937,19 @@ const AirOfficeApp = {
           ${statusBanner}
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;">
             <div style="padding:10px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);">
-              <div style="color:var(--ink-tertiary);">当前本地版本</div>
+              <div style="color:var(--ink-tertiary);">本地版本</div>
               <div style="font-family:var(--font-mono);font-weight:700;margin-top:2px;">v${escapeXml(localVer)}</div>
             </div>
             <div style="padding:10px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);">
-              <div style="color:var(--ink-tertiary);">更新残留占用（旧包/安装包）</div>
-              <div id="upd-cache-metric" style="font-family:var(--font-mono);font-weight:700;margin-top:2px;color:var(--status-ok);">${fmtSize(cacheBytes)}（已累计清理 ${cleanedItems} 项 / ${fmtSize(cleanedBytes)}）</div>
+              <div style="color:var(--ink-tertiary);">临时包占用</div>
+              <div id="upd-cache-metric" style="font-family:var(--font-mono);font-weight:700;margin-top:2px;color:var(--status-ok);">${fmtSize(cacheBytes)}（已清理 ${cleanedItems} 项 / ${fmtSize(cleanedBytes)}）</div>
             </div>
-          </div>
-          <div style="font-size:12px;color:var(--ink-secondary);line-height:1.6;">
-            <strong>零膨胀无感升级保障：</strong>升级时下载包仅落盘至受控临时区并执行 <code>SHA-256</code> 校验；原子替换完成后<strong>立即删除旧程序包、删除新下载的安装包与临时脚本</strong>并自动重启，升级再多次也绝不多占用户磁盘空间。
           </div>
           <div id="upd-progress-row" style="display:none;font-size:12px;font-family:var(--font-mono);color:var(--mod-word);">正在拉取并校验更新包...</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            ${window.__airNativeDesktop ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">${hasUpdate ? `立即无感升级至 v${escapeXml(remoteVer)}` : "强制重新拉取并无感覆盖最新包"}</button>` : ""}
-            ${window.__airNativeDesktop ? `<button type="button" class="btn btn-sm" id="btn-purge-upd-cache">立即清理更新临时包</button>` : ""}
-            <a class="btn btn-sm" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener">打开官方下载主页 ↗</a>
+            ${window.__airNativeDesktop ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">${hasUpdate ? `立即升级至 v${escapeXml(remoteVer)}` : "重新拉取最新包"}</button>` : ""}
+            ${window.__airNativeDesktop ? `<button type="button" class="btn btn-sm" id="btn-purge-upd-cache">清理更新缓存</button>` : ""}
+            <a class="btn btn-sm" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener">官方主页 ↗</a>
           </div>
         </div>
       `,
@@ -12155,13 +13959,13 @@ const AirOfficeApp = {
           const r = await fetch("/api/update/cleanup", { method: "POST" });
           const j = await r.json();
           const el = body.querySelector("#upd-cache-metric");
-          if (el) el.textContent = `${fmtSize(j.updateCacheBytes || 0)}（本次已释放 ${fmtSize(j.freedBytes || 0)}）`;
-          showToast(`已彻底清理 ${j.removed || 0} 项更新临时文件，释放 ${fmtSize(j.freedBytes || 0)}！`);
+          if (el) el.textContent = `${fmtSize(j.updateCacheBytes || 0)}（已释放 ${fmtSize(j.freedBytes || 0)}）`;
+          showToast(`已清理 ${j.removed || 0} 项临时文件`);
         });
         body.querySelector("#btn-run-seamless-upd")?.addEventListener("click", async (ev) => {
           const runBtn = ev.currentTarget;
           runBtn.disabled = true;
-          runBtn.textContent = "正在静默下载与 SHA-256 校验...";
+          runBtn.textContent = "下载校验中...";
           const prog = body.querySelector("#upd-progress-row");
           if (prog) prog.style.display = "block";
           const poll = setInterval(async () => {
@@ -12169,7 +13973,7 @@ const AirOfficeApp = {
               const sr = await fetch("/api/update/status");
               const s = await sr.json();
               if (prog && s.progressPct) {
-                prog.textContent = `无感升级进度：${s.progressPct}%（状态：${s.downloadState}，替换后自动删除旧包与安装包）`;
+                prog.textContent = `升级进度：${s.progressPct}%（${s.downloadState}）`;
               }
             } catch (_) {}
           }, 350);
@@ -12178,19 +13982,19 @@ const AirOfficeApp = {
             const res = await resp.json();
             clearInterval(poll);
             if (res && res.ok) {
-              if (prog) prog.textContent = res.message || "正在原子替换旧包、清理安装包并自动重启...";
-              showToast(res.message || "无感升级已启动，正在自动清理旧包并重启！");
+              if (prog) prog.textContent = res.message || "正在原子替换并重启...";
+              showToast(res.message || "升级已启动，正在自动重启");
               setTimeout(() => close(), 1200);
             } else {
               runBtn.disabled = false;
-              runBtn.textContent = "重试无感升级";
+              runBtn.textContent = "重试升级";
               if (prog) prog.textContent = `升级失败：${res?.error || "网络异常"}`;
               showToast(`云端升级失败：${res?.error || "请检查网络"}`, "!");
             }
           } catch (err) {
             clearInterval(poll);
             runBtn.disabled = false;
-            runBtn.textContent = "重试无感升级";
+            runBtn.textContent = "重试升级";
             showToast("无法连接本地升级服务", "!");
           }
         });
@@ -12218,6 +14022,12 @@ const AirOfficeApp = {
       return;
     }
     try {
+      if (status === "bigsheet") {
+        const meta = await resp.json();
+        await ExcelStudio.loadRemoteBigSheet(meta);
+        this.switchModule("excel");
+        return;
+      }
       const rawName = resp.headers.get("X-AirOffice-Filename") || "document.txt";
       let filename = rawName;
       try { filename = decodeURIComponent(rawName); } catch (_) {}
@@ -12229,7 +14039,40 @@ const AirOfficeApp = {
     }
   },
 
+  closeAllDropdowns(exceptId = "") {
+    document.querySelectorAll(".tb-dropdown.open").forEach(dd => {
+      if (!exceptId || dd.id !== exceptId) dd.classList.remove("open");
+    });
+  },
+
   bindShellControls() {
+    // Collapsible toolbar dropdown menus
+    document.querySelectorAll("[data-dropdown-toggle]").forEach(trigger => {
+      trigger.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const ddId = trigger.getAttribute("data-dropdown-toggle");
+        const dd = document.getElementById(ddId);
+        if (!dd) return;
+        const willOpen = !dd.classList.contains("open");
+        this.closeAllDropdowns(ddId);
+        dd.classList.toggle("open", willOpen);
+      });
+    });
+
+    document.addEventListener("click", (e) => {
+      const insideMenu = e.target.closest?.(".tb-menu");
+      if (insideMenu) {
+        // Close dropdown after clicking an action button inside it (keep open when interacting with select/input)
+        if (e.target.closest("button") && !e.target.closest("select, input")) {
+          this.closeAllDropdowns();
+        }
+        return;
+      }
+      if (!e.target.closest?.(".tb-dropdown")) {
+        this.closeAllDropdowns();
+      }
+    });
+
     document.querySelectorAll(".rail-btn[data-module]").forEach(btn => {
       btn.onclick = () => this.switchModule(btn.getAttribute("data-module"));
     });
@@ -12269,14 +14112,14 @@ const AirOfficeApp = {
     if (themeSel) {
       themeSel.onchange = () => {
         document.documentElement.setAttribute("data-theme", themeSel.value);
-        showToast(`已切换界面视觉主题：${themeSel.options[themeSel.selectedIndex].text}`);
+        showToast(`已切换主题：${themeSel.options[themeSel.selectedIndex].text}`);
       };
     }
 
     document.getElementById("btn-zen-mode")?.addEventListener("click", () => {
       const shell = document.getElementById("app-shell");
       const isZen = shell.classList.toggle("zen-mode");
-      showToast(isZen ? "已进入无扰沉浸创作模式（按 Esc 或再次点击退出）" : "已退出沉浸模式");
+      showToast(isZen ? "专注模式已开启 (Esc 退出)" : "已退出专注模式");
     });
 
     const fileInput = document.getElementById("global-file-input");
@@ -12313,7 +14156,7 @@ const AirOfficeApp = {
         try { await fetch("/api/update/cleanup", { method: "POST" }); } catch (_) {}
       }
       this.updateStorageTelemetry();
-      showToast(`已彻底清理 ${n} 项本地缓存快照及更新残留包，系统盘零残留！`);
+      showToast(`已清理 ${n} 项本地缓存`);
     });
 
     document.getElementById("btn-open-cmd")?.addEventListener("click", () => this.openCommandPalette());
@@ -12336,6 +14179,7 @@ const AirOfficeApp = {
         e.preventDefault();
         this.openCommandPalette();
       } else if (e.key === "Escape") {
+        this.closeAllDropdowns();
         this.closeCommandPalette();
         document.getElementById("universal-modal")?.classList.remove("open");
         document.getElementById("app-shell")?.classList.remove("zen-mode");
@@ -12348,6 +14192,7 @@ const AirOfficeApp = {
 
   switchModule(mod) {
     if (!MODULE_META[mod]) return;
+    this.closeAllDropdowns();
     if (mod !== "word" && WordStudio.state?.structuredFullscreen) {
       WordStudio.toggleStructuredFullscreen(false);
     }
@@ -12369,8 +14214,8 @@ const AirOfficeApp = {
     const titleInp = document.getElementById("doc-title-input");
     if (titleInp) {
       if (mod === "templates") {
-        titleInp.value = "AirOffice 轻氧办公 · 25套大师高定模板馆";
-        document.getElementById("status-metric-primary").textContent = `精选 ${DESIGNER_TEMPLATES.length} 套高定模板  ·  28 项 Office 历史痛点已根治`;
+        titleInp.value = "AirOffice";
+        document.getElementById("status-metric-primary").textContent = `${DESIGNER_TEMPLATES.length} 套模板`;
       } else if (mod === "word") {
         titleInp.value = WordStudio.state.title;
         WordStudio.refreshOutlineAndStats();
@@ -12391,38 +14236,36 @@ const AirOfficeApp = {
   createBlankDocument(mod) {
     if (mod === "word") {
       WordStudio.loadTemplatePayload({
-        title: "新建轻氧文字文档",
-        html: `<h1>无标题文档</h1><p>在此开始纯净写作，或点击顶部「MD 分屏实时预览」双栏编写 Markdown...</p>`
+        title: "未命名文档",
+        html: `<h1>无标题</h1><p></p>`
       });
       this.switchModule("word");
     } else if (mod === "excel") {
       ExcelStudio.loadTemplatePayload({
-        title: "新建轻氧工作簿",
+        title: "未命名表格",
         showChart: false,
         sheets: [{ name: "Sheet1", cells: { "0,0": { raw: "项目", bold: true }, "0,1": { raw: "数值", bold: true } } }]
       });
       this.switchModule("excel");
     } else if (mod === "ppt") {
-      // Pure blank slide by default — solves r/powerpoint 20-year placeholder rant!
       PptStudio.loadTemplatePayload({
-        title: "新建轻氧演示文稿",
+        title: "未命名演示",
         themeKey: "obsidianGold",
         slides: [{ id: "blank_s1", bg: "#151412", notes: "", elements: [] }]
       });
       this.switchModule("ppt");
     } else if (mod === "pdf") {
       PdfStudio.loadTemplatePayload({
-        title: "新建轻氧 PDF 工作台",
+        title: "未命名 PDF",
         pages: [{
-          title: "本地安全签章与原地改字页",
+          title: "新建页面",
           rotation: 0,
-          textLines: ["点击顶部「✎ 原地直接改字」可直接修改 PDF 正文错别字，或点击「打开多格式文件」载入本地 PDF。"],
+          textLines: ["点击顶部「✎ 改字」即可直接编辑页面文字。"],
           annotations: []
         }]
       });
       this.switchModule("pdf");
     }
-    showToast("已开启纯净无噪空白画布");
   },
 
   renderGallery() {
@@ -12436,18 +14279,16 @@ const AirOfficeApp = {
       return true;
     });
 
-    const badgeLabel = { word: "AirDoc · DOCX/MD", excel: "AirSheet · XLSX", ppt: "AirSlide · PPTX", pdf: "AirPDF · PDF" };
+    const badgeLabel = { word: "文字", excel: "表格", ppt: "演示", pdf: "PDF" };
     grid.innerHTML = filtered.map(t => `
-      <article class="template-card" data-tpl-id="${t.id}" id="tpl-card-${t.id}">
+      <article class="template-card" data-tpl-id="${t.id}" id="tpl-card-${t.id}" title="${escapeXml(t.desc)}">
         <div class="template-preview">${t.thumb}</div>
         <div class="template-body">
           <div class="template-meta">
-            <span class="module-pill ${t.module}" style="padding:2px 8px;font-size:10.5px;">${badgeLabel[t.module]}</span>
+            <span class="module-pill ${t.module}" style="padding:1px 7px;font-size:10.5px;">${badgeLabel[t.module]}</span>
             <span style="color:var(--ink-tertiary);">${escapeXml(t.category)}</span>
           </div>
           <h2 class="template-title">${escapeXml(t.title)}</h2>
-          <p class="template-desc">${escapeXml(t.desc)}</p>
-          <div class="template-tags">${t.tags.map(tag => `<span class="template-tag">${escapeXml(tag)}</span>`).join("")}</div>
         </div>
       </article>
     `).join("");
@@ -12461,7 +14302,6 @@ const AirOfficeApp = {
         else if (tpl.module === "ppt") PptStudio.loadTemplatePayload(tpl.payload);
         else if (tpl.module === "pdf") PdfStudio.loadTemplatePayload(tpl.payload);
         this.switchModule(tpl.module);
-        showToast(`已载入高定模板：「${tpl.title}」`);
       };
     });
   },
@@ -12491,7 +14331,7 @@ const AirOfficeApp = {
     const statusEl = document.getElementById("vault-status-text");
     if (statusEl) statusEl.textContent = "保存中...";
     Vault.scheduleSave(mod, title, statePayload, (_rec, meta) => {
-      if (statusEl) statusEl.textContent = meta?.skippedLarge ? "大文件内存直读" : "毫秒级本地已存";
+      if (statusEl) statusEl.textContent = meta?.skippedLarge ? "大文件模式" : "已保存";
       this.updateStorageTelemetry();
     });
   },
@@ -12499,7 +14339,7 @@ const AirOfficeApp = {
   updateStorageTelemetry() {
     const kb = (Vault.getStorageFootprintBytes() / 1024).toFixed(1);
     const pill = document.getElementById("status-storage-pill");
-    if (pill) pill.textContent = `零膨胀监控：本地缓存仅 ${kb} KB（0 后台进程）`;
+    if (pill) pill.textContent = `缓存 ${kb} KB`;
   },
 
   openTimeMachineModal() {

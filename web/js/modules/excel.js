@@ -12,6 +12,8 @@ import {
   importXlsxBuffer,
   exportCsv,
   parseCsv,
+  indexLargeDelimitedFile,
+  readDelimitedPage,
   buildPdfBinary,
   triggerDownload,
   escapeXml
@@ -518,6 +520,8 @@ export const ExcelStudio = {
   PAGE_ROWS: 200,
   pageStartRow: 0,
   _filterTimer: null,
+  _bigPageCache: null,
+  _bigPageReqSeq: 0,
   state: {
     title: "未命名轻氧表格",
     activeSheetIdx: 0,
@@ -530,7 +534,7 @@ export const ExcelStudio = {
     freezeFirstCol: false,
     purePasteOnly: true,
     colWidths: {},
-    showChart: true,
+    showChart: false,
     chartType: "bar",
     chartRange: "A2:B7",
     chartTitle: "实时数据联动图表",
@@ -596,8 +600,41 @@ export const ExcelStudio = {
     });
   },
 
+  isBigSheet(sheet = this.currentSheet()) {
+    return !!sheet?.isBig;
+  },
+
+  getCellRawForSheet(sheet, r, c) {
+    if (!sheet) return "";
+    if (!sheet.isBig) return sheet.cells?.[`${r},${c}`]?.raw ?? "";
+    const editKey = `${r},${c}`;
+    if (sheet.edits && Object.prototype.hasOwnProperty.call(sheet.edits, editKey)) {
+      return sheet.edits[editKey];
+    }
+    if (this._bigPageCache?.rowMap?.has(r)) {
+      const rowVals = this._bigPageCache.rowMap.get(r);
+      return rowVals?.[c] ?? "";
+    }
+    if (r === 0 && Array.isArray(sheet.headerValues)) {
+      return sheet.headerValues[c] ?? "";
+    }
+    if (Array.isArray(sheet.bigRows) && r >= 0 && r < sheet.bigRows.length) {
+      const line = sheet.bigRows[r];
+      return line ? (line.split("\x1f")[c] ?? "") : "";
+    }
+    return "";
+  },
+
   syncSheetDimensions() {
     const sheet = this.currentSheet();
+    if (this.isBigSheet(sheet)) {
+      this.ROWS = Math.max(this.MIN_ROWS, Number(sheet.totalRows) || 0);
+      this.COLS = Math.max(this.MIN_COLS, Math.min(100, Number(sheet.totalCols) || this.MIN_COLS));
+      const maxStart = Math.max(0, Math.floor((this.ROWS - 1) / this.PAGE_ROWS) * this.PAGE_ROWS);
+      if (this.pageStartRow > maxStart) this.pageStartRow = maxStart;
+      if (this.pageStartRow < 0) this.pageStartRow = 0;
+      return;
+    }
     let maxR = -1;
     let maxC = -1;
     const keys = Object.keys(sheet.cells || {});
@@ -622,6 +659,7 @@ export const ExcelStudio = {
   },
 
   pushUndoSnapshot() {
+    if (this.isBigSheet()) return;
     const cellCount = Object.keys(this.currentSheet()?.cells || {}).length;
     if (cellCount > 10_000) return; // Skip heavy deep-JSON snapshot on huge sheets to guarantee zero lag
     const snap = JSON.stringify(this.state.sheets);
@@ -761,11 +799,15 @@ export const ExcelStudio = {
         const apply = () => {
           this.state.filterQuery = filterInput.value.trim().toLowerCase();
           this.pageStartRow = 0;
-          this.renderGrid();
+          if (this.isBigSheet()) {
+            this.fetchAndRenderBigPage();
+          } else {
+            this.renderGrid();
+          }
         };
         if (this._filterTimer) clearTimeout(this._filterTimer);
-        if (this.ROWS > this.PAGE_ROWS) {
-          this._filterTimer = setTimeout(apply, 140);
+        if (this.ROWS > this.PAGE_ROWS || this.isBigSheet()) {
+          this._filterTimer = setTimeout(apply, this.isBigSheet() ? 220 : 140);
         } else {
           apply();
         }
@@ -932,8 +974,12 @@ export const ExcelStudio = {
         this.pageStartRow = targetPageStart;
         this.state.activeCell = { r: nr, c: nc };
         this.state.selection = { r1: nr, c1: nc, r2: nr, c2: nc };
-        this.renderGrid();
-        this.updateFormulaBarAndStats();
+        if (this.isBigSheet()) {
+          this.fetchAndRenderBigPage();
+        } else {
+          this.renderGrid();
+          this.updateFormulaBarAndStats();
+        }
         return;
       }
     }
@@ -941,11 +987,37 @@ export const ExcelStudio = {
   },
 
   setCellRaw(r, c, rawVal) {
-    this.pushUndoSnapshot();
     const sheet = this.currentSheet();
+    const valStr = autoBalanceFormulaParens(String(rawVal ?? ""));
+    if (this.isBigSheet(sheet)) {
+      sheet.edits = sheet.edits || {};
+      sheet.edits[`${r},${c}`] = valStr;
+      if (r === 0 && Array.isArray(sheet.headerValues)) sheet.headerValues[c] = valStr;
+      if (this._bigPageCache?.rowMap?.has(r)) {
+        const arr = this._bigPageCache.rowMap.get(r);
+        arr[c] = valStr;
+      }
+      if (sheet.remoteSessionId) {
+        fetch("/api/bigsheet/edit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sessionId: sheet.remoteSessionId,
+            sheetIdx: sheet.remoteSheetIdx ?? this.state.activeSheetIdx,
+            row: r,
+            col: c,
+            value: valStr
+          })
+        }).catch(() => {});
+      }
+      this.renderGrid();
+      this.updateFormulaBarAndStats();
+      return;
+    }
+    this.pushUndoSnapshot();
     const key = `${r},${c}`;
     const existing = sheet.cells[key] || {};
-    sheet.cells[key] = { ...existing, raw: autoBalanceFormulaParens(String(rawVal ?? "")) };
+    sheet.cells[key] = { ...existing, raw: valStr };
     this.recalcAndRender();
     if (isProtectedLongId(rawVal)) {
       showToast("已自动启用「智能编码精度护盾」：18 位身份证与含 E 编码原样保存，绝不变科学计数法！");
@@ -954,6 +1026,7 @@ export const ExcelStudio = {
   },
 
   toggleSelectionProp(prop) {
+    if (this.isBigSheet()) return;
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
@@ -970,6 +1043,7 @@ export const ExcelStudio = {
   },
 
   setSelectionProp(prop, val) {
+    if (this.isBigSheet()) return;
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
@@ -984,9 +1058,15 @@ export const ExcelStudio = {
   },
 
   clearSelectionValues() {
-    this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
+    if (this.isBigSheet(sheet)) {
+      for (let r = r1; r <= r2; r++) {
+        for (let c = c1; c <= c2; c++) this.setCellRaw(r, c, "");
+      }
+      return;
+    }
+    this.pushUndoSnapshot();
     for (let r = r1; r <= r2; r++) {
       for (let c = c1; c <= c2; c++) {
         if (sheet.cells[`${r},${c}`]) sheet.cells[`${r},${c}`].raw = "";
@@ -1268,13 +1348,29 @@ export const ExcelStudio = {
   recalcAndRender() {
     this.syncSheetDimensions();
     const sheet = this.currentSheet();
+    if (this.isBigSheet(sheet)) {
+      if (this.diagPill) {
+        const modeTag = sheet.remoteSessionId ? "磁盘流式" : (sheet.blobIndex ? "分片索引" : "紧凑流式");
+        this.diagPill.style.display = "inline-flex";
+        this.diagPill.textContent = `⚡ ${modeTag} · ${this.ROWS.toLocaleString()} 行`;
+        this.diagPill.classList.remove("warn");
+      }
+      this.renderSheetTabs();
+      this.fetchAndRenderBigPage();
+      this.renderChart();
+      return;
+    }
+
+    this._bigPageCache = null;
     const diags = recalcSheetCells(sheet.cells);
     if (this.diagPill) {
       if (diags.length > 0) {
+        this.diagPill.style.display = "inline-flex";
         this.diagPill.textContent = `⚠ ${diags[0]}`;
         this.diagPill.classList.add("warn");
       } else {
-        this.diagPill.textContent = "✓ 46函数引擎与身份证/E编码护盾就绪";
+        this.diagPill.style.display = "none";
+        this.diagPill.textContent = "";
         this.diagPill.classList.remove("warn");
       }
     }
@@ -1282,6 +1378,132 @@ export const ExcelStudio = {
     this.renderGrid();
     this.updateFormulaBarAndStats();
     this.renderChart();
+  },
+
+  async fetchAndRenderBigPage() {
+    const sheet = this.currentSheet();
+    if (!this.isBigSheet(sheet)) return;
+    const reqId = ++this._bigPageReqSeq;
+    const start = Math.max(0, this.pageStartRow);
+    const limit = this.PAGE_ROWS;
+    const q = this.state.filterQuery || "";
+
+    try {
+      let rows = [];
+      let totalLogicalRows = sheet.totalRows || 0;
+      let headerValues = sheet.headerValues || [];
+      let truncated = false;
+
+      if (sheet.remoteSessionId) {
+        const qs = new URLSearchParams({
+          session: sheet.remoteSessionId,
+          sheet: String(sheet.remoteSheetIdx ?? this.state.activeSheetIdx),
+          start: String(start),
+          limit: String(limit),
+          q
+        });
+        const resp = await fetch(`/api/bigsheet/page?${qs.toString()}`);
+        const data = await resp.json();
+        if (reqId !== this._bigPageReqSeq) return;
+        if (!data || !data.ok) throw new Error(data?.error || "大表分页读取失败");
+        rows = data.rows || [];
+        totalLogicalRows = q ? (data.matchedTotal ?? rows.length) : (data.totalRows ?? totalLogicalRows);
+        headerValues = data.header || headerValues;
+        truncated = !!data.truncated;
+        if (data.totalCols && data.totalCols > sheet.totalCols) {
+          sheet.totalCols = data.totalCols;
+          this.COLS = Math.max(this.MIN_COLS, Math.min(100, sheet.totalCols));
+        }
+      } else if (sheet.blobIndex && sheet.blobFile) {
+        headerValues = sheet.blobIndex.headerValues || headerValues;
+        if (!q) {
+          const page = await readDelimitedPage(sheet.blobFile, sheet.blobIndex, start, limit);
+          if (reqId !== this._bigPageReqSeq) return;
+          rows = page.rows;
+          totalLogicalRows = page.totalRows;
+        } else {
+          // Stream-scan up to 50,000 matches on browser Blob without full-file decode!
+          const matchedRows = [];
+          const total = sheet.blobIndex.totalRows;
+          const batchSize = 2000;
+          let matchedTotal = 0;
+          for (let offset = 0; offset < total; offset += batchSize) {
+            if (reqId !== this._bigPageReqSeq) return;
+            const chunk = await readDelimitedPage(sheet.blobFile, sheet.blobIndex, offset, batchSize);
+            for (const rowObj of chunk.rows) {
+              const hit = rowObj.r === 0 || rowObj.values.some(v => String(v).toLowerCase().includes(q));
+              if (hit) {
+                if (matchedTotal >= start && matchedRows.length < limit) matchedRows.push(rowObj);
+                matchedTotal++;
+                if (matchedTotal >= 50000) { truncated = true; break; }
+              }
+            }
+            if (truncated) break;
+          }
+          rows = matchedRows;
+          totalLogicalRows = matchedTotal;
+        }
+      } else if (Array.isArray(sheet.bigRows)) {
+        const total = sheet.bigRows.length;
+        headerValues = sheet.bigRows[0] ? sheet.bigRows[0].split("\x1f") : headerValues;
+        if (!q) {
+          const end = Math.min(total, start + limit);
+          for (let r = start; r < end; r++) {
+            const line = sheet.bigRows[r] || "";
+            rows.push({ r, values: line ? line.split("\x1f") : [] });
+          }
+          totalLogicalRows = total;
+        } else {
+          let matchedTotal = 0;
+          for (let r = 0; r < total; r++) {
+            const line = sheet.bigRows[r] || "";
+            const hit = r === 0 || line.toLowerCase().includes(q);
+            if (hit) {
+              if (matchedTotal >= start && rows.length < limit) {
+                rows.push({ r, values: line ? line.split("\x1f") : [] });
+              }
+              matchedTotal++;
+              if (matchedTotal >= 50000) { truncated = true; break; }
+            }
+          }
+          totalLogicalRows = matchedTotal;
+        }
+      }
+
+      if (reqId !== this._bigPageReqSeq) return;
+
+      // Apply local edit overlays
+      const edits = sheet.edits || {};
+      const rowMap = new Map();
+      const applyEdits = (rIdx, rawVals) => {
+        const vals = Array.isArray(rawVals) ? rawVals.slice() : [];
+        for (let c = 0; c < this.COLS; c++) {
+          const ek = `${rIdx},${c}`;
+          if (Object.prototype.hasOwnProperty.call(edits, ek)) vals[c] = edits[ek];
+        }
+        return vals;
+      };
+
+      const finalRows = [];
+      const hasRow0 = rows.some(x => x.r === 0);
+      if (start > 0 && !hasRow0 && headerValues && headerValues.length > 0) {
+        const hVals = applyEdits(0, headerValues);
+        finalRows.push({ r: 0, values: hVals });
+        rowMap.set(0, hVals);
+      }
+      for (const item of rows) {
+        const vals = applyEdits(item.r, item.values);
+        finalRows.push({ r: item.r, values: vals });
+        rowMap.set(item.r, vals);
+      }
+
+      this._bigPageCache = { rows: finalRows, rowMap, totalLogicalRows, headerValues, truncated };
+      this.renderGrid();
+      this.updateFormulaBarAndStats();
+    } catch (err) {
+      if (reqId !== this._bigPageReqSeq) return;
+      showToast(`大表格分页加载失败：${err.message}`, "!");
+    }
   },
 
   renderSheetTabs() {
@@ -1303,6 +1525,40 @@ export const ExcelStudio = {
     const sheet = this.currentSheet();
     this.tableEl.classList.toggle("freeze-row1", !!this.state.freezeHeader);
     this.tableEl.classList.toggle("freeze-col0", !!this.state.freezeFirstCol);
+
+    if (this.isBigSheet(sheet)) {
+      const cache = this._bigPageCache || { rows: [], totalLogicalRows: sheet.totalRows || 0, truncated: false };
+      const parts = [`<thead><tr><th class="corner-hdr"></th>`];
+      for (let c = 0; c < this.COLS; c++) {
+        const w = this.state.colWidths[c] ? ` style="width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;"` : "";
+        parts.push(`<th${w}>${colIndexToLetter(c)}</th>`);
+      }
+      parts.push(`</tr></thead><tbody>`);
+
+      for (let idx = 0; idx < cache.rows.length; idx++) {
+        const rowObj = cache.rows[idx];
+        const r = rowObj.r;
+        const vals = rowObj.values || [];
+        parts.push(`<tr><th class="row-hdr">${r + 1}</th>`);
+        for (let c = 0; c < this.COLS; c++) {
+          const raw = vals[c] ?? "";
+          const isShield = raw !== "" && isProtectedLongId(raw);
+          const isNum = !isShield && raw !== "" && /^[+-]?\d+(\.\d+)?$/.test(raw.trim());
+          const align = isNum ? "right" : "left";
+          let styleStr = `text-align:${align};`;
+          if (this.state.colWidths[c]) styleStr += `width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;`;
+          if (r === 0) styleStr += "font-weight:650;background:var(--bg-subtle);";
+          const shieldHtml = isShield ? `<span class="id-shield-tag" title="长数字/含E编码无损护盾">ID</span>` : "";
+          parts.push(`<td data-r="${r}" data-c="${c}" style="${styleStr}"><span class="cell-text-layer">${shieldHtml}${escapeXml(raw)}</span></td>`);
+        }
+        parts.push(`</tr>`);
+      }
+      parts.push(`</tbody>`);
+      this.tableEl.innerHTML = parts.join("");
+      this.highlightSelectionInDom();
+      this.renderPagerBar(cache.totalLogicalRows, cache.truncated);
+      return;
+    }
 
     const getColMax = (col) => {
       let max = 0;
@@ -1329,7 +1585,7 @@ export const ExcelStudio = {
       }
     }
 
-    // Build windowed row indices (max PAGE_ROWS = 200 rows in DOM -> <35ms even for 20,000-row CSV!)
+    // Build windowed row indices (max PAGE_ROWS = 200 rows in DOM)
     let totalLogicalRows = this.ROWS;
     let renderRowIndices = [];
     if (this.state.filterQuery) {
@@ -1359,7 +1615,7 @@ export const ExcelStudio = {
     } else {
       const start = this.pageStartRow;
       const end = Math.min(this.ROWS, start + this.PAGE_ROWS);
-      if (start > 0) renderRowIndices.push(0); // Keep header row visible across pages
+      if (start > 0) renderRowIndices.push(0);
       for (let r = start; r < end; r++) renderRowIndices.push(r);
     }
 
@@ -1411,10 +1667,10 @@ export const ExcelStudio = {
     this.tableEl.innerHTML = parts.join("");
 
     this.highlightSelectionInDom();
-    this.renderPagerBar(totalLogicalRows);
+    this.renderPagerBar(totalLogicalRows, false);
   },
 
-  renderPagerBar(totalRows) {
+  renderPagerBar(totalRows, truncated = false) {
     if (!this.pagerEl) return;
     if (totalRows <= this.PAGE_ROWS) {
       this.pagerEl.style.display = "none";
@@ -1425,18 +1681,41 @@ export const ExcelStudio = {
     const curPage = Math.min(totalPages, Math.floor(this.pageStartRow / this.PAGE_ROWS) + 1);
     const startDisp = this.pageStartRow + 1;
     const endDisp = Math.min(totalRows, this.pageStartRow + this.PAGE_ROWS);
+    const truncNote = truncated ? "+" : "";
 
     this.pagerEl.style.display = "flex";
     this.pagerEl.innerHTML = `
-      <span>⚡ 大表极速分页视窗：当前显示第 <strong>${startDisp.toLocaleString()}–${endDisp.toLocaleString()}</strong> 行（共 <strong>${totalRows.toLocaleString()}</strong> 行 × ${this.COLS} 列 · 全部数据 100% 完整参与计算与导出）</span>
+      <span>第 <strong>${startDisp.toLocaleString()}–${endDisp.toLocaleString()}</strong> 行 / 共 <strong>${totalRows.toLocaleString()}${truncNote}</strong> 行 × ${this.COLS} 列</span>
       <div class="pager-actions">
+        <input type="number" id="excel-jump-row-input" class="tool-select" min="1" max="${totalRows}" placeholder="跳至行号" style="width:90px;height:24px;font-size:11.5px;" />
+        <button type="button" class="btn btn-sm" id="excel-jump-row-btn" style="height:24px;padding:0 8px;">跳转</button>
         <button type="button" class="btn btn-sm" data-excel-page="first" ${curPage <= 1 ? "disabled" : ""}>首页</button>
         <button type="button" class="btn btn-sm" data-excel-page="prev" ${curPage <= 1 ? "disabled" : ""}>上一页</button>
-        <span style="font-family:var(--font-mono);font-weight:600;">${curPage} / ${totalPages}</span>
+        <span style="font-family:var(--font-mono);font-weight:600;">${curPage.toLocaleString()} / ${totalPages.toLocaleString()}</span>
         <button type="button" class="btn btn-sm" data-excel-page="next" ${curPage >= totalPages ? "disabled" : ""}>下一页</button>
         <button type="button" class="btn btn-sm" data-excel-page="last" ${curPage >= totalPages ? "disabled" : ""}>末页</button>
       </div>
     `;
+
+    const applyPage = () => {
+      if (this.isBigSheet()) this.fetchAndRenderBigPage();
+      else this.renderGrid();
+      this.tableEl?.parentElement?.scrollTo({ top: 0 });
+    };
+
+    const doJump = () => {
+      const inp = document.getElementById("excel-jump-row-input");
+      const targetRow = Math.max(1, Math.min(totalRows, parseInt(inp?.value || "1", 10) || 1));
+      this.pageStartRow = Math.floor((targetRow - 1) / this.PAGE_ROWS) * this.PAGE_ROWS;
+      this.state.activeCell = { r: targetRow - 1, c: 0 };
+      this.state.selection = { r1: targetRow - 1, c1: 0, r2: targetRow - 1, c2: 0 };
+      applyPage();
+    };
+    document.getElementById("excel-jump-row-btn")?.addEventListener("click", doJump);
+    document.getElementById("excel-jump-row-input")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); doJump(); }
+    });
+
     this.pagerEl.querySelectorAll("[data-excel-page]").forEach(btn => {
       btn.onclick = () => {
         const act = btn.getAttribute("data-excel-page");
@@ -1444,8 +1723,7 @@ export const ExcelStudio = {
         else if (act === "prev") this.pageStartRow = Math.max(0, this.pageStartRow - this.PAGE_ROWS);
         else if (act === "next") this.pageStartRow = Math.min((totalPages - 1) * this.PAGE_ROWS, this.pageStartRow + this.PAGE_ROWS);
         else if (act === "last") this.pageStartRow = (totalPages - 1) * this.PAGE_ROWS;
-        this.renderGrid();
-        this.tableEl?.parentElement?.scrollTo({ top: 0 });
+        applyPage();
       };
     });
   },
@@ -1466,7 +1744,7 @@ export const ExcelStudio = {
     const td = this.tableEl?.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
     if (!td) return;
     this.editingCoord = { r, c };
-    const raw = this.currentSheet().cells[`${r},${c}`]?.raw ?? "";
+    const raw = this.getCellRawForSheet(this.currentSheet(), r, c);
     td.innerHTML = `<input type="text" class="excel-cell-editor" id="excel-active-editor"/>`;
     const inp = td.querySelector("input");
     inp.value = raw;
@@ -1500,7 +1778,15 @@ export const ExcelStudio = {
     const { r, c } = this.state.activeCell;
     const sheet = this.currentSheet();
     if (this.coordBox) this.coordBox.textContent = `${colIndexToLetter(c)}${r + 1}`;
-    if (this.formulaInput) this.formulaInput.value = sheet.cells[`${r},${c}`]?.raw ?? "";
+    if (this.formulaInput) this.formulaInput.value = this.getCellRawForSheet(sheet, r, c);
+
+    const statEl = document.getElementById("status-metric-primary");
+    if (this.isBigSheet(sheet)) {
+      if (statEl && document.getElementById("studio-excel")?.classList.contains("active")) {
+        statEl.textContent = `${colIndexToLetter(c)}${r + 1} · ${this.ROWS.toLocaleString()} 行 × ${this.COLS} 列`;
+      }
+      return;
+    }
 
     const { r1, c1, r2, c2 } = this.normalizedSelection();
     const nums = [];
@@ -1514,14 +1800,13 @@ export const ExcelStudio = {
         }
       }
     }
-    const statEl = document.getElementById("status-metric-primary");
     if (statEl && document.getElementById("studio-excel")?.classList.contains("active")) {
       if (nums.length > 0) {
         const sum = nums.reduce((a, b) => a + b, 0);
         const avg = sum / nums.length;
-        statEl.textContent = `计数 ${nonEmpty}  ·  求和 ${sum.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}  ·  均值 ${avg.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}  ·  最大 ${Math.max(...nums)}`;
+        statEl.textContent = `计数 ${nonEmpty} · 求和 ${sum.toLocaleString("zh-CN", { maximumFractionDigits: 2 })} · 均值 ${avg.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`;
       } else {
-        statEl.textContent = `选中 ${colIndexToLetter(c)}${r + 1}  ·  非空 ${nonEmpty}  ·  总规模 ${this.ROWS.toLocaleString()} 行 × ${this.COLS} 列`;
+        statEl.textContent = `${colIndexToLetter(c)}${r + 1} · ${this.ROWS.toLocaleString()} 行 × ${this.COLS} 列`;
       }
     }
   },
@@ -1540,13 +1825,15 @@ export const ExcelStudio = {
 
     const items = [];
     for (let r = r1; r <= r2; r++) {
-      const label = String(sheet.cells[`${r},${labelCol}`]?.value ?? `行${r + 1}`);
-      const val = Number(sheet.cells[`${r},${valCol}`]?.value);
+      const rawLabel = this.isBigSheet(sheet) ? this.getCellRawForSheet(sheet, r, labelCol) : sheet.cells[`${r},${labelCol}`]?.value;
+      const rawVal = this.isBigSheet(sheet) ? this.getCellRawForSheet(sheet, r, valCol) : sheet.cells[`${r},${valCol}`]?.value;
+      const label = String(rawLabel ?? `行${r + 1}`);
+      const val = Number(rawVal);
       if (Number.isFinite(val)) items.push({ label: label.slice(0, 8), val });
     }
 
     if (items.length === 0) {
-      this.chartSvgWrap.innerHTML = `<div style="padding:24px;text-align:center;color:var(--ink-tertiary);font-size:12.5px;">框选含数值的单元格区域后点击「联动图表」即可实时可视化</div>`;
+      this.chartSvgWrap.innerHTML = `<div style="padding:24px;text-align:center;color:var(--ink-tertiary);font-size:12.5px;">框选含数值区域后点击「图表」生成可视化</div>`;
       return;
     }
 
@@ -1602,10 +1889,11 @@ export const ExcelStudio = {
   loadTemplatePayload(payload) {
     this.undoStack = [];
     this.redoStack = [];
+    this._bigPageCache = null;
     this.pageStartRow = 0;
     this.state.colWidths = {};
     this.state.title = payload.title || "未命名轻氧表格";
-    this.state.showChart = payload.showChart !== false;
+    this.state.showChart = false;
     this.state.chartType = payload.chartType || "bar";
     this.state.chartRange = payload.chartRange || "A2:B7";
     this.state.chartTitle = payload.chartTitle || "实时联动数据图";
@@ -1623,6 +1911,9 @@ export const ExcelStudio = {
 
   extractGrid2D() {
     const sheet = this.currentSheet();
+    if (this.isBigSheet(sheet)) {
+      return (this._bigPageCache?.rows || []).map(r => r.values || []);
+    }
     let maxR = 0, maxC = 0;
     for (const [k, cell] of Object.entries(sheet.cells)) {
       if (cell && (cell.raw || cell.value !== "")) {
@@ -1643,14 +1934,65 @@ export const ExcelStudio = {
   },
 
   exportAsXlsx() {
+    if (this.isBigSheet()) {
+      showToast("超大表格请使用「导出 .csv」流式直存磁盘，避免浏览器内存溢出", "i");
+      return;
+    }
     const bytes = exportXlsx(this.state.sheets);
     triggerDownload(`${this.state.title}.xlsx`, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    showToast(`已导出标准 Excel 工作簿 (${this.state.title}.xlsx · 长数字与E编码精度零损)`);
+    showToast(`已导出标准 Excel 工作簿 (${this.state.title}.xlsx)`);
   },
 
-  exportAsCsv() {
+  async exportAsCsv() {
+    const sheet = this.currentSheet();
+    if (this.isBigSheet(sheet)) {
+      if (sheet.remoteSessionId) {
+        try {
+          const resp = await fetch("/api/bigsheet/export-csv", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              sessionId: sheet.remoteSessionId,
+              sheetIdx: sheet.remoteSheetIdx ?? this.state.activeSheetIdx,
+              filename: `${this.state.title}.csv`
+            })
+          });
+          const res = await resp.json();
+          if (res?.canceled) return;
+          if (!res?.ok) throw new Error(res?.error || "导出失败");
+          showToast(`已流式直存 ${(res.rows || 0).toLocaleString()} 行至 ${res.savedPath}`);
+        } catch (err) {
+          showToast(`大表格导出失败：${err.message}`, "!");
+        }
+        return;
+      }
+      if (Array.isArray(sheet.bigRows)) {
+        const parts = ["\uFEFF"];
+        const edits = sheet.edits || {};
+        for (let r = 0; r < sheet.bigRows.length; r++) {
+          const cols = (sheet.bigRows[r] || "").split("\x1f");
+          for (let c = 0; c < this.COLS; c++) {
+            const ek = `${r},${c}`;
+            if (Object.prototype.hasOwnProperty.call(edits, ek)) cols[c] = edits[ek];
+          }
+          parts.push(cols.map(v => {
+            const s = String(v ?? "");
+            return (s.includes(",") || s.includes('"') || s.includes("\n")) ? `"${s.replace(/"/g, '""')}"` : s;
+          }).join(",") + "\r\n");
+        }
+        const blob = new Blob(parts, { type: "text/csv;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${this.state.title}.csv`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        showToast(`已导出 ${sheet.bigRows.length.toLocaleString()} 行 CSV (${this.state.title}.csv)`);
+        return;
+      }
+    }
     triggerDownload(`${this.state.title}.csv`, exportCsv(this.extractGrid2D()), "text/csv;charset=utf-8");
-    showToast(`已导出 UTF-8 BOM 防乱码 CSV (${this.state.title}.csv)`);
+    showToast(`已导出 UTF-8 BOM CSV (${this.state.title}.csv)`);
   },
 
   exportAsJson() {
@@ -1662,13 +2004,44 @@ export const ExcelStudio = {
       return o;
     });
     triggerDownload(`${this.state.title}.json`, JSON.stringify(objs, null, 2), "application/json;charset=utf-8");
-    showToast(`已导出结构化 JSON 数据 (${this.state.title}.json)`);
+    showToast(`已导出 JSON (${this.state.title}.json)`);
   },
 
   exportAsPdf() {
-    const lines = this.extractGrid2D().map(r => r.join("   |   "));
+    const lines = this.extractGrid2D().slice(0, 200).map(r => r.join("   |   "));
     triggerDownload(`${this.state.title}.pdf`, buildPdfBinary([{ title: this.state.title, textLines: lines }], this.state.title), "application/pdf");
-    showToast(`已导出表格报表 PDF (${this.state.title}.pdf)`);
+    showToast(`已导出 PDF (${this.state.title}.pdf)`);
+  },
+
+  async loadRemoteBigSheet(meta) {
+    this.undoStack = [];
+    this.redoStack = [];
+    this._bigPageCache = null;
+    this.pageStartRow = 0;
+    this.state.filterQuery = "";
+    this.state.colWidths = {};
+    this.state.showChart = false;
+    const filterInp = document.getElementById("excel-filter-input");
+    if (filterInp) filterInp.value = "";
+
+    const rawSheets = Array.isArray(meta.sheets) && meta.sheets.length > 0 ? meta.sheets : [{ idx: 0, name: "Sheet1", totalRows: 0, totalCols: 12, header: [] }];
+    this.state.sheets = rawSheets.map(s => ({
+      name: s.name || `Sheet${s.idx + 1}`,
+      merges: [],
+      cells: {},
+      isBig: true,
+      remoteSessionId: meta.sessionId,
+      remoteSheetIdx: s.idx,
+      totalRows: s.totalRows || 0,
+      totalCols: s.totalCols || 12,
+      headerValues: s.header || [],
+      edits: {}
+    }));
+    this.state.activeSheetIdx = 0;
+    this.state.title = (meta.filename || "大数据表格").replace(/\.[^.]+$/, "");
+    this.recalcAndRender();
+    const firstRows = this.state.sheets[0]?.totalRows || 0;
+    showToast(`⚡ 流式引擎已就绪：${meta.filename}（${firstRows.toLocaleString()} 行 × ${this.COLS} 列）`);
   },
 
   async importFile(file, detected = null) {
@@ -1676,38 +2049,95 @@ export const ExcelStudio = {
     const kind = detected?.kind || "";
     this.undoStack = [];
     this.redoStack = [];
+    this._bigPageCache = null;
     this.pageStartRow = 0;
+    this.state.filterQuery = "";
+    this.state.showChart = false;
+    const filterInp = document.getElementById("excel-filter-input");
+    if (filterInp) filterInp.value = "";
+
+    const updateProgress = (msg) => {
+      if (this.diagPill) {
+        this.diagPill.style.display = "inline-flex";
+        this.diagPill.textContent = msg;
+      }
+    };
+
     if (kind === "xlsx" || name.endsWith(".xlsx")) {
-      this.state.sheets = (await importXlsxBuffer(detected?.buffer ?? await file.arrayBuffer())).map(s => ({ ...s, merges: [] }));
+      // Stream directly from Blob for large .xlsx (>4MB) to avoid giant contiguous ArrayBuffer!
+      const useBlobStream = typeof Blob !== "undefined" && file instanceof Blob && !detected?.buffer;
+      const source = useBlobStream ? file : (detected?.buffer ?? file);
+      const sheets = await importXlsxBuffer(source, {
+        onProgress: ({ sheetName, rowsParsed }) => updateProgress(`⚡ 流式解析 ${sheetName}：${rowsParsed.toLocaleString()} 行...`)
+      });
+      this.state.sheets = sheets.map(s => ({ ...s, merges: s.merges || [] }));
     } else if (kind === "ods" || name.endsWith(".ods")) {
       this.state.sheets = (await importOdsBuffer(detected?.buffer ?? await file.arrayBuffer())).map(s => ({ ...s, merges: [] }));
     } else if (kind === "json" || name.endsWith(".json")) {
       this.state.sheets = [{ name: "JSON数据表", merges: [], cells: jsonToSheetCells(detected?.text ?? await file.text()) }];
     } else {
-      const text = detected?.text ?? await file.text();
       const isTsv = kind === "tsv" || name.endsWith(".tsv");
-      const rows = isTsv
-        ? text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n").filter(l => l !== "").map(l => l.split("\t"))
-        : parseCsv(text);
-      const cells = {};
-      for (let r = 0; r < rows.length; r++) {
-        const row = rows[r];
-        for (let c = 0; c < row.length; c++) {
-          const val = row[c];
-          if (val !== "") cells[`${r},${c}`] = { raw: val, bold: r === 0 };
+      const fileSize = typeof file?.size === "number" ? file.size : 0;
+      if (fileSize > 3 * 1024 * 1024 && typeof file.slice === "function") {
+        // Multi-million-row CSV/TSV browser streaming indexer (8 bytes/row RAM!)
+        const idx = await indexLargeDelimitedFile(file, isTsv, ({ rowsIndexed }) => {
+          updateProgress(`⚡ 流式索引：已扫描 ${rowsIndexed.toLocaleString()} 行...`);
+        });
+        this.state.sheets = [{
+          name: file.name,
+          merges: [],
+          cells: {},
+          isBig: true,
+          blobFile: file,
+          blobIndex: idx,
+          totalRows: idx.totalRows,
+          totalCols: idx.totalCols,
+          headerValues: idx.headerValues,
+          edits: {}
+        }];
+      } else {
+        const text = detected?.text ?? await file.text();
+        const rows = isTsv
+          ? text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n").filter(l => l !== "").map(l => l.split("\t"))
+          : parseCsv(text);
+        if (rows.length > 20_000) {
+          const bigRows = rows.map(r => r.join("\x1f"));
+          const maxC = rows.slice(0, 50).reduce((m, r) => Math.max(m, r.length), 1);
+          this.state.sheets = [{
+            name: "导入数据",
+            merges: [],
+            cells: {},
+            isBig: true,
+            bigRows,
+            totalRows: bigRows.length,
+            totalCols: maxC,
+            headerValues: rows[0] || [],
+            edits: {}
+          }];
+        } else {
+          const cells = {};
+          for (let r = 0; r < rows.length; r++) {
+            const row = rows[r];
+            for (let c = 0; c < row.length; c++) {
+              const val = row[c];
+              if (val !== "") cells[`${r},${c}`] = { raw: val, bold: r === 0 };
+            }
+          }
+          this.state.sheets = [{ name: "导入数据", merges: [], cells }];
         }
       }
-      this.state.sheets = [{ name: "导入数据", merges: [], cells }];
     }
     this.state.activeSheetIdx = 0;
     this.state.title = file.name.replace(/\.[^.]+$/, "") || "导入数据表";
     this.recalcAndRender();
-    const rowNote = this.ROWS > this.PAGE_ROWS ? `（共 ${this.ROWS.toLocaleString()} 行 · 极速分页视窗）` : "";
-    showToast(`已自适应识别并无损载入${detected?.label ? `（${detected.label}）` : "数据表"}${rowNote}：${file.name}`);
+    const rowNote = this.ROWS > this.PAGE_ROWS ? `（${this.ROWS.toLocaleString()} 行 · 流式分页）` : "";
+    showToast(`已载入 ${file.name}${rowNote}`);
   },
 
   getSerializableState() {
-    // Vault.scheduleSave already serializes once; avoid redundant double JSON.parse(JSON.stringify) on huge workbooks!
+    if (this.isBigSheet()) {
+      return { title: this.state.title, sheets: [] };
+    }
     const totalCells = Object.keys(this.currentSheet()?.cells || {}).length;
     if (totalCells > 15_000) {
       return { title: this.state.title, sheets: [] };

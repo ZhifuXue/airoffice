@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -48,7 +49,10 @@ func main() {
 	appDataDir := filepath.Join(homeDir, ".airoffice")
 	_ = os.MkdirAll(appDataDir, 0o755)
 
+	bigExcel := NewBigExcelEngine(appDataDir)
+
 	shutdownApp := func() {
+		bigExcel.CloseAll()
 		closePlatformNativeWindow()
 		clearRunningInstance()
 		time.Sleep(150 * time.Millisecond)
@@ -59,6 +63,7 @@ func main() {
 	if !*headlessCheck {
 		initInstanceTracking(appDataDir)
 		defer func() {
+			bigExcel.CloseAll()
 			closePlatformNativeWindow()
 			clearRunningInstance()
 		}()
@@ -205,7 +210,7 @@ func main() {
 		})
 	})
 
-	// High-speed zero-copy binary file opener for large files (eliminates Base64 + JSON + JS byte-copy overhead!)
+	// High-speed zero-copy binary file opener + automatic streaming BigExcelEngine for >8MB XLSX/CSV/TSV!
 	mux.HandleFunc("/api/native-open-raw", func(w http.ResponseWriter, r *http.Request) {
 		chosenPath, canceled, err := platformOpenFileDialog(defaultDocsDir)
 		if canceled {
@@ -224,6 +229,26 @@ func main() {
 			_, _ = w.Write([]byte(msg))
 			return
 		}
+
+		// Multi-million-row XLSX/CSV/TSV fast-path: stream-index straight from disk with ~8 bytes/row RAM!
+		if _, isBigFmt := isBigSpreadsheetPath(chosenPath); isBigFmt {
+			if stat, statErr := os.Stat(chosenPath); statErr == nil && stat.Size() > bigExcelThresholdBytes {
+				meta, idxErr := bigExcel.OpenFile(chosenPath)
+				if idxErr != nil {
+					w.Header().Set("X-AirOffice-Status", "error")
+					w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+					w.WriteHeader(http.StatusInternalServerError)
+					_, _ = w.Write([]byte("大表格流式解析失败: " + idxErr.Error()))
+					return
+				}
+				w.Header().Set("X-AirOffice-Status", "bigsheet")
+				w.Header().Set("X-AirOffice-Filename", url.PathEscape(filepath.Base(chosenPath)))
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				_ = json.NewEncoder(w).Encode(meta)
+				return
+			}
+		}
+
 		f, openErr := os.Open(chosenPath)
 		if openErr != nil {
 			w.Header().Set("X-AirOffice-Status", "error")
@@ -237,6 +262,86 @@ func main() {
 		w.Header().Set("X-AirOffice-Filename", url.PathEscape(filepath.Base(chosenPath)))
 		w.Header().Set("Content-Type", "application/octet-stream")
 		_, _ = io.Copy(w, f)
+	})
+
+	// Multi-million-row disk-backed spreadsheet page / edit / export endpoints
+	mux.HandleFunc("/api/bigsheet/page", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		q := r.URL.Query()
+		sid := q.Get("session")
+		sheetIdx, _ := strconv.Atoi(q.Get("sheet"))
+		startRow, _ := strconv.Atoi(q.Get("start"))
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		if limit <= 0 {
+			limit = 200
+		}
+		search := q.Get("q")
+		resp, err := bigExcel.ReadPage(sid, sheetIdx, startRow, limit, search)
+		if err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(resp)
+	})
+
+	mux.HandleFunc("/api/bigsheet/edit", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			SessionID string `json:"sessionId"`
+			SheetIdx  int    `json:"sheetIdx"`
+			Row       int    `json:"row"`
+			Col       int    `json:"col"`
+			Value     string `json:"value"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		if err := bigExcel.SetCellEdit(req.SessionID, req.SheetIdx, req.Row, req.Col, req.Value); err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	})
+
+	mux.HandleFunc("/api/bigsheet/export-csv", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			SessionID string `json:"sessionId"`
+			SheetIdx  int    `json:"sheetIdx"`
+			Filename  string `json:"filename"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		fname := req.Filename
+		if fname == "" {
+			fname = "export.csv"
+		}
+		chosenPath, canceled, err := platformSaveFileDialog(fname, defaultDocsDir)
+		if canceled {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "canceled": true})
+			return
+		}
+		if err != nil || chosenPath == "" {
+			_ = os.MkdirAll(defaultDocsDir, 0o755)
+			chosenPath = filepath.Join(defaultDocsDir, filepath.Base(fname))
+		}
+		rows, expErr := bigExcel.ExportCSVToFile(req.SessionID, req.SheetIdx, chosenPath)
+		if expErr != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": expErr.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "savedPath": chosenPath, "rows": rows})
 	})
 
 	fileServer := http.FileServer(http.FS(webRoot))

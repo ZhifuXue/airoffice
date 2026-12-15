@@ -5,8 +5,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DIST_DIR="${ROOT_DIR}/dist/installers"
 WORK_DIR="$(mktemp -d)"
 ICON_WORK_DIR="${WORK_DIR}/icons"
-VERSION="1.3.5"
-BUILD_TS="$(date -u +%s)"
+VERSION="1.4.0"
+BUILD_TS="${BUILD_TS:-$(date -u +%s)}"
 BUILD_COMMIT="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo 'release')"
 
 cleanup() {
@@ -32,6 +32,7 @@ cp "${ROOT_DIR}/desktop/packaging/airoffice.manifest" "${ICON_WORK_DIR}/airoffic
   x86_64-w64-mingw32-windres -i airoffice.rc -O coff -o "${ROOT_DIR}/desktop/rsrc_windows_amd64.syso"
 )
 
+rm -rf "${ROOT_DIR}/desktop/embedded_web"
 cp -r "${ROOT_DIR}/web" "${ROOT_DIR}/desktop/embedded_web"
 
 build_go_bin() {

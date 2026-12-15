@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AirOffice 轻氧办公 — 2.9MB 瞬启 · 零广告 · 根治 28 大办公痛点的新一代极简 Office</title>
-  <meta name="description" content="AirOffice (轻氧办公)：2.9MB 瞬启的新一代零广告极简高定 Office 套件，包含 AirDoc 文字 (DOCX/MD)、AirSheet 表格 (XLSX/CSV)、AirSlide 演示 (PPTX) 与 AirPDF 版式 (零付费墙原地改字 PDF)。" />
+  <title>AirOffice 轻氧办公</title>
+  <meta name="description" content="AirOffice 轻氧办公 — 轻量离线本地桌面办公套件（AirDoc / AirSheet / AirSlide / AirPDF）。" />
   <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="./styles/tokens.css" />
@@ -13,32 +13,32 @@
 </head>
 <body>
   <div class="app-shell" id="app-shell">
-    <!-- Left Architectural Navigation Rail -->
-    <nav class="nav-rail" aria-label="AirOffice 主工作台切换">
-      <div class="brand-mark" title="AirOffice 轻氧办公 · 给办公一口纯净氧气">A</div>
+    <!-- Left Navigation Rail -->
+    <nav class="nav-rail" aria-label="主工作台">
+      <div class="brand-mark" title="AirOffice 轻氧办公">A</div>
 
       <div class="rail-group">
-        <button type="button" class="rail-btn active" id="nav-templates" data-module="templates" title="25 套大师高定模板馆">
+        <button type="button" class="rail-btn active" id="nav-templates" data-module="templates" title="模板馆">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-          <span>模板馆</span>
+          <span>模板</span>
         </button>
 
-        <button type="button" class="rail-btn" id="nav-word" data-module="word" title="AirDoc 文字 — Word 富文本与 Markdown 分屏写作 (.docx/.md/.rtf/.odt)">
+        <button type="button" class="rail-btn" id="nav-word" data-module="word" title="AirDoc 文字 (.docx / .md / .json / .yaml / .xml / .conf)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
           <span>文字</span>
         </button>
 
-        <button type="button" class="rail-btn" id="nav-excel" data-module="excel" title="AirSheet 表格 — 46函数、身份证/E编码护盾与图表 (.xlsx/.csv/.ods/.json)">
+        <button type="button" class="rail-btn" id="nav-excel" data-module="excel" title="AirSheet 表格 (.xlsx / .csv / .tsv / .ods)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>
           <span>表格</span>
         </button>
 
-        <button type="button" class="rail-btn" id="nav-ppt" data-module="ppt" title="AirSlide 演示 — 16:9 磁吸对齐、图层透视与高定演示 (.pptx/.odp/.md)">
+        <button type="button" class="rail-btn" id="nav-ppt" data-module="ppt" title="AirSlide 演示 (.pptx / .odp / .md)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4M8 21h8"/></svg>
           <span>演示</span>
         </button>
 
-        <button type="button" class="rail-btn" id="nav-pdf" data-module="pdf" title="AirPDF 版式 — 零付费墙本地原地改字/签章/合并/转Word (.pdf)">
+        <button type="button" class="rail-btn" id="nav-pdf" data-module="pdf" title="AirPDF 版式 (.pdf)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15h6"/></svg>
           <span>PDF</span>
         </button>
@@ -47,13 +47,13 @@
       <div class="rail-spacer"></div>
 
       <div class="rail-group">
-        <button type="button" class="rail-btn" id="btn-painpoints-hub" title="查看全网 28 大 Office/WPS 用户吐槽根治矩阵">
+        <button type="button" class="rail-btn" id="btn-painpoints-hub" title="效率特性一览">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          <span>痛点盾</span>
+          <span>特性</span>
         </button>
-        <button type="button" class="rail-btn" id="btn-time-machine" title="本地时光机 · 历史版本秒级回滚">
+        <button type="button" class="rail-btn" id="btn-time-machine" title="本地历史版本">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
-          <span>时光机</span>
+          <span>历史</span>
         </button>
       </div>
     </nav>
@@ -61,224 +61,258 @@
     <!-- Top Precision Header -->
     <header class="top-header">
       <div class="doc-identity">
-        <span class="module-pill templates" id="active-module-pill">高定模板馆</span>
-        <input type="text" class="doc-title-input" id="doc-title-input" value="AirOffice 轻氧办公 · 25套大师高定模板馆" aria-label="文档标题" />
-        <span class="vault-badge" title="非阻塞异步本地持久化，永不卡顿假死">
+        <span class="module-pill templates" id="active-module-pill">模板馆</span>
+        <input type="text" class="doc-title-input" id="doc-title-input" value="AirOffice" aria-label="文档标题" />
+        <span class="vault-badge" title="本地异步保存">
           <span class="vault-dot"></span>
-          <span id="vault-status-text">毫秒级本地已存</span>
+          <span id="vault-status-text">已保存</span>
         </span>
       </div>
 
-      <button type="button" class="cmd-trigger" id="btn-open-cmd" title="打开全局极速命令面板">
-        <span>搜索全部 70+ 办公功能、痛点急救指令与格式导出...</span>
+      <button type="button" class="cmd-trigger" id="btn-open-cmd" title="打开命令面板">
+        <span>搜索功能或导出...</span>
         <span class="kbd-hint">⌘K</span>
       </button>
 
       <div class="header-actions">
         <input type="file" id="global-file-input" accept=".docx,.doc,.md,.markdown,.txt,.rtf,.odt,.html,.htm,.xlsx,.csv,.tsv,.ods,.json,.jsonc,.jsonl,.ndjson,.geojson,.xml,.plist,.xhtml,.xaml,.svg,.yaml,.yml,.conf,.cfg,.ini,.toml,.env,.properties,.cnf,.log,.pptx,.odp,.pdf" style="display:none;" />
-        <button type="button" class="btn btn-sm" id="btn-open-file" title="按文件魔数与内容自适应识别：支持 DOCX/XLSX/PPTX/PDF/MD/JSON/YAML/XML/CONF/INI/TOML/ENV/CSV/RTF/HTML/TXT">打开多格式文件</button>
+        <button type="button" class="btn btn-sm" id="btn-open-file" title="自适应识别 DOCX/XLSX/PPTX/PDF/MD/JSON/YAML/XML/CONF/CSV 等">打开文件</button>
 
-        <select class="tool-select" id="theme-switcher-select" aria-label="界面主题切换">
-          <option value="ivory">宣纸暖白 · Ivory</option>
-          <option value="slate">极简银灰 · Slate</option>
-          <option value="obsidian">曜石黑金 · Obsidian</option>
-          <option value="sage">护眼松石 · Sage</option>
+        <select class="tool-select" id="theme-switcher-select" aria-label="主题">
+          <option value="ivory">暖白</option>
+          <option value="slate">银灰</option>
+          <option value="obsidian">黑金</option>
+          <option value="sage">松石</option>
         </select>
 
-        <button type="button" class="btn btn-sm btn-ghost" id="btn-zen-mode" title="隐藏一切工具栏进入心流沉浸模式">沉浸模式</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="btn-zen-mode" title="专注模式 (Esc 退出)">专注</button>
       </div>
     </header>
 
     <!-- Main Studio Stage -->
     <main class="workspace-stage">
 
-      <!-- ==================== 0. DESIGNER TEMPLATE GALLERY ==================== -->
-      <section class="studio-view active" id="studio-templates" aria-label="高定模板馆">
+      <!-- ==================== 0. TEMPLATE GALLERY ==================== -->
+      <section class="studio-view active" id="studio-templates" aria-label="模板馆">
         <div class="gallery-scroll">
           <div class="gallery-hero">
-            <div>
-              <h1>AirOffice · 给办公一口纯净氧气。</h1>
-              <p>彻底告别 4GB 臃肿软件、套娃会员弹窗与反人类排版顽疾。根治全网 28 大 Office 槽点，内置 25 套大师级高定免费模板，原生互通 <code>.docx</code> <code>.xlsx</code> <code>.pptx</code> <code>.pdf</code> <code>.md</code> <code>.json</code> <code>.yaml</code> <code>.xml</code> <code>.conf</code> 等二十余种格式。</p>
-            </div>
+            <h1>AirOffice</h1>
             <div class="gallery-quick-blank">
-              <button type="button" class="btn" data-blank-module="word" id="blank-btn-word">+ 新建文字 (DOCX/MD)</button>
-              <button type="button" class="btn" data-blank-module="excel" id="blank-btn-excel">+ 新建表格 (XLSX)</button>
-              <button type="button" class="btn" data-blank-module="ppt" id="blank-btn-ppt">+ 新建演示 (PPTX)</button>
-              <button type="button" class="btn" data-blank-module="pdf" id="blank-btn-pdf">+ 新建 PDF 工作台</button>
+              <button type="button" class="btn btn-sm" data-blank-module="word" id="blank-btn-word">+ 文字</button>
+              <button type="button" class="btn btn-sm" data-blank-module="excel" id="blank-btn-excel">+ 表格</button>
+              <button type="button" class="btn btn-sm" data-blank-module="ppt" id="blank-btn-ppt">+ 演示</button>
+              <button type="button" class="btn btn-sm" data-blank-module="pdf" id="blank-btn-pdf">+ PDF</button>
             </div>
           </div>
 
           <div class="gallery-controls">
             <div class="filter-tabs" id="gallery-filter-tabs">
-              <button type="button" class="filter-tab active" data-gallery-filter="all">全部高定模板 (25)</button>
-              <button type="button" class="filter-tab" data-gallery-filter="word">AirDoc · 文档与公文 (7)</button>
-              <button type="button" class="filter-tab" data-gallery-filter="excel">AirSheet · 财务与护盾表 (6)</button>
-              <button type="button" class="filter-tab" data-gallery-filter="ppt">AirSlide · 多页完整演示 (8)</button>
-              <button type="button" class="filter-tab" data-gallery-filter="pdf">AirPDF · 签章与研报 (4)</button>
+              <button type="button" class="filter-tab active" data-gallery-filter="all">全部 (25)</button>
+              <button type="button" class="filter-tab" data-gallery-filter="word">文字 (7)</button>
+              <button type="button" class="filter-tab" data-gallery-filter="excel">表格 (6)</button>
+              <button type="button" class="filter-tab" data-gallery-filter="ppt">演示 (8)</button>
+              <button type="button" class="filter-tab" data-gallery-filter="pdf">PDF (4)</button>
             </div>
-            <input type="search" class="gallery-search" id="gallery-search-input" placeholder="搜索模板（如：黑金、三线表、身份证、述职）..." />
+            <input type="search" class="gallery-search" id="gallery-search-input" placeholder="搜索模板..." />
           </div>
 
           <div class="template-grid" id="template-grid"></div>
         </div>
       </section>
 
-      <!-- ==================== 1. AIRDOC STUDIO (WORD + LIVE MARKDOWN + STRUCTURED CONFIG) ==================== -->
-      <section class="studio-view" id="studio-word" aria-label="AirDoc 文字工作室">
+      <!-- ==================== 1. AIRDOC STUDIO (SINGLE-ROW COLLAPSIBLE TOOLBAR) ==================== -->
+      <section class="studio-view" id="studio-word" aria-label="AirDoc 文字">
         <div class="precision-toolbar">
           <div class="tool-cluster">
-            <button type="button" class="tool-chip active" data-word-mode="wysiwyg" id="word-mode-wysiwyg">富文本排版</button>
-            <button type="button" class="tool-chip highlight-solve" data-word-mode="split-md" id="word-mode-split">MD 分屏实时预览</button>
-            <button type="button" class="tool-chip" data-word-mode="raw-md" id="word-mode-raw">纯 MD 源码</button>
-            <button type="button" class="tool-chip highlight-solve" data-word-mode="json" id="word-mode-json" title="无损只读结构化预览与可选整理排版：支持 JSON/YAML/XML/CONF/INI/TOML/ENV">结构化预览 (JSON/YAML/XML/CONF)</button>
+            <button type="button" class="tool-chip active" data-word-mode="wysiwyg" id="word-mode-wysiwyg">富文本</button>
+            <button type="button" class="tool-chip" data-word-mode="split-md" id="word-mode-split">MD分屏</button>
+            <button type="button" class="tool-chip" data-word-mode="raw-md" id="word-mode-raw">MD源码</button>
+            <button type="button" class="tool-chip" data-word-mode="json" id="word-mode-json" title="JSON / YAML / XML / CONF 只读结构化预览">结构化</button>
           </div>
 
           <div class="tool-cluster">
-            <select class="tool-select" id="word-block-select" aria-label="段落层级">
-              <option value="p">正文段落</option>
-              <option value="h1">一级标题 H1</option>
-              <option value="h2">二级标题 H2</option>
-              <option value="h3">三级标题 H3</option>
-              <option value="blockquote">重点引文框</option>
+            <select class="tool-select" id="word-block-select" aria-label="段落">
+              <option value="p">正文</option>
+              <option value="h1">标题 1</option>
+              <option value="h2">标题 2</option>
+              <option value="h3">标题 3</option>
+              <option value="blockquote">引文</option>
             </select>
-            <select class="tool-select" id="word-font-select" aria-label="全局锁定字体（回车绝不乱变字体）">
-              <option value="sans">现代无衬线 (锁定)</option>
-              <option value="serif">人文宋体衬线 (锁定)</option>
-              <option value="kaiti">公文楷体 (锁定)</option>
-              <option value="mono">等宽代码体 (锁定)</option>
-            </select>
-            <select class="tool-select" id="word-fontsize-select" aria-label="字号">
-              <option value="13px">小号 13</option>
-              <option value="15px" selected>标准 15</option>
-              <option value="18px">中号 18</option>
-              <option value="22px">大号 22</option>
-              <option value="28px">特大 28</option>
-            </select>
-            <select class="tool-select" id="word-lineheight-select" aria-label="行距">
-              <option value="1.4">紧凑 1.4x</option>
-              <option value="1.72" selected>舒适 1.72x</option>
-              <option value="2.0">疏朗 2.0x</option>
-            </select>
-          </div>
-
-          <div class="tool-cluster">
             <button type="button" class="icon-btn" data-word-cmd="bold" id="word-cmd-bold" title="加粗"><strong>B</strong></button>
             <button type="button" class="icon-btn" data-word-cmd="italic" id="word-cmd-italic" title="斜体"><em>I</em></button>
             <button type="button" class="icon-btn" data-word-cmd="underline" id="word-cmd-underline" title="下划线"><u>U</u></button>
             <input type="color" class="color-swatch-input" id="word-forecolor" value="#181715" title="文字颜色" />
-            <input type="color" class="color-swatch-input" id="word-hilitecolor" value="#fef08a" title="荧光高亮底色" />
-            <button type="button" class="tool-chip" id="word-btn-painter" title="格式刷">格式刷</button>
           </div>
 
           <div class="tool-cluster">
-            <button type="button" class="icon-btn" data-word-cmd="justifyLeft" title="左对齐">≡</button>
-            <button type="button" class="icon-btn" data-word-cmd="justifyCenter" title="居中">≣</button>
-            <button type="button" class="icon-btn" data-word-cmd="insertUnorderedList" title="项目符号">•</button>
-            <button type="button" class="tool-chip" id="word-btn-checklist">待办清单</button>
-            <button type="button" class="tool-chip" id="word-btn-table">商业表</button>
-            <button type="button" class="tool-chip" id="word-btn-threeline-table">学术三线表</button>
-            <button type="button" class="tool-chip highlight-solve" id="word-btn-smart-img" title="插入绝不乱飞、绝不挤崩文字的智能图卡">防乱跑图卡</button>
-            <input type="file" id="word-img-upload" accept="image/*" style="display:none;" />
-            <button type="button" class="tool-chip" onclick="document.getElementById('word-img-upload').click()" title="自动无损压缩超高清大图，杜绝Word贴大图卡死崩溃">传本地图</button>
+            <div class="tb-dropdown" id="dd-word-typo">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-word-typo">排版 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <div class="tb-menu-row">
+                  <label>字体</label>
+                  <select class="tool-select" id="word-font-select" aria-label="锁定字体">
+                    <option value="sans">无衬线</option>
+                    <option value="serif">宋体衬线</option>
+                    <option value="kaiti">楷体</option>
+                    <option value="mono">等宽体</option>
+                  </select>
+                </div>
+                <div class="tb-menu-row">
+                  <label>字号</label>
+                  <select class="tool-select" id="word-fontsize-select" aria-label="字号">
+                    <option value="13px">13</option>
+                    <option value="15px" selected>15</option>
+                    <option value="18px">18</option>
+                    <option value="22px">22</option>
+                    <option value="28px">28</option>
+                  </select>
+                </div>
+                <div class="tb-menu-row">
+                  <label>行距</label>
+                  <select class="tool-select" id="word-lineheight-select" aria-label="行距">
+                    <option value="1.4">1.4x</option>
+                    <option value="1.72" selected>1.72x</option>
+                    <option value="2.0">2.0x</option>
+                  </select>
+                </div>
+                <div class="tb-menu-row">
+                  <label>高亮</label>
+                  <input type="color" class="color-swatch-input" id="word-hilitecolor" value="#fef08a" title="荧光底色" />
+                  <button type="button" class="icon-btn" data-word-cmd="justifyLeft" title="左对齐">≡</button>
+                  <button type="button" class="icon-btn" data-word-cmd="justifyCenter" title="居中">≣</button>
+                </div>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="word-btn-painter">格式刷</button>
+                <button type="button" class="tool-chip highlight-solve" id="word-btn-clean-format">一键净排</button>
+                <button type="button" class="tool-chip highlight-solve" id="word-btn-kill-blanks">清除空白页</button>
+                <button type="button" class="tool-chip highlight-solve" id="word-btn-auto-number">多级编号</button>
+                <button type="button" class="tool-chip" id="word-btn-indent2em">首行缩进</button>
+                <button type="button" class="tool-chip" id="word-btn-cover-skip">首页无页码</button>
+                <button type="button" class="tool-chip" id="word-btn-fluid">宽幅视图</button>
+              </div>
+            </div>
+
+            <div class="tb-dropdown" id="dd-word-insert">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-word-insert">插入 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="tool-chip" id="word-btn-table">商业表格</button>
+                <button type="button" class="tool-chip" id="word-btn-threeline-table">三线表</button>
+                <button type="button" class="tool-chip" data-word-cmd="insertUnorderedList">项目符号</button>
+                <button type="button" class="tool-chip" id="word-btn-checklist">待办清单</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip highlight-solve" id="word-btn-smart-img">防乱跑图卡</button>
+                <input type="file" id="word-img-upload" accept="image/*" style="display:none;" />
+                <button type="button" class="tool-chip" onclick="document.getElementById('word-img-upload').click()">本地图片</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="word-btn-insert-toc">自动目录</button>
+                <button type="button" class="tool-chip" id="word-btn-watermark">水印</button>
+                <button type="button" class="tool-chip" id="word-btn-comment">批注</button>
+              </div>
+            </div>
+
+            <button type="button" class="tool-chip" id="word-btn-find">查找</button>
+            <button type="button" class="tool-chip" id="word-btn-toggle-outline" title="展开/收起大纲">大纲</button>
           </div>
 
-          <div class="tool-cluster">
-            <button type="button" class="tool-chip highlight-solve" id="word-btn-clean-format" title="洗净网页/微信粘贴杂乱底色并自动完成中英文盘古留白">一键净排</button>
-            <button type="button" class="tool-chip highlight-solve" id="word-btn-kill-blanks" title="根治Word表格末尾死活删不掉的幽灵空白页与多余空行">斩空白页</button>
-            <button type="button" class="tool-chip highlight-solve" id="word-btn-auto-number" title="纯净可逆多级标题编号 (1 / 1.1 / 1.1.1)，绝不劫持回车乱缩进">多级编号</button>
-            <button type="button" class="tool-chip" id="word-btn-indent2em">首行2字符</button>
-            <button type="button" class="tool-chip" id="word-btn-insert-toc">自动目录</button>
-            <button type="button" class="tool-chip highlight-solve" id="word-btn-cover-skip" title="免分节符一键实现封面无页码、次页起算">首页无页码</button>
-            <button type="button" class="tool-chip" id="word-btn-watermark">防伪水印</button>
-            <button type="button" class="tool-chip" id="word-btn-comment">批注</button>
-            <button type="button" class="tool-chip" id="word-btn-find">查找替换</button>
-            <button type="button" class="tool-chip" id="word-btn-fluid">宽幅视图</button>
-          </div>
+          <div class="tool-spacer"></div>
 
           <div class="tool-cluster">
-            <button type="button" class="btn btn-sm btn-primary" id="word-export-docx">导出 .docx</button>
-            <button type="button" class="btn btn-sm" id="word-export-md">导出 .md</button>
-            <button type="button" class="btn btn-sm" id="word-export-json">.json/配置</button>
-            <button type="button" class="btn btn-sm" id="word-export-rtf">.rtf</button>
-            <button type="button" class="btn btn-sm" id="word-export-pdf">直出 .pdf</button>
+            <div class="tb-dropdown align-right" id="dd-word-export">
+              <button type="button" class="tb-dropdown-trigger primary" data-dropdown-toggle="dd-word-export">导出 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="btn btn-sm" id="word-export-docx">Word (.docx)</button>
+                <button type="button" class="btn btn-sm" id="word-export-md">Markdown (.md)</button>
+                <button type="button" class="btn btn-sm" id="word-export-json">配置 / JSON</button>
+                <button type="button" class="btn btn-sm" id="word-export-rtf">富文本 (.rtf)</button>
+                <button type="button" class="btn btn-sm" id="word-export-pdf">PDF (.pdf)</button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <!-- Smart Contextual Table Quick-Bar (Solves "Tables in Word are awful!") -->
+        <!-- Contextual Table Quick-Bar (opens only when clicking inside a table) -->
         <div class="word-table-quickbar" id="word-table-quickbar">
-          <span style="font-size:12px;font-weight:600;color:var(--mod-word);">智能表格操控条：</span>
-          <button type="button" class="btn btn-sm" id="word-tbl-add-row">+ 下方插行</button>
-          <button type="button" class="btn btn-sm" id="word-tbl-add-col">+ 右侧插列</button>
-          <button type="button" class="btn btn-sm" id="word-tbl-del-row">- 删当前行</button>
-          <button type="button" class="btn btn-sm" id="word-tbl-autofit">一键均分自适应列宽</button>
-          <button type="button" class="btn btn-sm" id="word-tbl-style">切换三线表 / 斑马纹</button>
+          <span style="font-size:12px;font-weight:600;color:var(--mod-word);">表格</span>
+          <button type="button" class="btn btn-sm" id="word-tbl-add-row">+ 行</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-add-col">+ 列</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-del-row">- 删行</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-autofit">均分列宽</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-style">切换样式</button>
           <button type="button" class="btn btn-sm btn-ghost" id="word-tbl-close">收起</button>
         </div>
 
-        <!-- Smart Non-Destructive Structured Preview & Optional Formatting Quick-Bar (JSON/YAML/XML/CONF) -->
+        <!-- Structured Config / Data Bar (opens only in JSON/YAML/XML/CONF mode) -->
         <div class="word-json-quickbar" id="word-json-quickbar">
-          <select class="tool-select" id="struct-kind-select" aria-label="结构化解析格式" style="height:28px;font-size:12px;font-weight:600;">
-            <option value="json">JSON / JSONC / JSONL</option>
-            <option value="yaml">YAML / YML</option>
-            <option value="xml">XML / PLIST / SVG</option>
-            <option value="conf">CONF / INI / TOML / ENV</option>
+          <select class="tool-select" id="struct-kind-select" aria-label="格式" style="height:26px;font-size:12px;font-weight:600;">
+            <option value="json">JSON</option>
+            <option value="yaml">YAML</option>
+            <option value="xml">XML</option>
+            <option value="conf">CONF / INI / ENV</option>
           </select>
-          <button type="button" class="btn btn-sm btn-primary" id="json-btn-fullscreen" title="将右侧结构化视图切换为全屏（按 Esc 退出）">⛶ 右侧结构化全屏</button>
-          <button type="button" class="btn btn-sm" id="struct-btn-view-tree" title="以可折叠树状结构只读预览（不改动原文）">🌳 结构树</button>
-          <button type="button" class="btn btn-sm" id="struct-btn-view-pretty" title="以语法高亮代码只读预览（不改动原文）">🎨 高亮预览</button>
-          <button type="button" class="btn btn-sm" id="json-btn-pretty2" title="手动将左侧源码整理为 2 空格缩进">✨ 整理(2空格)</button>
-          <button type="button" class="btn btn-sm" id="json-btn-pretty4" title="手动将左侧源码整理为 4 空格缩进">4空格</button>
-          <button type="button" class="btn btn-sm" id="json-btn-minify" title="手动压缩为紧凑单行（适用于 JSON / XML）">⚡ 压缩</button>
-          <button type="button" class="btn btn-sm" id="json-btn-sort-keys" title="手动按键名 A→Z 排序">🔤 键排序</button>
-          <button type="button" class="btn btn-sm" id="json-btn-restore-orig" style="display:none;color:var(--status-danger);" title="放弃手动修改，100% 恢复打开时的原始文件内容">↺ 还原原文</button>
-          <button type="button" class="btn btn-sm" id="json-btn-to-excel">📊 转表格</button>
-          <button type="button" class="btn btn-sm" id="json-btn-copy">📋 复制</button>
-          <button type="button" class="btn btn-sm" id="json-btn-export">⬇ 导出</button>
-          <span id="struct-dirty-badge" style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:hsla(156,72%,40%,0.12);color:var(--status-ok);">🔒 原文未改动</span>
+          <button type="button" class="btn btn-sm btn-primary" id="json-btn-fullscreen" title="结构化全屏 (Esc 退出)">⛶ 全屏</button>
+          <button type="button" class="btn btn-sm" id="struct-btn-view-tree">结构树</button>
+          <button type="button" class="btn btn-sm" id="struct-btn-view-pretty">高亮</button>
+          <div class="tb-dropdown" id="dd-struct-ops">
+            <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-struct-ops">整理与操作 <span class="tb-caret">▾</span></button>
+            <div class="tb-menu">
+              <button type="button" class="btn btn-sm" id="json-btn-pretty2">整理 (2空格)</button>
+              <button type="button" class="btn btn-sm" id="json-btn-pretty4">整理 (4空格)</button>
+              <button type="button" class="btn btn-sm" id="json-btn-minify">压缩</button>
+              <button type="button" class="btn btn-sm" id="json-btn-sort-keys">键名排序</button>
+              <button type="button" class="btn btn-sm" id="json-btn-restore-orig" style="display:none;color:var(--status-danger);">还原原文</button>
+              <div class="tb-menu-sep"></div>
+              <button type="button" class="btn btn-sm" id="json-btn-to-excel">转为表格</button>
+              <button type="button" class="btn btn-sm" id="json-btn-copy">复制</button>
+              <button type="button" class="btn btn-sm" id="json-btn-export">导出</button>
+            </div>
+          </div>
+          <span id="struct-dirty-badge" style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:hsla(156,72%,40%,0.12);color:var(--status-ok);">🔒 未改动</span>
           <span id="json-status-badge" style="margin-left:auto;font-family:var(--font-mono);font-size:11.5px;color:var(--status-ok);"></span>
         </div>
 
         <div class="word-find-bar" id="word-find-bar">
-          <input type="text" class="dialog-input" id="word-find-input" placeholder="输入查找内容..." style="height:28px;width:180px;" />
-          <input type="text" class="dialog-input" id="word-replace-input" placeholder="替换为..." style="height:28px;width:180px;" />
+          <input type="text" class="dialog-input" id="word-find-input" placeholder="查找..." style="height:28px;width:170px;" />
+          <input type="text" class="dialog-input" id="word-replace-input" placeholder="替换为..." style="height:28px;width:170px;" />
           <button type="button" class="btn btn-sm btn-primary" id="word-replace-exec">全部替换</button>
           <button type="button" class="btn btn-sm btn-ghost" id="word-find-close">关闭</button>
         </div>
 
         <div class="studio-body" id="word-studio-body">
-          <aside class="side-pane">
-            <div class="pane-header"><span>实时同步大纲</span></div>
+          <aside class="side-pane" id="word-left-pane">
+            <div class="pane-header">
+              <span>大纲</span>
+              <button type="button" onclick="document.getElementById('word-left-pane').classList.add('collapsed')" style="font-size:11px;color:var(--ink-tertiary);">收起</button>
+            </div>
             <div class="pane-content" id="word-outline-list"></div>
           </aside>
 
           <div id="word-md-pane" style="display:none;width:46%;flex:0 0 auto;min-width:220px;background:var(--bg-surface);flex-direction:column;">
             <div class="pane-header">
-              <span>GFM Markdown 实时源码编辑器</span>
-              <span style="color:var(--status-ok);text-transform:none;">⇄ 右侧画布零延迟同步渲染</span>
+              <span>源码</span>
             </div>
-            <textarea id="word-md-source" spellcheck="false" style="flex:1;width:100%;border:none;outline:none;resize:none;padding:20px 22px;font-family:var(--font-mono);font-size:13.5px;line-height:1.68;background:var(--bg-surface);color:var(--ink-primary);" placeholder="# 输入 Markdown 标题、表格、代码块或任务清单..."></textarea>
+            <textarea id="word-md-source" spellcheck="false" style="flex:1;width:100%;border:none;outline:none;resize:none;padding:20px 22px;font-family:var(--font-mono);font-size:13.5px;line-height:1.68;background:var(--bg-surface);color:var(--ink-primary);" placeholder="输入 Markdown 或配置源码..."></textarea>
           </div>
 
-          <div id="word-split-resizer" class="word-split-resizer" role="separator" aria-orientation="vertical" aria-label="左右拖动调整源码与预览宽度" title="按住左右拖动放大/缩小（双击恢复默认比例）"></div>
+          <div id="word-split-resizer" class="word-split-resizer" role="separator" aria-orientation="vertical" aria-label="拖动调整宽度" title="拖动调整分屏宽度（双击重置）"></div>
 
           <div class="word-canvas-scroll">
             <div class="word-paper" id="word-paper">
               <div class="word-Watermark-layer" id="word-watermark-layer"></div>
               <div class="word-header-zone">
-                <span id="word-header-left" contenteditable="true">AIROFFICE · AIRDOC</span>
-                <span id="word-header-right" contenteditable="true">2027 EDITION</span>
+                <span id="word-header-left" contenteditable="true">AIROFFICE</span>
+                <span id="word-header-right" contenteditable="true"></span>
               </div>
               <div class="word-editor" id="word-editor" contenteditable="true" spellcheck="false"></div>
               <div class="word-footer-zone">
-                <span>AirOffice 轻氧办公 · 纯净无损排版引擎</span>
-                <span id="word-footer-pagenum">第 1 页 · 共 1 页</span>
+                <span></span>
+                <span id="word-footer-pagenum">1 / 1</span>
               </div>
             </div>
           </div>
 
           <aside class="side-pane right collapsed" id="word-right-pane">
             <div class="pane-header">
-              <span>审阅批注栏</span>
+              <span>批注</span>
               <button type="button" onclick="document.getElementById('word-right-pane').classList.add('collapsed')" style="font-size:11px;color:var(--ink-tertiary);">收起</button>
             </div>
             <div class="pane-content" id="word-comments-list"></div>
@@ -293,77 +327,105 @@
         <button type="button" data-word-cmd="removeFormat">清格式</button>
       </div>
 
-      <!-- ==================== 2. AIRSHEET STUDIO (EXCEL + 46 FORMULAS + E/ID SHIELD) ==================== -->
-      <section class="studio-view" id="studio-excel" aria-label="AirSheet 表格工作室">
+      <!-- ==================== 2. AIRSHEET STUDIO (SINGLE-ROW COLLAPSIBLE TOOLBAR) ==================== -->
+      <section class="studio-view" id="studio-excel" aria-label="AirSheet 表格">
         <div class="precision-toolbar">
           <div class="tool-cluster">
-            <button type="button" class="tool-chip" id="excel-btn-undo" title="独立工作簿撤销栈 (Ctrl+Z)，绝不跨表误撤">↶ 撤销</button>
-            <button type="button" class="tool-chip" id="excel-btn-redo" title="重做 (Ctrl+Y)">↷ 重做</button>
-          </div>
-
-          <div class="tool-cluster">
-            <button type="button" class="tool-chip" data-excel-quickfn="SUM" id="excel-fn-sum">∑ 求和</button>
-            <button type="button" class="tool-chip" data-excel-quickfn="AVERAGE" id="excel-fn-avg">x̄ 均值</button>
-            <button type="button" class="tool-chip" data-excel-quickfn="IF" id="excel-fn-if">IF 判定</button>
-            <button type="button" class="tool-chip highlight-solve" data-excel-quickfn="XLOOKUP" id="excel-fn-xlookup" title="支持反向查找与未匹配默认值">XLOOKUP</button>
+            <button type="button" class="icon-btn" id="excel-btn-undo" title="撤销 (Ctrl+Z)">↶</button>
+            <button type="button" class="icon-btn" id="excel-btn-redo" title="重做 (Ctrl+Y)">↷</button>
           </div>
 
           <div class="tool-cluster">
             <button type="button" class="icon-btn" id="excel-btn-bold" title="加粗"><strong>B</strong></button>
             <button type="button" class="icon-btn" id="excel-btn-italic" title="斜体"><em>I</em></button>
-            <button type="button" class="icon-btn" data-excel-align="left" title="左对齐">⇤</button>
-            <button type="button" class="icon-btn" data-excel-align="center" title="居中">⇔</button>
-            <button type="button" class="icon-btn" data-excel-align="right" title="右对齐">⇥</button>
-            <input type="color" class="color-swatch-input" id="excel-fg-color" value="#181715" title="文字颜色" />
-            <input type="color" class="color-swatch-input" id="excel-bg-color" value="#eef6f2" title="单元格底色" />
             <select class="tool-select" id="excel-numfmt-select" aria-label="数值格式">
-              <option value="general">常规 / ID·含E编码护盾</option>
-              <option value="currency">货币 (¥ 0.00)</option>
-              <option value="thousands">千分位 (1,234)</option>
-              <option value="percent">百分比 (%)</option>
+              <option value="general">常规</option>
+              <option value="currency">货币 ¥</option>
+              <option value="thousands">千分位</option>
+              <option value="percent">百分比 %</option>
             </select>
           </div>
 
           <div class="tool-cluster">
-            <button type="button" class="tool-chip highlight-solve active" id="excel-btn-freeze" title="一键锁定首行表头与首列，再也不会像传统冻结窗格那样冻错行！">锁定表头/首列</button>
-            <button type="button" class="tool-chip highlight-solve" id="excel-btn-autofit" title="一键自适应全部列宽，彻底消灭 ### 截断">自适应全列宽</button>
-            <button type="button" class="tool-chip highlight-solve active" id="excel-btn-paste-values" title="默认纯值防污染粘贴：自动剥离外部丑边框与怪底色，且无视合并区大小">纯值粘贴护盾</button>
+            <div class="tb-dropdown" id="dd-excel-fn">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-excel-fn">公式 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="tool-chip" data-excel-quickfn="SUM" id="excel-fn-sum">∑ 求和</button>
+                <button type="button" class="tool-chip" data-excel-quickfn="AVERAGE" id="excel-fn-avg">x̄ 均值</button>
+                <button type="button" class="tool-chip" data-excel-quickfn="IF" id="excel-fn-if">IF 判定</button>
+                <button type="button" class="tool-chip highlight-solve" data-excel-quickfn="XLOOKUP" id="excel-fn-xlookup">XLOOKUP</button>
+              </div>
+            </div>
+
+            <div class="tb-dropdown" id="dd-excel-fmt">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-excel-fmt">格式 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <div class="tb-menu-row">
+                  <label>对齐</label>
+                  <button type="button" class="icon-btn" data-excel-align="left" title="左对齐">⇤</button>
+                  <button type="button" class="icon-btn" data-excel-align="center" title="居中">⇔</button>
+                  <button type="button" class="icon-btn" data-excel-align="right" title="右对齐">⇥</button>
+                </div>
+                <div class="tb-menu-row">
+                  <label>色彩</label>
+                  <input type="color" class="color-swatch-input" id="excel-fg-color" value="#181715" title="文字颜色" />
+                  <input type="color" class="color-swatch-input" id="excel-bg-color" value="#eef6f2" title="单元格底色" />
+                </div>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="excel-btn-merge">合并单元格</button>
+                <button type="button" class="tool-chip highlight-solve" id="excel-btn-unmerge-fill">拆解合并并填充</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="excel-btn-databars">数据条</button>
+                <button type="button" class="tool-chip" id="excel-btn-heatscale">热力色阶</button>
+              </div>
+            </div>
+
+            <div class="tb-dropdown" id="dd-excel-data">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-excel-data">数据 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="tool-chip" id="excel-btn-sort-asc">升序 A→Z</button>
+                <button type="button" class="tool-chip" id="excel-btn-sort-desc">降序 Z→A</button>
+                <button type="button" class="tool-chip" id="excel-btn-dedupe">去重</button>
+                <button type="button" class="tool-chip" id="excel-btn-trim">清除空格</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip highlight-solve" id="excel-btn-parse-id">解析身份证</button>
+                <button type="button" class="tool-chip highlight-solve" id="excel-btn-pivot">透视汇总</button>
+              </div>
+            </div>
+
+            <div class="tb-dropdown" id="dd-excel-view">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-excel-view">视图 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="tool-chip active" id="excel-btn-freeze">冻结表头/首列</button>
+                <button type="button" class="tool-chip" id="excel-btn-autofit">自适应列宽</button>
+                <button type="button" class="tool-chip active" id="excel-btn-paste-values">纯值粘贴</button>
+                <button type="button" class="tool-chip" id="excel-btn-chart">图表侧栏</button>
+              </div>
+            </div>
           </div>
 
-          <div class="tool-cluster">
-            <button type="button" class="tool-chip highlight-solve" id="excel-btn-parse-id" title="无需写MID公式，一键从18位身份证提取生日、年龄与性别">身份证一键解析</button>
-            <button type="button" class="tool-chip" id="excel-btn-merge">合并</button>
-            <button type="button" class="tool-chip highlight-solve" id="excel-btn-unmerge-fill" title="一键拆解合并单元格并自动向下填充空白格，彻底打通排序与透视">拆解合并并填充</button>
-          </div>
+          <input type="search" class="tool-select" id="excel-filter-input" placeholder="筛选行..." style="width:128px;" />
+
+          <div class="tool-spacer"></div>
 
           <div class="tool-cluster">
-            <button type="button" class="tool-chip" id="excel-btn-sort-asc">升序 A→Z</button>
-            <button type="button" class="tool-chip" id="excel-btn-sort-desc">降序 Z→A</button>
-            <button type="button" class="tool-chip" id="excel-btn-dedupe">一键去重</button>
-            <button type="button" class="tool-chip" id="excel-btn-trim">洗隐藏空格</button>
-            <input type="search" class="tool-select" id="excel-filter-input" placeholder="输入关键词秒级筛选行..." style="width:146px;" />
-          </div>
-
-          <div class="tool-cluster">
-            <button type="button" class="tool-chip" id="excel-btn-databars">视觉数据条</button>
-            <button type="button" class="tool-chip" id="excel-btn-heatscale">热力色阶</button>
-            <button type="button" class="tool-chip" id="excel-btn-chart">联动图表</button>
-            <button type="button" class="tool-chip highlight-solve" id="excel-btn-pivot">一键透视表</button>
-          </div>
-
-          <div class="tool-cluster">
-            <button type="button" class="btn btn-sm btn-primary" id="excel-export-xlsx">导出 .xlsx</button>
-            <button type="button" class="btn btn-sm" id="excel-export-csv">导出 .csv</button>
-            <button type="button" class="btn btn-sm" id="excel-export-json">.json</button>
-            <button type="button" class="btn btn-sm" id="excel-export-pdf">.pdf</button>
+            <div class="tb-dropdown align-right" id="dd-excel-export">
+              <button type="button" class="tb-dropdown-trigger primary" data-dropdown-toggle="dd-excel-export">导出 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="btn btn-sm" id="excel-export-xlsx">Excel (.xlsx)</button>
+                <button type="button" class="btn btn-sm" id="excel-export-csv">CSV (.csv)</button>
+                <button type="button" class="btn btn-sm" id="excel-export-json">JSON (.json)</button>
+                <button type="button" class="btn btn-sm" id="excel-export-pdf">PDF (.pdf)</button>
+              </div>
+            </div>
           </div>
         </div>
 
         <div class="excel-formula-strip">
           <div class="cell-coord-box" id="excel-coord-box">B2</div>
           <span class="fx-badge">fx</span>
-          <input type="text" class="formula-input" id="excel-formula-input" placeholder="输入数值、18位身份证、含E编码(如123E45防变科学计数法)或公式(漏写右括号自动静默补全)..." />
-          <span class="excel-diagnostic-pill" id="excel-diag-pill">✓ 46函数引擎与身份证/E编码护盾就绪</span>
+          <input type="text" class="formula-input" id="excel-formula-input" placeholder="输入内容或 =公式" />
+          <span class="excel-diagnostic-pill" id="excel-diag-pill" style="display:none;"></span>
         </div>
 
         <div class="excel-stage-wrap">
@@ -371,19 +433,16 @@
             <table class="excel-table freeze-row1" id="excel-grid-table"></table>
           </div>
 
-          <aside class="excel-chart-panel open" id="excel-chart-panel">
+          <aside class="excel-chart-panel" id="excel-chart-panel">
             <div class="pane-header">
-              <span id="excel-chart-heading">实时联动数据图</span>
+              <span id="excel-chart-heading">图表</span>
               <div style="display:flex;gap:4px;">
                 <button type="button" class="tool-chip active" data-chart-type="bar" style="height:22px;padding:0 6px;font-size:11px;">柱状</button>
                 <button type="button" class="tool-chip" data-chart-type="line" style="height:22px;padding:0 6px;font-size:11px;">折线</button>
                 <button type="button" class="tool-chip" data-chart-type="donut" style="height:22px;padding:0 6px;font-size:11px;">环形</button>
               </div>
             </div>
-            <div style="padding:18px 14px;" id="excel-chart-svg-wrap"></div>
-            <div style="padding:0 16px 16px;font-size:11.5px;color:var(--ink-tertiary);line-height:1.55;">
-              提示：修改左侧任意单元格数值或公式，上方矢量图表毫秒级实时重绘。生成的透视表支持直接坐标引用，绝不产生讨厌的 <code>GETPIVOTDATA</code>。
-            </div>
+            <div style="padding:16px 14px;" id="excel-chart-svg-wrap"></div>
           </aside>
         </div>
 
@@ -391,65 +450,92 @@
 
         <div class="excel-sheet-bar">
           <div class="sheet-tabs" id="excel-sheet-tabs"></div>
-          <button type="button" class="btn btn-sm" id="excel-btn-add-sheet">+ 新建工作表</button>
+          <button type="button" class="btn btn-sm" id="excel-btn-add-sheet">+ 新建表</button>
         </div>
       </section>
 
-      <!-- ==================== 3. AIRSLIDE STUDIO (PPT + LAYER TREE + PURE BLANK) ==================== -->
-      <section class="studio-view" id="studio-ppt" aria-label="AirSlide 演示工作室">
+      <!-- ==================== 3. AIRSLIDE STUDIO (SINGLE-ROW COLLAPSIBLE TOOLBAR) ==================== -->
+      <section class="studio-view" id="studio-ppt" aria-label="AirSlide 演示">
         <div class="precision-toolbar">
           <div class="tool-cluster">
-            <select class="tool-select" id="ppt-layout-select" aria-label="新建幻灯片版式">
-              <option value="cards">三栏核心洞察版式</option>
-              <option value="cover">高冲击力封面版式</option>
-              <option value="metrics">北极星大数字指标版式</option>
-              <option value="chart">数据图表+结论双栏</option>
+            <button type="button" class="tool-chip" id="ppt-btn-pure-blank" title="新建空白页">+ 空白页</button>
+            <div class="tb-dropdown" id="dd-ppt-page">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-ppt-page">页面 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <div class="tb-menu-row">
+                  <label>版式</label>
+                  <select class="tool-select" id="ppt-layout-select" aria-label="版式">
+                    <option value="cards">三栏洞察</option>
+                    <option value="cover">封面</option>
+                    <option value="metrics">指标大数字</option>
+                    <option value="chart">图表双栏</option>
+                  </select>
+                </div>
+                <button type="button" class="tool-chip" id="ppt-btn-add-slide">+ 新建版式页</button>
+                <button type="button" class="tool-chip" id="ppt-btn-dup-slide">复制当前页</button>
+                <button type="button" class="tool-chip" id="ppt-btn-del-slide">删除当前页</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="tool-cluster">
+            <div class="tb-dropdown" id="dd-ppt-insert">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-ppt-insert">插入 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="tool-chip" data-ppt-insert="heading">+ 标题</button>
+                <button type="button" class="tool-chip" data-ppt-insert="text">+ 正文</button>
+                <button type="button" class="tool-chip" data-ppt-insert="card">+ 洞察卡</button>
+                <button type="button" class="tool-chip" data-ppt-insert="metric">+ KPI 指标</button>
+                <button type="button" class="tool-chip" data-ppt-insert="chart">+ 图表</button>
+                <button type="button" class="tool-chip highlight-solve" data-ppt-insert="line">+ 正交直线</button>
+              </div>
+            </div>
+
+            <div class="tb-dropdown" id="dd-ppt-align">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-ppt-align">对齐 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <div class="tb-menu-row">
+                  <label>对齐</label>
+                  <button type="button" class="icon-btn" data-ppt-align="left" title="左对齐">⇤</button>
+                  <button type="button" class="icon-btn" data-ppt-align="center" title="水平居中">⇔</button>
+                  <button type="button" class="icon-btn" data-ppt-align="middle" title="垂直居中">⇕</button>
+                </div>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip highlight-solve" id="ppt-btn-autotidy">智能网格排版</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="tool-cluster">
+            <select class="tool-select" id="ppt-theme-select" aria-label="配色">
+              <option value="obsidianGold">曜石黑金</option>
+              <option value="nordicLinen">北欧亚麻</option>
+              <option value="executiveNavy">麦肯锡深蓝</option>
+              <option value="carbonIce">科技冰青</option>
+              <option value="kyotoStone">京都暖石</option>
+              <option value="emeraldForest">松石翠影</option>
             </select>
-            <button type="button" class="tool-chip" id="ppt-btn-add-slide">+ 版式页</button>
-            <button type="button" class="tool-chip highlight-solve" id="ppt-btn-pure-blank" title="彻底告别烦了20年的“单击此处添加标题”虚线占位框">+ 纯净空白页</button>
-            <button type="button" class="tool-chip" id="ppt-btn-dup-slide">复制页</button>
-            <button type="button" class="tool-chip" id="ppt-btn-del-slide">删页</button>
+            <button type="button" class="tool-chip highlight-solve" id="ppt-btn-present">▶ 放映</button>
           </div>
 
-          <div class="tool-cluster">
-            <button type="button" class="tool-chip" data-ppt-insert="heading">+ 标题</button>
-            <button type="button" class="tool-chip" data-ppt-insert="text">+ 正文</button>
-            <button type="button" class="tool-chip" data-ppt-insert="card">+ 洞察卡</button>
-            <button type="button" class="tool-chip" data-ppt-insert="metric">+ KPI数字</button>
-            <button type="button" class="tool-chip" data-ppt-insert="chart">+ 原生图表</button>
-            <button type="button" class="tool-chip highlight-solve" data-ppt-insert="line" title="0°绝对水平正交直线，绝不因连接锚点歪斜">+ 正交直线</button>
-          </div>
+          <div class="tool-spacer"></div>
 
           <div class="tool-cluster">
-            <button type="button" class="icon-btn" data-ppt-align="left" title="左边距对齐">⇤</button>
-            <button type="button" class="icon-btn" data-ppt-align="center" title="水平居中对齐">⇔</button>
-            <button type="button" class="icon-btn" data-ppt-align="middle" title="垂直居中对齐">⇕</button>
-            <button type="button" class="tool-chip highlight-solve" id="ppt-btn-autotidy" title="一键将散乱元素对齐至瑞士72px黄金网格">一键智能排版</button>
-          </div>
-
-          <div class="tool-cluster">
-            <select class="tool-select" id="ppt-theme-select" aria-label="一键全局高定配色换肤">
-              <option value="obsidianGold">全局换肤：曜石黑金</option>
-              <option value="nordicLinen">全局换肤：北欧亚麻</option>
-              <option value="executiveNavy">全局换肤：麦肯锡深蓝</option>
-              <option value="carbonIce">全局换肤：科技冰青</option>
-              <option value="kyotoStone">全局换肤：京都暖石</option>
-              <option value="emeraldForest">全局换肤：松石翠影</option>
-            </select>
-            <button type="button" class="tool-chip highlight-solve" id="ppt-btn-present">▶ 全屏激光笔放映</button>
-          </div>
-
-          <div class="tool-cluster">
-            <button type="button" class="btn btn-sm btn-primary" id="ppt-export-pptx">导出 .pptx</button>
-            <button type="button" class="btn btn-sm" id="ppt-export-md">导出 .slides.md</button>
-            <button type="button" class="btn btn-sm" id="ppt-export-html">独立网页包</button>
-            <button type="button" class="btn btn-sm" id="ppt-export-pdf">讲义 .pdf</button>
+            <div class="tb-dropdown align-right" id="dd-ppt-export">
+              <button type="button" class="tb-dropdown-trigger primary" data-dropdown-toggle="dd-ppt-export">导出 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="btn btn-sm" id="ppt-export-pptx">PowerPoint (.pptx)</button>
+                <button type="button" class="btn btn-sm" id="ppt-export-md">Markdown (.slides.md)</button>
+                <button type="button" class="btn btn-sm" id="ppt-export-html">独立网页 (.html)</button>
+                <button type="button" class="btn btn-sm" id="ppt-export-pdf">讲义 (.pdf)</button>
+              </div>
+            </div>
           </div>
         </div>
 
         <div class="studio-body">
           <aside class="ppt-filmstrip">
-            <div class="pane-header"><span>幻灯片胶片栏</span></div>
+            <div class="pane-header"><span>幻灯片</span></div>
             <div class="slide-thumb-list" id="ppt-thumb-list"></div>
           </aside>
 
@@ -460,63 +546,83 @@
                 <div class="ppt-guide-line horizontal" id="ppt-guide-h"></div>
               </div>
             </div>
-            <div class="ppt-notes-drawer">
-              <div style="font-size:11px;font-weight:600;color:var(--ink-tertiary);">演讲者逐字稿备注 (Speaker Notes)</div>
-              <textarea id="ppt-notes-input" placeholder="输入本页演讲提示词与控场要点..."></textarea>
+            <div class="ppt-notes-drawer" id="ppt-notes-drawer">
+              <button type="button" class="ppt-notes-toggle" id="ppt-btn-toggle-notes">
+                <span>演讲备注</span>
+                <span id="ppt-notes-caret">▸</span>
+              </button>
+              <textarea id="ppt-notes-input" placeholder="输入本页备注..."></textarea>
             </div>
           </div>
 
           <aside class="side-pane right">
-            <div class="pane-header"><span>属性与图层透视树</span></div>
+            <div class="pane-header"><span>属性与图层</span></div>
             <div class="pane-content" id="ppt-inspector-content"></div>
           </aside>
         </div>
       </section>
 
-      <!-- ==================== 4. AIRPDF STUDIO (INLINE TEXT EDIT + MEETING VIEW) ==================== -->
-      <section class="studio-view" id="studio-pdf" aria-label="AirPDF 版式工作室">
+      <!-- ==================== 4. AIRPDF STUDIO (SINGLE-ROW COLLAPSIBLE TOOLBAR) ==================== -->
+      <section class="studio-view" id="studio-pdf" aria-label="AirPDF 版式">
         <div class="precision-toolbar">
           <div class="tool-cluster">
-            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-edit-text" title="直接点击PDF正文段落即可原地修改错别字与数字，零字体崩溃">✎ 原地直接改字</button>
-            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-clean-view" title="一键收起两侧冗杂边栏，在线会议共享屏幕清爽专业">投屏纯净阅读</button>
+            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-edit-text" title="直接点击正文原地修改文字">✎ 改字</button>
+            <button type="button" class="tool-chip" id="pdf-btn-clean-view" title="隐藏边栏纯净阅读">纯净视图</button>
           </div>
 
           <div class="tool-cluster">
-            <button type="button" class="tool-chip" id="pdf-btn-rotate">↻ 旋转90°</button>
-            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-extract" title="零会员费按页拆分提取独立PDF">提取当前页</button>
-            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-merge" title="本地合并多份PDF，无页数限制">PDF合并</button>
-            <input type="file" id="pdf-merge-input" accept=".pdf" style="display:none;" />
-            <button type="button" class="tool-chip" id="pdf-btn-delete-page">删页</button>
+            <div class="tb-dropdown" id="dd-pdf-page">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-pdf-page">页面 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="tool-chip" id="pdf-btn-rotate">↻ 旋转 90°</button>
+                <button type="button" class="tool-chip" id="pdf-btn-extract">提取当前页</button>
+                <button type="button" class="tool-chip" id="pdf-btn-merge">合并 PDF</button>
+                <input type="file" id="pdf-merge-input" accept=".pdf" style="display:none;" />
+                <button type="button" class="tool-chip" id="pdf-btn-delete-page">删除当前页</button>
+              </div>
+            </div>
+
+            <div class="tb-dropdown" id="dd-pdf-annot">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-pdf-annot">批注签章 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="tool-chip" id="pdf-btn-highlight">荧光高亮</button>
+                <button type="button" class="tool-chip" id="pdf-btn-sticky">便签批注</button>
+                <button type="button" class="tool-chip" id="pdf-btn-freetext">添加文字</button>
+                <button type="button" class="tool-chip" id="pdf-btn-redact">黑条脱敏</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip highlight-solve" id="pdf-btn-sign">✒ 手写签名</button>
+                <button type="button" class="tool-chip highlight-solve" id="pdf-btn-seal">★ 企业红章</button>
+                <button type="button" class="tool-chip" id="pdf-btn-watermark">水印</button>
+              </div>
+            </div>
           </div>
 
-          <div class="tool-cluster">
-            <button type="button" class="tool-chip" id="pdf-btn-highlight">荧光高亮</button>
-            <button type="button" class="tool-chip" id="pdf-btn-sticky">审阅便签</button>
-            <button type="button" class="tool-chip" id="pdf-btn-freetext">添加文字</button>
-            <button type="button" class="tool-chip" id="pdf-btn-redact" title="永久遮蔽合同金额或身份证号等敏感隐私">黑条脱敏</button>
-            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-sign">✒ 手写电子签名</button>
-            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-seal">★ 盖企业红章</button>
-            <button type="button" class="tool-chip" id="pdf-btn-watermark">防伪水印/去水印</button>
-          </div>
+          <div class="tool-spacer"></div>
 
           <div class="tool-cluster">
-            <button type="button" class="tool-chip highlight-solve" id="pdf-btn-to-word" title="零会员费一键将PDF全文转入AirDoc文字继续编辑">一键转Word编辑</button>
-            <button type="button" class="btn btn-sm" id="pdf-export-docx">转存 .docx</button>
-            <button type="button" class="btn btn-sm" id="pdf-export-md">转存 .md</button>
-            <button type="button" class="btn btn-sm btn-primary" id="pdf-export-pdf">导出签章 .pdf</button>
+            <div class="tb-dropdown align-right" id="dd-pdf-export">
+              <button type="button" class="tb-dropdown-trigger primary" data-dropdown-toggle="dd-pdf-export">转换导出 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu">
+                <button type="button" class="btn btn-sm" id="pdf-btn-to-word">转入文字编辑</button>
+                <button type="button" class="btn btn-sm" id="pdf-export-docx">转存 .docx</button>
+                <button type="button" class="btn btn-sm" id="pdf-export-md">转存 .md</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="btn btn-sm" id="pdf-export-pdf">导出 .pdf</button>
+              </div>
+            </div>
           </div>
         </div>
 
         <div class="studio-body">
           <aside class="side-pane">
-            <div class="pane-header"><span>PDF 页面缩略导航</span></div>
+            <div class="pane-header"><span>页面</span></div>
             <div class="pane-content" id="pdf-thumb-list"></div>
           </aside>
 
           <div class="pdf-viewport" id="pdf-pages-viewport"></div>
 
           <aside class="side-pane right">
-            <div class="pane-header"><span>本地安全与页面状态</span></div>
+            <div class="pane-header"><span>属性</span></div>
             <div class="pane-content" id="pdf-inspector-content"></div>
           </aside>
         </div>
@@ -524,16 +630,16 @@
 
     </main>
 
-    <!-- Bottom Telemetry & Zero-Bloat Status Bar -->
+    <!-- Bottom Minimal Status Bar -->
     <footer class="status-bar">
       <div class="status-cluster">
-        <span class="zero-bloat-pill">● AirOffice 轻氧内核 · 零广告 · 零会员墙 · 28项痛点已根治</span>
-        <span id="status-metric-primary">精选 25 套原创高定模板</span>
+        <span class="zero-bloat-pill">● 本地离线</span>
+        <span id="status-metric-primary">25 套模板</span>
       </div>
       <div class="status-cluster">
-        <button type="button" id="btn-cloud-update" title="检查云端新版与桌面端无感热更新（自动删除旧包与清理安装包）" style="padding:1px 8px;border-radius:999px;background:var(--bg-subtle);border:1px solid var(--border-hairline);color:var(--ink-secondary);font-size:11px;font-family:var(--font-mono);">v1.3.5 · 云端更新</button>
-        <span id="status-storage-pill">零膨胀监控：本地缓存仅 0.0 KB</span>
-        <button type="button" id="btn-clean-cache" style="color:var(--ink-secondary);text-decoration:underline;font-size:11px;">一键清空缓存</button>
+        <button type="button" id="btn-cloud-update" title="检查云端更新" style="padding:1px 8px;border-radius:999px;background:var(--bg-subtle);border:1px solid var(--border-hairline);color:var(--ink-secondary);font-size:11px;font-family:var(--font-mono);">v1.4.0</button>
+        <span id="status-storage-pill">缓存 0.0 KB</span>
+        <button type="button" id="btn-clean-cache" style="color:var(--ink-secondary);text-decoration:underline;font-size:11px;">清理</button>
       </div>
     </footer>
   </div>
@@ -546,7 +652,7 @@
       <span id="ppt-present-counter" style="font-family:var(--font-mono);padding:0 8px;">1 / 5</span>
       <button type="button" class="btn btn-sm" id="ppt-present-next">下一页 →</button>
       <button type="button" class="btn btn-sm" id="ppt-present-laser">● 激光笔</button>
-      <button type="button" class="btn btn-sm" id="ppt-present-exit">退出放映 (Esc)</button>
+      <button type="button" class="btn btn-sm" id="ppt-present-exit">退出 (Esc)</button>
     </div>
     <div class="laser-dot" id="ppt-laser-dot"></div>
   </div>
@@ -554,12 +660,12 @@
   <!-- ⌘K Global Command Palette Modal -->
   <div class="modal-backdrop" id="cmd-modal">
     <div class="modal-panel">
-      <input type="text" class="cmd-input" id="cmd-search-input" placeholder="输入功能关键词（如：斩空白页、三线表、身份证、冻结表头、自适应列宽、原地改PDF、换肤）..." />
+      <input type="text" class="cmd-input" id="cmd-search-input" placeholder="输入功能或格式关键词..." />
       <div class="cmd-list" id="cmd-results-list"></div>
     </div>
   </div>
 
-  <!-- Universal Non-Blocking Architectural Dialog Modal -->
+  <!-- Universal Dialog Modal -->
   <div class="modal-backdrop" id="universal-modal">
     <div class="modal-panel">
       <div class="modal-header">

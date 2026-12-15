@@ -127,6 +127,15 @@ export const PptStudio = {
       };
     }
 
+    document.getElementById("ppt-btn-toggle-notes")?.addEventListener("click", () => {
+      const drawer = document.getElementById("ppt-notes-drawer");
+      const caret = document.getElementById("ppt-notes-caret");
+      if (!drawer) return;
+      const open = drawer.classList.toggle("open");
+      if (caret) caret.textContent = open ? "▾" : "▸";
+      this.fitArtboardToViewport();
+    });
+
     document.getElementById("ppt-btn-present")?.addEventListener("click", () => this.startPresentation());
     document.getElementById("ppt-present-prev")?.addEventListener("click", () => this.stepPresentation(-1));
     document.getElementById("ppt-present-next")?.addEventListener("click", () => this.stepPresentation(1));

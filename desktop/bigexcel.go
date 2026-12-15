@@ -1,0 +1,1004 @@
+package main
+
+import (
+	"archive/zip"
+	"bufio"
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/xml"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+const (
+	bigExcelThresholdBytes = 8 * 1024 * 1024 // >8 MB XLSX/CSV/TSV routes to disk-backed streaming engine
+	bigSheetColSep         = "\x1f"
+)
+
+type bigSheetMeta struct {
+	Idx       int      `json:"idx"`
+	Name      string   `json:"name"`
+	TotalRows int      `json:"totalRows"`
+	TotalCols int      `json:"totalCols"`
+	Header    []string `json:"header"`
+}
+
+type bigWorkbookMeta struct {
+	SessionID string         `json:"sessionId"`
+	Filename  string         `json:"filename"`
+	FileSize  int64          `json:"fileSize"`
+	Kind      string         `json:"kind"`
+	Sheets    []bigSheetMeta `json:"sheets"`
+}
+
+type bigRowDTO struct {
+	R      int      `json:"r"`
+	Values []string `json:"values"`
+}
+
+type bigPageResp struct {
+	OK           bool        `json:"ok"`
+	SessionID    string      `json:"sessionId"`
+	SheetIdx     int         `json:"sheetIdx"`
+	StartRow     int         `json:"startRow"`
+	TotalRows    int         `json:"totalRows"`
+	TotalCols    int         `json:"totalCols"`
+	MatchedTotal int         `json:"matchedTotal"`
+	Truncated    bool        `json:"truncated"`
+	Header       []string    `json:"header"`
+	Rows         []bigRowDTO `json:"rows"`
+}
+
+type bigSheetData struct {
+	name      string
+	packPath  string // either temp .pack file (for xlsx) or original source path (for csv/tsv)
+	isTemp    bool
+	isCsv     bool
+	isTsv     bool
+	offsets   []int64
+	fileSize  int64
+	totalCols int
+	header    []string
+	edits     map[int]map[int]string
+}
+
+type bigSession struct {
+	id       string
+	filename string
+	fileSize int64
+	kind     string
+	dirPath  string
+	sheets   []*bigSheetData
+}
+
+// BigExcelEngine streams multi-million-row XLSX/CSV/TSV files straight from disk
+// using ~8 bytes/row of RAM (only int64 byte offsets in memory) and cleans up
+// temporary pack files automatically so zero disk space is leaked.
+type BigExcelEngine struct {
+	mu       sync.RWMutex
+	cacheDir string
+	sessions map[string]*bigSession
+}
+
+func NewBigExcelEngine(appDataDir string) *BigExcelEngine {
+	dir := filepath.Join(appDataDir, "bigsheet-cache")
+	_ = os.RemoveAll(dir) // Clean any leftovers from previous runs
+	_ = os.MkdirAll(dir, 0o755)
+	return &BigExcelEngine{
+		cacheDir: dir,
+		sessions: make(map[string]*bigSession),
+	}
+}
+
+func (e *BigExcelEngine) CloseAll() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for id, s := range e.sessions {
+		if s.dirPath != "" {
+			_ = os.RemoveAll(s.dirPath)
+		}
+		delete(e.sessions, id)
+	}
+	_ = os.RemoveAll(e.cacheDir)
+}
+
+func (e *BigExcelEngine) newSessionID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func isBigSpreadsheetPath(path string) (string, bool) {
+	ext := strings.ToLower(filepath.Ext(path))
+	switch ext {
+	case ".xlsx":
+		return "xlsx", true
+	case ".csv":
+		return "csv", true
+	case ".tsv":
+		return "tsv", true
+	default:
+		return "", false
+	}
+}
+
+func (e *BigExcelEngine) OpenFile(filePath string) (*bigWorkbookMeta, error) {
+	info, err := os.Stat(filePath)
+	if err != nil {
+		return nil, err
+	}
+	kind, ok := isBigSpreadsheetPath(filePath)
+	if !ok {
+		return nil, fmt.Errorf("unsupported big sheet format: %s", filepath.Ext(filePath))
+	}
+
+	sid := e.newSessionID()
+	sessDir := filepath.Join(e.cacheDir, sid)
+	if err := os.MkdirAll(sessDir, 0o755); err != nil {
+		return nil, err
+	}
+
+	var sheets []*bigSheetData
+	if kind == "xlsx" {
+		sheets, err = indexXlsxStreaming(filePath, sessDir)
+	} else {
+		var sh *bigSheetData
+		sh, err = indexDelimitedStreaming(filePath, kind == "tsv")
+		if err == nil {
+			sheets = []*bigSheetData{sh}
+		}
+	}
+	if err != nil {
+		_ = os.RemoveAll(sessDir)
+		return nil, err
+	}
+
+	sess := &bigSession{
+		id:       sid,
+		filename: filepath.Base(filePath),
+		fileSize: info.Size(),
+		kind:     kind,
+		dirPath:  sessDir,
+		sheets:   sheets,
+	}
+
+	// Keep only the latest 2 sessions so disk cache never accumulates
+	e.mu.Lock()
+	if len(e.sessions) >= 2 {
+		for oldID, oldSess := range e.sessions {
+			if oldSess.dirPath != "" {
+				_ = os.RemoveAll(oldSess.dirPath)
+			}
+			delete(e.sessions, oldID)
+			if len(e.sessions) < 2 {
+				break
+			}
+		}
+	}
+	e.sessions[sid] = sess
+	e.mu.Unlock()
+
+	meta := &bigWorkbookMeta{
+		SessionID: sid,
+		Filename:  sess.filename,
+		FileSize:  sess.fileSize,
+		Kind:      kind,
+		Sheets:    make([]bigSheetMeta, len(sheets)),
+	}
+	for i, s := range sheets {
+		meta.Sheets[i] = bigSheetMeta{
+			Idx:       i,
+			Name:      s.name,
+			TotalRows: len(s.offsets),
+			TotalCols: s.totalCols,
+			Header:    s.header,
+		}
+	}
+	return meta, nil
+}
+
+func (e *BigExcelEngine) ReadPage(sessionID string, sheetIdx, startRow, limit int, query string) (*bigPageResp, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	if startRow < 0 {
+		startRow = 0
+	}
+
+	e.mu.RLock()
+	sess, ok := e.sessions[sessionID]
+	if !ok || sheetIdx < 0 || sheetIdx >= len(sess.sheets) {
+		e.mu.RUnlock()
+		return nil, fmt.Errorf("bigsheet session or sheet not found")
+	}
+	sh := sess.sheets[sheetIdx]
+	e.mu.RUnlock()
+
+	totalRows := len(sh.offsets)
+	q := strings.ToLower(strings.TrimSpace(query))
+
+	f, err := os.Open(sh.packPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	resp := &bigPageResp{
+		OK:           true,
+		SessionID:    sessionID,
+		SheetIdx:     sheetIdx,
+		StartRow:     startRow,
+		TotalRows:    totalRows,
+		TotalCols:    sh.totalCols,
+		MatchedTotal: totalRows,
+		Header:       sh.header,
+		Rows:         make([]bigRowDTO, 0, limit),
+	}
+
+	if totalRows == 0 {
+		return resp, nil
+	}
+
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	if q == "" {
+		if startRow >= totalRows {
+			return resp, nil
+		}
+		endRow := startRow + limit
+		if endRow > totalRows {
+			endRow = totalRows
+		}
+		startByte := sh.offsets[startRow]
+		endByte := sh.fileSize
+		if endRow < totalRows {
+			endByte = sh.offsets[endRow]
+		}
+		chunkLen := endByte - startByte
+		if chunkLen <= 0 {
+			return resp, nil
+		}
+		raw := make([]byte, chunkLen)
+		n, readErr := f.ReadAt(raw, startByte)
+		if readErr != nil && readErr != io.EOF {
+			return nil, readErr
+		}
+		raw = raw[:n]
+		for r := startRow; r < endRow; r++ {
+			relStart := sh.offsets[r] - startByte
+			relEnd := int64(len(raw))
+			if r+1 < endRow {
+				relEnd = sh.offsets[r+1] - startByte
+			}
+			if relStart < 0 || relStart > int64(len(raw)) {
+				continue
+			}
+			if relEnd > int64(len(raw)) {
+				relEnd = int64(len(raw))
+			}
+			vals := decodeSheetRow(raw[relStart:relEnd], sh.isCsv, sh.isTsv)
+			vals = applyRowEdits(vals, sh.edits[r])
+			resp.Rows = append(resp.Rows, bigRowDTO{R: r, Values: vals})
+		}
+		return resp, nil
+	}
+
+	// Streaming search across millions of rows (constant memory, capped at 50k matches for speed)
+	const maxMatchScan = 50000
+	qBytes := []byte(q)
+	matched := 0
+	buf := make([]byte, 0, 4096)
+
+	// Read sequentially in 256KB chunks using known row offsets
+	reader := bufio.NewReaderSize(f, 256*1024)
+	if sh.offsets[0] > 0 {
+		_, _ = io.CopyN(io.Discard, reader, sh.offsets[0])
+	}
+	for r := 0; r < totalRows; r++ {
+		var rowLen int64
+		if r+1 < totalRows {
+			rowLen = sh.offsets[r+1] - sh.offsets[r]
+		} else {
+			rowLen = sh.fileSize - sh.offsets[r]
+		}
+		if rowLen <= 0 {
+			continue
+		}
+		if cap(buf) < int(rowLen) {
+			buf = make([]byte, rowLen)
+		} else {
+			buf = buf[:rowLen]
+		}
+		if _, err := io.ReadFull(reader, buf); err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			break
+		}
+
+		rowMatches := r == 0
+		if !rowMatches {
+			if bytes.Contains(bytes.ToLower(buf), qBytes) {
+				rowMatches = true
+			} else if ed, hasEd := sh.edits[r]; hasEd {
+				for _, v := range ed {
+					if strings.Contains(strings.ToLower(v), q) {
+						rowMatches = true
+						break
+					}
+				}
+			}
+		}
+
+		if rowMatches {
+			if matched >= startRow && len(resp.Rows) < limit {
+				vals := decodeSheetRow(buf, sh.isCsv, sh.isTsv)
+				vals = applyRowEdits(vals, sh.edits[r])
+				resp.Rows = append(resp.Rows, bigRowDTO{R: r, Values: vals})
+			}
+			matched++
+			if matched >= maxMatchScan {
+				resp.Truncated = true
+				break
+			}
+		}
+	}
+	resp.MatchedTotal = matched
+	return resp, nil
+}
+
+func (e *BigExcelEngine) SetCellEdit(sessionID string, sheetIdx, row, col int, value string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	sess, ok := e.sessions[sessionID]
+	if !ok || sheetIdx < 0 || sheetIdx >= len(sess.sheets) {
+		return fmt.Errorf("bigsheet session not found")
+	}
+	sh := sess.sheets[sheetIdx]
+	if row < 0 || col < 0 {
+		return fmt.Errorf("invalid cell coordinate")
+	}
+	if sh.edits == nil {
+		sh.edits = make(map[int]map[int]string)
+	}
+	if sh.edits[row] == nil {
+		sh.edits[row] = make(map[int]string)
+	}
+	sh.edits[row][col] = value
+	if row == 0 {
+		for len(sh.header) <= col {
+			sh.header = append(sh.header, "")
+		}
+		sh.header[col] = value
+	}
+	return nil
+}
+
+func (e *BigExcelEngine) ExportCSVToFile(sessionID string, sheetIdx int, outPath string) (int, error) {
+	e.mu.RLock()
+	sess, ok := e.sessions[sessionID]
+	if !ok || sheetIdx < 0 || sheetIdx >= len(sess.sheets) {
+		e.mu.RUnlock()
+		return 0, fmt.Errorf("bigsheet session not found")
+	}
+	sh := sess.sheets[sheetIdx]
+	e.mu.RUnlock()
+
+	src, err := os.Open(sh.packPath)
+	if err != nil {
+		return 0, err
+	}
+	defer src.Close()
+
+	dst, err := os.Create(outPath)
+	if err != nil {
+		return 0, err
+	}
+	defer dst.Close()
+
+	bw := bufio.NewWriterSize(dst, 256*1024)
+	// UTF-8 BOM for clean Windows Excel Chinese support
+	_, _ = bw.Write([]byte{0xEF, 0xBB, 0xBF})
+
+	br := bufio.NewReaderSize(src, 256*1024)
+	if len(sh.offsets) > 0 && sh.offsets[0] > 0 {
+		_, _ = io.CopyN(io.Discard, br, sh.offsets[0])
+	}
+
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	buf := make([]byte, 0, 4096)
+	totalRows := len(sh.offsets)
+	for r := 0; r < totalRows; r++ {
+		var rowLen int64
+		if r+1 < totalRows {
+			rowLen = sh.offsets[r+1] - sh.offsets[r]
+		} else {
+			rowLen = sh.fileSize - sh.offsets[r]
+		}
+		if rowLen <= 0 {
+			_, _ = bw.WriteString("\r\n")
+			continue
+		}
+		if cap(buf) < int(rowLen) {
+			buf = make([]byte, rowLen)
+		} else {
+			buf = buf[:rowLen]
+		}
+		if _, err := io.ReadFull(br, buf); err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return r, err
+		}
+		vals := decodeSheetRow(buf, sh.isCsv, sh.isTsv)
+		vals = applyRowEdits(vals, sh.edits[r])
+		for c, v := range vals {
+			if c > 0 {
+				_ = bw.WriteByte(',')
+			}
+			if strings.ContainsAny(v, ",\"\r\n") {
+				_ = bw.WriteByte('"')
+				_, _ = bw.WriteString(strings.ReplaceAll(v, "\"", "\"\""))
+				_ = bw.WriteByte('"')
+			} else {
+				_, _ = bw.WriteString(v)
+			}
+		}
+		_, _ = bw.WriteString("\r\n")
+	}
+	if err := bw.Flush(); err != nil {
+		return totalRows, err
+	}
+	return totalRows, nil
+}
+
+func applyRowEdits(vals []string, rowEdits map[int]string) []string {
+	if len(rowEdits) == 0 {
+		return vals
+	}
+	out := make([]string, len(vals))
+	copy(out, vals)
+	for c, v := range rowEdits {
+		for len(out) <= c {
+			out = append(out, "")
+		}
+		out[c] = v
+	}
+	return out
+}
+
+func decodeSheetRow(raw []byte, isCsv, isTsv bool) []string {
+	line := strings.TrimRight(string(raw), "\r\n")
+	if isTsv {
+		return strings.Split(line, "\t")
+	}
+	if isCsv {
+		return parseSingleCSVRow(line)
+	}
+	if line == "" {
+		return []string{}
+	}
+	return strings.Split(line, bigSheetColSep)
+}
+
+func parseSingleCSVRow(line string) []string {
+	var fields []string
+	var cur strings.Builder
+	inQuotes := false
+	for i := 0; i < len(line); i++ {
+		ch := line[i]
+		if inQuotes {
+			if ch == '"' {
+				if i+1 < len(line) && line[i+1] == '"' {
+					cur.WriteByte('"')
+					i++
+				} else {
+					inQuotes = false
+				}
+			} else {
+				cur.WriteByte(ch)
+			}
+		} else {
+			if ch == '"' {
+				inQuotes = true
+			} else if ch == ',' {
+				fields = append(fields, cur.String())
+				cur.Reset()
+			} else {
+				cur.WriteByte(ch)
+			}
+		}
+	}
+	fields = append(fields, cur.String())
+	return fields
+}
+
+func indexDelimitedStreaming(filePath string, isTsv bool) (*bigSheetData, error) {
+	info, err := os.Stat(filePath)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(filePath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	offsets := make([]int64, 0, 65536)
+	reader := bufio.NewReaderSize(f, 256*1024)
+	chunk := make([]byte, 256*1024)
+
+	var pos int64
+	inQuotes := false
+	first := true
+	for {
+		n, readErr := reader.Read(chunk)
+		if n > 0 {
+			startIdx := 0
+			if first {
+				first = false
+				if n >= 3 && chunk[0] == 0xEF && chunk[1] == 0xBB && chunk[2] == 0xBF {
+					startIdx = 3
+					pos = 3
+				}
+				if n > startIdx {
+					offsets = append(offsets, pos)
+				}
+			}
+			for i := startIdx; i < n; i++ {
+				b := chunk[i]
+				if !isTsv && b == '"' {
+					inQuotes = !inQuotes
+				} else if b == '\n' && !inQuotes {
+					if pos+1 < info.Size() {
+						offsets = append(offsets, pos+1)
+					}
+				}
+				pos++
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return nil, readErr
+		}
+	}
+
+	sh := &bigSheetData{
+		name:     filepath.Base(filePath),
+		packPath: filePath,
+		isTemp:   false,
+		isCsv:    !isTsv,
+		isTsv:    isTsv,
+		offsets:  offsets,
+		fileSize: info.Size(),
+		edits:    make(map[int]map[int]string),
+	}
+
+	// Sample first 20 rows for column count and header
+	sampleLimit := 20
+	if len(offsets) < sampleLimit {
+		sampleLimit = len(offsets)
+	}
+	maxCols := 1
+	for r := 0; r < sampleLimit; r++ {
+		endB := info.Size()
+		if r+1 < len(offsets) {
+			endB = offsets[r+1]
+		}
+		rowLen := endB - offsets[r]
+		if rowLen <= 0 || rowLen > 4*1024*1024 {
+			continue
+		}
+		rb := make([]byte, rowLen)
+		_, _ = f.ReadAt(rb, offsets[r])
+		vals := decodeSheetRow(rb, sh.isCsv, sh.isTsv)
+		if r == 0 {
+			sh.header = vals
+		}
+		if len(vals) > maxCols {
+			maxCols = len(vals)
+		}
+	}
+	sh.totalCols = maxCols
+	return sh, nil
+}
+
+type wbSheetSpec struct {
+	name string
+	path string
+}
+
+func indexXlsxStreaming(filePath, sessDir string) ([]*bigSheetData, error) {
+	zr, err := zip.OpenReader(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open xlsx zip: %w", err)
+	}
+	defer zr.Close()
+
+	fileMap := make(map[string]*zip.File, len(zr.File))
+	for _, zf := range zr.File {
+		fileMap[zf.Name] = zf
+	}
+
+	// 1. Stream xl/sharedStrings.xml if present
+	var sharedStrings []string
+	if ssFile, ok := fileMap["xl/sharedStrings.xml"]; ok {
+		rc, err := ssFile.Open()
+		if err == nil {
+			sharedStrings = parseSharedStringsStreaming(rc)
+			_ = rc.Close()
+		}
+	}
+
+	// 2. Resolve exact sheet list via workbook.xml + workbook.xml.rels
+	specs := resolveWorkbookSheets(fileMap)
+	if len(specs) == 0 {
+		return nil, fmt.Errorf("no worksheets found in xlsx")
+	}
+
+	result := make([]*bigSheetData, 0, len(specs))
+	for i, sp := range specs {
+		zf, ok := fileMap[sp.path]
+		if !ok {
+			continue
+		}
+		packPath := filepath.Join(sessDir, fmt.Sprintf("sheet_%d.pack", i))
+		sh, err := streamWorksheetToPack(zf, sp.name, packPath, sharedStrings)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, sh)
+	}
+	return result, nil
+}
+
+func parseSharedStringsStreaming(r io.Reader) []string {
+	dec := xml.NewDecoder(bufio.NewReaderSize(r, 256*1024))
+	var out []string
+	var cur strings.Builder
+	inSI := false
+	inRPh := false
+	inT := false
+
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			break
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			switch t.Name.Local {
+			case "si":
+				inSI = true
+				cur.Reset()
+			case "rPh":
+				inRPh = true
+			case "t":
+				if inSI && !inRPh {
+					inT = true
+				}
+			}
+		case xml.EndElement:
+			switch t.Name.Local {
+			case "si":
+				out = append(out, cur.String())
+				inSI = false
+			case "rPh":
+				inRPh = false
+			case "t":
+				inT = false
+			}
+		case xml.CharData:
+			if inT {
+				cur.Write(t)
+			}
+		}
+	}
+	return out
+}
+
+func resolveWorkbookSheets(fileMap map[string]*zip.File) []wbSheetSpec {
+	relTargets := make(map[string]string)
+	if rf, ok := fileMap["xl/_rels/workbook.xml.rels"]; ok {
+		if rc, err := rf.Open(); err == nil {
+			dec := xml.NewDecoder(rc)
+			for {
+				tok, err := dec.Token()
+				if err != nil {
+					break
+				}
+				if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "Relationship" {
+					var id, target string
+					for _, a := range se.Attr {
+						if a.Name.Local == "Id" {
+							id = a.Value
+						} else if a.Name.Local == "Target" {
+							target = a.Value
+						}
+					}
+					if id != "" && target != "" {
+						clean := strings.TrimPrefix(strings.TrimPrefix(target, "/"), "../")
+						if !strings.HasPrefix(clean, "xl/") {
+							clean = "xl/" + clean
+						}
+						relTargets[id] = clean
+					}
+				}
+			}
+			_ = rc.Close()
+		}
+	}
+
+	var specs []wbSheetSpec
+	if wf, ok := fileMap["xl/workbook.xml"]; ok {
+		if rc, err := wf.Open(); err == nil {
+			dec := xml.NewDecoder(rc)
+			for {
+				tok, err := dec.Token()
+				if err != nil {
+					break
+				}
+				if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "sheet" {
+					var name, rid string
+					for _, a := range se.Attr {
+						if a.Name.Local == "name" {
+							name = a.Value
+						} else if a.Name.Local == "id" {
+							rid = a.Value
+						}
+					}
+					if name == "" {
+						name = fmt.Sprintf("Sheet%d", len(specs)+1)
+					}
+					specs = append(specs, wbSheetSpec{name: name, path: relTargets[rid]})
+				}
+			}
+			_ = rc.Close()
+		}
+	}
+
+	// Collect numeric-sorted fallback sheet paths
+	var fallback []string
+	for name := range fileMap {
+		low := strings.ToLower(name)
+		if strings.HasPrefix(low, "xl/worksheets/sheet") && strings.HasSuffix(low, ".xml") {
+			fallback = append(fallback, name)
+		}
+	}
+	sort.Slice(fallback, func(i, j int) bool {
+		return extractTrailingNum(fallback[i]) < extractTrailingNum(fallback[j])
+	})
+
+	if len(specs) == 0 {
+		for idx, p := range fallback {
+			specs = append(specs, wbSheetSpec{name: fmt.Sprintf("Sheet%d", idx+1), path: p})
+		}
+	} else {
+		for i := range specs {
+			if specs[i].path == "" && i < len(fallback) {
+				specs[i].path = fallback[i]
+			}
+		}
+	}
+	return specs
+}
+
+func extractTrailingNum(path string) int {
+	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	digits := strings.TrimLeft(base, "sheetSHEET")
+	n, _ := strconv.Atoi(digits)
+	return n
+}
+
+func parseXlsxColIndex(ref string) int {
+	col := 0
+	for i := 0; i < len(ref); i++ {
+		ch := ref[i]
+		if ch >= 'A' && ch <= 'Z' {
+			col = col*26 + int(ch-'A'+1)
+		} else if ch >= 'a' && ch <= 'z' {
+			col = col*26 + int(ch-'a'+1)
+		} else {
+			break
+		}
+	}
+	return col - 1
+}
+
+func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrings []string) (*bigSheetData, error) {
+	rc, err := zf.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+
+	pf, err := os.Create(packPath)
+	if err != nil {
+		return nil, err
+	}
+	defer pf.Close()
+
+	bw := bufio.NewWriterSize(pf, 256*1024)
+	dec := xml.NewDecoder(bufio.NewReaderSize(rc, 256*1024))
+
+	offsets := make([]int64, 0, 65536)
+	var writtenBytes int64
+	var header []string
+	maxCols := 1
+
+	var rowVals []string
+	lastRowIdx := -1
+	curRowIdx := -1
+	lastColIdx := -1
+	curColIdx := -1
+	cellType := ""
+	inCell := false
+	inV := false
+	inInlineT := false
+	var valBuf strings.Builder
+
+	emitRow := func(targetRowIdx int, vals []string) error {
+		// Pad any skipped sparse empty rows cleanly
+		for len(offsets) < targetRowIdx {
+			offsets = append(offsets, writtenBytes)
+			if err := bw.WriteByte('\n'); err != nil {
+				return err
+			}
+			writtenBytes++
+		}
+		offsets = append(offsets, writtenBytes)
+		if targetRowIdx == 0 {
+			header = make([]string, len(vals))
+			copy(header, vals)
+		}
+		if len(vals) > maxCols {
+			maxCols = len(vals)
+		}
+		for c, v := range vals {
+			if c > 0 {
+				if err := bw.WriteByte(0x1f); err != nil {
+					return err
+				}
+				writtenBytes++
+			}
+			// Sanitize embedded newlines/separators so row-pack format stays 1 line per row
+			clean := strings.ReplaceAll(strings.ReplaceAll(v, "\x1f", " "), "\n", " ")
+			clean = strings.ReplaceAll(clean, "\r", "")
+			n, err := bw.WriteString(clean)
+			if err != nil {
+				return err
+			}
+			writtenBytes += int64(n)
+		}
+		if err := bw.WriteByte('\n'); err != nil {
+			return err
+		}
+		writtenBytes++
+		return nil
+	}
+
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("xml stream error in %s: %w", sheetName, err)
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			switch t.Name.Local {
+			case "row":
+				rAttr := ""
+				for _, a := range t.Attr {
+					if a.Name.Local == "r" {
+						rAttr = a.Value
+						break
+					}
+				}
+				if rAttr != "" {
+					if n, convErr := strconv.Atoi(rAttr); convErr == nil && n > 0 {
+						curRowIdx = n - 1
+					} else {
+						curRowIdx = lastRowIdx + 1
+					}
+				} else {
+					curRowIdx = lastRowIdx + 1
+				}
+				lastRowIdx = curRowIdx
+				lastColIdx = -1
+				rowVals = rowVals[:0]
+			case "c":
+				inCell = true
+				cellType = ""
+				curColIdx = lastColIdx + 1
+				for _, a := range t.Attr {
+					if a.Name.Local == "r" && a.Value != "" {
+						if ci := parseXlsxColIndex(a.Value); ci >= 0 {
+							curColIdx = ci
+						}
+					} else if a.Name.Local == "t" {
+						cellType = a.Value
+					}
+				}
+				lastColIdx = curColIdx
+				valBuf.Reset()
+			case "v":
+				if inCell {
+					inV = true
+				}
+			case "t":
+				if inCell && cellType == "inlineStr" {
+					inInlineT = true
+				}
+			}
+		case xml.CharData:
+			if inV || inInlineT {
+				valBuf.Write(t)
+			}
+		case xml.EndElement:
+			switch t.Name.Local {
+			case "v":
+				inV = false
+			case "t":
+				inInlineT = false
+			case "c":
+				if inCell && curColIdx >= 0 {
+					raw := valBuf.String()
+					resolved := ""
+					switch cellType {
+					case "s":
+						if idx, convErr := strconv.Atoi(strings.TrimSpace(raw)); convErr == nil && idx >= 0 && idx < len(sharedStrings) {
+							resolved = sharedStrings[idx]
+						}
+					case "b":
+						if strings.TrimSpace(raw) == "1" {
+							resolved = "TRUE"
+						} else if raw != "" {
+							resolved = "FALSE"
+						}
+					default:
+						resolved = raw
+					}
+					if resolved != "" {
+						for len(rowVals) <= curColIdx {
+							rowVals = append(rowVals, "")
+						}
+						rowVals[curColIdx] = resolved
+					}
+				}
+				inCell = false
+			case "row":
+				if curRowIdx >= 0 {
+					if err := emitRow(curRowIdx, rowVals); err != nil {
+						return nil, err
+					}
+				}
+				curRowIdx = -1
+			}
+		}
+	}
+
+	if err := bw.Flush(); err != nil {
+		return nil, err
+	}
+
+	return &bigSheetData{
+		name:      sheetName,
+		packPath:  packPath,
+		isTemp:    true,
+		isCsv:     false,
+		isTsv:     false,
+		offsets:   offsets,
+		fileSize:  writtenBytes,
+		totalCols: maxCols,
+		header:    header,
+		edits:     make(map[int]map[int]string),
+	}, nil
+}

@@ -14,11 +14,11 @@ import { escapeXml } from "./core/codecs.js";
 import { detectAdaptiveFileType } from "./core/formats.js";
 
 const MODULE_META = {
-  templates: { label: "高定模板馆", cls: "templates" },
-  word:      { label: "AirDoc · 文字", cls: "word" },
-  excel:     { label: "AirSheet · 表格", cls: "excel" },
-  ppt:       { label: "AirSlide · 演示", cls: "ppt" },
-  pdf:       { label: "AirPDF · 版式", cls: "pdf" }
+  templates: { label: "模板馆", cls: "templates" },
+  word:      { label: "文字", cls: "word" },
+  excel:     { label: "表格", cls: "excel" },
+  ppt:       { label: "演示", cls: "ppt" },
+  pdf:       { label: "PDF", cls: "pdf" }
 };
 
 export const AirOfficeApp = {
@@ -65,7 +65,7 @@ export const AirOfficeApp = {
     window.__airNativeDesktop = { isNativeDesktop: true };
     const pill = document.querySelector(".zero-bloat-pill");
     if (pill) {
-      pill.textContent = "● AirOffice 本地离线桌面版 · 原生磁盘直存 · 零联网零广告";
+      pill.textContent = "● 本地离线桌面版";
     }
 
     fetch("/api/desktop-info")
@@ -73,15 +73,13 @@ export const AirOfficeApp = {
       .then(info => {
         if (info && info.isNativeDesktop) {
           window.__airNativeDesktop = info;
-          const osLabel = info.os === "windows" ? "Windows 原生离线桌面版"
-            : info.os === "darwin" ? "macOS 原生离线桌面版"
-            : "Linux 原生离线桌面版";
+          const osLabel = info.os === "windows" ? "Windows" : info.os === "darwin" ? "macOS" : "Linux";
           if (pill) {
-            pill.textContent = `● AirOffice ${osLabel} v${info.version} · 原生磁盘直存 · 零联网零广告`;
+            pill.textContent = `● ${osLabel} 离线桌面版`;
           }
           const updBtn = document.getElementById("btn-cloud-update");
           if (updBtn && info.version) {
-            updBtn.textContent = `v${info.version} · 云端更新`;
+            updBtn.textContent = `v${info.version}`;
           }
           this.initCloudUpdater();
         }
@@ -90,7 +88,7 @@ export const AirOfficeApp = {
 
     window.addEventListener("airoffice:native-saved", (e) => {
       const savedPath = e.detail?.savedPath || e.detail?.filename || "";
-      showToast(`已保存到本地磁盘：${savedPath}`);
+      showToast(`已保存：${savedPath}`);
     });
   },
 
@@ -104,13 +102,13 @@ export const AirOfficeApp = {
           const btn = document.getElementById("btn-cloud-update");
           if (!btn) return;
           if (st.hasUpdate && st.latestManifest) {
-            btn.textContent = `✦ 发现新版 v${st.latestManifest.version} · 无感升级`;
+            btn.textContent = `✦ v${st.latestManifest.version} 可升级`;
             btn.style.background = "hsla(156, 72%, 40%, 0.14)";
             btn.style.borderColor = "hsla(156, 72%, 40%, 0.45)";
             btn.style.color = "var(--status-ok)";
             btn.style.fontWeight = "600";
           } else {
-            btn.textContent = `v${st.localVersion || "1.3.5"} · 已是最新`;
+            btn.textContent = `v${st.localVersion || "1.4.0"}`;
           }
         })
         .catch(() => {});
@@ -129,7 +127,7 @@ export const AirOfficeApp = {
     }
     this._lastUpdateStatus = st;
 
-    const localVer = st?.localVersion || "1.3.5";
+    const localVer = st?.localVersion || "1.4.0";
     const remoteVer = st?.latestManifest?.version || localVer;
     const hasUpdate = !!st?.hasUpdate;
     const cacheBytes = Number(st?.updateCacheBytes || 0);
@@ -138,10 +136,10 @@ export const AirOfficeApp = {
     const fmtSize = (b) => b >= 1024 * 1024 ? `${(b / 1048576).toFixed(2)} MB` : b >= 1024 ? `${(b / 1024).toFixed(1)} KB` : `${b} B`;
 
     const statusBanner = !window.__airNativeDesktop
-      ? `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">当前为静态预览模式；安装本地桌面端（Windows <code>.exe</code> / macOS <code>.zip/.dmg</code>）后，将自动启用每小时双校验巡检与<strong>一键无感覆盖升级 + 旧包与安装包零残留清理</strong>。</div>`
+      ? `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">当前为网页预览；安装桌面版后支持一键无感升级与旧包自动清理。</div>`
       : hasUpdate
-        ? `<div style="padding:10px 12px;border-radius:8px;background:hsla(156,72%,40%,0.12);border:1px solid hsla(156,72%,40%,0.35);font-size:12.5px;color:var(--ink-primary);"><strong>发现云端新版 v${escapeXml(remoteVer)}</strong>（${st.reason === "newer_build_timestamp" ? "同版本号新构建补丁" : "新版本发布"}）<div style="margin-top:4px;color:var(--ink-secondary);">${escapeXml(st.latestManifest?.notes || "")}</div></div>`
-        : `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">${st?.checkError ? `离线提示：${escapeXml(st.checkError)}` : `✓ 当前已是最新云端构建（v${escapeXml(localVer)}），后台每小时静默巡检。`}</div>`;
+        ? `<div style="padding:10px 12px;border-radius:8px;background:hsla(156,72%,40%,0.12);border:1px solid hsla(156,72%,40%,0.35);font-size:12.5px;color:var(--ink-primary);"><strong>发现新版 v${escapeXml(remoteVer)}</strong><div style="margin-top:4px;color:var(--ink-secondary);">${escapeXml(st.latestManifest?.notes || "")}</div></div>`
+        : `<div style="padding:10px 12px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;color:var(--ink-secondary);">${st?.checkError ? `离线：${escapeXml(st.checkError)}` : `✓ 当前已是最新 v${escapeXml(localVer)}`}</div>`;
 
     openModal({
       title: "AirOffice 云端无感升级 & 零残留空间管理",
@@ -150,22 +148,19 @@ export const AirOfficeApp = {
           ${statusBanner}
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;">
             <div style="padding:10px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);">
-              <div style="color:var(--ink-tertiary);">当前本地版本</div>
+              <div style="color:var(--ink-tertiary);">本地版本</div>
               <div style="font-family:var(--font-mono);font-weight:700;margin-top:2px;">v${escapeXml(localVer)}</div>
             </div>
             <div style="padding:10px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);">
-              <div style="color:var(--ink-tertiary);">更新残留占用（旧包/安装包）</div>
-              <div id="upd-cache-metric" style="font-family:var(--font-mono);font-weight:700;margin-top:2px;color:var(--status-ok);">${fmtSize(cacheBytes)}（已累计清理 ${cleanedItems} 项 / ${fmtSize(cleanedBytes)}）</div>
+              <div style="color:var(--ink-tertiary);">临时包占用</div>
+              <div id="upd-cache-metric" style="font-family:var(--font-mono);font-weight:700;margin-top:2px;color:var(--status-ok);">${fmtSize(cacheBytes)}（已清理 ${cleanedItems} 项 / ${fmtSize(cleanedBytes)}）</div>
             </div>
-          </div>
-          <div style="font-size:12px;color:var(--ink-secondary);line-height:1.6;">
-            <strong>零膨胀无感升级保障：</strong>升级时下载包仅落盘至受控临时区并执行 <code>SHA-256</code> 校验；原子替换完成后<strong>立即删除旧程序包、删除新下载的安装包与临时脚本</strong>并自动重启，升级再多次也绝不多占用户磁盘空间。
           </div>
           <div id="upd-progress-row" style="display:none;font-size:12px;font-family:var(--font-mono);color:var(--mod-word);">正在拉取并校验更新包...</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            ${window.__airNativeDesktop ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">${hasUpdate ? `立即无感升级至 v${escapeXml(remoteVer)}` : "强制重新拉取并无感覆盖最新包"}</button>` : ""}
-            ${window.__airNativeDesktop ? `<button type="button" class="btn btn-sm" id="btn-purge-upd-cache">立即清理更新临时包</button>` : ""}
-            <a class="btn btn-sm" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener">打开官方下载主页 ↗</a>
+            ${window.__airNativeDesktop ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">${hasUpdate ? `立即升级至 v${escapeXml(remoteVer)}` : "重新拉取最新包"}</button>` : ""}
+            ${window.__airNativeDesktop ? `<button type="button" class="btn btn-sm" id="btn-purge-upd-cache">清理更新缓存</button>` : ""}
+            <a class="btn btn-sm" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener">官方主页 ↗</a>
           </div>
         </div>
       `,
@@ -175,13 +170,13 @@ export const AirOfficeApp = {
           const r = await fetch("/api/update/cleanup", { method: "POST" });
           const j = await r.json();
           const el = body.querySelector("#upd-cache-metric");
-          if (el) el.textContent = `${fmtSize(j.updateCacheBytes || 0)}（本次已释放 ${fmtSize(j.freedBytes || 0)}）`;
-          showToast(`已彻底清理 ${j.removed || 0} 项更新临时文件，释放 ${fmtSize(j.freedBytes || 0)}！`);
+          if (el) el.textContent = `${fmtSize(j.updateCacheBytes || 0)}（已释放 ${fmtSize(j.freedBytes || 0)}）`;
+          showToast(`已清理 ${j.removed || 0} 项临时文件`);
         });
         body.querySelector("#btn-run-seamless-upd")?.addEventListener("click", async (ev) => {
           const runBtn = ev.currentTarget;
           runBtn.disabled = true;
-          runBtn.textContent = "正在静默下载与 SHA-256 校验...";
+          runBtn.textContent = "下载校验中...";
           const prog = body.querySelector("#upd-progress-row");
           if (prog) prog.style.display = "block";
           const poll = setInterval(async () => {
@@ -189,7 +184,7 @@ export const AirOfficeApp = {
               const sr = await fetch("/api/update/status");
               const s = await sr.json();
               if (prog && s.progressPct) {
-                prog.textContent = `无感升级进度：${s.progressPct}%（状态：${s.downloadState}，替换后自动删除旧包与安装包）`;
+                prog.textContent = `升级进度：${s.progressPct}%（${s.downloadState}）`;
               }
             } catch (_) {}
           }, 350);
@@ -198,19 +193,19 @@ export const AirOfficeApp = {
             const res = await resp.json();
             clearInterval(poll);
             if (res && res.ok) {
-              if (prog) prog.textContent = res.message || "正在原子替换旧包、清理安装包并自动重启...";
-              showToast(res.message || "无感升级已启动，正在自动清理旧包并重启！");
+              if (prog) prog.textContent = res.message || "正在原子替换并重启...";
+              showToast(res.message || "升级已启动，正在自动重启");
               setTimeout(() => close(), 1200);
             } else {
               runBtn.disabled = false;
-              runBtn.textContent = "重试无感升级";
+              runBtn.textContent = "重试升级";
               if (prog) prog.textContent = `升级失败：${res?.error || "网络异常"}`;
               showToast(`云端升级失败：${res?.error || "请检查网络"}`, "!");
             }
           } catch (err) {
             clearInterval(poll);
             runBtn.disabled = false;
-            runBtn.textContent = "重试无感升级";
+            runBtn.textContent = "重试升级";
             showToast("无法连接本地升级服务", "!");
           }
         });
@@ -238,6 +233,12 @@ export const AirOfficeApp = {
       return;
     }
     try {
+      if (status === "bigsheet") {
+        const meta = await resp.json();
+        await ExcelStudio.loadRemoteBigSheet(meta);
+        this.switchModule("excel");
+        return;
+      }
       const rawName = resp.headers.get("X-AirOffice-Filename") || "document.txt";
       let filename = rawName;
       try { filename = decodeURIComponent(rawName); } catch (_) {}
@@ -249,7 +250,40 @@ export const AirOfficeApp = {
     }
   },
 
+  closeAllDropdowns(exceptId = "") {
+    document.querySelectorAll(".tb-dropdown.open").forEach(dd => {
+      if (!exceptId || dd.id !== exceptId) dd.classList.remove("open");
+    });
+  },
+
   bindShellControls() {
+    // Collapsible toolbar dropdown menus
+    document.querySelectorAll("[data-dropdown-toggle]").forEach(trigger => {
+      trigger.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const ddId = trigger.getAttribute("data-dropdown-toggle");
+        const dd = document.getElementById(ddId);
+        if (!dd) return;
+        const willOpen = !dd.classList.contains("open");
+        this.closeAllDropdowns(ddId);
+        dd.classList.toggle("open", willOpen);
+      });
+    });
+
+    document.addEventListener("click", (e) => {
+      const insideMenu = e.target.closest?.(".tb-menu");
+      if (insideMenu) {
+        // Close dropdown after clicking an action button inside it (keep open when interacting with select/input)
+        if (e.target.closest("button") && !e.target.closest("select, input")) {
+          this.closeAllDropdowns();
+        }
+        return;
+      }
+      if (!e.target.closest?.(".tb-dropdown")) {
+        this.closeAllDropdowns();
+      }
+    });
+
     document.querySelectorAll(".rail-btn[data-module]").forEach(btn => {
       btn.onclick = () => this.switchModule(btn.getAttribute("data-module"));
     });
@@ -289,14 +323,14 @@ export const AirOfficeApp = {
     if (themeSel) {
       themeSel.onchange = () => {
         document.documentElement.setAttribute("data-theme", themeSel.value);
-        showToast(`已切换界面视觉主题：${themeSel.options[themeSel.selectedIndex].text}`);
+        showToast(`已切换主题：${themeSel.options[themeSel.selectedIndex].text}`);
       };
     }
 
     document.getElementById("btn-zen-mode")?.addEventListener("click", () => {
       const shell = document.getElementById("app-shell");
       const isZen = shell.classList.toggle("zen-mode");
-      showToast(isZen ? "已进入无扰沉浸创作模式（按 Esc 或再次点击退出）" : "已退出沉浸模式");
+      showToast(isZen ? "专注模式已开启 (Esc 退出)" : "已退出专注模式");
     });
 
     const fileInput = document.getElementById("global-file-input");
@@ -333,7 +367,7 @@ export const AirOfficeApp = {
         try { await fetch("/api/update/cleanup", { method: "POST" }); } catch (_) {}
       }
       this.updateStorageTelemetry();
-      showToast(`已彻底清理 ${n} 项本地缓存快照及更新残留包，系统盘零残留！`);
+      showToast(`已清理 ${n} 项本地缓存`);
     });
 
     document.getElementById("btn-open-cmd")?.addEventListener("click", () => this.openCommandPalette());
@@ -356,6 +390,7 @@ export const AirOfficeApp = {
         e.preventDefault();
         this.openCommandPalette();
       } else if (e.key === "Escape") {
+        this.closeAllDropdowns();
         this.closeCommandPalette();
         document.getElementById("universal-modal")?.classList.remove("open");
         document.getElementById("app-shell")?.classList.remove("zen-mode");
@@ -368,6 +403,7 @@ export const AirOfficeApp = {
 
   switchModule(mod) {
     if (!MODULE_META[mod]) return;
+    this.closeAllDropdowns();
     if (mod !== "word" && WordStudio.state?.structuredFullscreen) {
       WordStudio.toggleStructuredFullscreen(false);
     }
@@ -389,8 +425,8 @@ export const AirOfficeApp = {
     const titleInp = document.getElementById("doc-title-input");
     if (titleInp) {
       if (mod === "templates") {
-        titleInp.value = "AirOffice 轻氧办公 · 25套大师高定模板馆";
-        document.getElementById("status-metric-primary").textContent = `精选 ${DESIGNER_TEMPLATES.length} 套高定模板  ·  28 项 Office 历史痛点已根治`;
+        titleInp.value = "AirOffice";
+        document.getElementById("status-metric-primary").textContent = `${DESIGNER_TEMPLATES.length} 套模板`;
       } else if (mod === "word") {
         titleInp.value = WordStudio.state.title;
         WordStudio.refreshOutlineAndStats();
@@ -411,38 +447,36 @@ export const AirOfficeApp = {
   createBlankDocument(mod) {
     if (mod === "word") {
       WordStudio.loadTemplatePayload({
-        title: "新建轻氧文字文档",
-        html: `<h1>无标题文档</h1><p>在此开始纯净写作，或点击顶部「MD 分屏实时预览」双栏编写 Markdown...</p>`
+        title: "未命名文档",
+        html: `<h1>无标题</h1><p></p>`
       });
       this.switchModule("word");
     } else if (mod === "excel") {
       ExcelStudio.loadTemplatePayload({
-        title: "新建轻氧工作簿",
+        title: "未命名表格",
         showChart: false,
         sheets: [{ name: "Sheet1", cells: { "0,0": { raw: "项目", bold: true }, "0,1": { raw: "数值", bold: true } } }]
       });
       this.switchModule("excel");
     } else if (mod === "ppt") {
-      // Pure blank slide by default — solves r/powerpoint 20-year placeholder rant!
       PptStudio.loadTemplatePayload({
-        title: "新建轻氧演示文稿",
+        title: "未命名演示",
         themeKey: "obsidianGold",
         slides: [{ id: "blank_s1", bg: "#151412", notes: "", elements: [] }]
       });
       this.switchModule("ppt");
     } else if (mod === "pdf") {
       PdfStudio.loadTemplatePayload({
-        title: "新建轻氧 PDF 工作台",
+        title: "未命名 PDF",
         pages: [{
-          title: "本地安全签章与原地改字页",
+          title: "新建页面",
           rotation: 0,
-          textLines: ["点击顶部「✎ 原地直接改字」可直接修改 PDF 正文错别字，或点击「打开多格式文件」载入本地 PDF。"],
+          textLines: ["点击顶部「✎ 改字」即可直接编辑页面文字。"],
           annotations: []
         }]
       });
       this.switchModule("pdf");
     }
-    showToast("已开启纯净无噪空白画布");
   },
 
   renderGallery() {
@@ -456,18 +490,16 @@ export const AirOfficeApp = {
       return true;
     });
 
-    const badgeLabel = { word: "AirDoc · DOCX/MD", excel: "AirSheet · XLSX", ppt: "AirSlide · PPTX", pdf: "AirPDF · PDF" };
+    const badgeLabel = { word: "文字", excel: "表格", ppt: "演示", pdf: "PDF" };
     grid.innerHTML = filtered.map(t => `
-      <article class="template-card" data-tpl-id="${t.id}" id="tpl-card-${t.id}">
+      <article class="template-card" data-tpl-id="${t.id}" id="tpl-card-${t.id}" title="${escapeXml(t.desc)}">
         <div class="template-preview">${t.thumb}</div>
         <div class="template-body">
           <div class="template-meta">
-            <span class="module-pill ${t.module}" style="padding:2px 8px;font-size:10.5px;">${badgeLabel[t.module]}</span>
+            <span class="module-pill ${t.module}" style="padding:1px 7px;font-size:10.5px;">${badgeLabel[t.module]}</span>
             <span style="color:var(--ink-tertiary);">${escapeXml(t.category)}</span>
           </div>
           <h2 class="template-title">${escapeXml(t.title)}</h2>
-          <p class="template-desc">${escapeXml(t.desc)}</p>
-          <div class="template-tags">${t.tags.map(tag => `<span class="template-tag">${escapeXml(tag)}</span>`).join("")}</div>
         </div>
       </article>
     `).join("");
@@ -481,7 +513,6 @@ export const AirOfficeApp = {
         else if (tpl.module === "ppt") PptStudio.loadTemplatePayload(tpl.payload);
         else if (tpl.module === "pdf") PdfStudio.loadTemplatePayload(tpl.payload);
         this.switchModule(tpl.module);
-        showToast(`已载入高定模板：「${tpl.title}」`);
       };
     });
   },
@@ -511,7 +542,7 @@ export const AirOfficeApp = {
     const statusEl = document.getElementById("vault-status-text");
     if (statusEl) statusEl.textContent = "保存中...";
     Vault.scheduleSave(mod, title, statePayload, (_rec, meta) => {
-      if (statusEl) statusEl.textContent = meta?.skippedLarge ? "大文件内存直读" : "毫秒级本地已存";
+      if (statusEl) statusEl.textContent = meta?.skippedLarge ? "大文件模式" : "已保存";
       this.updateStorageTelemetry();
     });
   },
@@ -519,7 +550,7 @@ export const AirOfficeApp = {
   updateStorageTelemetry() {
     const kb = (Vault.getStorageFootprintBytes() / 1024).toFixed(1);
     const pill = document.getElementById("status-storage-pill");
-    if (pill) pill.textContent = `零膨胀监控：本地缓存仅 ${kb} KB（0 后台进程）`;
+    if (pill) pill.textContent = `缓存 ${kb} KB`;
   },
 
   openTimeMachineModal() {

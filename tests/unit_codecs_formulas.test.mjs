@@ -12,7 +12,9 @@ import {
   importPptxBuffer,
   buildPdfBinary,
   parsePdfBuffer,
-  buildZip
+  buildZip,
+  indexLargeDelimitedFile,
+  readDelimitedPage
 } from "../web/js/core/codecs.js";
 
 import {
@@ -414,6 +416,110 @@ test("9. Large-File Performance Benchmarks (3MB JSON Lazy Tree + Chunked Highlig
   assert.equal(parsedCsv.length, 5001);
   assert.ok(tCsvMs < 300, `5,000-row CSV parse should be <300ms, took ${tCsvMs}ms`);
 });
+
+test("10. v1.4.0 Complex DOCX Table Parser (colspan/rowspan/nested/SDT/gridCol) & Streaming Big-Excel Engine", async () => {
+  // 10a. Complex real-world Word .docx with tblGrid, dark shaded header, gridSpan, vMerge, SDT wrapper & nested table!
+  const complexDocXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:sdt><w:sdtContent>
+      <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>复杂表格无损解析测试</w:t></w:r></w:p>
+    </w:sdtContent></w:sdt>
+    <w:tbl>
+      <w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr>
+      <w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="3500"/><w:gridCol w:w="3500"/></w:tblGrid>
+      <w:tr>
+        <w:trPr><w:tblHeader/></w:trPr>
+        <w:tc><w:tcPr><w:shd w:fill="1F4E79"/></w:tcPr><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>分类</w:t></w:r></w:p></w:tc>
+        <w:tc><w:tcPr><w:gridSpan w:val="2"/><w:shd w:fill="1F4E79"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>核心指标（跨两列）</w:t></w:r></w:p></w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc><w:tcPr><w:vMerge w:val="restart"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:r><w:t>华东区</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>Q1 营收</w:t></w:r></w:p></w:tc>
+        <w:tc>
+          <w:p><w:r><w:t>含嵌套子表：</w:t></w:r></w:p>
+          <w:tbl>
+            <w:tr><w:tc><w:p><w:r><w:t>子项A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>120万</w:t></w:r></w:p></w:tc></w:tr>
+            <w:tr><w:tc><w:p><w:r><w:t>子项B</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>180万</w:t></w:r></w:p></w:tc></w:tr>
+          </w:tbl>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc>
+        <w:tc><w:p><w:r><w:t>Q2 营收</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>350万</w:t></w:r></w:p></w:tc>
+      </w:tr>
+    </w:tbl>
+  </w:body>
+</w:document>`;
+
+  const complexDocxBuf = buildZip([{ name: "word/document.xml", data: complexDocXml }]);
+  const html = await importDocxBuffer(complexDocxBuf);
+  assert.match(html, /<h1>复杂表格无损解析测试<\/h1>/, "SDT-wrapped Heading1 must be parsed");
+  assert.match(html, /class="docx-table-wrap"/, "Outer table must have horizontal scroll wrapper");
+  assert.match(html, /<colgroup><col style="width:/, "tblGrid widths must produce proportional <colgroup>");
+  assert.match(html, /colspan="2"/, "gridSpan=2 must produce colspan=2");
+  assert.match(html, /rowspan="2"/, "vMerge restart+continue must produce rowspan=2");
+  assert.match(html, /color:#ffffff/, "Dark shaded header cell must auto-contrast white text");
+  assert.match(html, /class="docx-table docx-nested-table"/, "Nested table must render intact inside outer cell");
+  assert.match(html, /子项A[\s\S]*120万[\s\S]*子项B[\s\S]*180万/, "Nested table rows must be preserved in order");
+  // Verify vMerge continuation row has ONLY 2 <td> cells (Q2 营收 + 350万), NOT 3 shifted cells!
+  const q2RowMatch = html.match(/<tr><td[^>]*>Q2 营收<\/td><td[^>]*><strong>350万<\/strong><\/td><\/tr>/);
+  assert.ok(q2RowMatch, "vMerge continuation cell must be omitted so Q2 row columns never shift right!");
+
+  // 10b. 50,000-row Streaming XLSX (ZIP + sharedStrings with rPh stripping + automatic BigSheet promotion!)
+  const rowXmlParts = [
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>`,
+    `<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row>`
+  ];
+  for (let i = 1; i <= 50_000; i++) {
+    rowXmlParts.push(`<row r="${i + 1}"><c r="A${i + 1}" t="inlineStr"><is><t>ROW-${i}</t></is></c><c r="B${i + 1}"><v>${i * 3}</v></c><c r="C${i + 1}" t="s"><v>2</v></c></row>`);
+  }
+  rowXmlParts.push(`</sheetData></worksheet>`);
+
+  const bigXlsxZip = buildZip([
+    {
+      name: "xl/workbook.xml",
+      data: `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="五万行压测" sheetId="1" r:id="rId1"/></sheets></workbook>`
+    },
+    {
+      name: "xl/_rels/workbook.xml.rels",
+      data: `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`
+    },
+    {
+      name: "xl/sharedStrings.xml",
+      data: `<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>编号</t></si><si><t>数值</t></si><si><t>华东</t><rPh sb="0" eb="1"><t>hd</t></rPh></si></sst>`
+    },
+    { name: "xl/worksheets/sheet1.xml", data: rowXmlParts.join("") }
+  ]);
+
+  const tX0 = Date.now();
+  const parsedBigSheets = await importXlsxBuffer(bigXlsxZip, { bigRowThreshold: 20_000 });
+  const tXMs = Date.now() - tX0;
+  assert.equal(parsedBigSheets.length, 1);
+  assert.equal(parsedBigSheets[0].name, "五万行压测");
+  assert.equal(parsedBigSheets[0].isBig, true, "50k-row sheet must auto-promote to compact BigSheet mode");
+  assert.equal(parsedBigSheets[0].totalRows, 50_001);
+  assert.equal(parsedBigSheets[0].bigRows[0], "编号\x1f数值\x1f华东", "rPh ruby text must be stripped cleanly");
+  assert.equal(parsedBigSheets[0].bigRows[50_000], "ROW-50000\x1f150000\x1f华东");
+  assert.ok(tXMs < 3000, `50,000-row streaming XLSX took ${tXMs}ms`);
+
+  // 10c. 200,000-row Streaming CSV Byte-Offset Indexer (8 bytes/row RAM!)
+  const csvChunks = ["id,sku,amount\n"];
+  for (let i = 1; i <= 200_000; i++) csvChunks.push(`${i},123E45,${i * 5}\n`);
+  const csvBlob = new Blob(csvChunks, { type: "text/csv" });
+  const tIdx0 = Date.now();
+  const idx = await indexLargeDelimitedFile(csvBlob, false);
+  const tIdxMs = Date.now() - tIdx0;
+  assert.equal(idx.totalRows, 200_001);
+  assert.equal(idx.totalCols, 3);
+  const pageTail = await readDelimitedPage(csvBlob, idx, 199_900, 200);
+  assert.equal(pageTail.rows.length, 101);
+  assert.deepEqual(pageTail.rows[0].values, ["199900", "123E45", "999500"]);
+  assert.deepEqual(pageTail.rows[100].values, ["200000", "123E45", "1000000"]);
+  assert.ok(tIdxMs < 3000, `200,000-row streaming CSV index took ${tIdxMs}ms`);
+});
+
 
 
 

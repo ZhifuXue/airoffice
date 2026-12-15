@@ -439,11 +439,12 @@ function domNodesToMarkdown(container) {
     } else if (tag === "ol") {
       const items = Array.from(child.querySelectorAll(":scope > li")).map((li, i) => `${i + 1}. ${inlineNodeToMd(li).trim()}`);
       blocks.push(items.join("\n"));
-    } else if (tag === "table") {
-      const trs = Array.from(child.querySelectorAll("tr"));
+    } else if (tag === "table" || (child.classList?.contains("docx-table-wrap") && child.querySelector(":scope > table"))) {
+      const tbl = tag === "table" ? child : child.querySelector(":scope > table");
+      const trs = Array.from(tbl.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr"));
       if (trs.length > 0) {
         const matrix = trs.map(tr =>
-          Array.from(tr.querySelectorAll("th,td")).map(cell => inlineNodeToMd(cell).trim().replace(/\|/g, "\\|"))
+          Array.from(tr.querySelectorAll(":scope > th, :scope > td")).map(cell => inlineNodeToMd(cell).trim().replace(/\n+/g, " ").replace(/\|/g, "\\|"))
         );
         const colCount = Math.max(...matrix.map(r => r.length), 1);
         const norm = matrix.map(r => {
@@ -1912,6 +1913,20 @@ function decodeTextBytesSmart(bytes) {
 export async function detectAdaptiveFileType(file) {
   const name = (file?.name || "").toLowerCase();
   const ext = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "";
+  const fileSize = typeof file?.size === "number" ? file.size : 0;
+
+  // 0. Zero-OOM fast-path for huge spreadsheets (> 8 MB .xlsx / .csv / .tsv): inspect only 64KB header!
+  if (fileSize > 8 * 1024 * 1024 && (ext === ".xlsx" || ext === ".csv" || ext === ".tsv") && typeof file.slice === "function") {
+    const headBuf = await file.slice(0, 65536).arrayBuffer();
+    const headBytes = new Uint8Array(headBuf);
+    if (ext === ".xlsx" && headBytes.length >= 4 && headBytes[0] === 0x50 && headBytes[1] === 0x4b && headBytes[2] === 0x03 && headBytes[3] === 0x04) {
+      return { kind: "xlsx", module: "excel", label: "超大 Excel 工作簿 (.xlsx 流式引擎)", isLargeFile: true };
+    }
+    if (ext === ".csv" || ext === ".tsv") {
+      return { kind: ext.slice(1), module: "excel", label: ext === ".tsv" ? "超大 TSV 表格 (流式索引)" : "超大 CSV 表格 (流式索引)", isLargeFile: true };
+    }
+  }
+
   const buf = await readFileBufferSafe(file);
   const bytes = new Uint8Array(buf);
 
@@ -1921,11 +1936,11 @@ export async function detectAdaptiveFileType(file) {
   }
   if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
     try {
-      const zip = await readZip(buf);
+      const zip = await readZip(buf, { lazy: true });
       if (zip.has("word/document.xml")) return { kind: "docx", module: "word", label: "Word (.docx)", buffer: buf };
       if (zip.has("xl/workbook.xml")) return { kind: "xlsx", module: "excel", label: "Excel (.xlsx)", buffer: buf };
       if (zip.has("ppt/presentation.xml")) return { kind: "pptx", module: "ppt", label: "PowerPoint (.pptx)", buffer: buf };
-      const mime = zip.getText("mimetype").toLowerCase();
+      const mime = (await zip.getTextAsync("mimetype")).toLowerCase();
       if (mime.includes("spreadsheet")) return { kind: "ods", module: "excel", label: "OpenDocument 表格 (.ods)", buffer: buf };
       if (mime.includes("presentation")) return { kind: "odp", module: "ppt", label: "OpenDocument 演示 (.odp)", buffer: buf };
       if (zip.has("content.xml")) return { kind: "odt", module: "word", label: "OpenDocument 文档 (.odt)", buffer: buf };

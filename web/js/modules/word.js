@@ -283,6 +283,10 @@ export const WordStudio = {
       };
     }
 
+    document.getElementById("word-btn-toggle-outline")?.addEventListener("click", () => {
+      document.getElementById("word-left-pane")?.classList.toggle("collapsed");
+    });
+
     document.getElementById("word-export-docx")?.addEventListener("click", () => this.exportDocx());
     document.getElementById("word-export-md")?.addEventListener("click", () => this.exportMarkdown());
     document.getElementById("word-export-json")?.addEventListener("click", () => this.exportJson());
@@ -911,7 +915,7 @@ export const WordStudio = {
         ? (this.state.jsonSource ?? "")
         : (prevMode === "wysiwyg" && /^\s*[\[{]/.test(this.editor.innerText || "") ? this.editor.innerText.trim() : JSON.stringify({
             app: "AirOffice 轻氧办公",
-            version: "1.3.5",
+            version: "1.4.0",
             supportedStructured: ["JSON / JSONC / JSONL", "YAML / YML", "XML / PLIST / SVG", "CONF / INI / TOML / ENV"],
             guarantees: { nonDestructivePreview: true, draggableSplitResizer: true, rightPaneFullscreen: true }
           }, null, 2));
@@ -979,7 +983,7 @@ export const WordStudio = {
     document.getElementById("studio-word")?.classList.toggle("struct-preview-fullscreen", next);
     const fsBtn = document.getElementById("json-btn-fullscreen");
     if (fsBtn) {
-      fsBtn.textContent = next ? "⤢ 退出结构化全屏" : "⛶ 右侧结构化全屏";
+      fsBtn.textContent = next ? "⤢ 退出全屏" : "⛶ 全屏";
     }
     this.editor?.querySelectorAll("[data-toggle-struct-fs]").forEach(b => {
       b.textContent = next ? "⤢ 退出全屏" : "⛶ 全屏预览";
@@ -1448,21 +1452,19 @@ export const WordStudio = {
   updatePageFooterNumbering() {
     const footerRight = document.getElementById("word-footer-pagenum");
     if (!footerRight) return;
-    footerRight.textContent = this.state.coverSkipPageNum
-      ? "封面页（已开启首页隐藏页码 · 次页起算第 1 页）"
-      : "第 1 页 · 共 1 页";
+    footerRight.textContent = this.state.coverSkipPageNum ? "封面" : "1 / 1";
   },
 
   renderComments() {
     if (!this.commentsEl) return;
     if (this.state.comments.length === 0) {
-      this.commentsEl.innerHTML = `<div style="font-size:12px;color:var(--ink-tertiary);padding:8px 0;">暂无批注。选中文本点击顶部「批注」即可添加审阅意见。</div>`;
+      this.commentsEl.innerHTML = `<div style="font-size:12px;color:var(--ink-tertiary);padding:8px 0;">暂无批注</div>`;
       return;
     }
     this.commentsEl.innerHTML = this.state.comments.map(c => `
       <div class="word-comment-card" data-cmt-id="${c.id}">
         <div style="display:flex;justify-content:space-between;color:var(--ink-tertiary);margin-bottom:4px;">
-          <span>审阅批注 · ${c.time}</span>
+          <span>${c.time}</span>
           <button type="button" data-resolve-cmt="${c.id}" style="color:var(--status-ok);font-weight:600;font-size:11px;">✓ 解决</button>
         </div>
         <div style="font-size:11px;color:var(--ink-tertiary);margin-bottom:4px;border-left:2px solid var(--accent-gold);padding-left:6px;">“${escapeXml(c.quote)}”</div>
@@ -1475,7 +1477,7 @@ export const WordStudio = {
         const id = btn.getAttribute("data-resolve-cmt");
         this.state.comments = this.state.comments.filter(x => x.id !== id);
         this.renderComments();
-        showToast("批注已标记解决");
+        showToast("批注已解决");
       };
     });
   },
@@ -1497,7 +1499,7 @@ export const WordStudio = {
     const headings = Array.from(this.editor.querySelectorAll("h1, h2, h3"));
     if (this.outlineEl) {
       if (headings.length === 0) {
-        this.outlineEl.innerHTML = `<div style="font-size:12px;color:var(--ink-tertiary);padding:6px;">输入一级/二级标题后自动生成实时导航大纲</div>`;
+        this.outlineEl.innerHTML = `<div style="font-size:12px;color:var(--ink-tertiary);padding:6px;">暂无标题</div>`;
       } else {
         const shownHeadings = headings.slice(0, 200);
         this.outlineEl.innerHTML = shownHeadings.map((h, i) => {
@@ -1542,7 +1544,7 @@ export const WordStudio = {
 
     const statEl = document.getElementById("status-metric-primary");
     if (statEl && document.getElementById("studio-word")?.classList.contains("active")) {
-      statEl.textContent = `字数 ${wordCount.toLocaleString()}  ·  字符 ${charsNoSpace.toLocaleString()}  ·  标题 ${headings.length}  ·  预计阅读 ${readMin} 分钟`;
+      statEl.textContent = `${wordCount.toLocaleString()} 字 · ${headings.length} 标题 · 约 ${readMin} 分钟`;
     }
   },
 
@@ -1622,11 +1624,13 @@ export const WordStudio = {
         blocks.push({ type: "quote", text: (el.textContent || "").trim() });
       } else if (tag === "ul" || tag === "ol") {
         el.querySelectorAll("li").forEach(li => blocks.push({ type: "li", text: (li.textContent || "").trim() }));
-      } else if (tag === "table") {
-        const rows = Array.from(el.querySelectorAll("tr")).map(tr =>
-          Array.from(tr.querySelectorAll("th,td")).map(c => (c.textContent || "").trim())
+      } else if (tag === "table" || (el.classList?.contains("docx-table-wrap") && el.querySelector(":scope > table"))) {
+        const tbl = tag === "table" ? el : el.querySelector(":scope > table");
+        const directRows = Array.from(tbl.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr"));
+        const rows = directRows.map(tr =>
+          Array.from(tr.querySelectorAll(":scope > th, :scope > td")).map(c => (c.textContent || "").trim())
         );
-        blocks.push({ type: "table", rows });
+        if (rows.length > 0) blocks.push({ type: "table", rows });
       } else {
         const txt = (el.textContent || "").trim();
         if (txt) blocks.push({ type: "p", text: txt });

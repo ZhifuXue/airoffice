@@ -368,7 +368,7 @@ export const PdfStudio = {
     const statEl = document.getElementById("status-metric-primary");
     if (statEl && document.getElementById("studio-pdf")?.classList.contains("active")) {
       const annotCount = this.state.pages.reduce((s, p) => s + (p.annotations?.length || 0), 0);
-      statEl.textContent = `共 ${this.state.pages.length} 页  ·  签章/批注 ${annotCount} 处  ·  工作状态实时自动持久化`;
+      statEl.textContent = `${this.state.pages.length} 页 · 批注 ${annotCount}`;
     }
   },
 
@@ -400,8 +400,8 @@ export const PdfStudio = {
         <div class="pdf-page-frame" id="pdf-page-dom-${pIdx}" style="transform:rotate(${pg.rotation || 0}deg);">
           ${wmHtml}
           <div style="display:flex;justify-content:space-between;font-size:11px;color:#78716c;border-bottom:1px solid #e7e5e4;padding-bottom:10px;margin-bottom:24px;">
-            <span>AIROFFICE · AIRPDF LOCAL ENGINE</span>
-            <span>PAGE ${pIdx + 1} OF ${this.state.pages.length}</span>
+            <span></span>
+            <span>${pIdx + 1} / ${this.state.pages.length}</span>
           </div>
           <h2 class="pdf-editable-line" ${editableAttr} data-pdf-title-pidx="${pIdx}" style="margin:0 0 20px;font-size:21px;color:#181715;font-family:var(--font-serif);">${escapeXml(pg.title || "")}</h2>
           <div>${linesHtml}</div>
@@ -462,24 +462,14 @@ export const PdfStudio = {
     const pg = this.currentPage();
     this.inspectorEl.innerHTML = `
       <div class="inspector-group">
-        <h4>AirPDF 零付费墙特权（全部免费）</h4>
-        <div style="font-size:12px;color:var(--status-ok);line-height:1.8;font-weight:500;">
-          ✓ 原地直接改错别字（零字体崩溃）<br/>
-          ✓ 会议投屏一键收起两侧边栏<br/>
-          ✓ 一键无损转 Word / Markdown<br/>
-          ✓ 多文件本地合并与单页提取拆分<br/>
-          ✓ 手写电子签名、红章与隐私脱敏
-        </div>
+        <h4>第 ${this.state.activePageIdx + 1} / ${this.state.pages.length} 页</h4>
+        <div class="inspector-row"><span>旋转</span><span>${pg?.rotation || 0}°</span></div>
+        <div class="inspector-row"><span>批注</span><span>${pg?.annotations?.length || 0}</span></div>
       </div>
-      <div class="inspector-group">
-        <h4>当前页属性 (第 ${this.state.activePageIdx + 1} 页)</h4>
-        <div class="inspector-row"><span>旋转角度</span><span>${pg?.rotation || 0}°</span></div>
-        <div class="inspector-row"><span>批注/签章数</span><span>${pg?.annotations?.length || 0} 个</span></div>
-      </div>
-      <button type="button" class="btn btn-sm" id="pdf-clear-annots" style="width:100%;">清空当前页批注与签章</button>
+      <button type="button" class="btn btn-sm" id="pdf-clear-annots" style="width:100%;">清空本页批注</button>
     `;
     document.getElementById("pdf-clear-annots")?.addEventListener("click", () => {
-      if (pg) { pg.annotations = []; pg.highlightedIdx = -1; this.renderAll(); showToast("已清空当前页全部批注"); }
+      if (pg) { pg.annotations = []; pg.highlightedIdx = -1; this.renderAll(); showToast("已清空本页批注"); }
     });
   },
 

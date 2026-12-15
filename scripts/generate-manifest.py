@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.3.5"
+VERSION = "1.4.0"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "v1.3.5 无感升级体验完善：彻底修复升级新版本时旧版桌面窗口（特别是 macOS Cocoa WKWebView 子进程窗口及 Windows 旧进程）不会自动关闭的问题；新增跨平台单实例接管机制（从 v1.3.3/v1.3.4 老版本升级到 v1.3.5 时也会立即自动关闭旧窗口），并同步优化 Windows 安装向导与 macOS 一键安装命令。完整保留 v1.3.4 大文件秒开与超大复制粘贴零卡顿引擎。",
+        "notes": "v1.4.0 重大核心与极简界面升级：1）重构 Word (.docx) 表格解析引擎，完整支持跨列 colspan、跨行 rowspan、嵌套子表、SDT内容控件、等比列宽与深色底纹自适应排版，告别表格错位凌乱；2）新增数百万行级 Excel (.xlsx/.csv/.tsv) 磁盘流式索引引擎（ZIP64 + Go/JS 流式解析，8字节/行内存占用，100万行 CSV 仅 0.1s 索引、0.14ms 任意行跳转，支持行号直达、百万行检索、单元格编辑与磁盘流式导出）；3）全面极简瘦身界面并收纳折叠次级子菜单，四大工作台全线回归清爽单行工具栏，剔除冗余说明文字。",
         "packages": packages,
     }
 

@@ -675,12 +675,48 @@ body.resizing-split {
   color: var(--ink-secondary);
 }
 
-/* Academic Three-Line Table, Zebra Table & Repeating Multi-Page Print Headers! */
+/* Academic Three-Line Table, Zebra Table, Complex DOCX Tables & Repeating Multi-Page Print Headers */
+.docx-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 16px 0;
+  border-radius: 6px;
+}
+
+.docx-table-wrap > table {
+  margin: 0 !important;
+}
+
 .word-editor table {
   width: 100%;
   border-collapse: collapse;
   margin: 18px 0;
   font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.word-editor table.docx-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  border: 1px solid hsla(24, 12%, 50%, 0.28);
+}
+
+.word-editor table.docx-table.docx-has-colgroup {
+  table-layout: fixed;
+}
+
+.word-editor table.docx-table.docx-wide-table {
+  min-width: 780px;
+  table-layout: auto;
+}
+
+.word-editor table.docx-nested-table {
+  margin: 6px 0 2px;
+  font-size: 12.5px;
+  width: 100%;
+  border: 1px solid hsla(24, 12%, 50%, 0.22);
 }
 
 .word-editor table thead {
@@ -694,8 +730,22 @@ body.resizing-split {
 .word-editor table th,
 .word-editor table td {
   border: 1px solid hsla(24, 12%, 50%, 0.24);
-  padding: 8px 12px;
+  padding: 7px 10px;
   text-align: left;
+  vertical-align: middle;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.word-editor table td .tc-p,
+.word-editor table th .tc-p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.word-editor table td .tc-p + .tc-p,
+.word-editor table th .tc-p + .tc-p {
+  margin-top: 4px;
 }
 
 .word-editor table th {
@@ -1190,24 +1240,45 @@ body.resizing-split {
 }
 
 .ppt-notes-drawer {
-  height: 82px;
   background: var(--bg-surface);
   border-top: 1px solid var(--border-hairline);
-  padding: 8px 16px;
+  padding: 0 16px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
   flex-shrink: 0;
 }
 
+.ppt-notes-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 28px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-tertiary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.ppt-notes-toggle:hover {
+  color: var(--ink-primary);
+}
+
 .ppt-notes-drawer textarea {
-  flex: 1;
+  display: none;
+  height: 64px;
+  margin-bottom: 8px;
   border: none;
   resize: none;
   outline: none;
   background: transparent;
   font-size: 12.5px;
   color: var(--ink-secondary);
+}
+
+.ppt-notes-drawer.open textarea {
+  display: block;
 }
 
 .presenter-overlay {

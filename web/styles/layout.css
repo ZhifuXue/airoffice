@@ -361,16 +361,19 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* Precision Toolbar (Replaces bloated 300-icon Ribbon!) */
+/* Precision Toolbar — Single-Row Minimalist Bar with Collapsible Dropdown Menus */
 .precision-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px 6px;
-  padding: 7px 14px;
+  gap: 4px 6px;
+  padding: 5px 14px;
+  min-height: 40px;
   background: var(--bg-elevated);
   border-bottom: 1px solid var(--border-hairline);
   flex-shrink: 0;
+  position: relative;
+  z-index: 24;
 }
 
 .tool-cluster {
@@ -378,13 +381,160 @@
   align-items: center;
   gap: 3px;
   padding-right: 8px;
-  margin-right: 4px;
+  margin-right: 2px;
   border-right: 1px solid var(--border-hairline);
 }
 
 .tool-cluster:last-child {
   border-right: none;
   padding-right: 0;
+  margin-right: 0;
+}
+
+.tool-spacer {
+  flex: 1;
+}
+
+.tb-dropdown {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.tb-dropdown-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  transition: all var(--transition-fast);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tb-dropdown-trigger:hover,
+.tb-dropdown.open > .tb-dropdown-trigger {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+  border-color: var(--border-hairline);
+}
+
+.tb-dropdown-trigger.primary {
+  background: var(--accent-primary);
+  color: var(--ink-on-accent);
+  font-weight: 600;
+}
+
+.tb-dropdown-trigger.primary:hover,
+.tb-dropdown.open > .tb-dropdown-trigger.primary {
+  background: var(--accent-primary-hover);
+  color: var(--ink-on-accent);
+  border-color: transparent;
+}
+
+.tb-caret {
+  font-size: 9px;
+  opacity: 0.65;
+  transition: transform var(--transition-fast);
+}
+
+.tb-dropdown.open > .tb-dropdown-trigger .tb-caret {
+  transform: rotate(180deg);
+}
+
+.tb-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  min-width: 176px;
+  max-width: 280px;
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 120;
+}
+
+.tb-dropdown.align-right > .tb-menu {
+  left: auto;
+  right: 0;
+}
+
+.tb-dropdown.open > .tb-menu {
+  display: flex;
+  animation: studioFadeIn 120ms var(--ease-out);
+}
+
+.tb-menu .tool-chip,
+.tb-menu .btn {
+  width: 100%;
+  justify-content: flex-start;
+  height: 30px;
+  padding: 0 10px;
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-weight: 500;
+  border-radius: 6px;
+}
+
+.tb-menu .tool-chip:hover,
+.tb-menu .btn:hover {
+  background: var(--bg-hover);
+}
+
+.tb-menu .tool-chip.active {
+  background: var(--bg-active);
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.tb-menu .tool-chip.highlight-solve {
+  background: transparent;
+  color: var(--ink-primary);
+  font-weight: 500;
+}
+
+.tb-menu .tool-chip.highlight-solve:hover {
+  background: var(--accent-gold-soft);
+  color: var(--accent-gold);
+}
+
+.tb-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+}
+
+.tb-menu-row label {
+  font-size: 11.5px;
+  color: var(--ink-tertiary);
+  white-space: nowrap;
+  min-width: 34px;
+}
+
+.tb-menu-row .tool-select {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  font-size: 11.5px;
+}
+
+.tb-menu-sep {
+  height: 1px;
+  background: var(--border-hairline);
+  margin: 4px 4px;
 }
 
 .tool-select {
@@ -482,36 +632,29 @@
 .gallery-scroll {
   flex: 1;
   overflow-y: auto;
-  padding: 28px 36px 48px;
+  padding: 20px 32px 44px;
   background: var(--bg-app);
 }
 
 .gallery-hero {
   max-width: 1220px;
-  margin: 0 auto 24px;
+  margin: 0 auto 16px;
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 18px;
-  padding-bottom: 20px;
+  gap: 12px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--border-hairline);
 }
 
 .gallery-hero h1 {
-  margin: 0 0 6px;
+  margin: 0;
   font-family: var(--font-serif);
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--ink-primary);
-}
-
-.gallery-hero p {
-  margin: 0;
-  font-size: 13.5px;
-  color: var(--ink-secondary);
-  max-width: 640px;
 }
 
 .gallery-quick-blank {
@@ -522,7 +665,7 @@
 
 .gallery-controls {
   max-width: 1220px;
-  margin: 0 auto 22px;
+  margin: 0 auto 18px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
