@@ -5,7 +5,7 @@
            Stack Picker!), non-straight lines, tedious alignment & ugly themes!
    ========================================================================== */
 
-import { exportPptx, importPptxBuffer, buildPdfBinary, triggerDownload, escapeXml } from "../core/codecs.js";
+import { exportPptx, importPptxBuffer, buildPdfBinary, triggerDownload, saveFileSmart, escapeXml } from "../core/codecs.js";
 import { importOdpBuffer, markdownSlidesToDeck, deckToMarkdownSlides } from "../core/formats.js";
 import { showToast } from "../core/vault.js";
 
@@ -296,12 +296,17 @@ export const PptStudio = {
       }
     });
 
+    const deselectActive = () => {
+      if (!this.state.selectedElId) return;
+      this.state.selectedElId = null;
+      this.renderArtboard();
+      this.renderInspector();
+    };
     this.artboardEl?.addEventListener("mousedown", (e) => {
-      if (e.target === this.artboardEl) {
-        this.state.selectedElId = null;
-        this.renderArtboard();
-        this.renderInspector();
-      }
+      if (e.target === this.artboardEl) deselectActive();
+    });
+    this.artboardEl?.parentElement?.addEventListener("mousedown", (e) => {
+      if (e.target === this.artboardEl.parentElement) deselectActive();
     });
 
     document.addEventListener("keydown", (e) => {
@@ -907,6 +912,31 @@ export const PptStudio = {
     const doc = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"/><title>${escapeXml(this.state.title)}</title></head><body style="background:#1c1b19;margin:0;padding:24px;">${slidesHtml}</body></html>`;
     triggerDownload(`${this.state.title}.deck.html`, doc, "text/html;charset=utf-8");
     showToast(`已导出免软件独立网页演示包 (${this.state.title}.deck.html)`);
+  },
+
+  async saveDocument({ format = "pptx", baseName = "", directPath = "", saveAs = false } = {}) {
+    const title = (baseName || this.state.title || "未命名演示").trim();
+    if (baseName) this.state.title = title;
+    const opts = { directPath, saveAs };
+    if (format === "slides-md" || format === "md") {
+      return saveFileSmart(`${title}.slides.md`, deckToMarkdownSlides(this.state.slides), "text/markdown;charset=utf-8", opts);
+    }
+    if (format === "html") {
+      const slidesHtml = this.state.slides.map(s => `
+        <section style="width:960px;height:540px;margin:32px auto;position:relative;background:${s.bg};border-radius:10px;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.22);font-family:system-ui,sans-serif;">
+          ${(s.elements || []).map(el => `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;">${this.renderElementInnerHtml(el, false)}</div>`).join("")}
+        </section>`).join("\n");
+      const doc = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"/><title>${escapeXml(title)}</title></head><body style="background:#1c1b19;margin:0;padding:24px;">${slidesHtml}</body></html>`;
+      return saveFileSmart(`${title}.deck.html`, doc, "text/html;charset=utf-8", opts);
+    }
+    if (format === "pdf") {
+      const pages = this.state.slides.map((s, idx) => ({
+        title: `Slide ${idx + 1}`,
+        textLines: (s.elements || []).map(e => e.text || e.title || (e.value ? `${e.value} - ${e.label}` : e.chartTitle || "")).filter(Boolean)
+      }));
+      return saveFileSmart(`${title}.pdf`, buildPdfBinary(pages, title), "application/pdf", opts);
+    }
+    return saveFileSmart(`${title}.pptx`, exportPptx(this.state.slides), "application/vnd.openxmlformats-officedocument.presentationml.presentation", opts);
   },
 
   async importFile(file, detected = null) {

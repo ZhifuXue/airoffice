@@ -5,6 +5,7 @@
    ========================================================================== */
 
 import { readZip, escapeXml, unescapeXml } from "./codecs.js";
+import { highlightSqlToHtml, formatSqlText, parseSqlStructure } from "./sql.js";
 
 /* ---------- 0. Pure-JS 100% Offline Mermaid Flowchart SVG Renderer ---------- */
 export function renderMermaidFlowchartSvg(rawCode) {
@@ -1770,7 +1771,7 @@ function sliceAtLineBoundary(str, maxChars) {
   };
 }
 
-/* --- Unified Non-Destructive Structured Analyzer (JSON / YAML / XML / CONF) --- */
+/* --- Unified Non-Destructive Structured Analyzer (JSON / YAML / XML / CONF / SQL) --- */
 export function analyzeStructuredText(rawText, kind = "json", opts = {}) {
   const {
     indent = 2,
@@ -1782,12 +1783,34 @@ export function analyzeStructuredText(rawText, kind = "json", opts = {}) {
     lazyStore = null,
     preParsed = null
   } = opts;
-  const k = ["json", "yaml", "xml", "conf"].includes(kind) ? kind : "json";
+  const k = ["json", "yaml", "xml", "conf", "sql"].includes(kind) ? kind : "json";
   const wantTree = view === "both" || view === "tree";
   const wantPretty = view === "both" || view === "pretty" || needPrettyText;
   const wantHighlight = view === "both" || view === "pretty";
 
   try {
+    if (k === "sql") {
+      const parsed = preParsed && preParsed.kind === "sql" ? preParsed.sqlAst : parseSqlStructure(rawText);
+      const prettyText = wantPretty ? formatSqlText(rawText, { indent, minify }) : "";
+      const rawChunk = wantHighlight ? sliceAtLineBoundary(rawText, maxHighlightChars) : null;
+      const fmtChunk = (view === "both") ? sliceAtLineBoundary(prettyText, maxHighlightChars) : null;
+      return {
+        ok: true,
+        kind: "sql",
+        subKind: "sql",
+        repaired: false,
+        value: parsed.value,
+        sqlAst: parsed,
+        prettyText,
+        highlightedHtml: rawChunk ? highlightSqlToHtml(rawChunk.slice) : "",
+        formattedHighlightedHtml: fmtChunk ? highlightSqlToHtml(fmtChunk.slice) : "",
+        highlightTruncated: rawChunk ? rawChunk.truncated : false,
+        highlightedChars: rawChunk ? rawChunk.shownChars : 0,
+        totalHighlightChars: rawChunk ? rawChunk.totalChars : 0,
+        treeHtml: wantTree ? renderStructuredTreeHtml(parsed.value, `SQL (${parsed.statements.length} 语句 · ${parsed.tables.length} 表)`, 14, { lazyStore }) : "",
+        stats: parsed.stats
+      };
+    }
     if (k === "json") {
       const parsed = preParsed && preParsed.kind === "json"
         ? preParsed
@@ -1910,13 +1933,23 @@ function decodeTextBytesSmart(bytes) {
   return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
 }
 
+const LARGE_TEXT_EXT_KIND = {
+  ".sql": "sql", ".ddl": "sql", ".dml": "sql", ".psql": "sql", ".mysql": "sql",
+  ".log": "txt", ".txt": "txt",
+  ".md": "md", ".markdown": "md",
+  ".json": "json", ".jsonc": "json", ".jsonl": "json", ".ndjson": "json",
+  ".yml": "yaml", ".yaml": "yaml",
+  ".xml": "xml", ".svg": "xml",
+  ".conf": "conf", ".cfg": "conf", ".ini": "conf", ".toml": "conf", ".env": "conf", ".properties": "conf"
+};
+
 export async function detectAdaptiveFileType(file) {
   const name = (file?.name || "").toLowerCase();
   const ext = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "";
   const fileSize = typeof file?.size === "number" ? file.size : 0;
 
-  // 0. Zero-OOM fast-path for huge spreadsheets (> 8 MB .xlsx / .csv / .tsv): inspect only 64KB header!
-  if (fileSize > 8 * 1024 * 1024 && (ext === ".xlsx" || ext === ".csv" || ext === ".tsv") && typeof file.slice === "function") {
+  // 0. Zero-OOM fast-path for huge spreadsheets (> 4 MB .xlsx / .csv / .tsv): inspect only 64KB header!
+  if (fileSize > 4 * 1024 * 1024 && (ext === ".xlsx" || ext === ".csv" || ext === ".tsv") && typeof file.slice === "function") {
     const headBuf = await file.slice(0, 65536).arrayBuffer();
     const headBytes = new Uint8Array(headBuf);
     if (ext === ".xlsx" && headBytes.length >= 4 && headBytes[0] === 0x50 && headBytes[1] === 0x4b && headBytes[2] === 0x03 && headBytes[3] === 0x04) {
@@ -1925,6 +1958,20 @@ export async function detectAdaptiveFileType(file) {
     if (ext === ".csv" || ext === ".tsv") {
       return { kind: ext.slice(1), module: "excel", label: ext === ".tsv" ? "超大 TSV 表格 (流式索引)" : "超大 CSV 表格 (流式索引)", isLargeFile: true };
     }
+  }
+
+  // 0b. Zero-OOM fast-path for huge text/SQL/log/JSONL files (> 4 MB): never load full file into RAM!
+  if (fileSize > 4 * 1024 * 1024 && LARGE_TEXT_EXT_KIND[ext] && typeof file.slice === "function") {
+    const headBuf = await file.slice(0, 65536).arrayBuffer();
+    const sampleText = decodeTextBytesSmart(new Uint8Array(headBuf));
+    const kind = LARGE_TEXT_EXT_KIND[ext];
+    return {
+      kind,
+      module: "word",
+      label: kind === "sql" ? "超大 SQL 脚本 (流式分页)" : `超大 ${kind.toUpperCase()} 文件 (流式分页)`,
+      isLargeText: true,
+      sampleText
+    };
   }
 
   const buf = await readFileBufferSafe(file);
@@ -1955,6 +2002,11 @@ export async function detectAdaptiveFileType(file) {
   // 2. RTF header
   if (ext === ".rtf" || head.startsWith("{\\rtf")) {
     return { kind: "rtf", module: "word", label: "RTF 富文本", text, buffer: buf };
+  }
+
+  // 2b. Explicit SQL script formats
+  if ([".sql", ".ddl", ".dml", ".psql", ".mysql"].includes(ext)) {
+    return { kind: "sql", module: "word", label: "SQL 脚本", text, buffer: buf };
   }
 
   // 3. Explicit or sniffed JSON / JSONC / JSONL / GeoJSON
@@ -2020,6 +2072,14 @@ export async function detectAdaptiveFileType(file) {
   // 8. Explicit Markdown
   if (ext === ".md" || ext === ".markdown") {
     return { kind: "md", module: "word", label: "Markdown 文档", text, buffer: buf };
+  }
+
+  // 8b. Sniffed SQL in .txt / extensionless files
+  const headNoSqlComments = head.replace(/^(?:\s*(?:--[^\n]*|\/\*[\s\S]*?\*\/)\s*)+/, "");
+  if (
+    /^\s*(?:SELECT\b[\s\S]{1,400}\bFROM\b|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TABLE|VIEW|INDEX|DATABASE|SCHEMA)\b|INSERT\s+INTO\b|UPDATE\s+[`"\w.\u4e00-\u9fa5-]+\s+SET\b|DELETE\s+FROM\b|ALTER\s+TABLE\b|WITH\s+[`"\w-]+\s+AS\s*\()/i.test(headNoSqlComments)
+  ) {
+    return { kind: "sql", module: "word", label: "自适应识别为 SQL", text, buffer: buf };
   }
 
   // 9. Sniffed CSV / TSV in .txt / extensionless files (only split 8KB head!)

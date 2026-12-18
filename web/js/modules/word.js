@@ -5,7 +5,16 @@
            cover page numbering hell + Native GFM Split-Screen Live Preview!
    ========================================================================== */
 
-import { exportDocxFromBlocks, importDocxBuffer, buildPdfBinary, triggerDownload, escapeXml } from "../core/codecs.js";
+import {
+  exportDocxFromBlocks,
+  importDocxBuffer,
+  buildPdfBinary,
+  indexLargeTextFile,
+  readLargeTextPage,
+  triggerDownload,
+  saveFileSmart,
+  escapeXml
+} from "../core/codecs.js";
 import {
   markdownToHtml,
   htmlToMarkdown,
@@ -16,12 +25,13 @@ import {
   hydrateLazyTreeEntry,
   jsonToSheetCells
 } from "../core/formats.js";
+import { highlightSqlToHtml, sqlToSheetCells } from "../core/sql.js";
 import { showToast, openModal } from "../core/vault.js";
 
 export const WordStudio = {
   state: {
     title: "未命名轻氧文档",
-    mode: "wysiwyg", // 'wysiwyg' | 'split-md' | 'raw-md' | 'json' (structured JSON/YAML/XML/CONF)
+    mode: "wysiwyg", // 'wysiwyg' | 'split-md' | 'raw-md' | 'json' (structured JSON/SQL/YAML/XML/CONF)
     fluidLayout: false,
     indent2em: false,
     coverSkipPageNum: false,
@@ -33,7 +43,7 @@ export const WordStudio = {
     comments: [],
     painterStyle: null,
     jsonSource: "",
-    structuredKind: "json", // 'json' | 'yaml' | 'xml' | 'conf'
+    structuredKind: "json", // 'json' | 'sql' | 'yaml' | 'xml' | 'conf'
     structuredExt: ".json",
     structuredView: "tree", // 'tree' | 'pretty'
     structuredFullscreen: false,
@@ -67,6 +77,10 @@ export const WordStudio = {
   _mdInputTimer: null,
   _wysiwygInputTimer: null,
   _largeDocState: null,
+  _bigText: null, // { mode: 'remote'|'blob', sessionId?, file?, index?, filename, kind, totalLines, fileSize, startLine, pageSize, query, matchedTotal, truncated }
+  _bigTextPageCache: new Map(),
+  _bigTextReqSeq: 0,
+  _bigTextScrubRaf: 0,
 
   init(onChange, onSendToExcel = null) {
     this.onChangeCallback = onChange;
@@ -82,6 +96,7 @@ export const WordStudio = {
     this.floatingPill = document.getElementById("word-floating-pill");
     this.tableBarEl = document.getElementById("word-table-quickbar");
     this.jsonBarEl = document.getElementById("word-json-quickbar");
+    this.bigTextBarEl = document.getElementById("word-bigtext-bar");
 
     this.bindToolbar();
     this.bindEditorEvents();
@@ -386,14 +401,17 @@ export const WordStudio = {
     document.getElementById("word-export-pdf")?.addEventListener("click", () => this.exportPdf());
     document.getElementById("word-export-rtf")?.addEventListener("click", () => this.exportRtf());
 
-    // Structured Config / Data Preview Quick-Bar Controls (JSON / YAML / XML / CONF)
+    // Structured Config / Data / SQL Preview Quick-Bar Controls (JSON / SQL / YAML / XML / CONF)
     const kindSel = document.getElementById("struct-kind-select");
     if (kindSel) {
       kindSel.onchange = () => {
         const nextKind = kindSel.value;
-        const extMap = { json: ".json", yaml: ".yaml", xml: ".xml", conf: ".conf" };
+        const extMap = { json: ".json", sql: ".sql", yaml: ".yaml", xml: ".xml", conf: ".conf" };
+        const hdrMap = { json: "JSON 源码", sql: "SQL 源码", yaml: "YAML 源码", xml: "XML 源码", conf: "CONF 源码" };
         this.state.structuredKind = nextKind;
         if (!this.state.originalSource) this.state.structuredExt = extMap[nextKind] || ".txt";
+        const hdr = this.mdSplitPane?.querySelector(".pane-header span:first-child");
+        if (hdr) hdr.textContent = hdrMap[nextKind] || "源码";
         this.renderStructuredPreview(this.mdTextarea.value, { applyToTextarea: false });
         showToast(`已切换结构化解析器为 ${nextKind.toUpperCase()}（原文保持未改动）`);
       };
@@ -647,10 +665,12 @@ export const WordStudio = {
 
       const cell = e.target.closest("td, th");
       const tbl = e.target.closest("table");
-      if (tbl) {
+      if (tbl && !tbl.classList.contains("bigtext-viewer-table")) {
         this.activeTableEl = tbl;
         this.activeCellEl = cell;
         this.tableBarEl?.classList.add("open");
+      } else {
+        this.tableBarEl?.classList.remove("open");
       }
 
       const layoutAttr = e.target.getAttribute("data-fig-layout");
@@ -666,6 +686,64 @@ export const WordStudio = {
         fig.style.width = widthAttr;
         showToast(`图卡宽度已精确设为 ${widthAttr}`);
         this.notifyChanged();
+      }
+    });
+
+    // Fix UX loophole: Tab/Shift+Tab inside editor navigates table cells or inserts clean 2-space indent instead of jumping focus away
+    this.editor.addEventListener("keydown", (e) => {
+      if (e.key !== "Tab" || this.state.mode === "json" || this._bigText) return;
+      e.preventDefault();
+      const sel = window.getSelection();
+      const anchorEl = sel?.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : null;
+      const cell = anchorEl?.closest?.("td, th");
+      const tbl = cell?.closest?.("table");
+      if (cell && tbl && this.editor.contains(tbl)) {
+        const allCells = Array.from(tbl.querySelectorAll("th, td"));
+        const idx = allCells.indexOf(cell);
+        const nextIdx = e.shiftKey ? idx - 1 : idx + 1;
+        let target = allCells[nextIdx];
+        if (!target && !e.shiftKey && nextIdx === allCells.length) {
+          this.activeTableEl = tbl;
+          this.activeCellEl = cell;
+          this.modifyActiveTable("add-row");
+          const updatedCells = Array.from(tbl.querySelectorAll("th, td"));
+          target = updatedCells[idx + 1];
+        }
+        if (target) {
+          this.activeCellEl = target;
+          const range = document.createRange();
+          range.selectNodeContents(target);
+          range.collapse(false);
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+        return;
+      }
+      document.execCommand("insertText", false, "  ");
+    });
+
+    // Fix UX loophole: Tab inside Markdown / JSON / SQL source textarea inserts 2 spaces cleanly
+    this.mdTextarea.addEventListener("keydown", (e) => {
+      if (e.key !== "Tab") return;
+      e.preventDefault();
+      const start = this.mdTextarea.selectionStart;
+      const end = this.mdTextarea.selectionEnd;
+      const val = this.mdTextarea.value;
+      this.mdTextarea.value = val.slice(0, start) + "  " + val.slice(end);
+      this.mdTextarea.selectionStart = this.mdTextarea.selectionEnd = start + 2;
+      this.mdTextarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    // Smooth PageDown / PageUp keyboard paging in BigText million-line mode
+    document.addEventListener("keydown", (e) => {
+      if (!this._bigText || !document.getElementById("studio-word")?.classList.contains("active")) return;
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+      if (e.key === "PageDown") {
+        e.preventDefault();
+        this.stepBigTextPage(1);
+      } else if (e.key === "PageUp") {
+        e.preventDefault();
+        this.stepBigTextPage(-1);
       }
     });
 
@@ -1002,6 +1080,7 @@ export const WordStudio = {
     if (mode === "json") {
       const kindLabels = {
         json: "JSON 源码",
+        sql:  "SQL 源码",
         yaml: "YAML 源码",
         xml:  "XML 源码",
         conf: "CONF 源码"
@@ -1011,8 +1090,8 @@ export const WordStudio = {
         ? (this.state.jsonSource ?? "")
         : (prevMode === "wysiwyg" && /^\s*[\[{]/.test(this.editor.innerText || "") ? this.editor.innerText.trim() : JSON.stringify({
             app: "AirOffice",
-            version: "1.5.0",
-            formats: ["JSON / JSONC / JSONL", "YAML / YML", "XML / PLIST / SVG", "CONF / INI / TOML / ENV"]
+            version: "1.6.0",
+            formats: ["JSON / JSONC / JSONL", "SQL / DDL / DML", "YAML / YML", "XML / PLIST / SVG", "CONF / INI / TOML / ENV"]
           }, null, 2));
       this.mdTextarea.value = seed;
       this.state.jsonSource = seed;
@@ -1132,7 +1211,7 @@ export const WordStudio = {
     treeBtn?.classList.toggle("btn-primary", this.state.structuredView === "tree");
     prettyBtn?.classList.toggle("btn-primary", this.state.structuredView === "pretty");
     if (minifyBtn) {
-      const canMinify = this.state.structuredKind === "json" || this.state.structuredKind === "xml";
+      const canMinify = ["json", "xml", "sql"].includes(this.state.structuredKind);
       minifyBtn.style.display = canMinify ? "" : "none";
     }
   },
@@ -1177,9 +1256,11 @@ export const WordStudio = {
         sourceVersion: this._sourceVersion,
         parsed: kind === "xml"
           ? { kind: "xml", xmlAst: res.xmlAst }
-          : kind === "conf"
-            ? { kind: "conf", value: res.value, dialect: res.subKind }
-            : { kind, value: res.value, repaired: res.repaired, subKind: res.subKind }
+          : kind === "sql"
+            ? { kind: "sql", sqlAst: res.sqlAst }
+            : kind === "conf"
+              ? { kind: "conf", value: res.value, dialect: res.subKind }
+              : { kind, value: res.value, repaired: res.repaired, subKind: res.subKind }
       };
 
       const { keys, maxDepth, outline } = res.stats;
@@ -1218,10 +1299,14 @@ export const WordStudio = {
       const lazyNote = isTree && this._lazyStore.length > 0 ? " · ⚡ 按需懒加载" : "";
       if (badge) {
         badge.style.color = "var(--status-ok)";
-        badge.textContent = `✓ ${res.subKind.toUpperCase()} 有效${res.repaired ? "（预览已容错解析注释/尾逗号）" : ""} · ${keys} 个节点 · 深度 ${maxDepth} 层${lazyNote}`;
+        badge.textContent = kind === "sql"
+          ? `✓ SQL 有效 · ${keys} 条语句 · ${res.stats.tables || 0} 张表`
+          : `✓ ${res.subKind.toUpperCase()} 有效${res.repaired ? "（预览已容错解析注释/尾逗号）" : ""} · ${keys} 个节点 · 深度 ${maxDepth} 层${lazyNote}`;
       }
       const kb = (rawText.length / 1024).toFixed(1);
-      this._lastStructuredStatusText = `${res.subKind.toUpperCase()} 结构化预览  ·  ${keys} 节点  ·  深度 ${maxDepth} 层  ·  原文件 ${kb} KB${this.state.sourceDirty ? " (已修改)" : " (原文未改动)"}`;
+      this._lastStructuredStatusText = kind === "sql"
+        ? `SQL 脚本  ·  ${keys} 条语句  ·  ${res.stats.tables || 0} 张表  ·  ${kb} KB`
+        : `${res.subKind.toUpperCase()} 结构化预览  ·  ${keys} 节点  ·  深度 ${maxDepth} 层  ·  原文件 ${kb} KB${this.state.sourceDirty ? " (已修改)" : " (原文未改动)"}`;
       this._lastStructuredSig = `${this._sourceVersion}|${kind}|${this.state.structuredView}|${this._prettyLimit}|${this.state.sourceDirty}`;
       if (statEl && document.getElementById("studio-word")?.classList.contains("active")) {
         statEl.textContent = this._lastStructuredStatusText;
@@ -1294,17 +1379,26 @@ export const WordStudio = {
   sendJsonToExcel() {
     try {
       const src = this.state.mode === "json" ? this.mdTextarea.value : (this.state.jsonSource || this.editor.textContent || "");
-      const res = analyzeStructuredText(src, this.state.structuredKind || "json", { view: "tree", needPrettyText: true });
-      if (!res.ok) throw res.error;
-      const cells = jsonToSheetCells(res.value);
+      const kind = this.state.structuredKind || "json";
+      let cells;
+      let sheetName = "结构化数据表";
+      if (kind === "sql") {
+        const sqlSheet = sqlToSheetCells(src);
+        cells = sqlSheet.cells;
+        sheetName = sqlSheet.name || "SQL数据表";
+      } else {
+        const res = analyzeStructuredText(src, kind, { view: "tree", needPrettyText: true });
+        if (!res.ok) throw res.error;
+        cells = jsonToSheetCells(res.value);
+      }
       if (this.onSendToExcelCallback) {
         if (this.state.structuredFullscreen) this.toggleStructuredFullscreen(false);
         this.onSendToExcelCallback({
-          title: `${this.state.title} (${(this.state.structuredKind || "json").toUpperCase()} 数据表)`,
+          title: `${this.state.title} (${kind.toUpperCase()} 数据表)`,
           showChart: false,
-          sheets: [{ name: "结构化数据表", cells }]
+          sheets: [{ name: sheetName, cells }]
         });
-        showToast(`已一键将 ${(this.state.structuredKind || "json").toUpperCase()} 结构化转换为 AirSheet 电子表格！`);
+        showToast(`已一键将 ${kind.toUpperCase()} 转换为 AirSheet 电子表格！`);
       }
     } catch (err) {
       showToast(`转换表格失败：${err.message}`, "!");
@@ -1315,14 +1409,14 @@ export const WordStudio = {
     const ext = this.state.mode === "json" ? (this.state.structuredExt || ".json") : ".json";
     const mimeMap = {
       ".json": "application/json;charset=utf-8",
+      ".sql":  "application/sql;charset=utf-8",
       ".yaml": "application/yaml;charset=utf-8",
-      ".yml": "application/yaml;charset=utf-8",
-      ".xml": "application/xml;charset=utf-8",
+      ".yml":  "application/yaml;charset=utf-8",
+      ".xml":  "application/xml;charset=utf-8",
       ".conf": "text/plain;charset=utf-8"
     };
     let out;
     if (this.state.mode === "json") {
-      // Strictly preserve original untouched file bytes unless user manually edited!
       out = this.state.sourceDirty ? this.mdTextarea.value : this.state.originalSource;
     } else {
       out = this.state.jsonSource || JSON.stringify({ title: this.state.title, blocks: this.extractBlocksForExport() }, null, 2);
@@ -1333,15 +1427,26 @@ export const WordStudio = {
       : `已原样无损导出原始文件 (${this.state.title}${ext}，未做任何改动)`);
   },
 
+  loadStructuredDocument({ title = "query.sql", kind = "sql", rawText = "" } = {}) {
+    const extMap = { json: ".json", sql: ".sql", yaml: ".yaml", xml: ".xml", conf: ".conf" };
+    const cleanTitle = title.replace(/\.[^.]+$/, "") || "未命名脚本";
+    this.exitBigTextMode();
+    this.importStructuredText(rawText, cleanTitle, kind, extMap[kind] || ".txt");
+    if (kind === "sql") {
+      this.setStructuredView("pretty");
+    }
+  },
+
   importStructuredText(rawText, title = "未命名配置", kind = "json", ext = null, preParsedMeta = null) {
-    const defaultExtMap = { json: ".json", yaml: ".yaml", xml: ".xml", conf: ".conf" };
+    this.exitBigTextMode();
+    const defaultExtMap = { json: ".json", sql: ".sql", yaml: ".yaml", xml: ".xml", conf: ".conf" };
     const safeText = typeof rawText === "string" ? rawText : "";
     this._sourceVersion++;
     this._prettyLimit = 120_000;
     this._largeDocState = null;
     this._lastStructuredSig = "";
     this.state.title = title;
-    this.state.structuredKind = ["json", "yaml", "xml", "conf"].includes(kind) ? kind : "json";
+    this.state.structuredKind = ["json", "sql", "yaml", "xml", "conf"].includes(kind) ? kind : "json";
     this.state.structuredExt = ext || defaultExtMap[this.state.structuredKind] || ".json";
     this.state.originalSource = safeText;
     this.state.jsonSource = safeText;
@@ -1354,7 +1459,6 @@ export const WordStudio = {
         }
       : null;
     this.setMode("json", { silent: true, skipRender: true, allowEmpty: true });
-    // Strictly preserve rawText verbatim in the editor while displaying structured tree on the right!
     this.mdTextarea.value = safeText;
     const res = this.renderStructuredPreview(safeText, { applyToTextarea: false });
     const kindName = this.state.structuredKind.toUpperCase();
@@ -2129,7 +2233,229 @@ export const WordStudio = {
     });
   },
 
+  exitBigTextMode() {
+    if (!this._bigText) return;
+    this._bigText = null;
+    this._bigTextPageCache.clear();
+    if (this.bigTextBarEl) {
+      this.bigTextBarEl.classList.remove("open");
+      this.bigTextBarEl.innerHTML = "";
+    }
+    this.editor?.setAttribute("contenteditable", "true");
+    document.getElementById("studio-word")?.classList.remove("structured-active");
+  },
+
+  async loadRemoteBigText(meta) {
+    this.closeFindBar();
+    this.exitBigTextMode();
+    if (this.state.mode === "json") this.setMode("wysiwyg", { silent: true });
+    this._largeDocState = null;
+    this.state.title = (meta.filename || "超大文本").replace(/\.[^.]+$/, "");
+    this._bigText = {
+      mode: "remote",
+      sessionId: meta.sessionId,
+      filename: meta.filename || "file.txt",
+      kind: meta.kind || "txt",
+      totalLines: Number(meta.totalLines) || 0,
+      fileSize: Number(meta.fileSize) || 0,
+      startLine: 0,
+      pageSize: 200,
+      query: "",
+      matchedTotal: Number(meta.totalLines) || 0,
+      truncated: false
+    };
+    this._bigTextPageCache.clear();
+    document.getElementById("studio-word")?.classList.add("structured-active");
+    this.editor?.setAttribute("contenteditable", "false");
+    await this.fetchAndRenderBigTextPage();
+    showToast(`⚡ 流式分页已就绪：${meta.filename}（${(meta.totalLines || 0).toLocaleString()} 行）`);
+  },
+
+  async loadBlobBigText(file, kind = "txt") {
+    this.closeFindBar();
+    this.exitBigTextMode();
+    if (this.state.mode === "json") this.setMode("wysiwyg", { silent: true });
+    this._largeDocState = null;
+    this.state.title = (file.name || "超大文本").replace(/\.[^.]+$/, "");
+    const idx = await indexLargeTextFile(file);
+    this._bigText = {
+      mode: "blob",
+      file,
+      index: idx,
+      filename: file.name,
+      kind,
+      totalLines: idx.totalLines,
+      fileSize: idx.fileSize,
+      startLine: 0,
+      pageSize: 200,
+      query: "",
+      matchedTotal: idx.totalLines,
+      truncated: false
+    };
+    this._bigTextPageCache.clear();
+    document.getElementById("studio-word")?.classList.add("structured-active");
+    this.editor?.setAttribute("contenteditable", "false");
+    await this.fetchAndRenderBigTextPage();
+    showToast(`⚡ 流式分页已就绪：${file.name}（${idx.totalLines.toLocaleString()} 行）`);
+  },
+
+  async fetchBigTextPageRaw(bt, startLine, limit, query) {
+    const cacheKey = `${bt.sessionId || bt.filename}|${startLine}|${limit}|${query}`;
+    if (this._bigTextPageCache.has(cacheKey)) {
+      const hit = this._bigTextPageCache.get(cacheKey);
+      this._bigTextPageCache.delete(cacheKey);
+      this._bigTextPageCache.set(cacheKey, hit);
+      return hit;
+    }
+    let data;
+    if (bt.mode === "remote") {
+      const qs = new URLSearchParams({
+        session: bt.sessionId,
+        start: String(startLine),
+        limit: String(limit),
+        q: query
+      });
+      const resp = await fetch(`/api/bigtext/page?${qs.toString()}`);
+      data = await resp.json();
+      if (!data || !data.ok) throw new Error(data?.error || "大文本分页读取失败");
+    } else {
+      data = await readLargeTextPage(bt.file, bt.index, startLine, limit, query);
+    }
+    this._bigTextPageCache.set(cacheKey, data);
+    if (this._bigTextPageCache.size > 12) {
+      const oldest = this._bigTextPageCache.keys().next().value;
+      this._bigTextPageCache.delete(oldest);
+    }
+    return data;
+  },
+
+  prefetchBigTextNeighbors() {
+    const bt = this._bigText;
+    if (!bt || bt.query) return;
+    const total = bt.totalLines || 0;
+    const step = bt.pageSize || 200;
+    const candidates = [bt.startLine + step, bt.startLine - step].filter(s => s >= 0 && s < total);
+    for (const s of candidates) {
+      const k = `${bt.sessionId || bt.filename}|${s}|${step}|`;
+      if (!this._bigTextPageCache.has(k)) {
+        this.fetchBigTextPageRaw(bt, s, step, "").catch(() => {});
+      }
+    }
+  },
+
+  stepBigTextPage(delta) {
+    const bt = this._bigText;
+    if (!bt) return;
+    const total = bt.query ? bt.matchedTotal : bt.totalLines;
+    const maxStart = Math.max(0, Math.floor((Math.max(1, total) - 1) / bt.pageSize) * bt.pageSize);
+    const next = Math.max(0, Math.min(maxStart, bt.startLine + delta * bt.pageSize));
+    if (next !== bt.startLine) {
+      bt.startLine = next;
+      this.fetchAndRenderBigTextPage();
+    }
+  },
+
+  async fetchAndRenderBigTextPage() {
+    const bt = this._bigText;
+    if (!bt) return;
+    const reqId = ++this._bigTextReqSeq;
+    try {
+      const data = await this.fetchBigTextPageRaw(bt, bt.startLine, bt.pageSize, bt.query);
+      if (reqId !== this._bigTextReqSeq || !this._bigText) return;
+      bt.matchedTotal = bt.query ? (data.matchedTotal ?? data.lines.length) : (data.totalLines ?? bt.totalLines);
+      bt.truncated = !!data.truncated;
+
+      const isSql = bt.kind === "sql";
+      const rowsHtml = (data.lines || []).map(item => {
+        const rendered = isSql ? highlightSqlToHtml(item.text) : escapeXml(item.text);
+        return `<tr><td class="bt-ln">${(item.l + 1).toLocaleString()}</td><td class="bt-code">${rendered || "&nbsp;"}</td></tr>`;
+      }).join("") || `<tr><td class="bt-ln">—</td><td class="bt-code" style="color:var(--ink-tertiary);">无匹配内容</td></tr>`;
+
+      this.editor.innerHTML = `<table class="bigtext-viewer-table"><tbody>${rowsHtml}</tbody></table>`;
+      this.paperEl?.parentElement?.scrollTo({ top: 0 });
+      this.renderBigTextPagerBar();
+
+      const statEl = document.getElementById("status-metric-primary");
+      if (statEl && document.getElementById("studio-word")?.classList.contains("active")) {
+        const mb = (bt.fileSize / (1024 * 1024)).toFixed(1);
+        statEl.textContent = `${bt.kind.toUpperCase()} 流式阅读 · ${bt.totalLines.toLocaleString()} 行 · ${mb} MB`;
+      }
+      this.prefetchBigTextNeighbors();
+    } catch (err) {
+      if (reqId !== this._bigTextReqSeq) return;
+      showToast(`大文本翻页失败：${err.message}`, "!");
+    }
+  },
+
+  renderBigTextPagerBar() {
+    const bt = this._bigText;
+    const bar = this.bigTextBarEl;
+    if (!bt || !bar) return;
+    const total = Math.max(0, bt.query ? bt.matchedTotal : bt.totalLines);
+    const totalPages = Math.max(1, Math.ceil(Math.max(1, total) / bt.pageSize));
+    const curPage = Math.min(totalPages, Math.floor(bt.startLine / bt.pageSize) + 1);
+    const startDisp = total === 0 ? 0 : bt.startLine + 1;
+    const endDisp = Math.min(total, bt.startLine + bt.pageSize);
+    const truncTag = bt.truncated ? "+" : "";
+
+    bar.classList.add("open");
+    bar.innerHTML = `
+      <span><strong>${escapeXml(bt.filename)}</strong> · 第 <strong>${startDisp.toLocaleString()}–${endDisp.toLocaleString()}</strong> / ${total.toLocaleString()}${truncTag} 行</span>
+      <div class="pager-scrub-wrap" title="拖动滑块极速定位任意行">
+        <input type="range" class="pager-scrub-slider" id="word-bigtext-slider" min="1" max="${totalPages}" value="${curPage}" />
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <input type="search" id="word-bigtext-search" class="tool-select" value="${escapeXml(bt.query)}" placeholder="流式搜索全文..." style="width:140px;height:24px;font-size:11.5px;" />
+        <input type="number" id="word-bigtext-jump" class="tool-select" min="1" max="${Math.max(1, total)}" placeholder="跳至行" style="width:82px;height:24px;font-size:11.5px;" />
+        <button type="button" class="btn btn-sm" id="word-bt-prev" style="height:24px;" ${curPage <= 1 ? "disabled" : ""}>上一页</button>
+        <span style="font-family:var(--font-mono);font-size:11.5px;font-weight:600;">${curPage.toLocaleString()} / ${totalPages.toLocaleString()}</span>
+        <button type="button" class="btn btn-sm" id="word-bt-next" style="height:24px;" ${curPage >= totalPages ? "disabled" : ""}>下一页</button>
+      </div>
+    `;
+
+    const slider = document.getElementById("word-bigtext-slider");
+    slider?.addEventListener("input", () => {
+      const p = Math.max(1, Math.min(totalPages, parseInt(slider.value, 10) || 1));
+      if (this._bigTextScrubRaf) cancelAnimationFrame(this._bigTextScrubRaf);
+      this._bigTextScrubRaf = requestAnimationFrame(() => {
+        bt.startLine = (p - 1) * bt.pageSize;
+        this.fetchAndRenderBigTextPage();
+      });
+    });
+
+    const searchInp = document.getElementById("word-bigtext-search");
+    searchInp?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        bt.query = searchInp.value.trim();
+        bt.startLine = 0;
+        this.fetchAndRenderBigTextPage();
+      }
+    });
+    searchInp?.addEventListener("search", () => {
+      if (searchInp.value.trim() !== bt.query) {
+        bt.query = searchInp.value.trim();
+        bt.startLine = 0;
+        this.fetchAndRenderBigTextPage();
+      }
+    });
+
+    const jumpInp = document.getElementById("word-bigtext-jump");
+    jumpInp?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const ln = Math.max(1, Math.min(Math.max(1, total), parseInt(jumpInp.value, 10) || 1));
+        bt.startLine = Math.floor((ln - 1) / bt.pageSize) * bt.pageSize;
+        this.fetchAndRenderBigTextPage();
+      }
+    });
+
+    document.getElementById("word-bt-prev")?.addEventListener("click", () => this.stepBigTextPage(-1));
+    document.getElementById("word-bt-next")?.addEventListener("click", () => this.stepBigTextPage(1));
+  },
+
   loadTemplatePayload(payload) {
+    this.exitBigTextMode();
     if (this.state.mode === "json") this.setMode("wysiwyg", { silent: true });
     this._largeDocState = null;
     this._lastStructuredSig = "";
@@ -2185,6 +2511,49 @@ export const WordStudio = {
     return blocks;
   },
 
+  async saveDocument({ format = "docx", baseName = "", directPath = "", saveAs = false } = {}) {
+    this.clearFindHighlights();
+    const title = (baseName || this.state.title || "未命名文档").trim();
+    if (baseName) this.state.title = title;
+    const opts = { directPath, saveAs };
+
+    if (["json", "sql", "yaml", "xml", "conf"].includes(format)) {
+      const extMap = { json: ".json", sql: ".sql", yaml: ".yaml", xml: ".xml", conf: ".conf" };
+      const mimeMap = {
+        json: "application/json;charset=utf-8",
+        sql: "application/sql;charset=utf-8",
+        yaml: "application/yaml;charset=utf-8",
+        xml: "application/xml;charset=utf-8",
+        conf: "text/plain;charset=utf-8"
+      };
+      const ext = (this.state.mode === "json" && format === this.state.structuredKind && this.state.structuredExt)
+        ? this.state.structuredExt
+        : (extMap[format] || ".txt");
+      const content = this.state.mode === "json"
+        ? (this.state.sourceDirty ? this.mdTextarea.value : this.state.originalSource)
+        : (this.state.jsonSource || this.editor.innerText || "");
+      return saveFileSmart(`${title}${ext}`, content, mimeMap[format] || "text/plain;charset=utf-8", opts);
+    }
+    if (format === "md") {
+      const md = this._largeDocState?.fullText ?? (this.state.mode === "wysiwyg" ? htmlToMarkdown(this.editor) : this.mdTextarea.value);
+      return saveFileSmart(`${title}.md`, md, "text/markdown;charset=utf-8", opts);
+    }
+    if (format === "rtf") {
+      const paras = this.extractBlocksForExport().map(b => b.text || (b.rows ? b.rows.map(r => r.join(" | ")).join("\n") : "")).filter(Boolean);
+      return saveFileSmart(`${title}.rtf`, exportRtfFromText(paras), "application/rtf", opts);
+    }
+    if (format === "pdf") {
+      const lines = this.extractBlocksForExport().flatMap(b => b.rows ? b.rows.map(r => r.join("  |  ")) : [b.text || ""]).filter(Boolean);
+      return saveFileSmart(`${title}.pdf`, buildPdfBinary([{ title, textLines: lines }], title), "application/pdf", opts);
+    }
+    if (format === "txt") {
+      const txt = this._largeDocState?.fullText ?? (this.state.mode === "wysiwyg" ? (this.editor.innerText || "") : this.mdTextarea.value);
+      return saveFileSmart(`${title}.txt`, txt, "text/plain;charset=utf-8", opts);
+    }
+    const bytes = exportDocxFromBlocks(this.extractBlocksForExport(), title);
+    return saveFileSmart(`${title}.docx`, bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", opts);
+  },
+
   exportDocx() {
     const bytes = exportDocxFromBlocks(this.extractBlocksForExport(), this.state.title);
     triggerDownload(`${this.state.title}.docx`, bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
@@ -2213,24 +2582,32 @@ export const WordStudio = {
 
   async importFile(file, detected = null) {
     this.closeFindBar();
+    this.exitBigTextMode();
     const name = file.name.toLowerCase();
     const kind = detected?.kind || "";
     const rawExt = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "";
     const baseTitle = file.name.replace(/\.[^.]+$/, "") || "未命名文档";
 
+    // Million-line text / SQL / log / JSONL streaming fast-path (zero OOM!)
+    if (detected?.isLargeText) {
+      await this.loadBlobBigText(file, kind || "txt");
+      return;
+    }
+
     const extKindMap = {
       ".json": "json", ".jsonc": "json", ".jsonl": "json", ".ndjson": "json", ".geojson": "json",
+      ".sql": "sql", ".ddl": "sql", ".dml": "sql", ".psql": "sql", ".mysql": "sql",
       ".yml": "yaml", ".yaml": "yaml",
       ".xml": "xml", ".plist": "xml", ".xhtml": "xml", ".xaml": "xml", ".csproj": "xml", ".pom": "xml", ".svg": "xml",
       ".conf": "conf", ".cfg": "conf", ".ini": "conf", ".toml": "conf", ".env": "conf", ".properties": "conf", ".cnf": "conf"
     };
-    const structuredKind = ["json", "yaml", "xml", "conf"].includes(kind)
+    const structuredKind = ["json", "sql", "yaml", "xml", "conf"].includes(kind)
       ? kind
       : (extKindMap[rawExt] || (name === ".env" || name.startsWith(".env.") ? "conf" : ""));
 
     if (structuredKind) {
       const txt = detected?.text ?? await file.text();
-      const defaultExt = { json: ".json", yaml: ".yaml", xml: ".xml", conf: ".conf" }[structuredKind];
+      const defaultExt = { json: ".json", sql: ".sql", yaml: ".yaml", xml: ".xml", conf: ".conf" }[structuredKind];
       const exportExt = extKindMap[rawExt] ? rawExt : defaultExt;
       this.importStructuredText(txt, baseTitle, structuredKind, exportExt, detected?.parsedMeta || null);
       return;

@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "v1.5.0 极致清爽界面 + 全套查找替换引擎 + 实用 Office 能力大升级：1）彻底清理底栏与侧栏的桌面版/缓存自夸信息，收纳文字模式切换、顶栏主题与偏好设置，大纲与 PDF 属性默认收起并新增底栏文档缩放；2）重做 Word / Excel / PPT / PDF 全工作台查找与替换引擎，支持实时高亮、匹配计数、上下跳转、区分大小写/全字/正则、单处替换与全部替换（⌘F / ⌘H）；3）引入大量高频 Office 实用功能：文字新增页面设置/字数详情/大小写全半角转换/超链接/分页符/代码块/打印；表格新增插删行列/数据分列/行列转置/填白/边框换行小数位/扩展公式与最小最大统计；演示新增撤销重做/表格形状插图/页面排序/等距分布；PDF 新增空白页/页面排序/页码开关与打印。",
+        "notes": "全新内置本地 SQL 工作台与 AirSheet SQL 查询台（支持 SELECT/WHERE/GROUP BY/ORDER BY/LIMIT，百万行 CSV 流式聚合 < 1 秒，一键转新表或导出 CSV）；直觉重构打开、保存与另存为工作流（⌘S 原地直存、⌘⇧S 格式卡片另存为、最近打开记录、全局拖放浮层）；极简高定 Quiet-Luxury UI 焕新（更克制的顶栏/侧轨/微影层级与零干扰工具栏）；百万行表格与百万行大文本/SQL/日志磁盘流式分页（12 页 LRU 缓存 + 邻页静默预取 + 进度滑块丝滑翻页）；检测到新版本时启动 2 秒内主动弹窗提醒（含版本变更、更新日志、进度条、稍后提醒与忽略此版本）；全面修复表头整列选择、⌘C 复制、双击重命名/删除工作表、PDF 单条批注删除等交互细节。",
         "packages": packages,
     }
 

@@ -1695,3 +1695,337 @@ mark.pdf-find-hit.active {
   background: rgba(128, 128, 128, 0.14);
 }
 
+/* ==========================================================================
+   v1.6.0 Quiet-Luxury Upgrades: SQL Workbench, Smooth Pagers & UX Refinements
+   ========================================================================== */
+
+/* SQL Syntax Highlight Palette */
+.sql-kw { color: #1d4ed8; font-weight: 600; }
+.sql-fn { color: #0f766e; font-weight: 600; }
+.sql-ident { color: var(--ink-primary); }
+[data-theme="obsidian"] .sql-kw { color: #60a5fa; }
+[data-theme="obsidian"] .sql-fn { color: #2dd4bf; }
+
+/* Smooth Tabular Numerals & High-Speed Row Rendering */
+.excel-table td,
+.excel-table th,
+.excel-pager-bar,
+.word-bigtext-bar,
+.sql-result-table {
+  font-variant-numeric: tabular-nums;
+}
+
+.excel-table tbody tr {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 28px;
+}
+
+/* Smooth Scrub Range Slider (Excel & BigText Million-Row Pagers) */
+.pager-scrub-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 180px;
+  max-width: 340px;
+  min-width: 110px;
+}
+
+.pager-scrub-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+
+.pager-scrub-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--accent-primary);
+  border: 2px solid var(--bg-surface);
+  box-shadow: var(--shadow-xs);
+  transition: transform 120ms ease;
+}
+
+.pager-scrub-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+}
+
+/* Word Million-Line BigText Pager Bar */
+.word-bigtext-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 14px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-hairline);
+  font-size: 12px;
+  color: var(--ink-secondary);
+  flex-shrink: 0;
+}
+
+.word-bigtext-bar.open {
+  display: flex;
+}
+
+.bigtext-viewer-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.62;
+}
+
+.bigtext-viewer-table td.bt-ln {
+  width: 68px;
+  padding: 0 12px 0 6px;
+  text-align: right;
+  color: var(--ink-tertiary);
+  user-select: none;
+  border-right: 1px solid var(--border-hairline);
+  vertical-align: top;
+}
+
+.bigtext-viewer-table td.bt-code {
+  padding: 0 12px;
+  white-space: pre;
+  color: var(--ink-primary);
+}
+
+.bigtext-viewer-table tr:hover td {
+  background: hsla(24, 12%, 50%, 0.05);
+}
+
+/* AirSheet SQL Query Console Drawer */
+.excel-sql-panel {
+  display: none;
+  flex-direction: column;
+  border-top: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  height: 292px;
+  min-height: 210px;
+  max-height: 55vh;
+  flex-shrink: 0;
+  box-shadow: 0 -8px 24px -10px rgba(20, 18, 15, 0.10);
+  z-index: 15;
+}
+
+.excel-sql-panel.open {
+  display: flex;
+}
+
+.excel-sql-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 14px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-hairline);
+  flex-wrap: wrap;
+}
+
+.excel-sql-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.excel-sql-presets {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.sql-preset-chip {
+  height: 23px;
+  padding: 0 8px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--ink-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  transition: all var(--transition-fast);
+}
+
+.sql-preset-chip:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+}
+
+.excel-sql-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(280px, 38%) 1fr;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.excel-sql-editor-pane {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border-hairline);
+  min-height: 0;
+}
+
+.excel-sql-textarea {
+  flex: 1;
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: none;
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.58;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+.excel-sql-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+}
+
+.excel-sql-results-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.excel-sql-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 12px;
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--bg-elevated);
+}
+
+.excel-sql-table-wrap {
+  flex: 1;
+  overflow: auto;
+}
+
+.sql-result-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.sql-result-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-weight: 600;
+  text-align: left;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border-strong);
+  border-right: 1px solid var(--border-hairline);
+  white-space: nowrap;
+}
+
+.sql-result-table td {
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border-hairline);
+  border-right: 1px solid var(--border-hairline);
+  color: var(--ink-primary);
+  white-space: nowrap;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sql-result-table tbody tr:hover td {
+  background: var(--bg-subtle);
+}
+
+/* Excel Sheet Tab Close Button */
+.sheet-tab-close {
+  margin-left: 5px;
+  font-size: 11px;
+  opacity: 0.45;
+  padding: 0 2px;
+  border-radius: 3px;
+  line-height: 1;
+}
+
+.sheet-tab-close:hover {
+  opacity: 1;
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+}
+
+/* PDF Individual Annotation Delete Button */
+.pdf-annot-del {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ink-primary);
+  color: var(--ink-on-accent);
+  font-size: 11px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  cursor: pointer;
+  box-shadow: var(--shadow-xs);
+  transition: opacity 120ms ease, transform 120ms ease;
+  z-index: 6;
+}
+
+.pdf-annot-item:hover .pdf-annot-del,
+.pdf-annot-sticky:hover .pdf-annot-del,
+.pdf-annot-redact:hover .pdf-annot-del,
+.pdf-annot-sig:hover .pdf-annot-del,
+.pdf-annot-freetext:hover .pdf-annot-del,
+.pdf-annot-seal:hover .pdf-annot-del,
+.pdf-annot-del:focus {
+  opacity: 1;
+}
+
+.pdf-annot-del:hover {
+  background: var(--status-danger);
+  transform: scale(1.1);
+}
+
+@media (max-width: 900px) {
+  .excel-sql-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: 110px 1fr;
+  }
+  .excel-sql-editor-pane {
+    border-right: none;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+}
+
+

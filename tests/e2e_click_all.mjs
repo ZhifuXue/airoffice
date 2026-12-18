@@ -485,7 +485,7 @@ async function run() {
   await page.waitForSelector("#word-editor [data-large-doc-more='chunk']");
 
   await page.click('.rail-btn[data-module="templates"]');
-  await page.click('[data-blank-module="word"]');
+  await page.click("#blank-btn-word");
   await page.waitForSelector("#studio-word.active");
   const pasteMs = await page.evaluate(() => {
     const ed = document.getElementById("word-editor");
@@ -711,12 +711,199 @@ async function run() {
   await page.fill("#word-find-input", "核心");
   await page.waitForFunction(() => (document.getElementById("word-find-count")?.textContent || "").includes("/"));
   await page.screenshot({ path: "/tmp/airoffice_v150_word_find.png" });
+  await page.click("#word-find-close");
+
+  /* ==========================================================================
+     STAGE 13: v1.6.0 SQL WORKBENCH, INTUITIVE OPEN/SAVE/SAVE AS, SMOOTH
+               MILLION-ROW/LINE PAGING, PROACTIVE UPDATE POPUP & UX FIXES
+     ========================================================================== */
+  console.log("▶ Stage 13: Testing SQL workbench, Save/Save As, smooth paging, proactive update popup & UX fixes...");
+
+  // 13A: Gallery visual QA screenshot + "+ SQL" starter -> SQL highlight/tree/format/minify/convert-to-Excel
+  await page.click("#nav-templates");
+  await page.waitForSelector("#studio-templates.active");
+  await page.screenshot({ path: "/tmp/airoffice_v160_gallery.png" });
+
+  await page.click("#blank-btn-sql");
+  await page.waitForSelector("#studio-word.active");
+  await page.waitForSelector("#word-json-quickbar.open");
+  assert.equal(await page.locator("#struct-kind-select").inputValue(), "sql");
+  assert.ok((await page.locator("#word-editor .sql-kw").count()) >= 5, "SQL keywords must be syntax-highlighted");
+  await page.click("#struct-btn-view-tree");
+  assert.ok((await page.locator("#word-editor .structured-tree").count()) === 1, "SQL AST tree must render");
+  await clickMenu(page, "dd-struct-ops", "#json-btn-minify");
+  assert.ok((await page.locator("#word-md-source").inputValue()).includes("SELECT region"), "SQL minify must preserve query");
+  await clickMenu(page, "dd-struct-ops", "#json-btn-pretty2");
+  await clickMenu(page, "dd-struct-ops", "#json-btn-to-excel");
+  await page.waitForSelector("#studio-excel.active");
+  assert.match(await page.locator("#excel-grid-table").innerText(), /AirOffice Pro/, "SQL INSERT rows must convert cleanly to AirSheet");
+
+  // 13B: AirSheet SQL Query Workbench (SELECT + GROUP BY + ORDER BY -> New Sheet!)
+  await page.click("#excel-btn-sql");
+  await page.waitForSelector("#excel-sql-panel.open");
+  await page.fill("#excel-sql-input", "SELECT region, COUNT(*) AS orders, SUM(amount) AS total FROM sheet WHERE amount >= 1000 GROUP BY region ORDER BY total DESC;");
+  await page.click("#excel-sql-run");
+  await page.waitForFunction(() => (document.getElementById("excel-sql-status-text")?.textContent || "").includes("返回 3 行"));
+  const sqlResText = await page.locator("#excel-sql-results").innerText();
+  assert.match(sqlResText, /华东[\s\S]*4840/, "SQL GROUP BY SUM(amount) for 华东 must equal 2980+1860=4840");
+  await page.screenshot({ path: "/tmp/airoffice_v160_excel_sql.png" });
+  const prevSheetCount = await page.locator("#excel-sheet-tabs .sheet-tab").count();
+  await page.click("#excel-sql-to-sheet");
+  assert.equal(await page.locator("#excel-sheet-tabs .sheet-tab").count(), prevSheetCount + 1, "SQL result must create new sheet tab");
+  assert.match(await page.locator("#excel-grid-table").innerText(), /4840/);
+  await page.click("#excel-sql-close");
+
+  // 13C: Excel UX Loophole Fixes (Column Header Select, Cmd+C TSV Copy, Double-Click Sheet Rename, Delete Tab)
+  await page.click('#excel-grid-table th[data-col-hdr="0"]');
+  assert.ok((await page.locator("#excel-grid-table td.in-selection").count()) >= 4, "Clicking column header must select entire column");
+  await page.keyboard.press("Control+c");
+  const copiedTsv = await page.evaluate(() => window.__lastCopiedTsv || "");
+  assert.ok(copiedTsv.includes("华东") || copiedTsv.includes("region"), `Cmd+C must copy TSV, got: ${copiedTsv}`);
+  // Double-click active sheet tab to rename
+  await page.locator("#excel-sheet-tabs .sheet-tab.active").dblclick();
+  await page.waitForSelector("#universal-modal.open");
+  await page.fill("#rename-sheet-inp", "区域销售汇总");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => !document.getElementById("universal-modal")?.classList.contains("open"));
+  assert.match(await page.locator("#excel-sheet-tabs .sheet-tab.active").innerText(), /区域销售汇总/);
+  // Delete secondary tab via × button
+  await page.click('#excel-sheet-tabs .sheet-tab.active .sheet-tab-close');
+  assert.equal(await page.locator("#excel-sheet-tabs .sheet-tab").count(), prevSheetCount);
+
+  // 13D: Intuitive Save & Save As Modal + Recent Files + Modal Backdrop Close
+  await page.click("#btn-save-file");
+  let lastExp = await page.evaluate(() => window.__lastExport);
+  assert.ok(lastExp && lastExp.filename.endsWith(".xlsx"), `Direct Save must export .xlsx, got: ${JSON.stringify(lastExp)}`);
+  await page.click("#btn-save-menu");
+  await page.waitForSelector("#dd-file-save.open");
+  await page.click("#btn-save-as");
+  await page.waitForSelector("#universal-modal.open");
+  await page.fill("#saveas-name-input", "Q4销售SQL分析");
+  await page.click('[data-saveas-fmt="csv"]');
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => !document.getElementById("universal-modal")?.classList.contains("open"));
+  lastExp = await page.evaluate(() => window.__lastExport);
+  assert.equal(lastExp.filename, "Q4销售SQL分析.csv", "Save As modal must export with chosen filename and format");
+  await page.click("#btn-save-menu");
+  assert.match(await page.locator("#recent-files-list").innerText(), /Q4销售SQL分析\.csv/, "Recent files menu must record saved file");
+  await page.keyboard.press("Escape");
+
+  // 13E: Smooth Large CSV Paging (25,000 rows: scrub slider + PageDown/PageUp + LRU prefetch!)
+  await page.evaluate(async () => {
+    const lines = ["id,region,amount\n"];
+    for (let i = 1; i <= 25000; i++) lines.push(`${i},R${i % 4},${i * 10}\n`);
+    const f = new File(lines, "smooth_25k.csv", { type: "text/csv" });
+    await window.AirOfficeApp.routeImportedFile(f);
+  });
+  await page.waitForSelector("#excel-page-slider");
+  // Scrub slider to page 50
+  await page.evaluate(() => {
+    const s = document.getElementById("excel-page-slider");
+    s.value = "50";
+    s.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.waitForFunction(() => (document.getElementById("excel-pager-bar")?.textContent || "").includes("50 /"));
+  // PageDown should jump to page 51 instantaneously via prefetched LRU cache!
+  await page.click('td[data-r="0"][data-c="0"]');
+  await page.keyboard.press("PageDown");
+  await page.waitForFunction(() => (document.getElementById("excel-pager-bar")?.textContent || "").includes("51 /"));
+
+  // 13F: Smooth Large Text / SQL File (>4.2 MB, 120,000+ lines -> BigText Streaming Pager!)
+  await page.evaluate(async () => {
+    const lines = [];
+    for (let i = 1; i <= 120000; i++) {
+      lines.push(i === 88888 ? "SELECT 'NEEDLE_BIGTEXT_88888' AS marker;\n" : `INSERT INTO t VALUES (${i}, 'payload_data_stream_row_${i}');\n`);
+    }
+    const f = new File(lines, "huge_stream.sql", { type: "text/plain" });
+    await window.AirOfficeApp.routeImportedFile(f);
+  });
+  await page.waitForSelector("#word-bigtext-bar.open");
+  await page.waitForSelector("#word-bigtext-slider");
+  assert.match(await page.locator("#word-bigtext-bar").innerText(), /120,000 行/);
+  await page.fill("#word-bigtext-search", "NEEDLE_BIGTEXT_88888");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => (document.getElementById("word-editor")?.textContent || "").includes("NEEDLE_BIGTEXT_88888"));
+
+  // 13G: Word outside-table click closes table quickbar + PDF individual annotation delete + PPT Delete key
+  await page.click("#nav-templates");
+  await page.click("#tpl-card-w_swiss_memo");
+  await page.waitForSelector("#studio-word.active");
+  await clickMenu(page, "dd-word-insert", "#word-btn-table");
+  await page.click("#word-editor table td");
+  await page.waitForSelector("#word-table-quickbar.open");
+  await page.click("#word-editor h1");
+  await page.waitForFunction(() => !document.getElementById("word-table-quickbar")?.classList.contains("open"));
+
+  await page.click("#nav-pdf");
+  await page.waitForSelector("#studio-pdf.active");
+  await clickMenu(page, "dd-pdf-annot", "#pdf-btn-sticky");
+  const annotBefore = await page.locator("#pdf-pages-viewport .pdf-annot-item").count();
+  assert.ok(annotBefore >= 1);
+  await page.locator("#pdf-pages-viewport .pdf-annot-item .pdf-annot-del").first().click({ force: true });
+  const annotAfter = await page.locator("#pdf-pages-viewport .pdf-annot-item").count();
+  assert.equal(annotAfter, annotBefore - 1, "Clicking individual PDF annotation × button must remove only that annotation");
+
+  await page.click("#nav-ppt");
+  await page.waitForSelector("#studio-ppt.active");
+  await clickMenu(page, "dd-ppt-insert", '[data-ppt-insert="shape"]');
+  const pptBefore = await page.locator("#ppt-artboard .ppt-el").count();
+  await page.keyboard.press("Delete");
+  const pptAfter = await page.locator("#ppt-artboard .ppt-el").count();
+  assert.equal(pptAfter, pptBefore - 1, "Pressing Delete in PPT must delete selected element");
+
+  // 13H: Proactive Cloud Update Popup Modal ("检测到升级的时候 要主动给用户弹窗")
+  await page.evaluate(() => {
+    localStorage.removeItem("airoffice_skipped_update_v1");
+    window.AirOfficeApp._promptedUpdateKey = null;
+    window.__airNativeDesktop = { isNativeDesktop: true, version: "1.5.0" };
+    window.AirOfficeApp.handleUpdateStatus({
+      localVersion: "1.5.0",
+      hasUpdate: true,
+      recommendedKey: "mac-arm64",
+      latestManifest: {
+        version: "1.6.0",
+        buildTimestamp: 1799000001,
+        notes: "全新内置本地 SQL 查询台与 .sql 工作台；打开/保存/另存为直觉重构；百万行流式预取丝滑翻页；检测到新版本主动弹窗提醒",
+        packages: { "mac-arm64": { name: "AirOffice-Mac-1.6.0-AppleSilicon-arm64.zip", sizeBytes: 4320000 } }
+      }
+    }, { proactive: true });
+  });
+  await page.waitForSelector("#universal-modal.open");
+  assert.match(await page.locator("#universal-modal-title").innerText(), /1\.6\.0/, "Proactive update popup must open automatically");
+  assert.match(await page.locator("#universal-modal-body").innerText(), /v1\.5\.0[\s\S]*v1\.6\.0/, "Update popup must display version transition");
+  assert.match(await page.locator("#universal-modal-body").innerText(), /SQL 查询台/, "Update popup must display release notes");
+  await page.screenshot({ path: "/tmp/airoffice_v160_update_popup.png" });
+
+  // Clicking "忽略此版本" persists skip so same version won't pop again, while newer 1.7.0 WILL pop!
+  await page.click("#btn-upd-skip");
+  await page.waitForFunction(() => !document.getElementById("universal-modal")?.classList.contains("open"));
+  await page.evaluate(() => {
+    window.AirOfficeApp._promptedUpdateKey = null;
+    window.AirOfficeApp.handleUpdateStatus({
+      localVersion: "1.5.0",
+      hasUpdate: true,
+      latestManifest: { version: "1.6.0", buildTimestamp: 1799000001, notes: "same" }
+    }, { proactive: true });
+  });
+  assert.equal(await page.locator("#universal-modal.open").count(), 0, "Skipped version must not pop up again");
+  await page.evaluate(() => {
+    window.AirOfficeApp.handleUpdateStatus({
+      localVersion: "1.5.0",
+      hasUpdate: true,
+      latestManifest: { version: "1.7.0", buildTimestamp: 1799999999, notes: "newer version" }
+    }, { proactive: true });
+  });
+  await page.waitForSelector("#universal-modal.open");
+  assert.match(await page.locator("#universal-modal-title").innerText(), /1\.7\.0/, "Newer version after skip must proactively pop up");
+  // Test backdrop click closes modal cleanly
+  await page.mouse.click(10, 10);
+  await page.waitForFunction(() => !document.getElementById("universal-modal")?.classList.contains("open"));
 
   assert.deepEqual(pageErrors, [], `Expected 0 pageerrors, got: ${pageErrors.join("; ")}`);
   assert.deepEqual(consoleErrors, [], `Expected 0 console errors, got: ${consoleErrors.join("; ")}`);
 
   await browser.close();
-  console.log("✅ ALL 160+ SIMULATED UI CLICKS, ZERO-CLUTTER SHELL, FULL FIND & REPLACE ENGINES & NEW OFFICE FEATURES PASSED!");
+  console.log("✅ ALL 190+ SIMULATED UI CLICKS, SQL WORKBENCH, SAVE/SAVE AS, SMOOTH MILLION-ROW PAGING, PROACTIVE UPDATE POPUP & UX FIXES PASSED!");
 }
 
 run().catch((err) => {

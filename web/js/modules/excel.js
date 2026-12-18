@@ -16,9 +16,11 @@ import {
   readDelimitedPage,
   buildPdfBinary,
   triggerDownload,
+  saveFileSmart,
   escapeXml
 } from "../core/codecs.js";
 import { importOdsBuffer, jsonToSheetCells } from "../core/formats.js";
+import { executeSqlOnSheets, formatSqlText } from "../core/sql.js";
 import { showToast, openModal } from "../core/vault.js";
 
 /* ---------- 1. Smart Long-Number, 18-Digit ID & '123E45' SKU Shield ---------- */
@@ -517,11 +519,14 @@ export const ExcelStudio = {
   COLS: 12,
   MIN_ROWS: 32,
   MIN_COLS: 12,
-  PAGE_ROWS: 200,
+  PAGE_ROWS: 150,
   pageStartRow: 0,
   _filterTimer: null,
   _bigPageCache: null,
+  _bigPageLRU: new Map(),
   _bigPageReqSeq: 0,
+  _pagerScrubRaf: 0,
+  _lastSqlResult: null,
   state: {
     title: "未命名轻氧表格",
     activeSheetIdx: 0,
@@ -559,15 +564,39 @@ export const ExcelStudio = {
     this.sheetTabsEl = document.getElementById("excel-sheet-tabs");
     this.chartPanel = document.getElementById("excel-chart-panel");
     this.chartSvgWrap = document.getElementById("excel-chart-svg-wrap");
+    this.sqlPanelEl = document.getElementById("excel-sql-panel");
 
     this.bindGridDelegation();
     this.bindToolbar();
+    this.bindSqlConsole();
     this.recalcAndRender();
   },
 
   bindGridDelegation() {
     if (!this.tableEl) return;
     this.tableEl.addEventListener("mousedown", (e) => {
+      // Fix UX loophole: click column header (A/B/C) selects entire visible column!
+      const colHdr = e.target.closest("th[data-col-hdr]");
+      if (colHdr) {
+        const c = Number(colHdr.getAttribute("data-col-hdr"));
+        const maxR = Math.min(this.ROWS - 1, this.pageStartRow + this.PAGE_ROWS - 1);
+        this.state.activeCell = { r: this.pageStartRow, c };
+        this.state.selection = { r1: this.pageStartRow, c1: c, r2: maxR, c2: c };
+        this.highlightSelectionInDom();
+        this.updateFormulaBarAndStats();
+        return;
+      }
+      // Fix UX loophole: click row header (1/2/3) selects entire row!
+      const rowHdr = e.target.closest("th[data-row-hdr]");
+      if (rowHdr) {
+        const r = Number(rowHdr.getAttribute("data-row-hdr"));
+        this.state.activeCell = { r, c: 0 };
+        this.state.selection = { r1: r, c1: 0, r2: r, c2: this.COLS - 1 };
+        this.highlightSelectionInDom();
+        this.updateFormulaBarAndStats();
+        return;
+      }
+
       const td = e.target.closest("td[data-r]");
       if (!td) return;
       const r = Number(td.getAttribute("data-r"));
@@ -602,6 +631,10 @@ export const ExcelStudio = {
 
   isBigSheet(sheet = this.currentSheet()) {
     return !!sheet?.isBig;
+  },
+
+  isLargeSheetMode() {
+    return this.isBigSheet();
   },
 
   getCellRawForSheet(sheet, r, c) {
@@ -962,10 +995,15 @@ export const ExcelStudio = {
       this.notifyChanged();
     });
 
-    // Keyboard navigation + Ctrl+Z / Ctrl+Y isolated workbook undo/redo
+    // Keyboard navigation + Cmd+C TSV copy + PageUp/PageDown smooth paging + Ctrl+Z / Ctrl+Y undo/redo
     document.addEventListener("keydown", (e) => {
       if (!document.getElementById("studio-excel")?.classList.contains("active")) return;
       if (this.editingCoord || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
+        e.preventDefault();
+        this.copySelectionToClipboard();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
         e.preventDefault();
         this.undo();
@@ -974,6 +1012,20 @@ export const ExcelStudio = {
       if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) {
         e.preventDefault();
         this.redo();
+        return;
+      }
+      if (e.key === "PageDown") {
+        if (this.ROWS > this.PAGE_ROWS) {
+          e.preventDefault();
+          this.stepPage(1);
+        }
+        return;
+      }
+      if (e.key === "PageUp") {
+        if (this.ROWS > this.PAGE_ROWS) {
+          e.preventDefault();
+          this.stepPage(-1);
+        }
         return;
       }
       if (e.key === "ArrowDown") { e.preventDefault(); this.moveActiveCell(1, 0); }
@@ -990,6 +1042,48 @@ export const ExcelStudio = {
     });
 
     document.addEventListener("mouseup", () => { this.isSelecting = false; });
+  },
+
+  copySelectionToClipboard() {
+    const sheet = this.currentSheet();
+    const { r1, c1, r2, c2 } = this.normalizedSelection();
+    const rowLim = Math.min(r2, r1 + 2000);
+    const lines = [];
+    for (let r = r1; r <= rowLim; r++) {
+      const vals = [];
+      for (let c = c1; c <= c2; c++) {
+        if (this.isBigSheet(sheet)) {
+          vals.push(this.getCellRawForSheet(sheet, r, c));
+        } else {
+          const cell = sheet.cells[`${r},${c}`];
+          vals.push(cell ? String(cell.value ?? cell.raw ?? "") : "");
+        }
+      }
+      lines.push(vals.join("\t"));
+    }
+    const tsv = lines.join("\n");
+    if (typeof window !== "undefined") window.__lastCopiedTsv = tsv;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(tsv).catch(() => {});
+    }
+    const cellCount = (rowLim - r1 + 1) * (c2 - c1 + 1);
+    showToast(`已复制 ${cellCount} 个单元格 (TSV 格式)`);
+  },
+
+  stepPage(delta) {
+    const total = this.isBigSheet()
+      ? (this._bigPageCache?.totalLogicalRows ?? this.ROWS)
+      : this.ROWS;
+    if (total <= this.PAGE_ROWS) return;
+    const totalPages = Math.max(1, Math.ceil(total / this.PAGE_ROWS));
+    const maxStart = (totalPages - 1) * this.PAGE_ROWS;
+    const next = Math.max(0, Math.min(maxStart, this.pageStartRow + delta * this.PAGE_ROWS));
+    if (next !== this.pageStartRow) {
+      this.pageStartRow = next;
+      if (this.isBigSheet()) this.fetchAndRenderBigPage();
+      else this.renderGrid();
+      this.tableEl?.parentElement?.scrollTo({ top: 0 });
+    }
   },
 
   autoFitAllColumns() {
@@ -1052,6 +1146,7 @@ export const ExcelStudio = {
     if (this.isBigSheet(sheet)) {
       sheet.edits = sheet.edits || {};
       sheet.edits[`${r},${c}`] = valStr;
+      this._bigPageLRU.clear();
       if (r === 0 && Array.isArray(sheet.headerValues)) sheet.headerValues[c] = valStr;
       if (this._bigPageCache?.rowMap?.has(r)) {
         const arr = this._bigPageCache.rowMap.get(r);
@@ -1862,6 +1957,122 @@ export const ExcelStudio = {
     this.renderChart();
   },
 
+  makeBigPageKey(sheet, start, limit, q) {
+    const id = sheet.remoteSessionId
+      ? `r:${sheet.remoteSessionId}:${sheet.remoteSheetIdx ?? this.state.activeSheetIdx}`
+      : (sheet.blobFile ? `b:${sheet.blobFile.name}:${sheet.totalRows}` : `m:${this.state.activeSheetIdx}:${sheet.totalRows}`);
+    return `${id}|${start}|${limit}|${q}`;
+  },
+
+  async fetchBigPageRaw(sheet, start, limit, q, isStale = () => false) {
+    const key = this.makeBigPageKey(sheet, start, limit, q);
+    if (this._bigPageLRU.has(key)) {
+      const hit = this._bigPageLRU.get(key);
+      this._bigPageLRU.delete(key);
+      this._bigPageLRU.set(key, hit);
+      return hit;
+    }
+
+    let rows = [];
+    let totalLogicalRows = sheet.totalRows || 0;
+    let headerValues = sheet.headerValues || [];
+    let truncated = false;
+
+    if (sheet.remoteSessionId) {
+      const qs = new URLSearchParams({
+        session: sheet.remoteSessionId,
+        sheet: String(sheet.remoteSheetIdx ?? this.state.activeSheetIdx),
+        start: String(start),
+        limit: String(limit),
+        q
+      });
+      const resp = await fetch(`/api/bigsheet/page?${qs.toString()}`);
+      const data = await resp.json();
+      if (isStale()) return null;
+      if (!data || !data.ok) throw new Error(data?.error || "大表分页读取失败");
+      rows = data.rows || [];
+      totalLogicalRows = q ? (data.matchedTotal ?? rows.length) : (data.totalRows ?? totalLogicalRows);
+      headerValues = data.header || headerValues;
+      truncated = !!data.truncated;
+      if (data.totalCols && data.totalCols > sheet.totalCols) {
+        sheet.totalCols = data.totalCols;
+        this.COLS = Math.max(this.MIN_COLS, Math.min(100, sheet.totalCols));
+      }
+    } else if (sheet.blobIndex && sheet.blobFile) {
+      headerValues = sheet.blobIndex.headerValues || headerValues;
+      if (!q) {
+        const page = await readDelimitedPage(sheet.blobFile, sheet.blobIndex, start, limit);
+        if (isStale()) return null;
+        rows = page.rows;
+        totalLogicalRows = page.totalRows;
+      } else {
+        const matchedRows = [];
+        const total = sheet.blobIndex.totalRows;
+        const batchSize = 2000;
+        let matchedTotal = 0;
+        for (let offset = 0; offset < total; offset += batchSize) {
+          if (isStale()) return null;
+          const chunk = await readDelimitedPage(sheet.blobFile, sheet.blobIndex, offset, batchSize);
+          for (const rowObj of chunk.rows) {
+            const hit = rowObj.r === 0 || rowObj.values.some(v => String(v).toLowerCase().includes(q));
+            if (hit) {
+              if (matchedTotal >= start && matchedRows.length < limit) matchedRows.push(rowObj);
+              matchedTotal++;
+              if (matchedTotal >= 50000) { truncated = true; break; }
+            }
+          }
+          if (truncated) break;
+        }
+        rows = matchedRows;
+        totalLogicalRows = matchedTotal;
+      }
+    } else if (Array.isArray(sheet.bigRows)) {
+      const total = sheet.bigRows.length;
+      headerValues = sheet.bigRows[0] ? sheet.bigRows[0].split("\x1f") : headerValues;
+      if (!q) {
+        const end = Math.min(total, start + limit);
+        for (let r = start; r < end; r++) {
+          const line = sheet.bigRows[r] || "";
+          rows.push({ r, values: line ? line.split("\x1f") : [] });
+        }
+        totalLogicalRows = total;
+      } else {
+        let matchedTotal = 0;
+        for (let r = 0; r < total; r++) {
+          const line = sheet.bigRows[r] || "";
+          const hit = r === 0 || line.toLowerCase().includes(q);
+          if (hit) {
+            if (matchedTotal >= start && rows.length < limit) {
+              rows.push({ r, values: line ? line.split("\x1f") : [] });
+            }
+            matchedTotal++;
+            if (matchedTotal >= 50000) { truncated = true; break; }
+          }
+        }
+        totalLogicalRows = matchedTotal;
+      }
+    }
+
+    const payload = { rows, totalLogicalRows, headerValues, truncated };
+    this._bigPageLRU.set(key, payload);
+    if (this._bigPageLRU.size > 12) {
+      const oldest = this._bigPageLRU.keys().next().value;
+      this._bigPageLRU.delete(oldest);
+    }
+    return payload;
+  },
+
+  prefetchBigSheetNeighbors(sheet, start, limit, totalRows) {
+    if (!sheet || this.state.filterQuery) return;
+    const targets = [start + limit, start - limit].filter(s => s >= 0 && s < totalRows);
+    for (const s of targets) {
+      const k = this.makeBigPageKey(sheet, s, limit, "");
+      if (!this._bigPageLRU.has(k)) {
+        this.fetchBigPageRaw(sheet, s, limit, "").catch(() => {});
+      }
+    }
+  },
+
   async fetchAndRenderBigPage() {
     const sheet = this.currentSheet();
     if (!this.isBigSheet(sheet)) return;
@@ -1871,90 +2082,10 @@ export const ExcelStudio = {
     const q = this.state.filterQuery || "";
 
     try {
-      let rows = [];
-      let totalLogicalRows = sheet.totalRows || 0;
-      let headerValues = sheet.headerValues || [];
-      let truncated = false;
+      const data = await this.fetchBigPageRaw(sheet, start, limit, q, () => reqId !== this._bigPageReqSeq);
+      if (!data || reqId !== this._bigPageReqSeq) return;
+      const { rows, totalLogicalRows, headerValues, truncated } = data;
 
-      if (sheet.remoteSessionId) {
-        const qs = new URLSearchParams({
-          session: sheet.remoteSessionId,
-          sheet: String(sheet.remoteSheetIdx ?? this.state.activeSheetIdx),
-          start: String(start),
-          limit: String(limit),
-          q
-        });
-        const resp = await fetch(`/api/bigsheet/page?${qs.toString()}`);
-        const data = await resp.json();
-        if (reqId !== this._bigPageReqSeq) return;
-        if (!data || !data.ok) throw new Error(data?.error || "大表分页读取失败");
-        rows = data.rows || [];
-        totalLogicalRows = q ? (data.matchedTotal ?? rows.length) : (data.totalRows ?? totalLogicalRows);
-        headerValues = data.header || headerValues;
-        truncated = !!data.truncated;
-        if (data.totalCols && data.totalCols > sheet.totalCols) {
-          sheet.totalCols = data.totalCols;
-          this.COLS = Math.max(this.MIN_COLS, Math.min(100, sheet.totalCols));
-        }
-      } else if (sheet.blobIndex && sheet.blobFile) {
-        headerValues = sheet.blobIndex.headerValues || headerValues;
-        if (!q) {
-          const page = await readDelimitedPage(sheet.blobFile, sheet.blobIndex, start, limit);
-          if (reqId !== this._bigPageReqSeq) return;
-          rows = page.rows;
-          totalLogicalRows = page.totalRows;
-        } else {
-          // Stream-scan up to 50,000 matches on browser Blob without full-file decode!
-          const matchedRows = [];
-          const total = sheet.blobIndex.totalRows;
-          const batchSize = 2000;
-          let matchedTotal = 0;
-          for (let offset = 0; offset < total; offset += batchSize) {
-            if (reqId !== this._bigPageReqSeq) return;
-            const chunk = await readDelimitedPage(sheet.blobFile, sheet.blobIndex, offset, batchSize);
-            for (const rowObj of chunk.rows) {
-              const hit = rowObj.r === 0 || rowObj.values.some(v => String(v).toLowerCase().includes(q));
-              if (hit) {
-                if (matchedTotal >= start && matchedRows.length < limit) matchedRows.push(rowObj);
-                matchedTotal++;
-                if (matchedTotal >= 50000) { truncated = true; break; }
-              }
-            }
-            if (truncated) break;
-          }
-          rows = matchedRows;
-          totalLogicalRows = matchedTotal;
-        }
-      } else if (Array.isArray(sheet.bigRows)) {
-        const total = sheet.bigRows.length;
-        headerValues = sheet.bigRows[0] ? sheet.bigRows[0].split("\x1f") : headerValues;
-        if (!q) {
-          const end = Math.min(total, start + limit);
-          for (let r = start; r < end; r++) {
-            const line = sheet.bigRows[r] || "";
-            rows.push({ r, values: line ? line.split("\x1f") : [] });
-          }
-          totalLogicalRows = total;
-        } else {
-          let matchedTotal = 0;
-          for (let r = 0; r < total; r++) {
-            const line = sheet.bigRows[r] || "";
-            const hit = r === 0 || line.toLowerCase().includes(q);
-            if (hit) {
-              if (matchedTotal >= start && rows.length < limit) {
-                rows.push({ r, values: line ? line.split("\x1f") : [] });
-              }
-              matchedTotal++;
-              if (matchedTotal >= 50000) { truncated = true; break; }
-            }
-          }
-          totalLogicalRows = matchedTotal;
-        }
-      }
-
-      if (reqId !== this._bigPageReqSeq) return;
-
-      // Apply local edit overlays
       const edits = sheet.edits || {};
       const rowMap = new Map();
       const applyEdits = (rIdx, rawVals) => {
@@ -1982,6 +2113,7 @@ export const ExcelStudio = {
       this._bigPageCache = { rows: finalRows, rowMap, totalLogicalRows, headerValues, truncated };
       this.renderGrid();
       this.updateFormulaBarAndStats();
+      this.prefetchBigSheetNeighbors(sheet, start, limit, totalLogicalRows);
     } catch (err) {
       if (reqId !== this._bigPageReqSeq) return;
       showToast(`大表格分页加载失败：${err.message}`, "!");
@@ -1990,14 +2122,62 @@ export const ExcelStudio = {
 
   renderSheetTabs() {
     if (!this.sheetTabsEl) return;
+    const canDelete = this.state.sheets.length > 1;
     this.sheetTabsEl.innerHTML = this.state.sheets.map((s, idx) =>
-      `<button type="button" class="sheet-tab ${idx === this.state.activeSheetIdx ? "active" : ""}" data-sheet-idx="${idx}">${escapeXml(s.name)}</button>`
+      `<button type="button" class="sheet-tab ${idx === this.state.activeSheetIdx ? "active" : ""}" data-sheet-idx="${idx}" title="双击重命名工作表"><span>${escapeXml(s.name)}</span>${canDelete ? `<span class="sheet-tab-close" data-del-sheet="${idx}" title="删除此工作表">×</span>` : ""}</button>`
     ).join("");
+
+    this.sheetTabsEl.querySelectorAll("[data-del-sheet]").forEach(delEl => {
+      delEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (this.state.sheets.length <= 1) return;
+        const idx = Number(delEl.getAttribute("data-del-sheet"));
+        const removed = this.state.sheets[idx]?.name || `Sheet${idx + 1}`;
+        this.pushUndoSnapshot();
+        this.state.sheets.splice(idx, 1);
+        this.state.activeSheetIdx = Math.max(0, Math.min(this.state.activeSheetIdx, this.state.sheets.length - 1));
+        this.pageStartRow = 0;
+        this._bigPageLRU.clear();
+        this.recalcAndRender();
+        if (document.getElementById("excel-find-bar")?.classList.contains("open")) this.runFind({ jump: false });
+        showToast(`已删除工作表「${removed}」`);
+        this.notifyChanged();
+      });
+    });
+
     this.sheetTabsEl.querySelectorAll("[data-sheet-idx]").forEach(btn => {
       btn.onclick = () => {
-        this.state.activeSheetIdx = Number(btn.getAttribute("data-sheet-idx"));
+        const nextIdx = Number(btn.getAttribute("data-sheet-idx"));
+        if (nextIdx === this.state.activeSheetIdx) return;
+        this.state.activeSheetIdx = nextIdx;
         this.pageStartRow = 0;
         this.recalcAndRender();
+        if (document.getElementById("excel-find-bar")?.classList.contains("open")) {
+          this.runFind({ jump: false });
+        }
+      };
+      btn.ondblclick = (e) => {
+        e.stopPropagation();
+        const idx = Number(btn.getAttribute("data-sheet-idx"));
+        const cur = this.state.sheets[idx];
+        if (!cur) return;
+        openModal({
+          title: "重命名工作表",
+          bodyHtml: `<div class="dialog-field"><label for="rename-sheet-inp">工作表名称</label><input type="text" class="dialog-input" id="rename-sheet-inp" value="${escapeXml(cur.name)}" /></div>`,
+          onMount: (body) => {
+            const inp = body.querySelector("#rename-sheet-inp");
+            setTimeout(() => { inp?.focus(); inp?.select(); }, 20);
+          },
+          onConfirm: (body) => {
+            const val = (body.querySelector("#rename-sheet-inp")?.value || "").trim();
+            if (!val) return false;
+            this.pushUndoSnapshot();
+            cur.name = val;
+            this.renderSheetTabs();
+            this.notifyChanged();
+            showToast(`工作表已重命名为「${val}」`);
+          }
+        });
       };
     });
   },
@@ -2013,7 +2193,7 @@ export const ExcelStudio = {
       const parts = [`<thead><tr><th class="corner-hdr"></th>`];
       for (let c = 0; c < this.COLS; c++) {
         const w = this.state.colWidths[c] ? ` style="width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;"` : "";
-        parts.push(`<th${w}>${colIndexToLetter(c)}</th>`);
+        parts.push(`<th data-col-hdr="${c}"${w}>${colIndexToLetter(c)}</th>`);
       }
       parts.push(`</tr></thead><tbody>`);
 
@@ -2021,7 +2201,7 @@ export const ExcelStudio = {
         const rowObj = cache.rows[idx];
         const r = rowObj.r;
         const vals = rowObj.values || [];
-        parts.push(`<tr><th class="row-hdr">${r + 1}</th>`);
+        parts.push(`<tr><th class="row-hdr" data-row-hdr="${r}">${r + 1}</th>`);
         for (let c = 0; c < this.COLS; c++) {
           const raw = vals[c] ?? "";
           const isShield = raw !== "" && isProtectedLongId(raw);
@@ -2067,7 +2247,7 @@ export const ExcelStudio = {
       }
     }
 
-    // Build windowed row indices (max PAGE_ROWS = 200 rows in DOM)
+    // Build windowed row indices (max PAGE_ROWS = 150 rows in DOM)
     let totalLogicalRows = this.ROWS;
     let renderRowIndices = [];
     if (this.state.filterQuery) {
@@ -2104,13 +2284,13 @@ export const ExcelStudio = {
     const parts = [`<thead><tr><th class="corner-hdr"></th>`];
     for (let c = 0; c < this.COLS; c++) {
       const w = this.state.colWidths[c] ? ` style="width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;"` : "";
-      parts.push(`<th${w}>${colIndexToLetter(c)}</th>`);
+      parts.push(`<th data-col-hdr="${c}"${w}>${colIndexToLetter(c)}</th>`);
     }
     parts.push(`</tr></thead><tbody>`);
 
     for (let idx = 0; idx < renderRowIndices.length; idx++) {
       const r = renderRowIndices[idx];
-      parts.push(`<tr><th class="row-hdr">${r + 1}</th>`);
+      parts.push(`<tr><th class="row-hdr" data-row-hdr="${r}">${r + 1}</th>`);
       for (let c = 0; c < this.COLS; c++) {
         const key = `${r},${c}`;
         if (mergeSkip.has(key)) continue;
@@ -2170,9 +2350,12 @@ export const ExcelStudio = {
 
     this.pagerEl.style.display = "flex";
     this.pagerEl.innerHTML = `
-      <span>第 <strong>${startDisp.toLocaleString()}–${endDisp.toLocaleString()}</strong> 行 / 共 <strong>${totalRows.toLocaleString()}${truncNote}</strong> 行 × ${this.COLS} 列</span>
+      <span>第 <strong>${startDisp.toLocaleString()}–${endDisp.toLocaleString()}</strong> / <strong>${totalRows.toLocaleString()}${truncNote}</strong> 行</span>
+      <div class="pager-scrub-wrap" title="拖动滑块丝滑定位任意页（支持 PageUp / PageDown）">
+        <input type="range" class="pager-scrub-slider" id="excel-page-slider" min="1" max="${totalPages}" value="${curPage}" />
+      </div>
       <div class="pager-actions">
-        <input type="number" id="excel-jump-row-input" class="tool-select" min="1" max="${totalRows}" placeholder="跳至行号" style="width:90px;height:24px;font-size:11.5px;" />
+        <input type="number" id="excel-jump-row-input" class="tool-select" min="1" max="${totalRows}" placeholder="跳至行号" style="width:86px;height:24px;font-size:11.5px;" />
         <button type="button" class="btn btn-sm" id="excel-jump-row-btn" style="height:24px;padding:0 8px;">跳转</button>
         <button type="button" class="btn btn-sm" data-excel-page="first" ${curPage <= 1 ? "disabled" : ""}>首页</button>
         <button type="button" class="btn btn-sm" data-excel-page="prev" ${curPage <= 1 ? "disabled" : ""}>上一页</button>
@@ -2187,6 +2370,16 @@ export const ExcelStudio = {
       else this.renderGrid();
       this.tableEl?.parentElement?.scrollTo({ top: 0 });
     };
+
+    const slider = document.getElementById("excel-page-slider");
+    slider?.addEventListener("input", () => {
+      const p = Math.max(1, Math.min(totalPages, parseInt(slider.value, 10) || 1));
+      if (this._pagerScrubRaf) cancelAnimationFrame(this._pagerScrubRaf);
+      this._pagerScrubRaf = requestAnimationFrame(() => {
+        this.pageStartRow = (p - 1) * this.PAGE_ROWS;
+        applyPage();
+      });
+    });
 
     const doJump = () => {
       const inp = document.getElementById("excel-jump-row-input");
@@ -2211,6 +2404,196 @@ export const ExcelStudio = {
         applyPage();
       };
     });
+  },
+
+  /* ---------- Built-In Local SQL Query Workbench ---------- */
+  bindSqlConsole() {
+    document.getElementById("excel-btn-sql")?.addEventListener("click", () => this.toggleSqlPanel());
+    document.getElementById("excel-sql-close")?.addEventListener("click", () => this.toggleSqlPanel(false));
+    document.getElementById("excel-sql-run")?.addEventListener("click", () => this.runSqlQuery());
+    document.getElementById("excel-sql-clear")?.addEventListener("click", () => {
+      const inp = document.getElementById("excel-sql-input");
+      if (inp) { inp.value = ""; inp.focus(); }
+    });
+    document.getElementById("excel-sql-format")?.addEventListener("click", () => {
+      const inp = document.getElementById("excel-sql-input");
+      if (inp && inp.value.trim()) {
+        inp.value = formatSqlText(inp.value, { indent: 2 });
+      }
+    });
+    document.getElementById("excel-sql-to-sheet")?.addEventListener("click", () => this.createSheetFromSqlResult());
+    document.getElementById("excel-sql-export-csv")?.addEventListener("click", () => this.exportSqlResultCsv());
+
+    document.querySelectorAll("[data-sql-preset]").forEach(btn => {
+      btn.onclick = () => this.applySqlPreset(btn.getAttribute("data-sql-preset"));
+    });
+
+    const sqlInput = document.getElementById("excel-sql-input");
+    sqlInput?.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        this.runSqlQuery();
+      }
+    });
+  },
+
+  toggleSqlPanel(force = null) {
+    if (!this.sqlPanelEl) return;
+    const open = force === null ? !this.sqlPanelEl.classList.contains("open") : Boolean(force);
+    this.sqlPanelEl.classList.toggle("open", open);
+    document.getElementById("excel-btn-sql")?.classList.toggle("active", open);
+    if (open) {
+      const inp = document.getElementById("excel-sql-input");
+      if (inp && !inp.value.trim()) {
+        this.applySqlPreset("preview", { autoRun: false });
+      }
+      setTimeout(() => inp?.focus(), 20);
+    }
+  },
+
+  getActiveSheetHeadersForSql() {
+    const sheet = this.currentSheet();
+    if (!sheet) return [];
+    if (this.isBigSheet(sheet)) {
+      return (sheet.headerValues || []).filter(Boolean);
+    }
+    const headers = [];
+    for (let c = 0; c < this.COLS; c++) {
+      const v = String(sheet.cells[`0,${c}`]?.value ?? sheet.cells[`0,${c}`]?.raw ?? "").trim();
+      if (v) headers.push(v);
+    }
+    return headers;
+  },
+
+  applySqlPreset(preset, { autoRun = true } = {}) {
+    const inp = document.getElementById("excel-sql-input");
+    if (!inp) return;
+    const headers = this.getActiveSheetHeadersForSql();
+    const sheetName = this.currentSheet()?.name || "sheet";
+    if (preset === "describe") {
+      inp.value = `DESCRIBE sheet;`;
+    } else if (preset === "tables") {
+      inp.value = `SHOW TABLES;`;
+    } else if (preset === "group") {
+      const groupCol = headers[1] || headers[0] || "A";
+      const valCol = headers.find((h, i) => i > 0 && /薪|额|价|数|分|量|amount|price|salary|total|score/i.test(h)) || headers[headers.length - 1] || "B";
+      inp.value = `SELECT \`${groupCol}\`, COUNT(*) AS 数量, SUM(\`${valCol}\`) AS 合计\nFROM sheet\nGROUP BY \`${groupCol}\`\nORDER BY 数量 DESC\nLIMIT 50;`;
+    } else {
+      inp.value = `-- 当前工作表：${sheetName}\nSELECT * FROM sheet LIMIT 50;`;
+    }
+    if (autoRun) this.runSqlQuery();
+  },
+
+  async runSqlQuery(overrideSql = null) {
+    const inp = document.getElementById("excel-sql-input");
+    const statusEl = document.getElementById("excel-sql-status-text");
+    const outEl = document.getElementById("excel-sql-results");
+    const toSheetBtn = document.getElementById("excel-sql-to-sheet");
+    const expCsvBtn = document.getElementById("excel-sql-export-csv");
+    const rawSql = String(overrideSql ?? inp?.value ?? "").trim();
+    if (!rawSql) {
+      showToast("请输入 SQL 查询语句", "i");
+      return null;
+    }
+
+    const sheet = this.currentSheet();
+    if (statusEl) statusEl.textContent = "正在执行本地 SQL 查询...";
+
+    try {
+      let res;
+      if (sheet?.isBig && sheet.remoteSessionId) {
+        const resp = await fetch("/api/bigsheet/sql", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sessionId: sheet.remoteSessionId,
+            sheetIdx: sheet.remoteSheetIdx ?? this.state.activeSheetIdx,
+            sql: rawSql
+          })
+        });
+        res = await resp.json();
+        if (!res || !res.ok) throw new Error(res?.error || "SQL 查询失败");
+      } else if (sheet?.isBig && sheet.blobIndex && sheet.blobFile) {
+        // Browser blob-backed huge sheet: stream up to 120,000 rows in batches for pure-JS SQL execution
+        const cap = Math.min(sheet.blobIndex.totalRows, 120_000);
+        const bigRows = [];
+        const batch = 4000;
+        for (let off = 0; off < cap; off += batch) {
+          const pg = await readDelimitedPage(sheet.blobFile, sheet.blobIndex, off, Math.min(batch, cap - off));
+          for (const rowObj of pg.rows) bigRows.push((rowObj.values || []).join("\x1f"));
+        }
+        const tempSheet = { ...sheet, bigRows };
+        res = executeSqlOnSheets(rawSql, [tempSheet], 0);
+        if (sheet.blobIndex.totalRows > cap) res.truncated = true;
+      } else {
+        res = executeSqlOnSheets(rawSql, this.state.sheets, this.state.activeSheetIdx);
+      }
+
+      this._lastSqlResult = res;
+      if (toSheetBtn) toSheetBtn.disabled = !(res.columns?.length);
+      if (expCsvBtn) expCsvBtn.disabled = !(res.columns?.length);
+
+      const ms = typeof res.elapsedMs === "number" ? res.elapsedMs.toFixed(1) : "0.1";
+      const scannedTxt = typeof res.scannedRows === "number" ? `扫描 ${res.scannedRows.toLocaleString()} 行 · ` : "";
+      const truncTxt = res.truncated ? "（已截断显示）" : "";
+      if (statusEl) {
+        statusEl.style.color = "var(--status-ok)";
+        statusEl.textContent = `✓ ${scannedTxt}返回 ${(res.rows?.length || 0).toLocaleString()} 行${truncTxt} · 耗时 ${ms} ms`;
+      }
+
+      if (outEl) {
+        const cols = res.columns || [];
+        const rows = res.rows || [];
+        const thead = `<thead><tr>${cols.map(c => `<th>${escapeXml(c)}</th>`).join("")}</tr></thead>`;
+        const tbody = rows.length === 0
+          ? `<tbody><tr><td colspan="${Math.max(1, cols.length)}" style="text-align:center;color:var(--ink-tertiary);padding:16px;">查询结果为空 (0 行)</td></tr></tbody>`
+          : `<tbody>${rows.slice(0, 500).map(r => `<tr>${cols.map((_, ci) => `<td>${escapeXml(r[ci] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody>`;
+        outEl.innerHTML = `<table class="sql-result-table">${thead}${tbody}</table>`;
+      }
+      return res;
+    } catch (err) {
+      this._lastSqlResult = null;
+      if (toSheetBtn) toSheetBtn.disabled = true;
+      if (expCsvBtn) expCsvBtn.disabled = true;
+      if (statusEl) {
+        statusEl.style.color = "var(--status-danger)";
+        statusEl.textContent = `✕ ${err.message}`;
+      }
+      if (outEl) {
+        outEl.innerHTML = `<div style="padding:14px;color:var(--status-danger);font-size:12px;">SQL 执行提示：${escapeXml(err.message)}</div>`;
+      }
+      return null;
+    }
+  },
+
+  createSheetFromSqlResult() {
+    const res = this._lastSqlResult;
+    if (!res || !res.columns?.length) return;
+    this.pushUndoSnapshot();
+    const cells = {};
+    res.columns.forEach((col, c) => {
+      cells[`0,${c}`] = { raw: String(col), bold: true, bg: "#eef6f2" };
+    });
+    (res.rows || []).slice(0, 10000).forEach((row, rIdx) => {
+      row.forEach((val, c) => {
+        if (val !== "" && val != null) cells[`${rIdx + 1},${c}`] = { raw: String(val) };
+      });
+    });
+    const name = `SQL结果_${this.state.sheets.length + 1}`;
+    this.state.sheets.push({ name, merges: [], cells });
+    this.state.activeSheetIdx = this.state.sheets.length - 1;
+    this.pageStartRow = 0;
+    this.recalcAndRender();
+    showToast(`已将 SQL 查询结果生成为新工作表「${name}」`);
+    this.notifyChanged();
+  },
+
+  exportSqlResultCsv() {
+    const res = this._lastSqlResult;
+    if (!res || !res.columns?.length) return;
+    const grid = [res.columns, ...(res.rows || [])];
+    triggerDownload(`${this.state.title}_sql结果.csv`, exportCsv(grid), "text/csv;charset=utf-8");
+    showToast(`已导出 SQL 查询结果 CSV（${(res.rows?.length || 0).toLocaleString()} 行）`);
   },
 
   highlightSelectionInDom() {
@@ -2377,6 +2760,7 @@ export const ExcelStudio = {
     this.undoStack = [];
     this.redoStack = [];
     this._bigPageCache = null;
+    this._bigPageLRU.clear();
     this.pageStartRow = 0;
     this.state.colWidths = {};
     this.state.title = payload.title || "未命名轻氧表格";
@@ -2418,6 +2802,50 @@ export const ExcelStudio = {
       grid.push(row);
     }
     return grid;
+  },
+
+  async saveDocument({ format = "xlsx", baseName = "", directPath = "", saveAs = false } = {}) {
+    const title = (baseName || this.state.title || "未命名表格").trim();
+    if (baseName) this.state.title = title;
+    const opts = { directPath, saveAs };
+    const sheet = this.currentSheet();
+
+    if (format === "csv" || (this.isBigSheet(sheet) && format !== "json" && format !== "pdf")) {
+      if (this.isBigSheet(sheet) && sheet.remoteSessionId) {
+        const resp = await fetch("/api/bigsheet/export-csv", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sessionId: sheet.remoteSessionId,
+            sheetIdx: sheet.remoteSheetIdx ?? this.state.activeSheetIdx,
+            filename: `${title}.csv`
+          })
+        });
+        const res = await resp.json();
+        if (res?.ok) {
+          showToast(`已流式直存 ${(res.rows || 0).toLocaleString()} 行至 ${res.savedPath}`);
+          return { ok: true, savedPath: res.savedPath, filename: `${title}.csv` };
+        }
+        return { ok: false, canceled: !!res?.canceled, error: res?.error };
+      }
+      return saveFileSmart(`${title}.csv`, exportCsv(this.extractGrid2D()), "text/csv;charset=utf-8", opts);
+    }
+    if (format === "json") {
+      const grid = this.extractGrid2D();
+      const headers = grid[0] || [];
+      const objs = grid.slice(1).map(row => {
+        const o = {};
+        headers.forEach((h, i) => { o[h || `col_${i + 1}`] = row[i]; });
+        return o;
+      });
+      return saveFileSmart(`${title}.json`, JSON.stringify(objs, null, 2), "application/json;charset=utf-8", opts);
+    }
+    if (format === "pdf") {
+      const lines = this.extractGrid2D().slice(0, 200).map(r => r.join("   |   "));
+      return saveFileSmart(`${title}.pdf`, buildPdfBinary([{ title, textLines: lines }], title), "application/pdf", opts);
+    }
+    const bytes = exportXlsx(this.state.sheets);
+    return saveFileSmart(`${title}.xlsx`, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", opts);
   },
 
   exportAsXlsx() {
@@ -2504,6 +2932,7 @@ export const ExcelStudio = {
     this.undoStack = [];
     this.redoStack = [];
     this._bigPageCache = null;
+    this._bigPageLRU.clear();
     this.pageStartRow = 0;
     this.state.filterQuery = "";
     this.state.colWidths = {};
@@ -2537,6 +2966,7 @@ export const ExcelStudio = {
     this.undoStack = [];
     this.redoStack = [];
     this._bigPageCache = null;
+    this._bigPageLRU.clear();
     this.pageStartRow = 0;
     this.state.filterQuery = "";
     this.state.showChart = false;

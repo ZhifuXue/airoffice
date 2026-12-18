@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	bigExcelThresholdBytes = 8 * 1024 * 1024 // >8 MB XLSX/CSV/TSV routes to disk-backed streaming engine
+	bigExcelThresholdBytes = 4 * 1024 * 1024 // >4 MB XLSX/CSV/TSV routes to disk-backed streaming engine
 	bigSheetColSep         = "\x1f"
 )
 

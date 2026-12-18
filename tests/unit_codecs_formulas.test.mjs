@@ -14,8 +14,19 @@ import {
   parsePdfBuffer,
   buildZip,
   indexLargeDelimitedFile,
-  readDelimitedPage
+  readDelimitedPage,
+  indexLargeTextFile,
+  readLargeTextPage
 } from "../web/js/core/codecs.js";
+
+import {
+  tokenizeSql,
+  highlightSqlToHtml,
+  formatSqlText,
+  parseSqlStructure,
+  sqlToSheetCells,
+  executeSqlOnSheets
+} from "../web/js/core/sql.js";
 
 import {
   markdownToHtml,
@@ -519,6 +530,102 @@ test("10. v1.4.0 Complex DOCX Table Parser (colspan/rowspan/nested/SDT/gridCol) 
   assert.deepEqual(pageTail.rows[100].values, ["200000", "123E45", "1000000"]);
   assert.ok(tIdxMs < 3000, `200,000-row streaming CSV index took ${tIdxMs}ms`);
 });
+
+test("11. SQL Workbench (Highlight, Format, Minify, AST, INSERT->Sheet, SELECT Engine) & 300k-Line Streaming BigText", async () => {
+  const sampleSql = `-- Sales DDL & Seed
+CREATE TABLE sales (
+  id INT PRIMARY KEY,
+  region VARCHAR(20),
+  product VARCHAR(40),
+  amount DECIMAL(10,2)
+);
+INSERT INTO sales (id, region, product, amount) VALUES
+  (1, '华东', 'AirOffice', 3000),
+  (2, '华北', 'AirSheet', 4500),
+  (3, '华东', 'AirPDF', 2000),
+  (4, '华南', 'AirOffice', 1500);
+SELECT region, COUNT(*) AS cnt, SUM(amount) AS total FROM sales WHERE amount >= 2000 GROUP BY region ORDER BY total DESC LIMIT 10;`;
+
+  // 11a. Tokenizer, Highlighter, Formatter & Minifier
+  const toks = tokenizeSql(sampleSql);
+  assert.ok(toks.some(t => t.type === "kw" && t.upper === "SELECT"));
+  const hl = highlightSqlToHtml(sampleSql);
+  assert.match(hl, /class="sql-kw"/);
+  assert.match(hl, /class="sql-fn"/);
+  const pretty = formatSqlText(sampleSql, { indent: 2 });
+  assert.match(pretty, /SELECT\b[\s\S]*FROM\b[\s\S]*GROUP BY\b/);
+  const mini = formatSqlText(sampleSql, { minify: true });
+  assert.ok(!mini.includes("\n"), "Minified SQL must be single-line");
+
+  // 11b. AST Parser & Structured Analyzer
+  const ast = parseSqlStructure(sampleSql);
+  assert.equal(ast.statements.length, 3);
+  assert.deepEqual(ast.tables, ["sales"]);
+  const analyzed = analyzeStructuredText(sampleSql, "sql", { view: "both" });
+  assert.equal(analyzed.ok, true);
+  assert.match(analyzed.treeHtml, /SQL \(3 语句/);
+
+  // 11c. SQL INSERT -> AirSheet Cells & Execute SQL Query Engine!
+  const sheetObj = sqlToSheetCells(sampleSql);
+  assert.equal(sheetObj.name, "sales");
+  assert.equal(sheetObj.cells["0,1"].raw, "region");
+  assert.equal(sheetObj.cells["1,2"].raw, "AirOffice");
+
+  const sheets = [{ name: "sales", cells: sheetObj.cells }];
+  const q1 = executeSqlOnSheets(
+    "SELECT region, COUNT(*) AS cnt, SUM(amount) AS total, AVG(amount) AS avg_amt FROM sales WHERE amount >= 2000 GROUP BY region ORDER BY total DESC;",
+    sheets,
+    0
+  );
+  assert.deepEqual(q1.columns, ["region", "cnt", "total", "avg_amt"]);
+  assert.equal(q1.rows.length, 2);
+  assert.deepEqual(q1.rows[0], ["华东", 2, 5000, 2500]);
+  assert.deepEqual(q1.rows[1], ["华北", 1, 4500, 4500]);
+
+  const qLike = executeSqlOnSheets("SELECT DISTINCT product FROM sales WHERE product LIKE 'Air%' ORDER BY product ASC;", sheets, 0);
+  assert.deepEqual(qLike.rows, [["AirOffice"], ["AirPDF"], ["AirSheet"]]);
+
+  const qDesc = executeSqlOnSheets("DESCRIBE sales;", sheets, 0);
+  assert.equal(qDesc.rows.length, 4);
+  const qTables = executeSqlOnSheets("SHOW TABLES;", sheets, 0);
+  assert.equal(qTables.rows[0][1], "sales");
+
+  // 11d. Adaptive detection for explicit .sql, sniffed SQL in .txt, and >4MB isLargeText fast-path
+  const sqlFile = new File([sampleSql], "analytics.sql", { type: "text/plain" });
+  const detSql = await detectAdaptiveFileType(sqlFile);
+  assert.equal(detSql.kind, "sql");
+  assert.equal(detSql.module, "word");
+
+  const sniffFile = new File(["SELECT id, name FROM users WHERE active = 1;"], "query.txt", { type: "text/plain" });
+  const detSniff = await detectAdaptiveFileType(sniffFile);
+  assert.equal(detSniff.kind, "sql");
+
+  // 11e. 300,000-line streaming BigText indexer + random page jump + streaming search!
+  const bigLines = [];
+  for (let i = 1; i <= 300_000; i++) {
+    bigLines.push(i === 250_000 ? "SELECT 'NEEDLE_300K' AS ok;\n" : `INSERT INTO events VALUES (${i}, 'row_payload_${i}');\n`);
+  }
+  const bigSqlFile = new File(bigLines, "massive_300k.sql", { type: "text/plain" });
+  const detBig = await detectAdaptiveFileType(bigSqlFile);
+  assert.equal(detBig.kind, "sql");
+  assert.equal(detBig.isLargeText, true, ">4MB .sql must route to zero-OOM isLargeText fast-path");
+
+  const t0 = Date.now();
+  const idx = await indexLargeTextFile(bigSqlFile);
+  const idxMs = Date.now() - t0;
+  assert.equal(idx.totalLines, 300_000);
+  assert.ok(idxMs < 3000, `300,000-line BigText indexing took ${idxMs}ms`);
+
+  const tailPage = await readLargeTextPage(bigSqlFile, idx, 299_900, 200, "");
+  assert.equal(tailPage.lines.length, 100);
+  assert.equal(tailPage.lines[0].l, 299_900);
+  assert.match(tailPage.lines[99].text, /300000/);
+
+  const searchPage = await readLargeTextPage(bigSqlFile, idx, 0, 50, "NEEDLE_300K");
+  assert.equal(searchPage.matchedTotal, 1);
+  assert.equal(searchPage.lines[0].l, 249_999);
+});
+
 
 
 

@@ -5,7 +5,7 @@
            Merge, Split/Extract, E-Signature, Red Seal, Redaction & PDF->Word!
    ========================================================================== */
 
-import { buildPdfBinary, parsePdfBuffer, exportDocxFromBlocks, triggerDownload, escapeXml } from "../core/codecs.js";
+import { buildPdfBinary, parsePdfBuffer, exportDocxFromBlocks, triggerDownload, saveFileSmart, escapeXml } from "../core/codecs.js";
 import { showToast, openModal } from "../core/vault.js";
 
 export const PdfStudio = {
@@ -458,6 +458,34 @@ export const PdfStudio = {
     showToast(`已导出含原地改字与签章批注的标准 PDF (${this.state.title}.pdf)`);
   },
 
+  async saveDocument({ format = "pdf", baseName = "", directPath = "", saveAs = false } = {}) {
+    const title = (baseName || this.state.title || "未命名PDF").trim();
+    if (baseName) this.state.title = title;
+    const opts = { directPath, saveAs };
+    if (format === "docx") {
+      const blocks = [];
+      this.state.pages.forEach((pg, idx) => {
+        blocks.push({ type: "h2", text: pg.title || `第 ${idx + 1} 页`, bold: true });
+        (pg.textLines || []).forEach(l => blocks.push({ type: "p", text: l }));
+      });
+      return saveFileSmart(`${title}.docx`, exportDocxFromBlocks(blocks, title), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", opts);
+    }
+    if (format === "md") {
+      const md = this.state.pages.map((pg, idx) => `## ${pg.title || `Page ${idx + 1}`}\n\n${(pg.textLines || []).join("\n\n")}`).join("\n\n---\n\n");
+      return saveFileSmart(`${title}.md`, md, "text/markdown;charset=utf-8", opts);
+    }
+    const outPages = this.state.pages.map(pg => {
+      const annotNotes = (pg.annotations || []).map(a => {
+        if (a.type === "seal") return `[已盖章: ${a.text.replace(/\n/g, " ")}]`;
+        if (a.type === "signature") return `[已附电子手写签名]`;
+        if (a.type === "sticky") return `[批注: ${a.text}]`;
+        return a.text || "";
+      }).filter(Boolean);
+      return { title: pg.title, textLines: [pg.title, ...(pg.textLines || []), ...annotNotes] };
+    });
+    return saveFileSmart(`${title}.pdf`, buildPdfBinary(outPages, title), "application/pdf", opts);
+  },
+
   renderAll() {
     this.renderThumbnails();
     this.renderViewport();
@@ -521,7 +549,7 @@ export const PdfStudio = {
         else if (a.type === "seal") inner = `<div class="pdf-seal-stamp">★<br/>${escapeXml(a.text).replace(/\n/g, "<br/>")}</div>`;
         else if (a.type === "signature") inner = `<img src="${a.imgUrl}" alt="Signature" style="width:190px;height:auto;pointer-events:none;"/>`;
         else inner = `<div style="padding:4px 8px;border:1px dashed #dc2626;background:rgba(255,255,255,0.9);font-size:13px;font-weight:600;color:#991b1b;" contenteditable="true">${escapeXml(a.text)}</div>`;
-        return `<div class="pdf-annot-item" data-pidx="${pIdx}" data-aid="${a.id}" style="left:${a.x}px;top:${a.y}px;">${inner}</div>`;
+        return `<div class="pdf-annot-item" data-pidx="${pIdx}" data-aid="${a.id}" style="left:${a.x}px;top:${a.y}px;">${inner}<button type="button" class="pdf-annot-del" data-del-pidx="${pIdx}" data-del-aid="${a.id}" title="删除此批注" aria-label="删除此批注">×</button></div>`;
       }).join("");
 
       return `
@@ -557,8 +585,25 @@ export const PdfStudio = {
       });
     });
 
+    this.viewportEl.querySelectorAll(".pdf-annot-del").forEach(delBtn => {
+      delBtn.addEventListener("mousedown", (e) => e.stopPropagation());
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const pIdx = Number(delBtn.getAttribute("data-del-pidx"));
+        const aid = delBtn.getAttribute("data-del-aid");
+        const pg = this.state.pages[pIdx];
+        if (pg && Array.isArray(pg.annotations)) {
+          pg.annotations = pg.annotations.filter(x => x.id !== aid);
+          this.renderAll();
+          this.notifyChanged();
+          showToast("已删除该条批注");
+        }
+      });
+    });
+
     this.viewportEl.querySelectorAll(".pdf-annot-item").forEach(node => {
       node.onmousedown = (e) => {
+        if (e.target.closest(".pdf-annot-del")) return;
         const pIdx = Number(node.getAttribute("data-pidx"));
         const aid = node.getAttribute("data-aid");
         this.state.activePageIdx = pIdx;

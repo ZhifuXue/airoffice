@@ -19,9 +19,9 @@ import (
 )
 
 // Compile-time injectable build identity:
-// -ldflags "-X main.AppVersion=1.5.0 -X main.BuildTimestampStr=... -X main.BuildCommit=..."
+// -ldflags "-X main.AppVersion=1.6.0 -X main.BuildTimestampStr=... -X main.BuildCommit=..."
 var (
-	AppVersion        = "1.5.0"
+	AppVersion        = "1.6.0"
 	BuildTimestampStr = "0"
 	BuildCommit       = ""
 	DefaultPortalURL  = "https://zhifuxue.github.io/airoffice/"
@@ -157,7 +157,7 @@ func NewUpdateManager(dataDir string, onExitApp func()) *UpdateManager {
 func resolveLocalBuildIdentity() (string, int64, string) {
 	ver := strings.TrimSpace(AppVersion)
 	if ver == "" {
-		ver = "1.5.0"
+		ver = "1.6.0"
 	}
 	ts, _ := strconv.ParseInt(strings.TrimSpace(BuildTimestampStr), 10, 64)
 	commit := strings.TrimSpace(BuildCommit)
@@ -308,7 +308,7 @@ func (m *UpdateManager) StartHourlyAutoCheck(interval time.Duration) {
 	}
 	go func() {
 		select {
-		case <-time.After(8 * time.Second):
+		case <-time.After(2 * time.Second):
 			_, _ = m.CheckNow("")
 		case <-m.stopCh:
 			return

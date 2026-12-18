@@ -71,8 +71,32 @@
       </button>
 
       <div class="header-actions">
-        <input type="file" id="global-file-input" accept=".docx,.doc,.md,.markdown,.txt,.rtf,.odt,.html,.htm,.xlsx,.csv,.tsv,.ods,.json,.jsonc,.jsonl,.ndjson,.geojson,.xml,.plist,.xhtml,.xaml,.svg,.yaml,.yml,.conf,.cfg,.ini,.toml,.env,.properties,.cnf,.log,.pptx,.odp,.pdf" style="display:none;" />
-        <button type="button" class="btn btn-sm" id="btn-open-file" title="打开本地文件">打开文件</button>
+        <input type="file" id="global-file-input" accept=".docx,.doc,.md,.markdown,.txt,.rtf,.odt,.html,.htm,.xlsx,.csv,.tsv,.ods,.sql,.ddl,.dml,.psql,.mysql,.json,.jsonc,.jsonl,.ndjson,.geojson,.xml,.plist,.xhtml,.xaml,.svg,.yaml,.yml,.conf,.cfg,.ini,.toml,.env,.properties,.cnf,.log,.pptx,.odp,.pdf" style="display:none;" />
+        <button type="button" class="btn btn-sm" id="btn-open-file" title="打开本地文件 (⌘O)">打开</button>
+
+        <div class="tb-dropdown align-right" id="dd-file-save">
+          <div class="file-split-pill">
+            <button type="button" class="file-split-main" id="btn-save-file" title="保存当前文档 (⌘S)"><span class="save-dirty-dot"></span><span>保存</span></button>
+            <button type="button" class="file-split-caret" id="btn-save-menu" data-dropdown-toggle="dd-file-save" aria-label="文件与另存为菜单" title="另存为 / 最近打开">▾</button>
+          </div>
+          <div class="tb-menu" style="min-width:236px;">
+            <button type="button" class="tool-chip" id="btn-menu-save"><span>保存当前文件</span><span class="tb-menu-kbd">⌘S</span></button>
+            <button type="button" class="tool-chip" id="btn-save-as"><span>另存为...</span><span class="tb-menu-kbd">⌘⇧S</span></button>
+            <button type="button" class="tool-chip" id="btn-menu-open"><span>打开本地文件...</span><span class="tb-menu-kbd">⌘O</span></button>
+            <div class="tb-menu-sep"></div>
+            <div class="tb-menu-section-title">新建空白</div>
+            <div class="quick-new-pills">
+              <button type="button" data-blank-module="word">文字</button>
+              <button type="button" data-blank-module="excel">表格</button>
+              <button type="button" data-blank-module="ppt">演示</button>
+              <button type="button" data-blank-module="pdf">PDF</button>
+              <button type="button" data-blank-module="sql">SQL</button>
+            </div>
+            <div class="tb-menu-sep"></div>
+            <div class="tb-menu-section-title">最近打开</div>
+            <div id="recent-files-list"><div style="padding:4px 8px;font-size:11.5px;color:var(--ink-tertiary);">暂无最近记录</div></div>
+          </div>
+        </div>
 
         <div class="tb-dropdown align-right" id="dd-app-settings">
           <button type="button" class="btn btn-sm btn-ghost" id="btn-app-settings" data-dropdown-toggle="dd-app-settings" title="外观与偏好设置">⚙</button>
@@ -109,6 +133,7 @@
               <button type="button" class="btn btn-sm" data-blank-module="excel" id="blank-btn-excel">+ 表格</button>
               <button type="button" class="btn btn-sm" data-blank-module="ppt" id="blank-btn-ppt">+ 演示</button>
               <button type="button" class="btn btn-sm" data-blank-module="pdf" id="blank-btn-pdf">+ PDF</button>
+              <button type="button" class="btn btn-sm" data-blank-module="sql" id="blank-btn-sql">+ SQL</button>
             </div>
           </div>
 
@@ -266,7 +291,7 @@
               <div class="tb-menu">
                 <button type="button" class="btn btn-sm" id="word-export-docx">Word (.docx)</button>
                 <button type="button" class="btn btn-sm" id="word-export-md">Markdown (.md)</button>
-                <button type="button" class="btn btn-sm" id="word-export-json">配置 / JSON</button>
+                <button type="button" class="btn btn-sm" id="word-export-json">配置 / SQL / JSON</button>
                 <button type="button" class="btn btn-sm" id="word-export-rtf">富文本 (.rtf)</button>
                 <button type="button" class="btn btn-sm" id="word-export-pdf">PDF (.pdf)</button>
               </div>
@@ -285,10 +310,11 @@
           <button type="button" class="btn btn-sm btn-ghost" id="word-tbl-close">收起</button>
         </div>
 
-        <!-- Structured Config / Data Bar (opens only in JSON/YAML/XML/CONF mode) -->
+        <!-- Structured Config / Data / SQL Bar (opens only in JSON/YAML/XML/CONF/SQL mode) -->
         <div class="word-json-quickbar" id="word-json-quickbar">
           <select class="tool-select" id="struct-kind-select" aria-label="格式" style="height:26px;font-size:12px;font-weight:600;">
             <option value="json">JSON</option>
+            <option value="sql">SQL</option>
             <option value="yaml">YAML</option>
             <option value="xml">XML</option>
             <option value="conf">CONF / INI / ENV</option>
@@ -313,6 +339,9 @@
           <span id="struct-dirty-badge" style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:hsla(156,72%,40%,0.12);color:var(--status-ok);">🔒 未改动</span>
           <span id="json-status-badge" style="margin-left:auto;font-family:var(--font-mono);font-size:11.5px;color:var(--status-ok);"></span>
         </div>
+
+        <!-- Streaming Multi-Million-Line Text / SQL / Log Pager Bar -->
+        <div class="word-bigtext-bar" id="word-bigtext-bar"></div>
 
         <!-- Full Find & Replace Bar (Word / Markdown / Structured) -->
         <div class="word-find-bar" id="word-find-bar">
@@ -485,6 +514,7 @@
             </div>
 
             <button type="button" class="tool-chip" id="excel-btn-find" title="查找与替换 (⌘F / ⌘H)">查找</button>
+            <button type="button" class="tool-chip sql-accent" id="excel-btn-sql" title="打开本地 SQL 查询台（支持百万行流式聚合）">SQL 查询</button>
           </div>
 
           <input type="search" class="tool-select" id="excel-filter-input" placeholder="筛选行..." style="width:120px;" />
@@ -549,6 +579,46 @@
             </div>
             <div style="padding:16px 14px;" id="excel-chart-svg-wrap"></div>
           </aside>
+        </div>
+
+        <!-- Local SQL Query Console (Direct SQL over Spreadsheets & Multi-Million-Row Files) -->
+        <div class="excel-sql-panel" id="excel-sql-panel">
+          <div class="excel-sql-header">
+            <div class="excel-sql-title">
+              <span>SQL 查询台</span>
+              <span style="font-size:11px;font-weight:400;color:var(--ink-tertiary);" id="excel-sql-table-hint">表名可用 sheet 或当前工作表名</span>
+            </div>
+            <div class="excel-sql-presets">
+              <button type="button" class="sql-preset-chip" data-sql-preset="preview">前 50 行</button>
+              <button type="button" class="sql-preset-chip" data-sql-preset="group">分组聚合</button>
+              <button type="button" class="sql-preset-chip" data-sql-preset="describe">表结构</button>
+              <button type="button" class="sql-preset-chip" data-sql-preset="tables">全部表</button>
+              <button type="button" class="btn btn-sm btn-ghost" id="excel-sql-close" title="收起 SQL 查询台">✕</button>
+            </div>
+          </div>
+          <div class="excel-sql-body">
+            <div class="excel-sql-editor-pane">
+              <textarea class="excel-sql-textarea" id="excel-sql-input" spellcheck="false" placeholder="SELECT * FROM sheet LIMIT 50;&#10;-- 支持 WHERE / GROUP BY / COUNT·SUM·AVG·MIN·MAX / ORDER BY / LIMIT / DESCRIBE / SHOW TABLES"></textarea>
+              <div class="excel-sql-actions">
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="btn btn-sm btn-primary" id="excel-sql-run">▶ 运行 (⌘↵)</button>
+                  <button type="button" class="btn btn-sm" id="excel-sql-format">格式化</button>
+                  <button type="button" class="btn btn-sm btn-ghost" id="excel-sql-clear">清空</button>
+                </div>
+                <span style="font-size:11px;color:var(--ink-tertiary);font-family:var(--font-mono);">100% 本地离线引擎</span>
+              </div>
+            </div>
+            <div class="excel-sql-results-pane">
+              <div class="excel-sql-status">
+                <span id="excel-sql-status-text">输入 SQL 后按 ⌘↵ 执行查询</span>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="btn btn-sm" id="excel-sql-to-sheet" disabled>生成新工作表</button>
+                  <button type="button" class="btn btn-sm" id="excel-sql-export-csv" disabled>导出 CSV</button>
+                </div>
+              </div>
+              <div class="excel-sql-table-wrap" id="excel-sql-results"></div>
+            </div>
+          </div>
         </div>
 
         <div class="excel-pager-bar" id="excel-pager-bar" style="display:none;"></div>
@@ -798,9 +868,17 @@
           <button type="button" class="status-zoom-val" id="btn-zoom-reset" title="重置缩放">100%</button>
           <button type="button" class="status-zoom-btn" id="btn-zoom-in" title="放大">+</button>
         </div>
-        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.5.0</button>
+        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.6.0</button>
       </div>
     </footer>
+  </div>
+
+  <!-- Full-Window Drag & Drop Overlay -->
+  <div class="global-drop-overlay" id="global-drop-overlay" aria-hidden="true">
+    <div class="global-drop-card">
+      <h3>松开即可打开文件</h3>
+      <p>自动识别 Word · Excel · PPT · PDF · SQL · Markdown · JSON · 百万行大数据</p>
+    </div>
   </div>
 
   <!-- Fullscreen Presentation Theatre & Laser Pointer -->

@@ -121,8 +121,20 @@ export function showToast(message, badge = "✓") {
 }
 
 /* ---------- Custom Non-Blocking Architectural Modal Dialog ---------- */
-export function openModal({ title, bodyHtml, confirmText = "确认", cancelText = "取消", hideFooter = false, onConfirm, onMount }) {
+export function openModal({
+  title,
+  bodyHtml,
+  confirmText = "确认",
+  cancelText = "取消",
+  hideFooter = false,
+  dismissOnBackdrop = true,
+  modalClass = "",
+  onConfirm,
+  onMount,
+  onClose
+}) {
   const backdrop = document.getElementById("universal-modal");
+  const card = backdrop?.querySelector(".modal-panel");
   const titleEl = document.getElementById("universal-modal-title");
   const bodyEl = document.getElementById("universal-modal-body");
   const footerEl = document.getElementById("universal-modal-footer");
@@ -130,20 +142,46 @@ export function openModal({ title, bodyHtml, confirmText = "确认", cancelText 
   const cancelBtn = document.getElementById("universal-modal-cancel");
 
   if (!backdrop) return;
+  if (card) {
+    card.className = modalClass ? `modal-panel ${modalClass}` : "modal-panel";
+  }
   titleEl.textContent = title;
   bodyEl.innerHTML = bodyHtml;
   footerEl.style.display = hideFooter ? "none" : "flex";
   confirmBtn.textContent = confirmText;
   cancelBtn.textContent = cancelText;
 
-  const close = () => backdrop.classList.remove("open");
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    backdrop.classList.remove("open");
+    backdrop.onclick = null;
+    if (onClose) onClose();
+  };
 
-  confirmBtn.onclick = () => {
+  const triggerConfirm = () => {
     const shouldClose = onConfirm ? onConfirm(bodyEl, close) : true;
     if (shouldClose !== false) close();
   };
+
+  confirmBtn.onclick = triggerConfirm;
   cancelBtn.onclick = close;
   document.getElementById("universal-modal-close").onclick = close;
+  backdrop.onclick = (e) => {
+    if (dismissOnBackdrop && e.target === backdrop) close();
+  };
+
+  if (!hideFooter) {
+    bodyEl.onkeydown = (e) => {
+      if (e.key === "Enter" && !e.shiftKey && e.target?.tagName === "INPUT" && !["checkbox", "radio", "button", "submit"].includes(e.target.type)) {
+        e.preventDefault();
+        triggerConfirm();
+      }
+    };
+  } else {
+    bodyEl.onkeydown = null;
+  }
 
   backdrop.classList.add("open");
   if (onMount) onMount(bodyEl, close);

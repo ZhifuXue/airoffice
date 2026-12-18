@@ -1915,7 +1915,128 @@ export function parsePdfBuffer(buffer) {
   return { title: "导入的 PDF 文档", pages };
 }
 
-/* ---------- 6. Native Desktop Disk Save & Fallback Download Helper ---------- */
+/* ---------- 6. Streaming Multi-Million-Line Text / SQL / Log Indexer ---------- */
+export async function indexLargeTextFile(file, onProgress) {
+  const fileSize = typeof file?.size === "number" ? file.size : 0;
+  const chunkSize = 2 * 1024 * 1024;
+  let cap = 65536;
+  let offsets = new Float64Array(cap);
+  let count = 0;
+
+  const pushOffset = (off) => {
+    if (count >= cap) {
+      cap = Math.min(cap * 2, cap + 1_000_000);
+      const next = new Float64Array(cap);
+      next.set(offsets);
+      offsets = next;
+    }
+    offsets[count++] = off;
+  };
+
+  let pos = 0;
+  let sampleText = "";
+  let firstChunk = true;
+
+  while (pos < fileSize) {
+    const end = Math.min(fileSize, pos + chunkSize);
+    const buf = await file.slice(pos, end).arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let idx = 0;
+    if (firstChunk) {
+      firstChunk = false;
+      if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+        idx = 3;
+      }
+      if (idx < fileSize) pushOffset(idx);
+      sampleText = decoder.decode(bytes.subarray(idx, Math.min(bytes.length, idx + 8192)));
+    }
+    while (idx < bytes.length) {
+      const nl = bytes.indexOf(10, idx);
+      if (nl === -1) break;
+      const nextOff = pos + nl + 1;
+      if (nextOff < fileSize) pushOffset(nextOff);
+      idx = nl + 1;
+    }
+    pos = end;
+    if (typeof onProgress === "function") {
+      onProgress(Math.min(100, Math.round((pos / Math.max(1, fileSize)) * 100)), count);
+    }
+  }
+
+  return {
+    offsets: offsets.subarray(0, count),
+    totalLines: count,
+    fileSize,
+    sampleText
+  };
+}
+
+export async function readLargeTextPage(file, index, startLine = 0, limit = 200, query = "") {
+  const offsets = index?.offsets;
+  const totalLines = index?.totalLines || 0;
+  const fileSize = index?.fileSize || file?.size || 0;
+  const start = Math.max(0, startLine | 0);
+  const lim = Math.max(1, Math.min(1000, limit | 0));
+  const q = String(query || "").trim().toLowerCase();
+
+  if (!offsets || totalLines === 0) {
+    return { ok: true, startLine: start, totalLines: 0, matchedTotal: 0, truncated: false, lines: [] };
+  }
+
+  const decodeLinesSlice = async (lo, hi) => {
+    if (lo >= totalLines) return [];
+    const clampedHi = Math.min(totalLines, hi);
+    const startByte = offsets[lo];
+    const endByte = clampedHi < totalLines ? offsets[clampedHi] : fileSize;
+    const span = Math.min(16 * 1024 * 1024, Math.max(0, endByte - startByte));
+    if (span <= 0) return [];
+    const buf = await file.slice(startByte, startByte + span).arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    const out = [];
+    for (let i = lo; i < clampedHi; i++) {
+      const relStart = offsets[i] - startByte;
+      const relEnd = (i + 1 < clampedHi) ? (offsets[i + 1] - startByte) : bytes.length;
+      if (relStart < 0 || relStart > bytes.length) continue;
+      let segEnd = Math.min(bytes.length, relEnd);
+      while (segEnd > relStart && (bytes[segEnd - 1] === 10 || bytes[segEnd - 1] === 13)) segEnd--;
+      out.push({ l: i, text: decoder.decode(bytes.subarray(relStart, segEnd)) });
+    }
+    return out;
+  };
+
+  if (!q) {
+    const lines = await decodeLinesSlice(start, start + lim);
+    return { ok: true, startLine: start, totalLines, matchedTotal: totalLines, truncated: false, lines };
+  }
+
+  // Streaming search across millions of lines in 4000-line batches (constant bounded RAM)
+  const batchLines = 4000;
+  const maxMatches = 50000;
+  let matchedTotal = 0;
+  let truncated = false;
+  const resultLines = [];
+
+  for (let i = 0; i < totalLines; i += batchLines) {
+    const batch = await decodeLinesSlice(i, i + batchLines);
+    for (const item of batch) {
+      if (item.text.toLowerCase().includes(q)) {
+        if (matchedTotal >= start && resultLines.length < lim) {
+          resultLines.push(item);
+        }
+        matchedTotal++;
+        if (matchedTotal >= maxMatches) {
+          truncated = true;
+          break;
+        }
+      }
+    }
+    if (truncated) break;
+  }
+
+  return { ok: true, startLine: start, totalLines, matchedTotal, truncated, lines: resultLines };
+}
+
+/* ---------- 7. Native Desktop Disk Save & Fallback Download Helper ---------- */
 async function blobToBase64(blob) {
   const buf = await blob.arrayBuffer();
   const bytes = new Uint8Array(buf);
@@ -1938,7 +2059,7 @@ function browserAnchorDownload(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 3000);
 }
 
-export function triggerDownload(filename, content, mimeType = "application/octet-stream") {
+export async function saveFileSmart(filename, content, mimeType = "application/octet-stream", opts = {}) {
   const blob = content instanceof Blob
     ? content
     : new Blob([content], { type: mimeType });
@@ -1948,36 +2069,66 @@ export function triggerDownload(filename, content, mimeType = "application/octet
       filename,
       size: blob.size,
       mimeType,
+      directPath: opts.directPath || null,
+      saveAs: !!opts.saveAs,
       timestamp: Date.now()
     };
 
     if (window.__airNativeDesktop) {
-      blobToBase64(blob)
-        .then(base64Data => fetch("/api/native-save", {
+      try {
+        const base64Data = await blobToBase64(blob);
+        if (opts.directPath && !opts.saveAs) {
+          const directResp = await fetch("/api/native-save-direct", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: opts.directPath, filename, base64Data })
+          });
+          const directRes = await directResp.json();
+          if (directRes && directRes.ok) {
+            window.dispatchEvent(new CustomEvent("airoffice:native-saved", {
+              detail: { filename, savedPath: directRes.savedPath, bytes: directRes.bytes, direct: true }
+            }));
+            return { ok: true, savedPath: directRes.savedPath, bytes: directRes.bytes, filename, direct: true };
+          }
+          if (!directRes?.needsDialog) {
+            return { ok: false, error: directRes?.error || "保存失败", filename };
+          }
+        }
+        const resp = await fetch("/api/native-save", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ filename, base64Data })
-        }))
-        .then(r => r.json())
-        .then(res => {
-          if (res && res.ok && res.savedPath) {
-            window.dispatchEvent(new CustomEvent("airoffice:native-saved", {
-              detail: { filename, savedPath: res.savedPath, bytes: res.bytes }
-            }));
-          } else if (res && res.canceled) {
-            window.dispatchEvent(new CustomEvent("airoffice:native-save-canceled", {
-              detail: { filename }
-            }));
-          }
-        })
-        .catch(() => {
-          browserAnchorDownload(blob, filename);
         });
-      return blob.size;
+        const res = await resp.json();
+        if (res && res.ok && res.savedPath) {
+          window.dispatchEvent(new CustomEvent("airoffice:native-saved", {
+            detail: { filename, savedPath: res.savedPath, bytes: res.bytes, direct: false }
+          }));
+          return { ok: true, savedPath: res.savedPath, bytes: res.bytes, filename, direct: false };
+        }
+        if (res && res.canceled) {
+          window.dispatchEvent(new CustomEvent("airoffice:native-save-canceled", {
+            detail: { filename }
+          }));
+          return { ok: false, canceled: true, filename };
+        }
+        return { ok: false, error: res?.error || "保存失败", filename };
+      } catch (_) {
+        browserAnchorDownload(blob, filename);
+        return { ok: true, filename, bytes: blob.size, fallback: true };
+      }
     }
   }
 
   browserAnchorDownload(blob, filename);
+  return { ok: true, filename, bytes: blob.size };
+}
+
+export function triggerDownload(filename, content, mimeType = "application/octet-stream", opts = {}) {
+  const blob = content instanceof Blob
+    ? content
+    : new Blob([content], { type: mimeType });
+  saveFileSmart(filename, blob, mimeType, opts);
   return blob.size;
 }
 
