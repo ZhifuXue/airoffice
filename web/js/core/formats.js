@@ -6,6 +6,7 @@
 
 import { readZip, escapeXml, unescapeXml } from "./codecs.js";
 import { highlightSqlToHtml, formatSqlText, parseSqlStructure } from "./sql.js";
+import { decodeTextBytesAuto, decodeRtfRichToHtml } from "./ooxml_common.js";
 
 /* ---------- 0. Pure-JS 100% Offline Mermaid Flowchart SVG Renderer ---------- */
 export function renderMermaidFlowchartSvg(rawCode) {
@@ -469,19 +470,7 @@ function domNodesToMarkdown(container) {
 
 /* ---------- 3. RTF (.rtf) & OpenDocument (.odt, .ods, .odp) Parsers ---------- */
 export function parseRtfToHtml(rtfText) {
-  let s = String(rtfText || "");
-  s = s.replace(/\{\\(?:fonttbl|colortbl|stylesheet|info)[\s\S]*?\}/g, "");
-  s = s.replace(/\\par\b\s*/g, "\n");
-  s = s.replace(/\\line\b\s*/g, "\n");
-  s = s.replace(/\\'([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
-  s = s.replace(/\\u(-?\d+)\??/g, (_, code) => {
-    const n = Number(code);
-    return String.fromCharCode(n < 0 ? n + 65536 : n);
-  });
-  s = s.replace(/\\[a-zA-Z]+-?\d*\s?/g, "");
-  s = s.replace(/[{}]/g, "");
-  const paras = s.split(/\n+/).map(p => p.trim()).filter(Boolean);
-  return paras.map(p => `<p>${escapeXml(p)}</p>`).join("\n") || "<p></p>";
+  return decodeRtfRichToHtml(rtfText);
 }
 
 export function exportRtfFromText(paragraphs) {
@@ -1924,13 +1913,7 @@ function readFileBufferSafe(file) {
 }
 
 function decodeTextBytesSmart(bytes) {
-  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
-    try { return new TextDecoder("utf-16le", { fatal: false }).decode(bytes.subarray(2)); } catch (_) {}
-  }
-  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
-    try { return new TextDecoder("utf-16be", { fatal: false }).decode(bytes.subarray(2)); } catch (_) {}
-  }
-  return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  return decodeTextBytesAuto(bytes);
 }
 
 const LARGE_TEXT_EXT_KIND = {

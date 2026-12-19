@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bufio"
 	"fmt"
 	"os"
@@ -153,3 +154,54 @@ func TestBigExcelStreamingSQLMillionRows(t *testing.T) {
 	}
 	t.Logf("1,000,000-row streaming SQL WHERE + ORDER BY + LIMIT completed in %.1f ms", vipResp.ElapsedMs)
 }
+
+func TestBigExcelStreamingXlsxDateFormats(t *testing.T) {
+	tmp := t.TempDir()
+	xlsxPath := filepath.Join(tmp, "dates.xlsx")
+
+	zf, err := os.Create(xlsxPath)
+	if err != nil {
+		t.Fatalf("create xlsx: %v", err)
+	}
+	zw := zip.NewWriter(zf)
+	writeEntry := func(name, content string) {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatalf("zip create %s: %v", name, err)
+		}
+		if _, err := w.Write([]byte(content)); err != nil {
+			t.Fatalf("zip write %s: %v", name, err)
+		}
+	}
+	writeEntry("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="订单" sheetId="1" r:id="rId1"/></sheets></workbook>`)
+	writeEntry("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`)
+	writeEntry("xl/styles.xml", `<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy&quot;年&quot;mm&quot;月&quot;dd&quot;日&quot;"/></numFmts><cellXfs count="4"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="22"/><xf numFmtId="164"/></cellXfs></styleSheet>`)
+	writeEntry("xl/worksheets/sheet1.xml", `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>标准日期</t></is></c><c r="B1" t="inlineStr"><is><t>日期时间</t></is></c><c r="C1" t="inlineStr"><is><t>中文日期</t></is></c><c r="D1" t="inlineStr"><is><t>金额</t></is></c></row><row r="2"><c r="A2" s="1"><v>45658</v></c><c r="B2" s="2"><v>45658.5</v></c><c r="C2" s="3"><v>46375</v></c><c r="D2" s="0"><v>1280.5</v></c></row></sheetData></worksheet>`)
+	if err := zw.Close(); err != nil {
+		t.Fatalf("close zip: %v", err)
+	}
+	_ = zf.Close()
+
+	eng := NewBigExcelEngine(tmp)
+	defer eng.CloseAll()
+
+	meta, err := eng.OpenFile(xlsxPath)
+	if err != nil {
+		t.Fatalf("OpenFile xlsx failed: %v", err)
+	}
+	if len(meta.Sheets) != 1 || meta.Sheets[0].Name != "订单" {
+		t.Fatalf("unexpected sheet meta: %+v", meta.Sheets)
+	}
+	pg, err := eng.ReadPage(meta.SessionID, 0, 0, 10, "")
+	if err != nil {
+		t.Fatalf("ReadPage failed: %v", err)
+	}
+	if len(pg.Rows) != 2 {
+		t.Fatalf("expected 2 rows, got %d", len(pg.Rows))
+	}
+	row2 := pg.Rows[1].Values
+	if len(row2) < 4 || row2[0] != "2025-01-01" || row2[1] != "2025-01-01 12:00:00" || row2[2] != "2026-12-19" || row2[3] != "1280.5" {
+		t.Fatalf("unexpected formatted XLSX date row: %+v", row2)
+	}
+}
+

@@ -9,12 +9,14 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 const (
@@ -636,7 +638,11 @@ func indexXlsxStreaming(filePath, sessDir string) ([]*bigSheetData, error) {
 		}
 	}
 
-	// 2. Resolve exact sheet list via workbook.xml + workbook.xml.rels
+	// 2. Parse xl/styles.xml date number formats & date1904 flag
+	dateStyleKinds := parseXlsxDateStyles(fileMap)
+	date1904 := detectWorkbookDate1904(fileMap)
+
+	// 3. Resolve exact sheet list via workbook.xml + workbook.xml.rels
 	specs := resolveWorkbookSheets(fileMap)
 	if len(specs) == 0 {
 		return nil, fmt.Errorf("no worksheets found in xlsx")
@@ -649,13 +655,213 @@ func indexXlsxStreaming(filePath, sessDir string) ([]*bigSheetData, error) {
 			continue
 		}
 		packPath := filepath.Join(sessDir, fmt.Sprintf("sheet_%d.pack", i))
-		sh, err := streamWorksheetToPack(zf, sp.name, packPath, sharedStrings)
+		sh, err := streamWorksheetToPack(zf, sp.name, packPath, sharedStrings, dateStyleKinds, date1904)
 		if err != nil {
 			return nil, err
 		}
 		result = append(result, sh)
 	}
 	return result, nil
+}
+
+func detectWorkbookDate1904(fileMap map[string]*zip.File) bool {
+	wf, ok := fileMap["xl/workbook.xml"]
+	if !ok {
+		return false
+	}
+	rc, err := wf.Open()
+	if err != nil {
+		return false
+	}
+	defer rc.Close()
+	dec := xml.NewDecoder(rc)
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			break
+		}
+		if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "workbookPr" {
+			for _, a := range se.Attr {
+				if a.Name.Local == "date1904" {
+					v := strings.ToLower(strings.TrimSpace(a.Value))
+					return v == "1" || v == "true"
+				}
+			}
+		}
+	}
+	return false
+}
+
+func classifyExcelDateNumFmt(numFmtID int, customCodes map[int]string) string {
+	switch {
+	case numFmtID >= 14 && numFmtID <= 17:
+		return "date"
+	case numFmtID >= 18 && numFmtID <= 21:
+		return "time"
+	case numFmtID == 22:
+		return "datetime"
+	case numFmtID >= 27 && numFmtID <= 31:
+		return "date"
+	case numFmtID >= 32 && numFmtID <= 33:
+		return "time"
+	case numFmtID >= 34 && numFmtID <= 36:
+		return "date"
+	case numFmtID >= 45 && numFmtID <= 47:
+		return "time"
+	case numFmtID >= 50 && numFmtID <= 58:
+		return "date"
+	}
+	code, ok := customCodes[numFmtID]
+	if !ok || code == "" {
+		return ""
+	}
+	// Inspect first format section, stripping quoted literals, bracket tags [Red]/[$...], and escaped chars
+	sec := strings.Split(code, ";")[0]
+	var cleaned strings.Builder
+	inQuotes := false
+	inBrackets := false
+	for i := 0; i < len(sec); i++ {
+		ch := sec[i]
+		if ch == '\\' && i+1 < len(sec) {
+			i++
+			continue
+		}
+		if ch == '"' {
+			inQuotes = !inQuotes
+			continue
+		}
+		if inQuotes {
+			continue
+		}
+		if ch == '[' {
+			inBrackets = true
+			continue
+		}
+		if ch == ']' {
+			inBrackets = false
+			continue
+		}
+		if !inBrackets {
+			cleaned.WriteByte(ch)
+		}
+	}
+	low := strings.ToLower(cleaned.String())
+	hasDate := strings.ContainsAny(low, "yd") || strings.Contains(sec, "年") || strings.Contains(sec, "日")
+	hasTime := strings.ContainsAny(low, "hs") || strings.Contains(sec, "时") || strings.Contains(sec, "分") || strings.Contains(sec, "秒")
+	hasMonth := strings.Contains(low, "m") || strings.Contains(sec, "月")
+	if hasDate && hasTime {
+		return "datetime"
+	}
+	if hasDate || (hasMonth && !strings.ContainsAny(low, "#0")) {
+		return "date"
+	}
+	if hasTime {
+		return "time"
+	}
+	return ""
+}
+
+func parseXlsxDateStyles(fileMap map[string]*zip.File) map[int]string {
+	sf, ok := fileMap["xl/styles.xml"]
+	if !ok {
+		return nil
+	}
+	rc, err := sf.Open()
+	if err != nil {
+		return nil
+	}
+	defer rc.Close()
+
+	customCodes := make(map[int]string)
+	var xfNumFmts []int
+	inCellXfs := false
+	dec := xml.NewDecoder(bufio.NewReaderSize(rc, 64*1024))
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			break
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			switch t.Name.Local {
+			case "numFmt":
+				var id int
+				var code string
+				for _, a := range t.Attr {
+					if a.Name.Local == "numFmtId" {
+						id, _ = strconv.Atoi(a.Value)
+					} else if a.Name.Local == "formatCode" {
+						code = a.Value
+					}
+				}
+				if id > 0 && code != "" {
+					customCodes[id] = code
+				}
+			case "cellXfs":
+				inCellXfs = true
+			case "xf":
+				if inCellXfs {
+					nfID := 0
+					for _, a := range t.Attr {
+						if a.Name.Local == "numFmtId" {
+							nfID, _ = strconv.Atoi(a.Value)
+							break
+						}
+					}
+					xfNumFmts = append(xfNumFmts, nfID)
+				}
+			}
+		case xml.EndElement:
+			if t.Name.Local == "cellXfs" {
+				inCellXfs = false
+			}
+		}
+	}
+
+	if len(xfNumFmts) == 0 {
+		return nil
+	}
+	out := make(map[int]string)
+	for idx, nfID := range xfNumFmts {
+		if kind := classifyExcelDateNumFmt(nfID, customCodes); kind != "" {
+			out[idx] = kind
+		}
+	}
+	return out
+}
+
+func formatExcelSerialDate(serial float64, kind string, date1904 bool) string {
+	if math.IsNaN(serial) || math.IsInf(serial, 0) || serial < 0 || serial > 2958465 {
+		return strconv.FormatFloat(serial, 'f', -1, 64)
+	}
+	days := int(math.Floor(serial))
+	frac := serial - float64(days)
+	totalSec := int(math.Round(frac * 86400))
+	if totalSec >= 86400 {
+		days++
+		totalSec -= 86400
+	}
+	hh := totalSec / 3600
+	mm := (totalSec % 3600) / 60
+	ss := totalSec % 60
+
+	if kind == "time" && days == 0 {
+		return fmt.Sprintf("%02d:%02d:%02d", hh, mm, ss)
+	}
+
+	var base time.Time
+	if date1904 {
+		base = time.Date(1904, 1, 1, 0, 0, 0, 0, time.UTC)
+	} else if days >= 60 {
+		base = time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)
+	} else {
+		base = time.Date(1899, 12, 31, 0, 0, 0, 0, time.UTC)
+	}
+	dt := base.AddDate(0, 0, days)
+	if kind == "datetime" || totalSec > 0 {
+		return fmt.Sprintf("%04d-%02d-%02d %02d:%02d:%02d", dt.Year(), int(dt.Month()), dt.Day(), hh, mm, ss)
+	}
+	return fmt.Sprintf("%04d-%02d-%02d", dt.Year(), int(dt.Month()), dt.Day())
 }
 
 func parseSharedStringsStreaming(r io.Reader) []string {
@@ -811,7 +1017,7 @@ func parseXlsxColIndex(ref string) int {
 	return col - 1
 }
 
-func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrings []string) (*bigSheetData, error) {
+func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrings []string, dateStyleKinds map[int]string, date1904 bool) (*bigSheetData, error) {
 	rc, err := zf.Open()
 	if err != nil {
 		return nil, err
@@ -838,6 +1044,7 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrin
 	lastColIdx := -1
 	curColIdx := -1
 	cellType := ""
+	cellStyleIdx := -1
 	inCell := false
 	inV := false
 	inInlineT := false
@@ -917,6 +1124,7 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrin
 			case "c":
 				inCell = true
 				cellType = ""
+				cellStyleIdx = -1
 				curColIdx = lastColIdx + 1
 				for _, a := range t.Attr {
 					if a.Name.Local == "r" && a.Value != "" {
@@ -925,6 +1133,10 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrin
 						}
 					} else if a.Name.Local == "t" {
 						cellType = a.Value
+					} else if a.Name.Local == "s" {
+						if idx, convErr := strconv.Atoi(a.Value); convErr == nil {
+							cellStyleIdx = idx
+						}
 					}
 				}
 				lastColIdx = curColIdx
@@ -965,6 +1177,13 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrin
 						}
 					default:
 						resolved = raw
+						if (cellType == "" || cellType == "n") && cellStyleIdx >= 0 && len(dateStyleKinds) > 0 {
+							if kind, isDate := dateStyleKinds[cellStyleIdx]; isDate && strings.TrimSpace(raw) != "" {
+								if num, parseErr := strconv.ParseFloat(strings.TrimSpace(raw), 64); parseErr == nil {
+									resolved = formatExcelSerialDate(num, kind, date1904)
+								}
+							}
+						}
 					}
 					if resolved != "" {
 						for len(rowVals) <= curColIdx {

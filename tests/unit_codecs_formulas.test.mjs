@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   exportDocxFromBlocks,
   importDocxBuffer,
+  importDocxWithMeta,
   exportXlsx,
   importXlsxBuffer,
   exportCsv,
@@ -18,6 +19,12 @@ import {
   indexLargeTextFile,
   readLargeTextPage
 } from "../web/js/core/codecs.js";
+
+import {
+  detectTextEncoding,
+  decodeTextBytesAuto,
+  formatExcelNumber
+} from "../web/js/core/ooxml_common.js";
 
 import {
   tokenizeSql,
@@ -625,6 +632,339 @@ SELECT region, COUNT(*) AS cnt, SUM(amount) AS total FROM sales WHERE amount >= 
   assert.equal(searchPage.matchedTotal, 1);
   assert.equal(searchPage.lines[0].l, 249_999);
 });
+
+test("12. v1.7.0 High-Fidelity MS Office / WPS OOXML Compatibility & Anti-Garble Suite (Word, Excel, PPT, GBK/RTF)", async () => {
+  const tinyPngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const tinyPngBytes = Uint8Array.from(Buffer.from(tinyPngB64, "base64"));
+
+  // 12a. Anti-Garble Encoding Auto-Detection (GB18030/GBK CSV, UTF-16LE Chinese, Codepage-936 RTF)
+  // GBK bytes for "姓名,部门,备注\r\n张伟,研发,核心"
+  const gbkCsvBytes = Uint8Array.from([
+    0xd0, 0xd5, 0xc3, 0xfb, 0x2c, 0xb2, 0xbf, 0xc3, 0xc5, 0x2c, 0xb1, 0xb8, 0xd7, 0xa2, 0x0d, 0x0a,
+    0xd5, 0xc5, 0xce, 0xb0, 0x2c, 0xd1, 0xd0, 0xb7, 0xa2, 0x2c, 0xba, 0xcb, 0xd0, 0xc4, 0x0d, 0x0a
+  ]);
+  assert.equal(detectTextEncoding(gbkCsvBytes), "gb18030", "BOM-less Chinese GBK CSV must detect as gb18030");
+  const gbkDecoded = decodeTextBytesAuto(gbkCsvBytes);
+  assert.ok(!gbkDecoded.includes("\uFFFD"), "Decoded GBK must have ZERO replacement chars");
+  assert.equal(gbkDecoded.trim(), "姓名,部门,备注\r\n张伟,研发,核心");
+
+  // Streaming large delimited indexer must also auto-decode GBK without mojibake!
+  const gbkBlob = new Blob([gbkCsvBytes], { type: "text/csv" });
+  const gbkIdx = await indexLargeDelimitedFile(gbkBlob, false);
+  assert.equal(gbkIdx.encoding, "gb18030");
+  const gbkPg = await readDelimitedPage(gbkBlob, gbkIdx, 0, 10);
+  assert.deepEqual(gbkPg.rows[0].values, ["姓名", "部门", "备注"]);
+  assert.deepEqual(gbkPg.rows[1].values, ["张伟", "研发", "核心"]);
+
+  // UTF-16LE Chinese text (with BOM)
+  const utf16Str = "中文零乱码验证";
+  const utf16Bytes = new Uint8Array(2 + utf16Str.length * 2);
+  utf16Bytes[0] = 0xff;
+  utf16Bytes[1] = 0xfe;
+  for (let i = 0; i < utf16Str.length; i++) {
+    const code = utf16Str.charCodeAt(i);
+    utf16Bytes[2 + i * 2] = code & 0xff;
+    utf16Bytes[3 + i * 2] = (code >> 8) & 0xff;
+  }
+  assert.equal(detectTextEncoding(utf16Bytes), "utf-16le");
+  assert.equal(decodeTextBytesAuto(utf16Bytes), utf16Str);
+
+  // Codepage-936 Chinese RTF with fonttbl/generator stripping + \uc1 \uN + \'xx byte runs
+  const gbkRtf = String.raw`{\rtf1\ansi\ansicpg936{\fonttbl{\f0 SimSun;}}{\*\generator Msftedit;}\uc1\b \'d6\'d0\'ce\'c4\u27979?\'ca\'d4\b0\par}`;
+  const rtfHtml = parseRtfToHtml(gbkRtf);
+  assert.ok(!rtfHtml.includes("\uFFFD") && !rtfHtml.includes("SimSun") && !rtfHtml.includes("Msftedit"), `RTF leak/mojibake: ${rtfHtml}`);
+  assert.match(rtfHtml, /<strong>中文测试<\/strong>/);
+
+  // 12b. Word DOCX High-Fidelity Styles, Inheritance, Numbering, Textboxes (mc:AlternateContent dedup), Floating Images, Headers/Footers & Page Setup
+  const richDocxBuf = buildZip([
+    {
+      name: "word/theme/theme1.xml",
+      data: `<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:clrScheme name="Office"><a:dk1><a:srgbClr val="111827"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:accent1><a:srgbClr val="2E74B5"/></a:accent1></a:clrScheme></a:themeElements></a:theme>`
+    },
+    {
+      name: "word/styles.xml",
+      data: `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:eastAsia="Microsoft YaHei"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults>
+        <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="标题 1"/><w:rPr><w:b/><w:color w:themeColor="accent1"/></w:rPr></w:style>
+        <w:style w:type="paragraph" w:styleId="CustomTitle"><w:name w:val="自定义一级标题"/><w:basedOn w:val="Heading1"/><w:rPr><w:i/></w:rPr></w:style>
+      </w:styles>`
+    },
+    {
+      name: "word/numbering.xml",
+      data: `<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:abstractNum w:abstractNumId="0">
+          <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>
+          <w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2)"/></w:lvl>
+        </w:abstractNum>
+        <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>
+      </w:numbering>`
+    },
+    { name: "word/header1.xml", data: `<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>机密页眉</w:t></w:r></w:p></w:hdr>` },
+    { name: "word/footer1.xml", data: `<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>第1页页脚</w:t></w:r></w:p></w:ftr>` },
+    {
+      name: "word/_rels/document.xml.rels",
+      data: `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rIdImg1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/logo.png"/>
+        <Relationship Id="rIdLink1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://airoffice.example" TargetMode="External"/>
+        <Relationship Id="rIdHdr1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>
+        <Relationship Id="rIdFtr1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>
+      </Relationships>`
+    },
+    { name: "word/media/logo.png", data: tinyPngBytes },
+    {
+      name: "word/document.xml",
+      data: `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><w:body>
+        <w:p><w:pPr><w:pStyle w:val="CustomTitle"/></w:pPr><w:r><w:t>继承样式标题</w:t></w:r></w:p>
+        <w:p><w:pPr><w:ind w:firstLineChars="200"/><w:pBdr><w:bottom w:val="single" w:sz="12" w:color="DC2626"/></w:pBdr></w:pPr>
+          <w:r><w:rPr><w:highlight w:val="yellow"/></w:rPr><w:t>首行缩进与高亮</w:t></w:r>
+          <w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>2</w:t></w:r>
+          <w:hyperlink r:id="rIdLink1"><w:r><w:t>官网链接</w:t></w:r></w:hyperlink>
+        </w:p>
+        <w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>父项一</w:t></w:r></w:p>
+        <w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>子项A</w:t></w:r></w:p>
+        <w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>父项二</w:t></w:r></w:p>
+        <w:p><w:r><w:drawing><wp:anchor><wp:positionH relativeFrom="column"><wp:align>right</wp:align></wp:positionH><wp:extent cx="1905000" cy="952500"/><wp:wrapSquare wrapText="bothSides"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rIdImg1"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>
+        <w:p><w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:anchor><wp:extent cx="3429000" cy="952500"/><a:graphic><a:graphicData><wps:wsp><wps:spPr><a:solidFill><a:srgbClr val="EFF6FF"/></a:solidFill></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>唯一文本框内容</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice><mc:Fallback><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent><w:p><w:r><w:t>唯一文本框内容</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>
+        <w:sectPr><w:headerReference w:type="default" r:id="rIdHdr1"/><w:footerReference w:type="default" r:id="rIdFtr1"/><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:left="720"/></w:sectPr>
+      </w:body></w:document>`
+    }
+  ]);
+
+  const docxMeta = await importDocxWithMeta(richDocxBuf);
+  assert.equal(docxMeta.pageSetup.orientation, "landscape");
+  assert.equal(docxMeta.pageSetup.margin, "narrow");
+  assert.match(docxMeta.html, /<h1[^>]*>[\s\S]*继承样式标题[\s\S]*<\/h1>/, "basedOn Heading1 must resolve to <h1>");
+  assert.match(docxMeta.html, /#2e74b5/i, "Theme accent1 color must resolve via styles.xml");
+  assert.match(docxMeta.html, /text-indent:2\.00em/, "firstLineChars=200 must become 2.00em indent");
+  assert.match(docxMeta.html, /border-bottom:[^;]*#dc2626/i, "Paragraph bottom border color must be preserved");
+  assert.match(docxMeta.html, /<sup>2<\/sup>/, "Superscript must be preserved");
+  assert.match(docxMeta.html, /href="https:\/\/airoffice\.example"/, "External hyperlink must be resolved");
+  assert.match(docxMeta.html, /1\.<\/span>\s*(?:<span[^>]*>)?父项一[\s\S]*a\)<\/span>\s*(?:<span[^>]*>)?子项A[\s\S]*2\.<\/span>\s*(?:<span[^>]*>)?父项二/, "Multi-level numbering counters must increment accurately");
+  assert.match(docxMeta.html, /class="[^"]*\bdocx-float-right\b/, "Right-aligned floating anchor image must get float class");
+  assert.match(docxMeta.html, /width:200px/, "EMU extent 1905000 must become 200px");
+  assert.equal((docxMeta.html.match(/唯一文本框内容/g) || []).length, 1, "mc:AlternateContent must deduplicate Choice vs Fallback textbox!");
+  assert.match(docxMeta.html, /class="docx-running-header"[\s\S]*机密页眉/);
+  assert.match(docxMeta.html, /class="docx-running-footer"[\s\S]*第1页页脚/);
+
+  // 12c. Excel XLSX Styles, Themes, Borders, Dates, Merges, Freeze, ColWidths, RowHeights, Cached Formula Value, Drawings + Round-Trip
+  const richXlsxBuf = buildZip([
+    {
+      name: "xl/workbook.xml",
+      data: `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="财务看板" sheetId="1" r:id="rId1"/></sheets></workbook>`
+    },
+    {
+      name: "xl/_rels/workbook.xml.rels",
+      data: `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`
+    },
+    {
+      name: "xl/theme/theme1.xml",
+      data: `<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:clrScheme name="Office"><a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:accent1><a:srgbClr val="4472C4"/></a:accent1></a:clrScheme></a:themeElements></a:theme>`
+    },
+    {
+      name: "xl/styles.xml",
+      data: `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy&quot;年&quot;mm&quot;月&quot;dd&quot;日&quot;"/></numFmts>
+        <fonts count="2"><font><sz val="11"/></font><font><b/><i/><sz val="14"/><color rgb="FFFFFFFF"/></font></fonts>
+        <fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor theme="4" tint="-0.25"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/></patternFill></fill></fills>
+        <borders count="2"><border/><border><left style="thin"><color rgb="FFD9D9D9"/></left><bottom style="medium"><color rgb="FF1F4E79"/></bottom></border></borders>
+        <cellXfs count="6">
+          <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+          <xf numFmtId="0" fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+          <xf numFmtId="14" fontId="0" fillId="3" borderId="1" applyNumberFormat="1" applyFill="1" applyBorder="1"/>
+          <xf numFmtId="164" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+          <xf numFmtId="4" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+          <xf numFmtId="10" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+        </cellXfs>
+      </styleSheet>`
+    },
+    {
+      name: "xl/worksheets/_rels/sheet1.xml.rels",
+      data: `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdDraw1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>`
+    },
+    {
+      name: "xl/drawings/drawing1.xml",
+      data: `<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+        <xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:row>5</xdr:row></xdr:from><xdr:to><xdr:col>3</xdr:col><xdr:row>10</xdr:row></xdr:to><xdr:pic><xdr:blipFill><a:blip r:embed="rIdImg1"/></xdr:blipFill></xdr:pic></xdr:twoCellAnchor>
+        <xdr:twoCellAnchor><xdr:from><xdr:col>4</xdr:col><xdr:row>5</xdr:row></xdr:from><xdr:to><xdr:col>8</xdr:col><xdr:row>12</xdr:row></xdr:to><xdr:graphicFrame><a:graphic><a:graphicData><c:chart r:id="rIdChart1"/></a:graphicData></a:graphic></xdr:graphicFrame></xdr:twoCellAnchor>
+      </xdr:wsDr>`
+    },
+    {
+      name: "xl/drawings/_rels/drawing1.xml.rels",
+      data: `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdImg1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/img1.png"/><Relationship Id="rIdChart1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/></Relationships>`
+    },
+    { name: "xl/media/img1.png", data: tinyPngBytes },
+    {
+      name: "xl/charts/chart1.xml",
+      data: `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>月度收入</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:barChart><c:ser><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>1月</c:v></c:pt><c:pt idx="1"><c:v>2月</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>100</c:v></c:pt><c:pt idx="1"><c:v>250</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>`
+    },
+    {
+      name: "xl/worksheets/sheet1.xml",
+      data: `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+        <sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane xSplit="1" ySplit="1" state="frozen"/></sheetView></sheetViews>
+        <cols><col min="1" max="1" width="24" customWidth="1"/></cols>
+        <sheetData>
+          <row r="1" ht="32" customHeight="1"><c r="A1" s="1" t="inlineStr"><is><t>财务总览</t></is></c></row>
+          <row r="2"><c r="A2" s="2"><v>45658</v></c><c r="B2" s="3"><v>46375</v></c><c r="C2" s="4"><v>12345.6</v></c><c r="D2" s="5"><v>0.256</v></c></row>
+          <row r="3"><c r="A3"><f>GETPIVOTDATA("Sales",A1)</f><v>888</v></c></row>
+        </sheetData>
+        <mergeCells count="1"><mergeCell ref="A1:D1"/></mergeCells>
+        <drawing r:id="rIdDraw1"/>
+      </worksheet>`
+    }
+  ]);
+
+  const parsedSheets = await importXlsxBuffer(richXlsxBuf);
+  assert.equal(parsedSheets.length, 1);
+  const sh = parsedSheets[0];
+  assert.deepEqual(sh.freeze, { row: 1, col: 1 });
+  assert.equal(sh.merges.length, 1);
+  assert.deepEqual(sh.merges[0], { r1: 0, c1: 0, r2: 0, c2: 3 });
+  assert.ok(sh.colWidths[0] >= 170, `Col A width 24 chars should scale >=170px, got ${sh.colWidths[0]}`);
+  assert.ok(sh.rowHeights[0] >= 40, `Row 1 ht=32pt should scale >=40px, got ${sh.rowHeights[0]}`);
+  assert.equal(sh.cells["0,0"].bold, true);
+  assert.equal(sh.cells["0,0"].italic, true);
+  assert.equal(sh.cells["0,0"].align, "center");
+  assert.equal(sh.cells["0,0"].wrap, true);
+  assert.match(sh.cells["0,0"].bg, /^#[0-9a-f]{6}$/i, "Theme accent1 + tint fill must resolve to hex");
+  assert.ok(sh.cells["0,0"].borders?.bottom?.includes("2px"), "Medium bottom border must preserve 2px weight");
+  assert.equal(formatExcelNumber(45658, sh.cells["1,0"].numFmtCode, sh.cells["1,0"].numFmtId), "2025-01-01");
+  assert.equal(formatExcelNumber(46375, sh.cells["1,1"].numFmtCode, sh.cells["1,1"].numFmtId), "2026年12月19日");
+  assert.equal(formatExcelNumber(12345.6, sh.cells["1,2"].numFmtCode, sh.cells["1,2"].numFmtId), "12,345.60");
+  assert.equal(formatExcelNumber(0.256, sh.cells["1,3"].numFmtCode, sh.cells["1,3"].numFmtId), "25.60%");
+  recalcSheetCells(sh.cells);
+  assert.equal(sh.cells["2,0"].value, 888, "Unsupported formula must fall back to Excel cachedValue");
+  assert.equal(sh.drawings.length, 2, "Must import both embedded image and embedded chart");
+  assert.equal(sh.drawings[0].kind, "image");
+  assert.equal(sh.drawings[1].kind, "chart");
+  assert.deepEqual(sh.drawings[1].values, [100, 250]);
+
+  // Styled XLSX export -> re-import round-trip!
+  const rtXlsxBytes = exportXlsx([sh]);
+  const rtSheets = await importXlsxBuffer(rtXlsxBytes);
+  assert.equal(rtSheets[0].merges.length, 1);
+  assert.deepEqual(rtSheets[0].freeze, { row: 1, col: 1 });
+  assert.equal(rtSheets[0].cells["0,0"].bold, true);
+  assert.equal(rtSheets[0].cells["0,0"].align, "center");
+  assert.ok(rtSheets[0].cells["0,0"].bg, "Exported cell background must survive XLSX round-trip");
+
+  // 12d. PowerPoint PPTX 4:3 Ratio, sldIdLst Ordering, Master/Layout Inheritance, Group Affine Transform, Rotation, Connectors, Images, Merged Tables, Charts, Notes + Round-Trip
+  const richPptxBuf = buildZip([
+    {
+      name: "ppt/presentation.xml",
+      data: `<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="257" r:id="rIdS2"/><p:sldId id="256" r:id="rIdS1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000" type="screen4x3"/></p:presentation>`
+    },
+    {
+      name: "ppt/_rels/presentation.xml.rels",
+      data: `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/><Relationship Id="rIdS2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide2.xml"/></Relationships>`
+    },
+    {
+      name: "ppt/theme/theme1.xml",
+      data: `<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:clrScheme name="Air"><a:dk1><a:srgbClr val="111827"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:accent1><a:srgbClr val="2563EB"/></a:accent1><a:accent2><a:srgbClr val="F59E0B"/></a:accent2></a:clrScheme></a:themeElements></a:theme>`
+    },
+    {
+      name: "ppt/slideMasters/slideMaster1.xml",
+      data: `<p:sldMaster xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:bg><p:bgPr><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="0F172A"/></a:gs><a:gs pos="100000"><a:srgbClr val="1E3A8A"/></a:gs></a:gsLst><a:lin ang="5400000"/></a:gradFill></p:bgPr></p:bg><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="457200" y="342900"/><a:ext cx="8229600" cy="762000"/></a:xfrm></p:spPr></p:sp></p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2"/></p:sldMaster>`
+    },
+    {
+      name: "ppt/slideMasters/_rels/slideMaster1.xml.rels",
+      data: `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdT1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/></Relationships>`
+    },
+    {
+      name: "ppt/slideLayouts/slideLayout1.xml",
+      data: `<p:sldLayout xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="457200" y="342900"/><a:ext cx="8229600" cy="762000"/></a:xfrm></p:spPr></p:sp></p:spTree></p:cSld></p:sldLayout>`
+    },
+    {
+      name: "ppt/slideLayouts/_rels/slideLayout1.xml.rels",
+      data: `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdM1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/></Relationships>`
+    },
+    {
+      name: "ppt/slides/_rels/slide2.xml.rels",
+      data: `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rIdL1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
+        <Relationship Id="rIdPic1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/pic1.png"/>
+        <Relationship Id="rIdChart1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/>
+        <Relationship Id="rIdNote1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide1.xml"/>
+      </Relationships>`
+    },
+    { name: "ppt/media/pic1.png", data: tinyPngBytes },
+    {
+      name: "ppt/charts/chart1.xml",
+      data: `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>季度增长</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:barChart><c:ser><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>Q1</c:v></c:pt><c:pt idx="1"><c:v>Q2</c:v></c:pt><c:pt idx="2"><c:v>Q3</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>120</c:v></c:pt><c:pt idx="1"><c:v>260</c:v></c:pt><c:pt idx="2"><c:v>390</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>`
+    },
+    {
+      name: "ppt/notesSlides/notesSlide1.xml",
+      data: `<p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Notes"/><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>演讲备注：突出核心增长指标</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>`
+    },
+    {
+      name: "ppt/slides/slide2.xml",
+      data: `<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><p:cSld><p:spTree>
+        <p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>第一页（按 sldIdLst 排序）</a:t></a:r></a:p></p:txBody></p:sp>
+        <p:sp><p:nvSpPr><p:cNvPr id="3" name="Badge"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm rot="900000"><a:off x="457200" y="1371600"/><a:ext cx="2286000" cy="914400"/></a:xfrm><a:prstGeom prst="roundRect"/><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></p:spPr><p:txBody><a:p><a:r><a:t>旋转15度</a:t></a:r></a:p></p:txBody></p:sp>
+        <p:grpSp><p:grpSpPr><a:xfrm><a:off x="914400" y="2286000"/><a:ext cx="3657600" cy="1828800"/><a:chOff x="0" y="0"/><a:chExt cx="1828800" cy="914400"/></a:xfrm></p:grpSpPr>
+          <p:sp><p:nvSpPr><p:cNvPr id="4" name="GrpChild"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="457200" y="228600"/><a:ext cx="914400" cy="457200"/></a:xfrm><a:prstGeom prst="rect"/><a:solidFill><a:schemeClr val="accent2"/></a:solidFill></p:spPr><p:txBody><a:p><a:r><a:t>组合子元素</a:t></a:r></a:p></p:txBody></p:sp>
+        </p:grpSp>
+        <p:cxnSp><p:nvCxnSpPr><p:cNvPr id="5" name="Arrow"/></p:nvCxnSpPr><p:spPr><a:xfrm><a:off x="914400" y="4572000"/><a:ext cx="2743200" cy="0"/></a:xfrm><a:ln w="25400"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:tailEnd type="triangle"/></a:ln></p:spPr></p:cxnSp>
+        <p:pic><p:nvPicPr><p:cNvPr id="6" name="Photo"/></p:nvPicPr><p:blipFill><a:blip r:embed="rIdPic1"/></p:blipFill><p:spPr><a:xfrm><a:off x="6858000" y="1371600"/><a:ext cx="1371600" cy="914400"/></a:xfrm></p:spPr></p:pic>
+        <p:graphicFrame><p:xfrm><a:off x="457200" y="5029200"/><a:ext cx="4572000" cy="1371600"/></p:xfrm><a:graphic><a:graphicData><a:tbl><a:tr h="457200"><a:tc gridSpan="2"><a:txBody><a:p><a:r><a:t>合并表头</a:t></a:r></a:p></a:txBody><a:tcPr><a:solidFill><a:srgbClr val="2563EB"/></a:solidFill></a:tcPr></a:tc><a:tc hMerge="1"><a:txBody><a:p/></a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>
+        <p:graphicFrame><p:xfrm><a:off x="5486400" y="3657600"/><a:ext cx="3200400" cy="2743200"/></p:xfrm><a:graphic><a:graphicData><c:chart r:id="rIdChart1"/></a:graphicData></a:graphic></p:graphicFrame>
+      </p:spTree></p:cSld></p:sld>`
+    },
+    {
+      name: "ppt/slides/slide1.xml",
+      data: `<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="S1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="4572000" cy="914400"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:t>第二页内容</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`
+    }
+  ]);
+
+  const parsedSlides = await importPptxBuffer(richPptxBuf);
+  assert.equal(parsedSlides.length, 2);
+  const s0 = parsedSlides[0];
+  assert.equal(s0.slideW, 960);
+  assert.equal(s0.slideH, 720, "4:3 PPTX must resolve exact 960x720 canvas");
+  assert.match(s0.bg, /linear-gradient/i, "Master gradient background must cascade to slide");
+  assert.match(s0.notes, /演讲备注：突出核心增长指标/);
+
+  const titleEl = s0.elements.find(e => (e.text || "").includes("第一页（按 sldIdLst 排序）"));
+  assert.ok(titleEl, "sldIdLst order must place slide2 BEFORE slide1");
+  assert.equal(titleEl.x, 48, "Title placeholder must inherit x=48px from layout/master");
+  assert.equal(titleEl.y, 36, "Title placeholder must inherit y=36px from layout/master");
+
+  const rotEl = s0.elements.find(e => (e.text || "").includes("旋转15度"));
+  assert.ok(rotEl);
+  assert.equal(rotEl.rotation, 15);
+  assert.equal(rotEl.prstGeom, "roundRect");
+  assert.equal(rotEl.bg.toLowerCase(), "#2563eb");
+
+  // Group transform: off=(914400,2286000) -> (96,240), scale=2x, child=(457200,228600,914400,457200) -> offset+(96,48)=(192,288), size=(192,96)
+  const grpEl = s0.elements.find(e => (e.text || "").includes("组合子元素"));
+  assert.ok(grpEl, "Nested p:grpSp child must be extracted");
+  assert.equal(grpEl.x, 192, "Group affine transform X must equal 96 + 48*2 = 192");
+  assert.equal(grpEl.y, 288, "Group affine transform Y must equal 240 + 24*2 = 288");
+  assert.equal(grpEl.w, 192, "Group affine transform W must equal 96*2 = 192");
+  assert.equal(grpEl.h, 96, "Group affine transform H must equal 48*2 = 96");
+
+  const connEl = s0.elements.find(e => e.type === "connector");
+  assert.ok(connEl && connEl.tailType === "triangle", "p:cxnSp arrow connector must preserve tailType=triangle");
+
+  const picEl = s0.elements.find(e => e.type === "image");
+  assert.ok(picEl && picEl.imgUrl.startsWith("data:image/png;base64,"), "Embedded PPTX image must resolve data URL");
+
+  const tblEl = s0.elements.find(e => e.type === "table");
+  assert.ok(tblEl && tblEl.richRows[0].cells[0].colspan === 2, "Native PPTX table must preserve gridSpan=2");
+
+  const chartEl = s0.elements.find(e => e.type === "chart");
+  assert.ok(chartEl && chartEl.chartTitle === "季度增长", "Native PPTX chart must resolve title");
+  assert.deepEqual(chartEl.values, [120, 260, 390]);
+
+  // High-fidelity PPTX export -> re-import round-trip!
+  const rtPptxBytes = exportPptx(parsedSlides);
+  const rtSlides = await importPptxBuffer(rtPptxBytes);
+  assert.equal(rtSlides.length, 2);
+  assert.equal(rtSlides[0].slideH, 720, "4:3 slide height must survive PPTX export round-trip");
+  assert.ok(rtSlides[0].elements.some(e => e.rotation === 15), "Shape rotation must survive PPTX export round-trip");
+  assert.ok(rtSlides[0].elements.some(e => e.type === "image" && e.imgUrl.startsWith("data:image/png")), "Embedded image must survive PPTX export round-trip");
+  assert.ok(rtSlides[0].elements.some(e => e.type === "table" && e.richRows[0].cells[0].colspan === 2), "Merged table must survive PPTX export round-trip");
+});
+
 
 
 

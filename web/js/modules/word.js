@@ -8,6 +8,7 @@
 import {
   exportDocxFromBlocks,
   importDocxBuffer,
+  importDocxWithMeta,
   buildPdfBinary,
   indexLargeTextFile,
   readLargeTextPage,
@@ -2471,8 +2472,12 @@ export const WordStudio = {
     document.getElementById("word-btn-indent2em")?.classList.toggle("active", this.state.indent2em);
     document.getElementById("word-btn-cover-skip")?.classList.toggle("active", this.state.coverSkipPageNum);
     document.getElementById("word-btn-auto-number")?.classList.remove("active");
-    document.getElementById("word-header-left").textContent = this.state.headerLeft;
-    document.getElementById("word-header-right").textContent = this.state.headerRight;
+    const hl = document.getElementById("word-header-left");
+    const hr = document.getElementById("word-header-right");
+    if (hl) hl.textContent = this.state.headerLeft;
+    if (hr) hr.textContent = this.state.headerRight;
+    const headerBand = hl?.closest(".word-paper-header");
+    if (headerBand) headerBand.style.display = "";
     this.setWatermark(payload.watermark || "");
     this.updatePageFooterNumbering();
     if (this.state.mode !== "wysiwyg") {
@@ -2619,7 +2624,23 @@ export const WordStudio = {
     document.getElementById("word-btn-auto-number")?.classList.remove("active");
 
     if (kind === "docx" || name.endsWith(".docx")) {
-      this.editor.innerHTML = await importDocxBuffer(detected?.buffer ?? await file.arrayBuffer());
+      const docxRes = await importDocxWithMeta(detected?.buffer ?? await file.arrayBuffer());
+      this.editor.innerHTML = docxRes.html;
+      this.state.headerLeft = docxRes.headerHtml ? "" : baseTitle;
+      this.state.headerRight = "";
+      const hl = document.getElementById("word-header-left");
+      const hr = document.getElementById("word-header-right");
+      if (hl) hl.textContent = this.state.headerLeft;
+      if (hr) hr.textContent = "";
+      const headerBand = hl?.closest(".word-paper-header");
+      if (headerBand) headerBand.style.display = docxRes.headerHtml ? "none" : "";
+      const paper = document.getElementById("word-paper");
+      if (paper && docxRes.pageSetup) {
+        paper.classList.toggle("page-landscape", docxRes.pageSetup.orientation === "landscape");
+        paper.classList.remove("margin-narrow", "margin-wide");
+        if (docxRes.pageSetup.margin === "narrow") paper.classList.add("margin-narrow");
+        else if (docxRes.pageSetup.margin === "wide") paper.classList.add("margin-wide");
+      }
     } else if (kind === "odt" || name.endsWith(".odt")) {
       this.editor.innerHTML = await importOdtBuffer(detected?.buffer ?? await file.arrayBuffer());
     } else if (kind === "rtf" || name.endsWith(".rtf")) {

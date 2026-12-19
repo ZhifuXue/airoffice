@@ -59,11 +59,19 @@ export const PptStudio = {
     }
   },
 
+  getSlideSize(slide = null) {
+    const s = slide || this.currentSlide();
+    return { w: s?.slideW || 960, h: s?.slideH || 540 };
+  },
+
   fitArtboardToViewport() {
     const vp = this.artboardEl?.parentElement;
     if (!vp || !this.artboardEl || vp.clientWidth < 100) return;
-    const base = Math.min(1, (vp.clientWidth - 36) / 960, (vp.clientHeight - 36) / 540);
-    this.artboardScale = Math.max(0.35, base * (this.userZoom || 1));
+    const { w, h } = this.getSlideSize();
+    this.artboardEl.style.width = `${w}px`;
+    this.artboardEl.style.height = `${h}px`;
+    const base = Math.min(1, (vp.clientWidth - 36) / w, (vp.clientHeight - 36) / h);
+    this.artboardScale = Math.max(0.32, base * (this.userZoom || 1));
     this.artboardEl.style.transform = `scale(${this.artboardScale.toFixed(3)})`;
   },
 
@@ -594,6 +602,37 @@ export const PptStudio = {
     this.notifyChanged();
   },
 
+  renderSvgPresetShape(prstGeom, bgCss, borderColor, borderWidth, borderDash) {
+    const stroke = borderColor && borderWidth > 0 ? borderColor : "none";
+    const sw = borderWidth || 0;
+    const dashAttr = borderDash === "dashed" ? ' stroke-dasharray="6 4"' : (borderDash === "dotted" ? ' stroke-dasharray="2 3"' : "");
+    const fill = bgCss && bgCss !== "transparent" && !bgCss.includes("gradient") ? bgCss : "none";
+    const common = `fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dashAttr} vector-effect="non-scaling-stroke"`;
+    const p = String(prstGeom || "rect");
+    let body = "";
+    if (p === "ellipse" || p === "oval") body = `<ellipse cx="50" cy="50" rx="48" ry="48" ${common}/>`;
+    else if (p === "triangle") body = `<polygon points="50,3 97,97 3,97" ${common}/>`;
+    else if (p === "rtTriangle") body = `<polygon points="3,3 97,97 3,97" ${common}/>`;
+    else if (p === "diamond") body = `<polygon points="50,3 97,50 50,97 3,50" ${common}/>`;
+    else if (p === "pentagon" || p === "homePlate") body = `<polygon points="3,3 76,3 97,50 76,97 3,97" ${common}/>`;
+    else if (p === "hexagon") body = `<polygon points="22,3 78,3 97,50 78,97 22,97 3,50" ${common}/>`;
+    else if (p === "rightArrow") body = `<polygon points="3,28 62,28 62,8 97,50 62,92 62,72 3,72" ${common}/>`;
+    else if (p === "leftArrow") body = `<polygon points="97,28 38,28 38,8 3,50 38,92 38,72 97,72" ${common}/>`;
+    else if (p === "upArrow") body = `<polygon points="28,97 28,38 8,38 50,3 92,38 72,38 72,97" ${common}/>`;
+    else if (p === "downArrow") body = `<polygon points="28,3 28,62 8,62 50,97 92,62 72,62 72,3" ${common}/>`;
+    else if (p === "chevron") body = `<polygon points="3,3 75,3 97,50 75,97 3,97 25,50" ${common}/>`;
+    else if (p === "parallelogram") body = `<polygon points="18,3 97,3 82,97 3,97" ${common}/>`;
+    else if (p === "trapezoid") body = `<polygon points="18,3 82,3 97,97 3,97" ${common}/>`;
+    else if (p === "star5") body = `<polygon points="50,3 62,36 97,36 69,57 79,92 50,71 21,92 31,57 3,36 38,36" ${common}/>`;
+    else if (p === "wedgeRectCallout" || p === "wedgeRoundRectCallout") {
+      body = `<polygon points="3,3 97,3 97,76 38,76 22,97 24,76 3,76" ${common}/>`;
+    } else if (p === "line" || p === "straightConnector1") {
+      body = `<line x1="0" y1="50" x2="100" y2="50" stroke="${borderColor || fill || "#64748b"}" stroke-width="${Math.max(2, sw)}"${dashAttr} vector-effect="non-scaling-stroke"/>`;
+    }
+    if (!body) return "";
+    return `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;">${body}</svg>`;
+  },
+
   renderElementInnerHtml(el, editable = true) {
     if (el.type === "badge") {
       return `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border-radius:99px;background:${el.bg || "rgba(212,168,106,0.16)"};color:${el.color || "#d4a86a"};font-size:${el.fontSize || 11}px;font-weight:700;letter-spacing:0.12em;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text)}</div>`;
@@ -601,10 +640,53 @@ export const PptStudio = {
     if (el.type === "callout") {
       return `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border-radius:10px;background:${el.bg || "#d4a86a"};color:${el.color || "#ffffff"};font-size:${el.fontSize || 16}px;font-weight:650;padding:8px 14px;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text || "")}</div>`;
     }
+    if (el.type === "connector") {
+      const col = el.color || "#64748b";
+      const sw = Math.max(1.5, el.borderWidth || 2);
+      const dash = el.borderDash === "dashed" ? ' stroke-dasharray="6 4"' : (el.borderDash === "dotted" ? ' stroke-dasharray="2 3"' : "");
+      const mId = `arr_${el.id || "c"}`;
+      const hasTail = el.tailType && el.tailType !== "none";
+      const hasHead = el.headType && el.headType !== "none";
+      const isHoriz = (el.h || 2) <= 10;
+      const isVert = (el.w || 2) <= 10;
+      const x1 = isVert ? "50%" : "0", y1 = isHoriz ? "50%" : "0";
+      const x2 = isVert ? "50%" : "100%", y2 = isHoriz ? "50%" : "100%";
+      return `<svg width="100%" height="100%" style="overflow:visible;pointer-events:none;">
+        <defs>
+          <marker id="${mId}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path d="M0,1 L7,4 L0,7 z" fill="${col}"/>
+          </marker>
+        </defs>
+        <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${sw}"${dash}${hasTail ? ` marker-end="url(#${mId})"` : ""}${hasHead ? ` marker-start="url(#${mId})"` : ""}/>
+      </svg>`;
+    }
     if (el.type === "image") {
-      return `<img src="${el.imgUrl || ""}" alt="${escapeXml(el.title || "图片")}" style="width:100%;height:100%;object-fit:contain;border-radius:8px;pointer-events:none;"/>`;
+      const radius = el.prstGeom === "ellipse" || el.prstGeom === "oval" ? "50%" : (el.prstGeom === "roundRect" ? "12px" : "4px");
+      const bdr = el.borderColor && el.borderWidth ? `border:${el.borderWidth}px solid ${el.borderColor};` : "";
+      return `<img class="ppt-img-el" src="${el.imgUrl || ""}" alt="${escapeXml(el.title || "图片")}" style="width:100%;height:100%;object-fit:contain;border-radius:${radius};${bdr}pointer-events:none;"/>`;
     }
     if (el.type === "table") {
+      if (Array.isArray(el.richRows) && el.richRows.length > 0) {
+        const colgroup = Array.isArray(el.colWidthsPct) && el.colWidthsPct.length > 0
+          ? `<colgroup>${el.colWidthsPct.map(p => `<col style="width:${p}%;"/>`).join("")}</colgroup>`
+          : "";
+        const rowsHtml = el.richRows.map((row, ri) => {
+          const hStyle = row.heightPx ? ` style="height:${row.heightPx}px;"` : "";
+          const cellsHtml = (row.cells || []).map(c => {
+            const tag = ri === 0 ? "th" : "td";
+            const attrs = [];
+            if (c.colspan > 1) attrs.push(`colspan="${c.colspan}"`);
+            if (c.rowspan > 1) attrs.push(`rowspan="${c.rowspan}"`);
+            const st = [`vertical-align:${c.vAlign || "middle"}`];
+            if (c.align) st.push(`text-align:${c.align}`);
+            if (c.bg) st.push(`background:${c.bg}`);
+            if (c.color) st.push(`color:${c.color}`);
+            return `<${tag} ${attrs.join(" ")} style="${st.join(";")};" ${editable ? 'contenteditable="true"' : ""}>${c.richHtml || escapeXml(c.text || "")}</${tag}>`;
+          }).join("");
+          return `<tr${hStyle}>${cellsHtml}</tr>`;
+        }).join("");
+        return `<div class="ppt-office-table-wrap"><table class="ppt-office-table">${colgroup}<tbody>${rowsHtml}</tbody></table></div>`;
+      }
       const rows = el.rows || [["列1", "列2"], ["数据1", "数据2"]];
       const rowsHtml = rows.map((r, ri) =>
         `<tr>${r.map(c => ri === 0 ? `<th ${editable ? 'contenteditable="true"' : ""}>${escapeXml(c)}</th>` : `<td ${editable ? 'contenteditable="true"' : ""}>${escapeXml(c)}</td>`).join("")}</tr>`
@@ -612,7 +694,19 @@ export const PptStudio = {
       return `<div style="width:100%;height:100%;background:${el.bg || "#1f1d1a"};color:${el.color || "#f5f1e8"};border-radius:10px;padding:12px;overflow:auto;"><table class="ppt-mini-table">${rowsHtml}</table></div>`;
     }
     if (el.type === "shape") {
-      return `<div style="width:100%;height:100%;background:${el.bg || "#d4a86a"};border-radius:4px;"></div>`;
+      const svgShape = el.prstGeom && el.prstGeom !== "rect" && el.prstGeom !== "roundRect"
+        ? this.renderSvgPresetShape(el.prstGeom, el.bg, el.borderColor, el.borderWidth, el.borderDash)
+        : "";
+      const radius = el.prstGeom === "roundRect" ? "10px" : (el.prstGeom === "ellipse" ? "50%" : "2px");
+      const bgStyle = svgShape ? "transparent" : (el.bg || "#d4a86a");
+      const bdrStyle = !svgShape && el.borderColor && el.borderWidth
+        ? `border:${el.borderWidth}px ${el.borderDash || "solid"} ${el.borderColor};`
+        : "";
+      const hasTxt = Boolean(el.richHtml || el.text);
+      const innerTxt = hasTxt
+        ? `<div style="position:relative;z-index:1;width:100%;height:100%;display:flex;flex-direction:column;justify-content:${el.vAlign || "center"};padding:${el.paddingCss || "6px 10px"};color:${el.color || "#181715"};font-size:${el.fontSize || 16}px;font-weight:${el.fontWeight || 400};text-align:${el.align || "center"};line-height:1.3;outline:none;overflow:hidden;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${el.richHtml || escapeXml(el.text || "")}</div>`
+        : "";
+      return `<div style="position:relative;width:100%;height:100%;background:${bgStyle};border-radius:${radius};${bdrStyle}">${svgShape}${innerTxt}</div>`;
     }
     if (el.type === "card") {
       return `<div style="width:100%;height:100%;background:${el.bg || "#1f1d1a"};color:${el.color || "#f5f1e8"};border-radius:12px;padding:22px;border-top:3px solid ${el.accent || "#d4a86a"};display:flex;flex-direction:column;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,0.08);">
@@ -628,30 +722,84 @@ export const PptStudio = {
     }
     if (el.type === "chart") {
       const vals = el.values || [30, 50, 80], labels = el.labels || ["A", "B", "C"];
-      const maxV = Math.max(...vals, 1), W = 440, H = 210, step = (W - 40) / vals.length, bw = Math.min(44, step - 16);
-      const bars = vals.map((v, i) => {
-        const h = Math.max(6, (v / maxV) * 145), x = 24 + i * step + (step - bw) / 2, y = 176 - h;
-        return `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="4" fill="${el.accent || "#d4a86a"}"/>
-                <text x="${x + bw / 2}" y="${y - 6}" text-anchor="middle" fill="${el.fg || "#f5f1e8"}" font-size="11" font-weight="700">${v}</text>
-                <text x="${x + bw / 2}" y="196" text-anchor="middle" fill="${el.fg || "#f5f1e8"}" fill-opacity="0.72" font-size="11">${escapeXml(labels[i] || "")}</text>`;
-      }).join("");
-      return `<div style="width:100%;height:100%;background:${el.bg || "#1f1d1a"};color:${el.fg || "#f5f1e8"};border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;justify-content:space-between;border:1px solid rgba(128,128,128,0.14);">
-        <div style="font-size:14px;font-weight:650;">${escapeXml(el.chartTitle || "数据图表")}</div>
-        <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:84%;"><line x1="18" y1="176" x2="${W - 14}" y2="176" stroke="${el.fg || "#fff"}" stroke-opacity="0.2"/>${bars}</svg>
+      const maxV = Math.max(...vals, 1), W = 440, H = 210, step = (W - 40) / Math.max(1, vals.length), bw = Math.min(44, Math.max(10, step - 14));
+      let chartBody = "";
+      if (el.chartType === "pie") {
+        const sum = vals.reduce((a, b) => a + Math.max(0, b), 0) || 1;
+        const palette = [el.accent || "#4F81BD", "#C0504D", "#9BBB59", "#8064A2", "#4BACC6", "#F79646"];
+        let startAng = -Math.PI / 2;
+        const cx = 140, cy = 105, r = 78;
+        const slices = vals.map((v, i) => {
+          const frac = Math.max(0, v) / sum;
+          const endAng = startAng + frac * Math.PI * 2;
+          const x1 = cx + r * Math.cos(startAng), y1 = cy + r * Math.sin(startAng);
+          const x2 = cx + r * Math.cos(endAng), y2 = cy + r * Math.sin(endAng);
+          const large = frac > 0.5 ? 1 : 0;
+          const path = `<path d="M${cx},${cy} L${x1.toFixed(1)},${y1.toFixed(1)} A${r},${r} 0 ${large},1 ${x2.toFixed(1)},${y2.toFixed(1)} Z" fill="${palette[i % palette.length]}"/>`;
+          startAng = endAng;
+          return path;
+        }).join("");
+        const legend = labels.slice(0, 6).map((lb, i) =>
+          `<rect x="246" y="${26 + i * 26}" width="10" height="10" rx="2" fill="${palette[i % palette.length]}"/>
+           <text x="262" y="${35 + i * 26}" fill="${el.fg || "#181715"}" font-size="11">${escapeXml(String(lb).slice(0, 12))} (${vals[i]})</text>`
+        ).join("");
+        chartBody = `${slices}${legend}`;
+      } else if (el.chartType === "line") {
+        const pts = vals.map((v, i) => {
+          const x = 28 + i * step + step / 2;
+          const y = 172 - Math.max(4, (v / maxV) * 140);
+          return { x, y, v, lb: labels[i] || "" };
+        });
+        const poly = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+        const dots = pts.map(p =>
+          `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4" fill="${el.accent || "#4F81BD"}"/>
+           <text x="${p.x.toFixed(1)}" y="${(p.y - 8).toFixed(1)}" text-anchor="middle" fill="${el.fg || "#181715"}" font-size="10.5" font-weight="600">${p.v}</text>
+           <text x="${p.x.toFixed(1)}" y="196" text-anchor="middle" fill="${el.fg || "#181715"}" fill-opacity="0.72" font-size="10.5">${escapeXml(String(p.lb).slice(0, 8))}</text>`
+        ).join("");
+        chartBody = `<line x1="18" y1="176" x2="${W - 14}" y2="176" stroke="${el.fg || "#888"}" stroke-opacity="0.22"/><polyline fill="none" stroke="${el.accent || "#4F81BD"}" stroke-width="2.5" points="${poly}"/>${dots}`;
+      } else {
+        const bars = vals.map((v, i) => {
+          const h = Math.max(6, (v / maxV) * 145), x = 24 + i * step + (step - bw) / 2, y = 176 - h;
+          return `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="4" fill="${el.accent || "#d4a86a"}"/>
+                  <text x="${x + bw / 2}" y="${y - 6}" text-anchor="middle" fill="${el.fg || "#f5f1e8"}" font-size="11" font-weight="700">${v}</text>
+                  <text x="${x + bw / 2}" y="196" text-anchor="middle" fill="${el.fg || "#f5f1e8"}" fill-opacity="0.72" font-size="11">${escapeXml(String(labels[i] || "").slice(0, 8))}</text>`;
+        }).join("");
+        chartBody = `<line x1="18" y1="176" x2="${W - 14}" y2="176" stroke="${el.fg || "#fff"}" stroke-opacity="0.2"/>${bars}`;
+      }
+      return `<div style="width:100%;height:100%;background:${el.bg || "#1f1d1a"};color:${el.fg || "#f5f1e8"};border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;border:1px solid rgba(128,128,128,0.16);">
+        <div style="font-size:13.5px;font-weight:650;">${escapeXml(el.chartTitle || "数据图表")}</div>
+        <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:84%;">${chartBody}</svg>
       </div>`;
     }
     const align = el.align || "left";
-    return `<div style="width:100%;height:100%;color:${el.color || "#f5f1e8"};font-size:${el.fontSize || 20}px;font-weight:${el.fontWeight || 400};line-height:1.28;text-align:${align};white-space:pre-line;outline:none;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text || "")}</div>`;
+    const bgCss = el.bg && el.bg !== "transparent" ? `background:${el.bg};` : "";
+    const bdrCss = el.borderColor && el.borderWidth ? `border:${el.borderWidth}px ${el.borderDash || "solid"} ${el.borderColor};` : "";
+    const radiusCss = el.prstGeom === "roundRect" ? "border-radius:10px;" : "";
+    if (el.richHtml) {
+      return `<div style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:${el.vAlign || "flex-start"};padding:${el.paddingCss || "2px 4px"};${bgCss}${bdrCss}${radiusCss}color:${el.color || "#181715"};font-size:${el.fontSize || 18}px;font-weight:${el.fontWeight || 400};line-height:1.28;text-align:${align};outline:none;overflow:visible;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${el.richHtml}</div>`;
+    }
+    return `<div style="width:100%;height:100%;${bgCss}${bdrCss}${radiusCss}color:${el.color || "#f5f1e8"};font-size:${el.fontSize || 20}px;font-weight:${el.fontWeight || 400};line-height:1.28;text-align:${align};white-space:pre-line;outline:none;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text || "")}</div>`;
+  },
+
+  buildElTransformCss(el) {
+    const ops = [];
+    if (el.rotation) ops.push(`rotate(${el.rotation}deg)`);
+    if (el.flipH) ops.push("scaleX(-1)");
+    if (el.flipV) ops.push("scaleY(-1)");
+    return ops.length ? `transform:${ops.join(" ")};transform-origin:center center;` : "";
   },
 
   renderArtboard() {
     if (!this.artboardEl) return;
     const slide = this.currentSlide();
     if (!slide) return;
+    const { w: sw, h: sh } = this.getSlideSize(slide);
+    this.artboardEl.style.width = `${sw}px`;
+    this.artboardEl.style.height = `${sh}px`;
     this.artboardEl.style.background = slide.bg || "#151412";
 
     const elementsHtml = (slide.elements || []).map(el => `
-      <div class="ppt-el ${el.id === this.state.selectedElId ? "selected" : ""}" data-el-id="${el.id}" style="left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;">
+      <div class="ppt-el ${el.id === this.state.selectedElId ? "selected" : ""}" data-el-id="${el.id}" style="left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;${this.buildElTransformCss(el)}">
         ${this.renderElementInnerHtml(el, true)}
         <div class="ppt-resize-handle" data-resize-id="${el.id}"></div>
       </div>
@@ -695,6 +843,7 @@ export const PptStudio = {
         editableNode.addEventListener("input", () => {
           const field = editableNode.getAttribute("data-edit-field");
           elObj[field] = editableNode.innerText;
+          if (field === "text" && elObj.richHtml) elObj.richHtml = editableNode.innerHTML;
           this.renderThumbnails();
           this.notifyChanged();
         });
@@ -707,15 +856,18 @@ export const PptStudio = {
   renderThumbnails() {
     if (!this.thumbListEl) return;
     this.thumbListEl.innerHTML = this.state.slides.map((s, idx) => {
+      const { w: sW, h: sH } = this.getSlideSize(s);
       const miniEls = (s.elements || []).map(el => {
-        const sx = (el.x / 960) * 100, sy = (el.y / 540) * 100, sw = (el.w / 960) * 100, sh = (el.h / 540) * 100;
+        const sx = (el.x / sW) * 100, sy = (el.y / sH) * 100, sw = (el.w / sW) * 100, sh = (el.h / sH) * 100;
         const label = el.text || el.title || el.value || el.chartTitle || "";
-        const bg = el.type === "card" || el.type === "metric" || el.type === "chart" ? (el.bg || "rgba(128,128,128,0.15)") : "transparent";
+        const bg = el.type === "card" || el.type === "metric" || el.type === "chart" || el.type === "shape"
+          ? (el.bg || "rgba(128,128,128,0.15)")
+          : "transparent";
         return `<div style="position:absolute;left:${sx}%;top:${sy}%;width:${sw}%;height:${sh}%;background:${bg};color:${el.color || el.fg || "#fff"};font-size:5px;overflow:hidden;border-radius:2px;padding:1px;">${escapeXml(label.slice(0, 26))}</div>`;
       }).join("");
       return `<div class="slide-thumb-card ${idx === this.state.activeSlideIdx ? "active" : ""}" data-slide-idx="${idx}">
         <span class="slide-thumb-num">${String(idx + 1).padStart(2, "0")}</span>
-        <div class="slide-thumb-preview" style="background:${s.bg || "#151412"};">${miniEls}</div>
+        <div class="slide-thumb-preview" style="background:${s.bg || "#151412"};aspect-ratio:${sW}/${sH};">${miniEls}</div>
       </div>`;
     }).join("");
 
@@ -729,7 +881,9 @@ export const PptStudio = {
 
     const statEl = document.getElementById("status-metric-primary");
     if (statEl && document.getElementById("studio-ppt")?.classList.contains("active")) {
-      statEl.textContent = `幻灯片 ${this.state.activeSlideIdx + 1} / ${this.state.slides.length}  ·  16:9 自适应画幅  ·  磁吸对齐与底层透视图层树已开启`;
+      const { w: cw, h: ch } = this.getSlideSize();
+      const ratioLabel = Math.abs(cw / ch - 4 / 3) < 0.08 ? "4:3" : (Math.abs(cw / ch - 16 / 9) < 0.08 ? "16:9" : `${cw}×${ch}`);
+      statEl.textContent = `第 ${this.state.activeSlideIdx + 1} / ${this.state.slides.length} 页 · ${ratioLabel}`;
     }
   },
 
@@ -739,14 +893,14 @@ export const PptStudio = {
     const slide = this.currentSlide();
     const el = slide?.elements.find(x => x.id === this.state.selectedElId);
 
-    const typeNames = { heading: "标题", text: "正文", badge: "微标", card: "卡片", metric: "KPI", chart: "图表", shape: "直线/形状" };
+    const typeNames = { heading: "标题", text: "正文", badge: "微标", card: "卡片", metric: "KPI", chart: "图表", shape: "形状", connector: "连接线", image: "图片", table: "表格" };
     const layerTreeHtml = (slide?.elements || []).map((item, idx) => {
-      const preview = (item.text || item.title || item.value || item.chartTitle || "几何线条").slice(0, 12);
+      const preview = (item.text || item.title || item.value || item.chartTitle || (item.type === "table" ? "数据表格" : "图形元素")).slice(0, 12);
       return `<button type="button" class="ppt-layer-pill ${item.id === this.state.selectedElId ? "active" : ""}" data-pick-layer="${item.id}">
         <span>${idx + 1}. [${typeNames[item.type] || item.type}] ${escapeXml(preview)}</span>
         <span style="color:var(--ink-tertiary);font-size:10px;">点选</span>
       </button>`;
-    }).join("") || `<div style="font-size:11.5px;color:var(--ink-tertiary);">纯净空白页（无任何烦人占位框）</div>`;
+    }).join("") || `<div style="font-size:11.5px;color:var(--ink-tertiary);">纯净空白页</div>`;
 
     const bindLayerPicks = () => {
       this.inspectorEl.querySelectorAll("[data-pick-layer]").forEach(btn => {
@@ -759,18 +913,19 @@ export const PptStudio = {
     };
 
     if (!el) {
+      const slideHex = (slide?.bgColor && slide.bgColor.startsWith("#")) ? slide.bgColor : ((slide?.bg && slide.bg.startsWith("#")) ? slide.bg : "#151412");
       this.inspectorEl.innerHTML = `
         <div class="inspector-group">
           <h4>当前画布背景</h4>
-          <div class="inspector-row"><span>背景色</span><input type="color" id="ppt-insp-slidebg" value="${slide?.bg || "#151412"}" class="color-swatch-input"/></div>
+          <div class="inspector-row"><span>背景色</span><input type="color" id="ppt-insp-slidebg" value="${slideHex}" class="color-swatch-input"/></div>
         </div>
         <div class="inspector-group">
-          <h4>图层透视树（直接点选被遮挡底层线条）</h4>
+          <h4>图层透视树</h4>
           ${layerTreeHtml}
         </div>
       `;
       document.getElementById("ppt-insp-slidebg")?.addEventListener("input", (e) => {
-        if (slide) { slide.bg = e.target.value; this.renderAll(); this.notifyChanged(); }
+        if (slide) { slide.bg = e.target.value; slide.bgColor = e.target.value; this.renderAll(); this.notifyChanged(); }
       });
       bindLayerPicks();
       return;
@@ -783,6 +938,7 @@ export const PptStudio = {
         <div class="inspector-row"><span>Y 坐标</span><input type="number" id="ppt-insp-y" class="inspector-input" value="${el.y}"/></div>
         <div class="inspector-row"><span>宽 W</span><input type="number" id="ppt-insp-w" class="inspector-input" value="${el.w}"/></div>
         <div class="inspector-row"><span>高 H</span><input type="number" id="ppt-insp-h" class="inspector-input" value="${el.h}"/></div>
+        <div class="inspector-row"><span>旋转°</span><input type="number" id="ppt-insp-rot" class="inspector-input" value="${el.rotation || 0}"/></div>
       </div>
       <div class="inspector-group">
         <h4>视觉与图层控制</h4>
@@ -811,6 +967,7 @@ export const PptStudio = {
     bindNum("ppt-insp-y", "y");
     bindNum("ppt-insp-w", "w");
     bindNum("ppt-insp-h", "h");
+    bindNum("ppt-insp-rot", "rotation");
     bindNum("ppt-insp-fs", "fontSize");
 
     document.getElementById("ppt-insp-color")?.addEventListener("input", (e) => {
@@ -867,9 +1024,10 @@ export const PptStudio = {
   renderPresenterSlide() {
     const slide = this.currentSlide();
     if (!slide || !this.presenterStage) return;
-    const scale = Math.min((window.innerWidth - 60) / 960, (window.innerHeight - 100) / 540);
-    const elsHtml = (slide.elements || []).map(el => `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;">${this.renderElementInnerHtml(el, false)}</div>`).join("");
-    this.presenterStage.innerHTML = `<div style="width:960px;height:540px;position:relative;background:${slide.bg};border-radius:8px;overflow:hidden;transform:scale(${scale.toFixed(3)});transform-origin:center center;box-shadow:0 30px 90px rgba(0,0,0,0.8);">${elsHtml}</div>`;
+    const { w: sW, h: sH } = this.getSlideSize(slide);
+    const scale = Math.min((window.innerWidth - 60) / sW, (window.innerHeight - 100) / sH);
+    const elsHtml = (slide.elements || []).map(el => `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;${this.buildElTransformCss(el)}">${this.renderElementInnerHtml(el, false)}</div>`).join("");
+    this.presenterStage.innerHTML = `<div style="width:${sW}px;height:${sH}px;position:relative;background:${slide.bg};border-radius:8px;overflow:hidden;transform:scale(${scale.toFixed(3)});transform-origin:center center;box-shadow:0 30px 90px rgba(0,0,0,0.8);">${elsHtml}</div>`;
     const counter = document.getElementById("ppt-present-counter");
     if (counter) counter.textContent = `${this.state.activeSlideIdx + 1} / ${this.state.slides.length}`;
   },
@@ -905,10 +1063,13 @@ export const PptStudio = {
   },
 
   exportStandaloneHtmlDeck() {
-    const slidesHtml = this.state.slides.map(s => `
-      <section style="width:960px;height:540px;margin:32px auto;position:relative;background:${s.bg};border-radius:10px;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.22);font-family:system-ui,sans-serif;">
-        ${(s.elements || []).map(el => `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;">${this.renderElementInnerHtml(el, false)}</div>`).join("")}
-      </section>`).join("\n");
+    const slidesHtml = this.state.slides.map(s => {
+      const { w: sW, h: sH } = this.getSlideSize(s);
+      return `
+      <section style="width:${sW}px;height:${sH}px;margin:32px auto;position:relative;background:${s.bg};border-radius:10px;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.22);font-family:system-ui,sans-serif;">
+        ${(s.elements || []).map(el => `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;${this.buildElTransformCss(el)}">${this.renderElementInnerHtml(el, false)}</div>`).join("")}
+      </section>`;
+    }).join("\n");
     const doc = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"/><title>${escapeXml(this.state.title)}</title></head><body style="background:#1c1b19;margin:0;padding:24px;">${slidesHtml}</body></html>`;
     triggerDownload(`${this.state.title}.deck.html`, doc, "text/html;charset=utf-8");
     showToast(`已导出免软件独立网页演示包 (${this.state.title}.deck.html)`);

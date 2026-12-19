@@ -1,0 +1,1088 @@
+/* ==========================================================================
+   AirOffice — Shared OOXML Theme, Color Math, Anti-Garble Encoding & Number
+   Format Core (ooxml_common.js)
+   Zero-dependency, pure ES module shared across Word, Excel, PPT & RTF codecs
+   ========================================================================== */
+
+const OOXML_UTF8_DEC = new TextDecoder("utf-8", { fatal: false });
+const OOXML_UTF8_STRICT = new TextDecoder("utf-8", { fatal: true });
+
+/* ---------- 1. Smart Anti-Garble Encoding Detector & Decoder ---------- */
+export function detectTextEncoding(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
+  if (u8.length === 0) return "utf-8";
+
+  // Explicit BOMs
+  if (u8.length >= 3 && u8[0] === 0xef && u8[1] === 0xbb && u8[2] === 0xbf) return "utf-8";
+  if (u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xfe) return "utf-16le";
+  if (u8.length >= 2 && u8[0] === 0xfe && u8[1] === 0xff) return "utf-16be";
+
+  // Inspect up to 64 KB sample, trimming cleanly to avoid splitting a multi-byte UTF-8 char at the end
+  let sampleLen = Math.min(u8.length, 65536);
+  if (sampleLen < u8.length) {
+    let back = 0;
+    while (back < 4 && sampleLen > 0 && (u8[sampleLen - 1] & 0xc0) === 0x80) {
+      sampleLen--;
+      back++;
+    }
+    if (sampleLen > 0 && (u8[sampleLen - 1] & 0x80) !== 0 && (u8[sampleLen - 1] & 0xc0) !== 0x80) {
+      sampleLen--;
+    }
+  }
+  const sample = u8.subarray(0, sampleLen);
+
+  // Heuristic for BOM-less UTF-16LE / UTF-16BE
+  if (sample.length >= 8) {
+    let zeroEven = 0;
+    let zeroOdd = 0;
+    const lim = Math.min(sample.length, 4096);
+    for (let i = 0; i < lim; i++) {
+      if (sample[i] === 0) {
+        if ((i & 1) === 0) zeroEven++;
+        else zeroOdd++;
+      }
+    }
+    const half = lim / 2;
+    if (zeroOdd > half * 0.28 && zeroEven < half * 0.05) return "utf-16le";
+    if (zeroEven > half * 0.28 && zeroOdd < half * 0.05) return "utf-16be";
+  }
+
+  // Strict UTF-8 check first (handles ASCII & valid UTF-8 in microseconds)
+  try {
+    OOXML_UTF8_STRICT.decode(sample);
+    return "utf-8";
+  } catch (_) {
+    // Non-UTF-8 bytes present — score CJK / legacy encodings (GB18030/GBK is #1 for Chinese Windows Excel/WPS!)
+  }
+
+  const candidates = ["gb18030", "big5", "shift_jis", "windows-1252"];
+  let bestEnc = "gb18030";
+  let bestScore = -1e9;
+  for (const enc of candidates) {
+    try {
+      const dec = new TextDecoder(enc, { fatal: false });
+      const text = dec.decode(sample);
+      let replacement = 0;
+      let cjk = 0;
+      let ctrl = 0;
+      let valid = 0;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text.charCodeAt(i);
+        if (ch === 0xfffd) replacement++;
+        else if ((ch >= 0x4e00 && ch <= 0x9fff) || (ch >= 0x3000 && ch <= 0x303f) || (ch >= 0xff00 && ch <= 0xffef)) cjk++;
+        else if (ch < 32 && ch !== 9 && ch !== 10 && ch !== 13) ctrl++;
+        else valid++;
+      }
+      // Prefer zero replacement chars & high CJK density; slight tie-break boost for gb18030
+      let score = cjk * 4 + valid - replacement * 80 - ctrl * 30;
+      if (enc === "gb18030" && replacement === 0) score += 12;
+      if (enc === "windows-1252" && cjk === 0) score -= 5;
+      if (score > bestScore) {
+        bestScore = score;
+        bestEnc = enc;
+      }
+    } catch (_) {
+      // Encoding unsupported in runtime
+    }
+  }
+  return bestEnc;
+}
+
+export function decodeTextBytesWithMeta(bytes, forcedEncoding = "") {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
+  const enc = forcedEncoding || detectTextEncoding(u8);
+  let start = 0;
+  if (enc === "utf-8" && u8.length >= 3 && u8[0] === 0xef && u8[1] === 0xbb && u8[2] === 0xbf) start = 3;
+  else if (enc === "utf-16le" && u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xfe) start = 2;
+  else if (enc === "utf-16be" && u8.length >= 2 && u8[0] === 0xfe && u8[1] === 0xff) start = 2;
+  const slice = start > 0 ? u8.subarray(start) : u8;
+  try {
+    return { text: new TextDecoder(enc, { fatal: false }).decode(slice), encoding: enc };
+  } catch (_) {
+    return { text: OOXML_UTF8_DEC.decode(slice), encoding: "utf-8" };
+  }
+}
+
+export function decodeTextBytesAuto(bytes, forcedEncoding = "") {
+  return decodeTextBytesWithMeta(bytes, forcedEncoding).text;
+}
+
+/* ---------- 2. Codepage-Aware Chinese & Rich RTF Parser ---------- */
+const RTF_CODEPAGE_MAP = {
+  "936": "gb18030",
+  "54936": "gb18030",
+  "950": "big5",
+  "932": "shift_jis",
+  "949": "euc-kr",
+  "1250": "windows-1250",
+  "1251": "windows-1251",
+  "1252": "windows-1252",
+  "65001": "utf-8"
+};
+
+const RTF_SKIP_DESTINATIONS = new Set([
+  "fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "datafield",
+  "fldinst", "header", "footer", "headerl", "headerr", "headerf", "footerl",
+  "footerr", "footerf", "footnote", "themedata", "colorschememapping",
+  "latentstyles", "datastore", "xmlnstbl", "listtable", "listoverridetable",
+  "revtbl", "rsidtbl", "generator", "mmathPr", "shppict", "nonshppict"
+]);
+
+export function decodeRtfRichToHtml(rtfInput) {
+  const s = String(rtfInput || "");
+  if (!s.trim()) return "<p></p>";
+
+  const cpgM = s.match(/\\ansicpg(\d+)/i);
+  const enc = (cpgM && RTF_CODEPAGE_MAP[cpgM[1]]) || "gb18030";
+  let cpgDec;
+  try { cpgDec = new TextDecoder(enc, { fatal: false }); } catch (_) { cpgDec = OOXML_UTF8_DEC; }
+
+  const stack = [{ uc: 1, skip: false, bold: false, italic: false, underline: false, align: "" }];
+  const curState = () => stack[stack.length - 1];
+
+  const paragraphs = [];
+  let curRuns = [];
+  let curAlign = "";
+  let inTableRow = false;
+  let tableRows = [];
+  let curRowCells = [];
+  let hexBuf = [];
+
+  const flushHex = () => {
+    if (hexBuf.length === 0) return;
+    const text = cpgDec.decode(new Uint8Array(hexBuf));
+    hexBuf = [];
+    pushText(text);
+  };
+
+  const pushText = (txt) => {
+    if (!txt || curState().skip) return;
+    const st = curState();
+    const last = curRuns[curRuns.length - 1];
+    if (last && last.b === st.bold && last.i === st.italic && last.u === st.underline) {
+      last.text += txt;
+    } else {
+      curRuns.push({ text: txt, b: st.bold, i: st.italic, u: st.underline });
+    }
+  };
+
+  const runsToHtml = (runs) => runs.map(r => {
+    let h = ooxmlEscape(r.text);
+    if (r.b) h = `<strong>${h}</strong>`;
+    if (r.i) h = `<em>${h}</em>`;
+    if (r.u) h = `<u>${h}</u>`;
+    return h;
+  }).join("");
+
+  const flushTableIfAny = () => {
+    if (tableRows.length === 0) return;
+    const rowsHtml = tableRows.map((row, rIdx) => {
+      const tag = rIdx === 0 ? "th" : "td";
+      return `<tr>${row.map(c => `<${tag}>${c || "&nbsp;"}</${tag}>`).join("")}</tr>`;
+    }).join("");
+    paragraphs.push(`<div class="docx-table-wrap"><table class="docx-table"><tbody>${rowsHtml}</tbody></table></div>`);
+    tableRows = [];
+  };
+
+  const flushParagraph = () => {
+    flushHex();
+    const html = runsToHtml(curRuns).trim();
+    curRuns = [];
+    if (!html) return;
+    flushTableIfAny();
+    const style = curAlign && curAlign !== "left" ? ` style="text-align:${curAlign};"` : "";
+    paragraphs.push(`<p${style}>${html}</p>`);
+  };
+
+  let i = 0;
+  const len = s.length;
+  while (i < len) {
+    const ch = s[i];
+    if (ch === "{") {
+      flushHex();
+      const prev = curState();
+      stack.push({ ...prev });
+      i++;
+      continue;
+    }
+    if (ch === "}") {
+      flushHex();
+      if (stack.length > 1) stack.pop();
+      i++;
+      continue;
+    }
+    if (ch === "\r" || ch === "\n") {
+      i++;
+      continue;
+    }
+    if (ch === "\\") {
+      const next = s[i + 1];
+      if (next === "'" && i + 3 < len && /^[0-9a-fA-F]{2}$/.test(s.slice(i + 2, i + 4))) {
+        if (!curState().skip) {
+          hexBuf.push(parseInt(s.slice(i + 2, i + 4), 16));
+        }
+        i += 4;
+        continue;
+      }
+      flushHex();
+      if (next === "\\" || next === "{" || next === "}") {
+        pushText(next);
+        i += 2;
+        continue;
+      }
+      if (next === "~") { pushText("\u00A0"); i += 2; continue; }
+      if (next === "_") { pushText("-"); i += 2; continue; }
+      if (next === "-") { i += 2; continue; }
+      if (next === "*") {
+        curState().skip = true;
+        i += 2;
+        continue;
+      }
+      if (next === "\r" || next === "\n") {
+        flushParagraph();
+        i += 2;
+        continue;
+      }
+
+      // Control word: \[a-zA-Z]+(-?\d+)?[ ]?
+      let j = i + 1;
+      while (j < len && /[a-zA-Z]/.test(s[j])) j++;
+      const word = s.slice(i + 1, j);
+      let paramStr = "";
+      if (j < len && (s[j] === "-" || /[0-9]/.test(s[j]))) {
+        const pStart = j;
+        if (s[j] === "-") j++;
+        while (j < len && /[0-9]/.test(s[j])) j++;
+        paramStr = s.slice(pStart, j);
+      }
+      if (j < len && s[j] === " ") j++;
+      i = j;
+
+      if (!word) { i++; continue; }
+      const param = paramStr !== "" ? parseInt(paramStr, 10) : null;
+
+      if (RTF_SKIP_DESTINATIONS.has(word)) {
+        curState().skip = true;
+        continue;
+      }
+      if (curState().skip) continue;
+
+      if (word === "uc" && param !== null) {
+        curState().uc = Math.max(0, param);
+      } else if (word === "u" && param !== null) {
+        const cp = param < 0 ? param + 65536 : param;
+        pushText(String.fromCharCode(cp));
+        // Skip uc fallback replacement chars
+        let skipLeft = curState().uc;
+        while (skipLeft > 0 && i < len) {
+          if (s[i] === "\\" && s[i + 1] === "'" && i + 3 < len) {
+            i += 4;
+            skipLeft--;
+          } else if (s[i] === "{" || s[i] === "}" || s[i] === "\\") {
+            break;
+          } else {
+            i++;
+            skipLeft--;
+          }
+        }
+      } else if (word === "par") {
+        if (inTableRow) pushText("\n");
+        else flushParagraph();
+      } else if (word === "line") {
+        pushText("\n");
+      } else if (word === "tab") {
+        pushText("    ");
+      } else if (word === "b") {
+        curState().bold = param !== 0;
+      } else if (word === "i") {
+        curState().italic = param !== 0;
+      } else if (word === "ul") {
+        curState().underline = param !== 0;
+      } else if (word === "ulnone") {
+        curState().underline = false;
+      } else if (word === "plain") {
+        curState().bold = false;
+        curState().italic = false;
+        curState().underline = false;
+      } else if (word === "pard") {
+        curAlign = "";
+        inTableRow = false;
+      } else if (word === "qc") {
+        curAlign = "center";
+      } else if (word === "qr") {
+        curAlign = "right";
+      } else if (word === "qj") {
+        curAlign = "justify";
+      } else if (word === "ql") {
+        curAlign = "left";
+      } else if (word === "trowd" || word === "intbl") {
+        inTableRow = true;
+      } else if (word === "cell") {
+        curRowCells.push(runsToHtml(curRuns).trim());
+        curRuns = [];
+      } else if (word === "row") {
+        if (curRowCells.length > 0) {
+          tableRows.push(curRowCells);
+          curRowCells = [];
+        }
+        inTableRow = false;
+      }
+      continue;
+    }
+
+    flushHex();
+    pushText(ch);
+    i++;
+  }
+
+  flushParagraph();
+  flushTableIfAny();
+  return paragraphs.join("\n") || "<p></p>";
+}
+
+/* ---------- 3. XML Depth-Aware Scanner & Relationship Helpers ---------- */
+export function ooxmlEscape(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+export function ooxmlUnescape(str) {
+  const s = String(str ?? "");
+  if (!s.includes("&")) return s;
+  return s
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+      const cp = parseInt(hex, 16);
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const cp = parseInt(dec, 10);
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
+}
+
+export function ooxmlFindTagEnd(xml, startIdx) {
+  let quote = "";
+  for (let i = startIdx + 1; i < xml.length; i++) {
+    const ch = xml[i];
+    if (quote) {
+      if (ch === quote) quote = "";
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === ">") {
+      let prev = i - 1;
+      while (prev > startIdx && /\s/.test(xml[prev])) prev--;
+      return { endIdx: i, selfClosing: xml[prev] === "/" };
+    }
+  }
+  return { endIdx: xml.length - 1, selfClosing: true };
+}
+
+export function ooxmlFindMatchingClose(xml, tagName, searchStart) {
+  let depth = 1;
+  let pos = searchStart;
+  const openPrefix = `<${tagName}`;
+  const closePrefix = `</${tagName}`;
+  const len = xml.length;
+
+  while (pos < len) {
+    const lt = xml.indexOf("<", pos);
+    if (lt === -1) return { innerEnd: len, outerEnd: len };
+
+    if (xml.startsWith("<!--", lt)) {
+      const cEnd = xml.indexOf("-->", lt + 4);
+      pos = cEnd === -1 ? len : cEnd + 3;
+      continue;
+    }
+    if (xml.startsWith("<![CDATA[", lt)) {
+      const cdEnd = xml.indexOf("]]>", lt + 9);
+      pos = cdEnd === -1 ? len : cdEnd + 3;
+      continue;
+    }
+
+    if (xml.startsWith(closePrefix, lt)) {
+      const after = xml[lt + closePrefix.length];
+      if (after === ">" || after === " " || after === "\t" || after === "\r" || after === "\n") {
+        const gt = xml.indexOf(">", lt + closePrefix.length);
+        depth--;
+        if (depth === 0) return { innerEnd: lt, outerEnd: gt === -1 ? len : gt + 1 };
+        pos = gt === -1 ? len : gt + 1;
+        continue;
+      }
+    } else if (xml.startsWith(openPrefix, lt)) {
+      const after = xml[lt + openPrefix.length];
+      if (after === ">" || after === "/" || after === " " || after === "\t" || after === "\r" || after === "\n") {
+        const { endIdx, selfClosing } = ooxmlFindTagEnd(xml, lt);
+        if (!selfClosing) depth++;
+        pos = endIdx + 1;
+        continue;
+      }
+    }
+    pos = lt + 1;
+  }
+  return { innerEnd: len, outerEnd: len };
+}
+
+// Smart AlternateContent deduplication: prefers <mc:Choice> over <mc:Fallback> so Word/PPT shapes never double-render!
+export function ooxmlIterDirect(xml, wantedSet, unwrapSet = new Set()) {
+  const results = [];
+  const scan = (src) => {
+    let pos = 0;
+    const len = src.length;
+    while (pos < len) {
+      const lt = src.indexOf("<", pos);
+      if (lt === -1) break;
+      if (src.startsWith("<!--", lt)) {
+        const cEnd = src.indexOf("-->", lt + 4);
+        pos = cEnd === -1 ? len : cEnd + 3;
+        continue;
+      }
+      if (src.startsWith("<![CDATA[", lt)) {
+        const cdEnd = src.indexOf("]]>", lt + 9);
+        pos = cdEnd === -1 ? len : cdEnd + 3;
+        continue;
+      }
+      if (src[lt + 1] === "?" || src[lt + 1] === "!" || src[lt + 1] === "/") {
+        const gt = src.indexOf(">", lt + 2);
+        pos = gt === -1 ? len : gt + 1;
+        continue;
+      }
+
+      let nameEnd = lt + 1;
+      while (nameEnd < len && !/[\s/>]/.test(src[nameEnd])) nameEnd++;
+      const tagName = src.slice(lt + 1, nameEnd);
+      const { endIdx, selfClosing } = ooxmlFindTagEnd(src, lt);
+      const openTag = src.slice(lt, endIdx + 1);
+
+      let inner = "";
+      let nextPos = endIdx + 1;
+      if (!selfClosing) {
+        const closeInfo = ooxmlFindMatchingClose(src, tagName, endIdx + 1);
+        inner = src.slice(endIdx + 1, closeInfo.innerEnd);
+        nextPos = closeInfo.outerEnd;
+      }
+
+      if (tagName === "mc:AlternateContent" && unwrapSet.has("mc:AlternateContent")) {
+        const choice = ooxmlGetChild(inner, "mc:Choice");
+        if (choice && choice.inner) {
+          scan(choice.inner);
+        } else {
+          const fallback = ooxmlGetChild(inner, "mc:Fallback");
+          if (fallback && fallback.inner) scan(fallback.inner);
+        }
+      } else if (wantedSet.has(tagName)) {
+        results.push({ tag: tagName, openTag, inner, selfClosing });
+      } else if (unwrapSet.has(tagName) && inner) {
+        scan(inner);
+      }
+      pos = nextPos;
+    }
+  };
+  scan(xml || "");
+  return results;
+}
+
+export function ooxmlGetChild(xml, tagName) {
+  const found = ooxmlIterDirect(xml, new Set([tagName]), new Set());
+  return found.length > 0 ? found[0] : null;
+}
+
+export function ooxmlGetAttr(tagStr, attrName) {
+  if (!tagStr) return "";
+  const re = new RegExp(`(?:\\s|^)${attrName.replace(/:/g, "\\:")}=(?:"([^"]*)"|'([^']*)')`);
+  const m = tagStr.match(re);
+  return m ? ooxmlUnescape(m[1] !== undefined ? m[1] : m[2]) : "";
+}
+
+export function ooxmlResolveRelPath(baseDir, target) {
+  const cleanTarget = String(target || "").replace(/\\/g, "/");
+  if (!cleanTarget) return "";
+  if (cleanTarget.startsWith("/")) return cleanTarget.replace(/^\/+/, "");
+  const parts = (baseDir ? baseDir.replace(/\/+$/, "").split("/") : []).concat(cleanTarget.split("/"));
+  const out = [];
+  for (const p of parts) {
+    if (!p || p === ".") continue;
+    if (p === "..") out.pop();
+    else out.push(p);
+  }
+  return out.join("/");
+}
+
+export function ooxmlParseRels(relsXml, baseDir) {
+  const map = new Map();
+  if (!relsXml) return map;
+  const re = /<Relationship\s+([^>]+?)\/?>/gi;
+  let m;
+  while ((m = re.exec(relsXml)) !== null) {
+    const attrs = " " + m[1];
+    const id = ooxmlGetAttr(attrs, "Id");
+    const target = ooxmlGetAttr(attrs, "Target");
+    const type = ooxmlGetAttr(attrs, "Type");
+    const targetMode = ooxmlGetAttr(attrs, "TargetMode");
+    if (!id || !target) continue;
+    const external = targetMode.toLowerCase() === "external" || /^https?:\/\//i.test(target) || /^mailto:/i.test(target);
+    map.set(id, {
+      id,
+      target,
+      type,
+      external,
+      fullPath: external ? target : ooxmlResolveRelPath(baseDir, target)
+    });
+  }
+  return map;
+}
+
+export function ooxmlBytesToDataUrl(bytes, ext) {
+  if (!bytes || bytes.length === 0) return "";
+  const cleanExt = String(ext || "").toLowerCase();
+  const mimeMap = {
+    png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
+    gif: "image/gif", webp: "image/webp", svg: "image/svg+xml",
+    bmp: "image/bmp", ico: "image/x-icon"
+  };
+  const mime = mimeMap[cleanExt];
+  if (!mime) return "";
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  if (typeof btoa === "function") return `data:${mime};base64,${btoa(bin)}`;
+  return `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;
+}
+
+/* ---------- 4. OOXML Theme Colors, HSL/RGB Color Math & DrawingML Fill/Stroke ---------- */
+export const DEFAULT_OFFICE_THEME_COLORS = {
+  dk1: "000000", lt1: "FFFFFF", dk2: "1F497D", lt2: "EEECE1",
+  accent1: "4F81BD", accent2: "C0504D", accent3: "9BBB59",
+  accent4: "8064A2", accent5: "4BACC6", accent6: "F79646",
+  hlink: "0000FF", folHlink: "800080",
+  bg1: "FFFFFF", tx1: "000000", bg2: "EEECE1", tx2: "1F497D"
+};
+
+export const EXCEL_INDEXED_COLORS = [
+  "000000","FFFFFF","FF0000","00FF00","0000FF","FFFF00","FF00FF","00FFFF",
+  "000000","FFFFFF","FF0000","00FF00","0000FF","FFFF00","FF00FF","00FFFF",
+  "800000","008000","000080","808000","800080","008080","C0C0C0","808080",
+  "9999FF","993366","FFFFCC","CCFFFF","660066","FF8080","0066CC","CCCCFF",
+  "000080","FF00FF","FFFF00","00FFFF","800080","800000","008080","0000FF",
+  "00CCFF","CCFFFF","CCFFCC","FFFF99","99CCFF","FF99CC","CC99FF","FFCC99",
+  "3366FF","33CCCC","99CC00","FFCC00","FF9900","FF6600","666699","969696",
+  "003366","339966","003300","333300","993300","993366","333399","333333"
+];
+
+export const DRAWINGML_PRESET_COLORS = {
+  black: "000000", white: "FFFFFF", red: "FF0000", green: "008000", blue: "0000FF",
+  yellow: "FFFF00", cyan: "00FFFF", magenta: "FF00FF", gray: "808080", grey: "808080",
+  ltGray: "D3D3D3", dkGray: "A9A9A9", silver: "C0C0C0", navy: "000080", teal: "008080",
+  maroon: "800000", olive: "808000", purple: "800080", orange: "FFA500", gold: "FFD700",
+  darkBlue: "00008B", darkRed: "8B0000", darkGreen: "006400", lightBlue: "ADD8E6"
+};
+
+export function parseOoxmlTheme(themeXml) {
+  const colors = { ...DEFAULT_OFFICE_THEME_COLORS };
+  let majorFont = "";
+  let minorFont = "";
+  let eaMajorFont = "";
+  let eaMinorFont = "";
+
+  if (themeXml) {
+    const slots = ["dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
+    for (const slot of slots) {
+      const m = themeXml.match(new RegExp(`<a:${slot}\\b[^>]*>([\\s\\S]*?)<\\/a:${slot}>`, "i"));
+      if (!m) continue;
+      const inner = m[1];
+      const srgb = inner.match(/<a:srgbClr\s+[^>]*val="([0-9A-Fa-f]{6})"/i);
+      const sys = inner.match(/<a:sysClr\s+[^>]*lastClr="([0-9A-Fa-f]{6})"/i);
+      if (srgb) colors[slot] = srgb[1].toUpperCase();
+      else if (sys) colors[slot] = sys[1].toUpperCase();
+    }
+    colors.bg1 = colors.lt1;
+    colors.tx1 = colors.dk1;
+    colors.bg2 = colors.lt2;
+    colors.tx2 = colors.dk2;
+
+    const majM = themeXml.match(/<a:majorFont\b[^>]*>([\s\S]*?)<\/a:majorFont>/i);
+    if (majM) {
+      majorFont = ooxmlGetAttr(majM[1].match(/<a:latin\s+[^>]+>/)?.[0] || "", "typeface");
+      eaMajorFont = ooxmlGetAttr(majM[1].match(/<a:ea\s+[^>]+>/)?.[0] || "", "typeface");
+    }
+    const minM = themeXml.match(/<a:minorFont\b[^>]*>([\s\S]*?)<\/a:minorFont>/i);
+    if (minM) {
+      minorFont = ooxmlGetAttr(minM[1].match(/<a:latin\s+[^>]+>/)?.[0] || "", "typeface");
+      eaMinorFont = ooxmlGetAttr(minM[1].match(/<a:ea\s+[^>]+>/)?.[0] || "", "typeface");
+    }
+  }
+
+  return { colors, majorFont, minorFont, eaMajorFont, eaMinorFont };
+}
+
+export function parseColorMap(xml) {
+  const m = (xml || "").match(/<p:clrMap\s+([^>]+?)\/?>/i);
+  if (!m) return null;
+  const attrs = " " + m[1];
+  const map = {};
+  for (const k of ["bg1", "tx1", "bg2", "tx2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"]) {
+    const v = ooxmlGetAttr(attrs, k);
+    if (v) map[k] = v;
+  }
+  return map;
+}
+
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0, s = 0;
+  const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+    else if (max === g) h = ((b - r) / d + 2) / 6;
+    else h = ((r - g) / d + 4) / 6;
+  }
+  return [h, s, l];
+}
+
+function hslToRgb(h, s, l) {
+  if (s === 0) {
+    const v = Math.round(l * 255);
+    return [v, v, v];
+  }
+  const hue2rgb = (p, q, t) => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return [
+    Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
+    Math.round(hue2rgb(p, q, h) * 255),
+    Math.round(hue2rgb(p, q, h - 1 / 3) * 255)
+  ];
+}
+
+function clampByte(n) {
+  return Math.max(0, Math.min(255, Math.round(n)));
+}
+
+function rgbToHex6(r, g, b) {
+  return [clampByte(r), clampByte(g), clampByte(b)].map(v => v.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
+export function ooxmlColorLuminance(hex) {
+  const clean = String(hex || "").replace(/^#/, "");
+  if (clean.length < 6) return 128;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
+export function applyExcelTint(hex6, tintFloat) {
+  const t = Number(tintFloat);
+  if (!Number.isFinite(t) || t === 0) return `#${hex6}`;
+  const r = parseInt(hex6.slice(0, 2), 16);
+  const g = parseInt(hex6.slice(2, 4), 16);
+  const b = parseInt(hex6.slice(4, 6), 16);
+  let [h, s, l] = rgbToHsl(r, g, b);
+  if (t < 0) l = l * (1 + t);
+  else l = l * (1 - t) + t;
+  l = Math.max(0, Math.min(1, l));
+  const [nr, ng, nb] = hslToRgb(h, s, l);
+  return `#${rgbToHex6(nr, ng, nb)}`;
+}
+
+export function applyDrawingColorMods(hex6, modXml) {
+  if (!hex6 || hex6.length < 6) return "";
+  let r = parseInt(hex6.slice(0, 2), 16);
+  let g = parseInt(hex6.slice(2, 4), 16);
+  let b = parseInt(hex6.slice(4, 6), 16);
+  let alpha = 1;
+
+  if (modXml) {
+    const lumModM = modXml.match(/<a:lumMod\s+[^>]*val="(\d+)"/i);
+    const lumOffM = modXml.match(/<a:lumOff\s+[^>]*val="(-?\d+)"/i);
+    const satModM = modXml.match(/<a:satMod\s+[^>]*val="(\d+)"/i);
+    const tintM = modXml.match(/<a:tint\s+[^>]*val="(\d+)"/i);
+    const shadeM = modXml.match(/<a:shade\s+[^>]*val="(\d+)"/i);
+    const alphaM = modXml.match(/<a:alpha\s+[^>]*val="(\d+)"/i);
+
+    if (lumModM || lumOffM || satModM) {
+      let [h, s, l] = rgbToHsl(r, g, b);
+      if (lumModM) l = l * (Number(lumModM[1]) / 100000);
+      if (lumOffM) l = l + (Number(lumOffM[1]) / 100000);
+      if (satModM) s = Math.min(1, s * (Number(satModM[1]) / 100000));
+      l = Math.max(0, Math.min(1, l));
+      [r, g, b] = hslToRgb(h, s, l);
+    }
+    if (tintM) {
+      const f = Number(tintM[1]) / 100000;
+      r = r * f + 255 * (1 - f);
+      g = g * f + 255 * (1 - f);
+      b = b * f + 255 * (1 - f);
+    }
+    if (shadeM) {
+      const f = Number(shadeM[1]) / 100000;
+      r *= f; g *= f; b *= f;
+    }
+    if (alphaM) {
+      alpha = Math.max(0, Math.min(1, Number(alphaM[1]) / 100000));
+    }
+  }
+
+  if (alpha < 0.995) {
+    return `rgba(${clampByte(r)},${clampByte(g)},${clampByte(b)},${alpha.toFixed(3)})`;
+  }
+  return `#${rgbToHex6(r, g, b)}`;
+}
+
+export function resolveDrawingColor(containerXml, themeColors = DEFAULT_OFFICE_THEME_COLORS, clrMap = null) {
+  if (!containerXml) return "";
+  const colors = themeColors || DEFAULT_OFFICE_THEME_COLORS;
+
+  const srgbEl = ooxmlGetChild(containerXml, "a:srgbClr");
+  if (srgbEl) {
+    const hex = ooxmlGetAttr(srgbEl.openTag, "val").replace(/^#/, "");
+    if (/^[0-9A-Fa-f]{6}$/.test(hex)) return applyDrawingColorMods(hex.toUpperCase(), srgbEl.inner);
+  }
+
+  const schemeEl = ooxmlGetChild(containerXml, "a:schemeClr");
+  if (schemeEl) {
+    const rawKey = ooxmlGetAttr(schemeEl.openTag, "val");
+    const mappedKey = (clrMap && clrMap[rawKey]) || rawKey;
+    const hex = colors[mappedKey] || colors[rawKey] || DEFAULT_OFFICE_THEME_COLORS[mappedKey] || "";
+    if (hex) return applyDrawingColorMods(hex, schemeEl.inner);
+  }
+
+  const sysEl = ooxmlGetChild(containerXml, "a:sysClr");
+  if (sysEl) {
+    const hex = ooxmlGetAttr(sysEl.openTag, "lastClr");
+    if (/^[0-9A-Fa-f]{6}$/.test(hex)) return applyDrawingColorMods(hex.toUpperCase(), sysEl.inner);
+  }
+
+  const prstEl = ooxmlGetChild(containerXml, "a:prstClr");
+  if (prstEl) {
+    const name = ooxmlGetAttr(prstEl.openTag, "val");
+    const hex = DRAWINGML_PRESET_COLORS[name] || "";
+    if (hex) return applyDrawingColorMods(hex, prstEl.inner);
+  }
+
+  // Fallback regex scan for nested srgbClr/schemeClr inside shorthand fragments
+  const srgbM = containerXml.match(/<a:srgbClr\s+[^>]*val="([0-9A-Fa-f]{6})"[^>]*>([\s\S]*?)<\/a:srgbClr>/i)
+    || containerXml.match(/<a:srgbClr\s+[^>]*val="([0-9A-Fa-f]{6})"[^>]*\/>/i);
+  if (srgbM) return applyDrawingColorMods(srgbM[1].toUpperCase(), srgbM[2] || "");
+
+  const schM = containerXml.match(/<a:schemeClr\s+[^>]*val="([^"]+)"[^>]*>([\s\S]*?)<\/a:schemeClr>/i)
+    || containerXml.match(/<a:schemeClr\s+[^>]*val="([^"]+)"[^>]*\/>/i);
+  if (schM) {
+    const k = (clrMap && clrMap[schM[1]]) || schM[1];
+    const hex = colors[k] || colors[schM[1]] || "";
+    if (hex) return applyDrawingColorMods(hex, schM[2] || "");
+  }
+  return "";
+}
+
+export function resolveDrawingFill(spPrXml, themeColors = DEFAULT_OFFICE_THEME_COLORS, clrMap = null, mediaMap = null) {
+  if (!spPrXml) return null;
+  if (ooxmlGetChild(spPrXml, "a:noFill")) {
+    return { kind: "none", css: "transparent", primaryColor: "" };
+  }
+  const solidEl = ooxmlGetChild(spPrXml, "a:solidFill");
+  if (solidEl) {
+    const c = resolveDrawingColor(solidEl.inner, themeColors, clrMap);
+    if (c) return { kind: "solid", css: c, primaryColor: c };
+  }
+  const gradEl = ooxmlGetChild(spPrXml, "a:gradFill");
+  if (gradEl) {
+    const gsLst = ooxmlGetChild(gradEl.inner, "a:gsLst");
+    const stops = [];
+    if (gsLst) {
+      const gsEls = ooxmlIterDirect(gsLst.inner, new Set(["a:gs"]));
+      for (const gs of gsEls) {
+        const pos = Math.round((Number(ooxmlGetAttr(gs.openTag, "pos")) || 0) / 1000);
+        const c = resolveDrawingColor(gs.inner, themeColors, clrMap);
+        if (c) stops.push({ pos, c });
+      }
+    }
+    if (stops.length > 0) {
+      stops.sort((a, b) => a.pos - b.pos);
+      const linEl = ooxmlGetChild(gradEl.inner, "a:lin");
+      const rawAng = linEl ? Number(ooxmlGetAttr(linEl.openTag, "ang") || "0") / 60000 : 90;
+      const cssDeg = Math.round((rawAng + 90) % 360);
+      const stopsStr = stops.map(s => `${s.c} ${s.pos}%`).join(", ");
+      return {
+        kind: "gradient",
+        css: `linear-gradient(${cssDeg}deg, ${stopsStr})`,
+        primaryColor: stops[0].c
+      };
+    }
+  }
+  const blipFill = ooxmlGetChild(spPrXml, "a:blipFill");
+  if (blipFill && mediaMap) {
+    const rIdM = blipFill.inner.match(/r:embed="([^"]+)"/);
+    if (rIdM && mediaMap.has(rIdM[1])) {
+      return {
+        kind: "image",
+        css: `url(${mediaMap.get(rIdM[1])}) center/cover no-repeat`,
+        primaryColor: "",
+        imgUrl: mediaMap.get(rIdM[1])
+      };
+    }
+  }
+  return null;
+}
+
+export function resolveDrawingStroke(spPrXml, themeColors = DEFAULT_OFFICE_THEME_COLORS, clrMap = null) {
+  if (!spPrXml) return null;
+  const lnEl = ooxmlGetChild(spPrXml, "a:ln");
+  if (!lnEl) return null;
+  if (ooxmlGetChild(lnEl.inner, "a:noFill")) {
+    return { none: true, widthPx: 0, color: "transparent", dash: "solid" };
+  }
+  const wEmu = Number(ooxmlGetAttr(lnEl.openTag, "w") || "12700");
+  const widthPx = Math.max(1, Math.min(12, Math.round((wEmu / 12700) * 10) / 10));
+  const solidEl = ooxmlGetChild(lnEl.inner, "a:solidFill");
+  const color = solidEl ? resolveDrawingColor(solidEl.inner, themeColors, clrMap) : "";
+  const dashEl = ooxmlGetChild(lnEl.inner, "a:prstDash");
+  const dashVal = dashEl ? ooxmlGetAttr(dashEl.openTag, "val").toLowerCase() : "solid";
+  let dash = "solid";
+  if (dashVal.includes("dot") && !dashVal.includes("dash")) dash = "dotted";
+  else if (dashVal.includes("dash")) dash = "dashed";
+  const headEnd = ooxmlGetChild(lnEl.inner, "a:headEnd");
+  const tailEnd = ooxmlGetChild(lnEl.inner, "a:tailEnd");
+  const headType = headEnd ? ooxmlGetAttr(headEnd.openTag, "type") : "none";
+  const tailType = tailEnd ? ooxmlGetAttr(tailEnd.openTag, "type") : "none";
+  return { none: !color, widthPx, color: color || "transparent", dash, headType, tailType };
+}
+
+/* ---------- 5. Authentic Excel Number & Date Formatting Engine ---------- */
+export const EXCEL_BUILTIN_NUMFMTS = {
+  0: "General",
+  1: "0",
+  2: "0.00",
+  3: "#,##0",
+  4: "#,##0.00",
+  5: "¥#,##0;(¥#,##0)",
+  6: "¥#,##0;[Red](¥#,##0)",
+  7: "¥#,##0.00;(¥#,##0.00)",
+  8: "¥#,##0.00;[Red](¥#,##0.00)",
+  9: "0%",
+  10: "0.00%",
+  11: "0.00E+00",
+  12: "# ?/?",
+  13: "# ??/??",
+  14: "yyyy-mm-dd",
+  15: "d-mmm-yy",
+  16: "d-mmm",
+  17: "mmm-yy",
+  18: "h:mm AM/PM",
+  19: "h:mm:ss AM/PM",
+  20: "h:mm",
+  21: "h:mm:ss",
+  22: "yyyy-mm-dd h:mm",
+  27: "yyyy\"年\"m\"月\"",
+  28: "m\"月\"d\"日\"",
+  29: "m\"月\"d\"日\"",
+  30: "yyyy/m/d",
+  31: "yyyy\"年\"m\"月\"d\"日\"",
+  32: "h\"时\"mm\"分\"",
+  33: "h\"时\"mm\"分\"ss\"秒\"",
+  34: "AM/PM h\"时\"mm\"分\"",
+  35: "AM/PM h\"时\"mm\"分\"ss\"秒\"",
+  36: "yyyy\"年\"m\"月\"",
+  37: "#,##0;(#,##0)",
+  38: "#,##0;[Red](#,##0)",
+  39: "#,##0.00;(#,##0.00)",
+  40: "#,##0.00;[Red](#,##0.00)",
+  41: "_(* #,##0_);_(* (#,##0);_(* \"-\"_);_(@_)",
+  42: "_(¥* #,##0_);_(¥* (#,##0);_(¥* \"-\"_);_(@_)",
+  43: "_(* #,##0.00_);_(* (#,##0.00);_(* \"-\"??_);_(@_)",
+  44: "_(¥* #,##0.00_);_(¥* (#,##0.00);_(¥* \"-\"??_);_(@_)",
+  45: "mm:ss",
+  46: "[h]:mm:ss",
+  47: "mm:ss.0",
+  48: "##0.0E+0",
+  49: "@",
+  50: "yyyy\"年\"m\"月\"",
+  51: "m\"月\"d\"日\"",
+  52: "yyyy\"年\"m\"月\"",
+  53: "m\"月\"d\"日\"",
+  54: "m\"月\"d\"日\"",
+  55: "AM/PM h\"时\"mm\"分\"",
+  56: "AM/PM h\"时\"mm\"分\"ss\"秒\"",
+  57: "yyyy\"年\"m\"月\"",
+  58: "m\"月\"d\"日\""
+};
+
+const DATE_BUILTIN_IDS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
+
+function stripExcelFmtLiterals(code) {
+  return String(code || "")
+    .replace(/"[^"]*"/g, "")
+    .replace(/\\./g, "")
+    .replace(/\[[^\]]*\]/g, "");
+}
+
+export function isExcelDateFormat(numFmtCode = "", numFmtId = 0) {
+  if (DATE_BUILTIN_IDS.has(Number(numFmtId))) return true;
+  if (!numFmtCode || numFmtCode === "General" || numFmtCode === "@") return false;
+  const primary = String(numFmtCode).split(";")[0];
+  const cleaned = stripExcelFmtLiterals(primary);
+  return /[yYdDhHsS]/.test(cleaned) || (/[mM]/.test(cleaned) && !/[#0]/.test(cleaned));
+}
+
+export function excelSerialToDateParts(serial, date1904 = false) {
+  let num = Number(serial);
+  if (!Number.isFinite(num)) return null;
+  let days = Math.floor(num);
+  let frac = num - days;
+  if (frac < 0) frac = 0;
+
+  let utcMs;
+  if (date1904) {
+    utcMs = Date.UTC(1904, 0, 1) + days * 86400000;
+  } else {
+    // Excel 1900 epoch intentionally treats 1900 as a leap year (serial 60 = Feb 29, 1900)
+    if (days >= 60) days -= 1;
+    utcMs = Date.UTC(1899, 11, 31) + days * 86400000;
+  }
+  const d = new Date(utcMs);
+  const totalSec = Math.round(frac * 86400);
+  const h = Math.floor(totalSec / 3600) % 24;
+  const min = Math.floor((totalSec % 3600) / 60);
+  const sec = totalSec % 60;
+  return {
+    year: d.getUTCFullYear(),
+    month: d.getUTCMonth() + 1,
+    day: d.getUTCDate(),
+    hour: h,
+    minute: min,
+    second: sec
+  };
+}
+
+export function formatExcelNumber(value, numFmtCode = "", numFmtId = 0, date1904 = false) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return String(value ?? "");
+
+  const code = numFmtCode || EXCEL_BUILTIN_NUMFMTS[Number(numFmtId)] || "General";
+  if (!code || code === "General" || code === "@") {
+    return Number.isInteger(num) ? String(num) : String(Math.round(num * 1e10) / 1e10);
+  }
+
+  const sections = String(code).split(";");
+  let active = sections[0];
+  let isNegSection = false;
+  if (num < 0 && sections[1]) {
+    active = sections[1];
+    isNegSection = true;
+  } else if (num === 0 && sections[2]) {
+    active = sections[2];
+  }
+
+  // Date & time formatting
+  if (isExcelDateFormat(active, numFmtId)) {
+    const p = excelSerialToDateParts(num, date1904);
+    if (!p) return String(num);
+    const pad2 = n => String(n).padStart(2, "0");
+    const hasYear = /y/i.test(stripExcelFmtLiterals(active));
+    const hasMonth = /m/i.test(stripExcelFmtLiterals(active));
+    const hasDay = /d/i.test(stripExcelFmtLiterals(active));
+    const hasTime = /[hHsS]/.test(stripExcelFmtLiterals(active));
+    const isChinese = /年|月|日|时|分/.test(active);
+    const useSlash = active.includes("/");
+    const isAmPm = /AM\/PM|A\/P/i.test(active);
+
+    const parts = [];
+    if (hasYear && hasMonth && hasDay) {
+      if (isChinese) parts.push(`${p.year}年${p.month}月${p.day}日`);
+      else if (useSlash) parts.push(`${p.year}/${pad2(p.month)}/${pad2(p.day)}`);
+      else parts.push(`${p.year}-${pad2(p.month)}-${pad2(p.day)}`);
+    } else if (hasYear && hasMonth) {
+      parts.push(isChinese ? `${p.year}年${p.month}月` : `${p.year}-${pad2(p.month)}`);
+    } else if (hasMonth && hasDay) {
+      parts.push(isChinese ? `${p.month}月${p.day}日` : `${pad2(p.month)}-${pad2(p.day)}`);
+    }
+
+    if (hasTime) {
+      const hasSec = /s/i.test(stripExcelFmtLiterals(active));
+      if (isAmPm) {
+        const ampm = p.hour >= 12 ? "PM" : "AM";
+        const h12 = p.hour % 12 || 12;
+        parts.push(hasSec ? `${h12}:${pad2(p.minute)}:${pad2(p.second)} ${ampm}` : `${h12}:${pad2(p.minute)} ${ampm}`);
+      } else if (isChinese) {
+        parts.push(hasSec ? `${pad2(p.hour)}时${pad2(p.minute)}分${pad2(p.second)}秒` : `${pad2(p.hour)}时${pad2(p.minute)}分`);
+      } else {
+        parts.push(hasSec ? `${pad2(p.hour)}:${pad2(p.minute)}:${pad2(p.second)}` : `${pad2(p.hour)}:${pad2(p.minute)}`);
+      }
+    }
+    if (parts.length > 0) return parts.join(" ");
+    return `${p.year}-${pad2(p.month)}-${pad2(p.day)}`;
+  }
+
+  // Zero display literal like "-" in accounting formats
+  if (num === 0 && sections[2] && /"-"/.test(sections[2])) {
+    return "-";
+  }
+
+  const stripped = stripExcelFmtLiterals(active);
+
+  // Scientific notation
+  if (/E[+-]0/i.test(stripped)) {
+    const decM = stripped.match(/\.(0+)/);
+    return num.toExponential(decM ? decM[1].length : 2).toUpperCase();
+  }
+
+  // Percentage
+  if (stripped.includes("%")) {
+    const decM = stripped.match(/\.([0#]+)/);
+    const dec = decM ? decM[1].length : 0;
+    return `${(num * 100).toFixed(dec)}%`;
+  }
+
+  // Currency / Accounting / Thousands / Fixed decimals
+  const curMatch = active.match(/\[\$([^\-\]]+)(?:-[0-9A-Fa-f]+)?\]/) || active.match(/(¥|￥|\$|€|£|₩|HK\$|US\$)/);
+  const currencyPrefix = curMatch ? curMatch[1] : "";
+  const useGrouping = stripped.includes(",");
+  const decM = stripped.match(/\.([0#?]+)/);
+  const minDec = decM ? (decM[1].match(/0/g) || []).length : 0;
+  const maxDec = decM ? decM[1].length : 0;
+  const wrapParens = isNegSection && active.includes("(") && active.includes(")");
+
+  const absNum = isNegSection ? Math.abs(num) : num;
+  let formatted;
+  try {
+    formatted = absNum.toLocaleString("en-US", {
+      useGrouping,
+      minimumFractionDigits: minDec,
+      maximumFractionDigits: Math.max(minDec, maxDec)
+    });
+  } catch (_) {
+    formatted = absNum.toFixed(minDec);
+  }
+
+  if (currencyPrefix) {
+    if (num < 0 && !isNegSection) {
+      formatted = `-${currencyPrefix}${formatted.replace(/^-/, "")}`;
+    } else {
+      formatted = `${currencyPrefix}${formatted}`;
+    }
+  }
+  if (wrapParens) return `(${formatted})`;
+  return formatted;
+}

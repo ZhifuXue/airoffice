@@ -17,6 +17,11 @@ const cssFiles = [
 ];
 
 const jsOrder = [
+  "js/core/ooxml_common.js",
+  "js/core/sql.js",
+  "js/core/ooxml_word.js",
+  "js/core/ooxml_excel.js",
+  "js/core/ooxml_ppt.js",
   "js/core/codecs.js",
   "js/core/formats.js",
   "js/core/vault.js",
@@ -34,6 +39,7 @@ const combinedCss = cssFiles.map(f => fs.readFileSync(path.join(WEB, f), "utf8")
 const combinedJs = "(function(){\n'use strict';\n" + jsOrder.map(f => {
   let code = fs.readFileSync(path.join(WEB, f), "utf8");
   code = code.replace(/^\s*import\s+[\s\S]*?from\s+["'][^"']+["'];?\s*$/gm, "");
+  code = code.replace(/^\s*export\s*\{[\s\S]*?\}(?:\s*from\s*["'][^"']+["'])?;?\s*$/gm, "");
   code = code.replace(/^\s*export\s+(async\s+function|function|const|let|class)\b/gm, "$1");
   return `/* --- ${f} --- */\n` + code;
 }).join("\n\n") + "\n})();";
@@ -42,15 +48,15 @@ const iconSvg = fs.readFileSync(path.join(WEB, "assets/icon.svg"), "utf8");
 const iconDataUri = "data:image/svg+xml;base64," + Buffer.from(iconSvg).toString("base64");
 
 let html = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
-html = html.replace(/<link rel="icon"[^>]*>/, `<link rel="icon" type="image/svg+xml" href="${iconDataUri}" />`);
+html = html.replace(/<link rel="icon"[^>]*>/, () => `<link rel="icon" type="image/svg+xml" href="${iconDataUri}" />`);
 html = html.replace(/<link rel="manifest"[^>]*>\s*/, "");
 html = html.replace(
   /<link rel="stylesheet" href="\.\/styles\/tokens\.css" \/>\s*<link rel="stylesheet" href="\.\/styles\/layout\.css" \/>\s*<link rel="stylesheet" href="\.\/styles\/studios\.css" \/>/,
-  `<style>\n${combinedCss}\n</style>`
+  () => `<style>\n${combinedCss}\n</style>`
 );
 html = html.replace(
   /<script type="module" src="\.\/js\/app\.js"><\/script>/,
-  `<script>\n${combinedJs}\n</script>`
+  () => `<script>\n${combinedJs}\n</script>`
 );
 
 fs.mkdirSync(path.dirname(OUT_PATH), { recursive: true });

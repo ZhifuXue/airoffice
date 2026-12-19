@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "全新内置本地 SQL 工作台与 AirSheet SQL 查询台（支持 SELECT/WHERE/GROUP BY/ORDER BY/LIMIT，百万行 CSV 流式聚合 < 1 秒，一键转新表或导出 CSV）；直觉重构打开、保存与另存为工作流（⌘S 原地直存、⌘⇧S 格式卡片另存为、最近打开记录、全局拖放浮层）；极简高定 Quiet-Luxury UI 焕新（更克制的顶栏/侧轨/微影层级与零干扰工具栏）；百万行表格与百万行大文本/SQL/日志磁盘流式分页（12 页 LRU 缓存 + 邻页静默预取 + 进度滑块丝滑翻页）；检测到新版本时启动 2 秒内主动弹窗提醒（含版本变更、更新日志、进度条、稍后提醒与忽略此版本）；全面修复表头整列选择、⌘C 复制、双击重命名/删除工作表、PDF 单条批注删除等交互细节。",
+        "notes": "MS Office / WPS 全量高保真 OOXML 引擎重构（打开外部调试好的文档零乱码、零错位）；全局防乱码编码自动识别（自动精准解码无 BOM GB18030/GBK 中文 CSV/TXT/SQL、UTF-16LE/BE 与 CP936/CP950 中文 RTF）；Word .docx 完整支持主题色、styles.xml 样式继承、多级自动编号、浮动环绕图片尺寸、DrawingML 文本框（mc:AlternateContent 自动去重）、页眉页脚与横纵向页边距；Excel .xlsx 完整还原主题着色、四边线框、自定义列宽/行高、冻结窗格、日期/货币/百分比格式、未支持公式缓存值回退、内嵌浮动图片与图表及无损样式导出（同步升级 Go 百万行流式日期格式）；PowerPoint .pptx 完整还原 16:9/4:3/自定义比例、母版与版式继承、嵌套组合图形仿射坐标变换、16+ 预设几何与旋转翻转、箭头连接线、合并样式表格（含深色幻灯片自动反白）、原生图表与演讲者备注。",
         "packages": packages,
     }
 

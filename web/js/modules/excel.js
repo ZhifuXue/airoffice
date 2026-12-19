@@ -21,6 +21,7 @@ import {
 } from "../core/codecs.js";
 import { importOdsBuffer, jsonToSheetCells } from "../core/formats.js";
 import { executeSqlOnSheets, formatSqlText } from "../core/sql.js";
+import { formatExcelNumber } from "../core/ooxml_common.js";
 import { showToast, openModal } from "../core/vault.js";
 
 /* ---------- 1. Smart Long-Number, 18-Digit ID & '123E45' SKU Shield ---------- */
@@ -146,12 +147,27 @@ export function recalcSheetCells(cells) {
     visiting.add(key);
     try {
       const val = evalExpr(raw.slice(1).trim(), getVal, { r, c });
+      // Preserve Excel pre-computed cachedValue if formula uses an external/exotic function
+      if (typeof val === "string" && (val.startsWith("#NAME?") || val === "#ERR!") && cell.cachedValue !== undefined) {
+        cell.value = cell.cachedValue;
+        cell.isIdShield = false;
+        cell.errorHint = "";
+        memo.set(key, cell.cachedValue);
+        return cell.cachedValue;
+      }
       cell.value = val;
       cell.isIdShield = false;
       cell.errorHint = typeof val === "string" && val.startsWith("#") ? `公式诊断 (${colIndexToLetter(c)}${r + 1}): 请检查参数范围或除零` : "";
       memo.set(key, val);
       return val;
     } catch (err) {
+      if (cell.cachedValue !== undefined) {
+        cell.value = cell.cachedValue;
+        cell.isIdShield = false;
+        cell.errorHint = "";
+        memo.set(key, cell.cachedValue);
+        return cell.cachedValue;
+      }
       cell.value = "#ERR!";
       cell.errorHint = `${colIndexToLetter(c)}${r + 1}: ${err.message || "语法错误"}`;
       diagnostics.push(cell.errorHint);
@@ -1171,7 +1187,8 @@ export const ExcelStudio = {
     }
     this.pushUndoSnapshot();
     const key = `${r},${c}`;
-    const existing = sheet.cells[key] || {};
+    const existing = { ...(sheet.cells[key] || {}) };
+    delete existing.cachedValue;
     sheet.cells[key] = { ...existing, raw: valStr };
     this.recalcAndRender();
     if (isProtectedLongId(rawVal)) {
@@ -1917,9 +1934,23 @@ export const ExcelStudio = {
       if (cell.fmt === "thousands") return v.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
       if (cell.fmt === "integer") return Math.round(v).toLocaleString("zh-CN");
       if (cell.fmt === "fixed2") return v.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      if (cell.numFmtCode || (cell.numFmtId && cell.numFmtId > 0)) {
+        return formatExcelNumber(v, cell.numFmtCode, cell.numFmtId, !!cell.date1904);
+      }
       return Number.isInteger(v) ? String(v) : String(Math.round(v * 10000) / 10000);
     }
     return String(v);
+  },
+
+  syncActiveSheetLayout() {
+    const sheet = this.currentSheet();
+    if (!sheet) return;
+    this.state.colWidths = sheet.colWidths && Object.keys(sheet.colWidths).length > 0 ? { ...sheet.colWidths } : {};
+    if (sheet.freeze) {
+      this.state.freezeHeader = (sheet.freeze.row || 0) > 0;
+      this.state.freezeFirstCol = (sheet.freeze.col || 0) > 0;
+      document.getElementById("excel-btn-freeze")?.classList.toggle("active", this.state.freezeHeader || this.state.freezeFirstCol);
+    }
   },
 
   recalcAndRender() {
@@ -2138,6 +2169,7 @@ export const ExcelStudio = {
         this.state.activeSheetIdx = Math.max(0, Math.min(this.state.activeSheetIdx, this.state.sheets.length - 1));
         this.pageStartRow = 0;
         this._bigPageLRU.clear();
+        this.syncActiveSheetLayout();
         this.recalcAndRender();
         if (document.getElementById("excel-find-bar")?.classList.contains("open")) this.runFind({ jump: false });
         showToast(`已删除工作表「${removed}」`);
@@ -2149,8 +2181,11 @@ export const ExcelStudio = {
       btn.onclick = () => {
         const nextIdx = Number(btn.getAttribute("data-sheet-idx"));
         if (nextIdx === this.state.activeSheetIdx) return;
+        const prevSheet = this.currentSheet();
+        if (prevSheet) prevSheet.colWidths = { ...this.state.colWidths };
         this.state.activeSheetIdx = nextIdx;
         this.pageStartRow = 0;
+        this.syncActiveSheetLayout();
         this.recalcAndRender();
         if (document.getElementById("excel-find-bar")?.classList.contains("open")) {
           this.runFind({ jump: false });
@@ -2182,6 +2217,63 @@ export const ExcelStudio = {
     });
   },
 
+  renderSheetDrawings(sheet) {
+    const scrollHost = this.tableEl?.parentElement;
+    if (!scrollHost) return;
+    let layer = scrollHost.querySelector(".excel-drawings-layer");
+    const drawings = Array.isArray(sheet?.drawings) ? sheet.drawings : [];
+    if (drawings.length === 0 || this.isBigSheet(sheet)) {
+      if (layer) layer.remove();
+      return;
+    }
+    if (!layer) {
+      layer = document.createElement("div");
+      layer.id = "excel-drawings-layer";
+      layer.className = "excel-drawings-layer";
+      scrollHost.appendChild(layer);
+    }
+
+    const colLeft = (colIdx) => {
+      let x = 44;
+      for (let c = 0; c < colIdx; c++) x += this.state.colWidths[c] || 110;
+      return x;
+    };
+    const rowTop = (rowIdx) => {
+      let y = 28;
+      for (let r = 0; r < rowIdx; r++) y += sheet.rowHeights?.[r] || 28;
+      return y;
+    };
+
+    layer.innerHTML = drawings.map((d, idx) => {
+      const left = colLeft(d.fromCol || 0);
+      const top = rowTop(d.fromRow || 0);
+      const w = d.widthPx || 320;
+      const h = d.heightPx || 200;
+      if (d.kind === "image" && d.imgUrl) {
+        return `<div class="excel-drawing-card" style="left:${left}px;top:${top}px;width:${w}px;height:${h}px;">
+          <img src="${d.imgUrl}" alt="表格嵌入图片 ${idx + 1}" style="width:100%;height:100%;object-fit:contain;border-radius:4px;"/>
+        </div>`;
+      }
+      if (d.kind === "chart") {
+        const vals = d.values || [];
+        const labels = d.labels || [];
+        const maxV = Math.max(...vals, 1);
+        const W = 360, H = 170, step = (W - 36) / Math.max(1, vals.length), bw = Math.min(36, Math.max(8, step - 10));
+        const bars = vals.map((v, i) => {
+          const bh = Math.max(4, (v / maxV) * 116), x = 20 + i * step + (step - bw) / 2, y = 140 - bh;
+          return `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="3" fill="#2c7a5b"/>
+                  <text x="${x + bw / 2}" y="${y - 4}" text-anchor="middle" fill="#181715" font-size="9.5" font-weight="600">${v}</text>
+                  <text x="${x + bw / 2}" y="158" text-anchor="middle" fill="#64748b" font-size="9.5">${escapeXml(String(labels[i] || "").slice(0, 7))}</text>`;
+        }).join("");
+        return `<div class="excel-drawing-card" style="left:${left}px;top:${top}px;width:${w}px;height:${h}px;">
+          <div style="font-size:12px;font-weight:650;margin-bottom:4px;color:var(--ink-primary);">${escapeXml(d.chartTitle || "嵌入图表")}</div>
+          <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:calc(100% - 22px);"><line x1="14" y1="140" x2="${W - 10}" y2="140" stroke="#cbd5e1"/>${bars}</svg>
+        </div>`;
+      }
+      return "";
+    }).join("");
+  },
+
   renderGrid() {
     if (!this.tableEl) return;
     const sheet = this.currentSheet();
@@ -2189,6 +2281,7 @@ export const ExcelStudio = {
     this.tableEl.classList.toggle("freeze-col0", !!this.state.freezeFirstCol);
 
     if (this.isBigSheet(sheet)) {
+      this.renderSheetDrawings(sheet);
       const cache = this._bigPageCache || { rows: [], totalLogicalRows: sheet.totalRows || 0, truncated: false };
       const parts = [`<thead><tr><th class="corner-hdr"></th>`];
       for (let c = 0; c < this.COLS; c++) {
@@ -2290,7 +2383,9 @@ export const ExcelStudio = {
 
     for (let idx = 0; idx < renderRowIndices.length; idx++) {
       const r = renderRowIndices[idx];
-      parts.push(`<tr><th class="row-hdr" data-row-hdr="${r}">${r + 1}</th>`);
+      const rh = sheet.rowHeights?.[r];
+      const trStyle = rh ? ` style="height:${rh}px;"` : "";
+      parts.push(`<tr${trStyle}><th class="row-hdr" data-row-hdr="${r}">${r + 1}</th>`);
       for (let c = 0; c < this.COLS; c++) {
         const key = `${r},${c}`;
         if (mergeSkip.has(key)) continue;
@@ -2305,8 +2400,20 @@ export const ExcelStudio = {
         if (this.state.colWidths[c]) styleStr += `width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;`;
         if (cell?.bold) styleStr += "font-weight:650;";
         if (cell?.italic) styleStr += "font-style:italic;";
+        if (cell?.underline && cell?.strike) styleStr += "text-decoration:underline line-through;";
+        else if (cell?.underline) styleStr += "text-decoration:underline;";
+        else if (cell?.strike) styleStr += "text-decoration:line-through;";
+        if (cell?.fontSize) styleStr += `font-size:${Math.max(9, Math.min(36, cell.fontSize))}pt;`;
+        if (cell?.fontFamily) styleStr += `font-family:'${cell.fontFamily.replace(/['"]/g, "")}',sans-serif;`;
+        if (cell?.vAlign) styleStr += `vertical-align:${cell.vAlign};`;
+        if (cell?.indent > 0) styleStr += `padding-left:${Math.min(72, 8 + cell.indent * 12)}px;`;
         if (cell?.color) styleStr += `color:${cell.color};`;
         if (cell?.bg) styleStr += `background:${cell.bg};`;
+        if (cell?.borders) {
+          for (const side of ["top", "right", "bottom", "left"]) {
+            if (cell.borders[side]) styleStr += `border-${side}:${cell.borders[side]};`;
+          }
+        }
 
         if (r > 0 && c === this.state.heatScaleCol && isNum && !String(cell.raw).toUpperCase().startsWith("=SUM(")) {
           const ratio = Math.min(1, Math.max(0, cell.value / heatMax));
@@ -2320,7 +2427,7 @@ export const ExcelStudio = {
         }
 
         const shieldHtml = cell?.isIdShield && disp ? `<span class="id-shield-tag" title="长数字/含E产品编码无损护盾已激活">ID</span>` : "";
-        const extraCls = [cell?.wrap ? "cell-wrap" : "", cell?.border ? "cell-border" : ""].filter(Boolean).join(" ");
+        const extraCls = [cell?.wrap ? "cell-wrap" : "", (cell?.border && !cell?.borders) ? "cell-border" : ""].filter(Boolean).join(" ");
         const clsAttr = extraCls ? ` class="${extraCls}"` : "";
 
         parts.push(`<td data-r="${r}" data-c="${c}"${clsAttr}${spanAttrs} style="${styleStr}">${barHtml}<span class="cell-text-layer">${shieldHtml}${escapeXml(disp)}</span></td>`);
@@ -2332,6 +2439,7 @@ export const ExcelStudio = {
 
     this.highlightSelectionInDom();
     this.applyFindHighlightInDom();
+    this.renderSheetDrawings(sheet);
     this.renderPagerBar(totalLogicalRows, false);
   },
 
@@ -2844,6 +2952,12 @@ export const ExcelStudio = {
       const lines = this.extractGrid2D().slice(0, 200).map(r => r.join("   |   "));
       return saveFileSmart(`${title}.pdf`, buildPdfBinary([{ title, textLines: lines }], title), "application/pdf", opts);
     }
+    if (sheet) {
+      sheet.colWidths = { ...this.state.colWidths };
+      sheet.freeze = (this.state.freezeHeader || this.state.freezeFirstCol)
+        ? { row: this.state.freezeHeader ? 1 : 0, col: this.state.freezeFirstCol ? 1 : 0 }
+        : null;
+    }
     const bytes = exportXlsx(this.state.sheets);
     return saveFileSmart(`${title}.xlsx`, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", opts);
   },
@@ -2852,6 +2966,13 @@ export const ExcelStudio = {
     if (this.isBigSheet()) {
       showToast("超大表格请使用「导出 .csv」流式直存磁盘，避免浏览器内存溢出", "i");
       return;
+    }
+    const sheet = this.currentSheet();
+    if (sheet) {
+      sheet.colWidths = { ...this.state.colWidths };
+      sheet.freeze = (this.state.freezeHeader || this.state.freezeFirstCol)
+        ? { row: this.state.freezeHeader ? 1 : 0, col: this.state.freezeFirstCol ? 1 : 0 }
+        : null;
     }
     const bytes = exportXlsx(this.state.sheets);
     triggerDownload(`${this.state.title}.xlsx`, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -3046,6 +3167,7 @@ export const ExcelStudio = {
     }
     this.state.activeSheetIdx = 0;
     this.state.title = file.name.replace(/\.[^.]+$/, "") || "导入数据表";
+    this.syncActiveSheetLayout();
     this.recalcAndRender();
     const rowNote = this.ROWS > this.PAGE_ROWS ? `（${this.ROWS.toLocaleString()} 行 · 流式分页）` : "";
     showToast(`已载入 ${file.name}${rowNote}`);
