@@ -481,7 +481,7 @@ export const AirOfficeApp = {
       this.handleUpdateStatus(st, { proactive: false });
     }
 
-    const localVer = st?.localVersion || "1.7.0";
+    const localVer = st?.localVersion || "1.7.1";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;

@@ -581,7 +581,7 @@
     <!-- Hero Left + Side-by-Side macOS Gatekeeper Unlock Command Right -->
     <section class="hero-split">
       <div class="hero-left">
-        <div class="version-line" id="hero-version-pill">AIROFFICE v1.7.0 · PURE GO · 100% LOCAL OFFLINE · MIT</div>
+        <div class="version-line" id="hero-version-pill">AIROFFICE v1.7.1 · PURE GO · 100% LOCAL OFFLINE · MIT</div>
         <h1>仅 2.5 MB 的极简高定<br />本地离线全能 Office 套件</h1>
         <p>
           100% 纯本地独立桌面软件（非网页在线版），完整覆盖 <strong>Word + Markdown + JSON/YAML/XML/CONF 无损结构化预览 · Excel · PPT · PDF</strong>，打开文件按内容魔数自适应匹配对应套件。
@@ -589,7 +589,7 @@
         </p>
 
         <div class="hero-cta-row">
-          <a id="primary-dl-btn" class="btn-primary" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.0-AppleSilicon-arm64.zip">
+          <a id="primary-dl-btn" class="btn-primary" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.1-AppleSilicon-arm64.zip">
             <span id="primary-dl-label">⬇ 下载 AirOffice 本地安装包</span>
           </a>
           <a class="btn-secondary" href="https://github.com/ZhifuXue/airoffice#二-全网真实用户吐槽大抓取-vs-airoffice-28-项针对性优化实录" target="_blank" rel="noopener">
@@ -598,7 +598,7 @@
         </div>
 
         <div class="build-meta-line">
-          <span>版本: <strong id="meta-version">v1.7.0</strong></span>
+          <span>版本: <strong id="meta-version">v1.7.1</strong></span>
           <span>构建时间: <strong id="meta-build-time">同步加载中...</strong></span>
           <span>运行形态: <strong>独立本地窗口 · 断网可用</strong></span>
         </div>
@@ -656,7 +656,7 @@ elif [ -n "$DMG" ]; then
   rm -rf /Applications/AirOffice.app &amp;&amp; ditto "$MNT/AirOffice.app" /Applications/AirOffice.app
   hdiutil detach "$MNT" -quiet 2&gt;/dev/null || true
 else
-  PKG=$([ "$(uname -m)" = "arm64" ] &amp;&amp; echo "AirOffice-Mac-1.7.0-AppleSilicon-arm64.zip" || echo "AirOffice-Mac-1.7.0-Intel-x64.zip")
+  PKG=$([ "$(uname -m)" = "arm64" ] &amp;&amp; echo "AirOffice-Mac-1.7.1-AppleSilicon-arm64.zip" || echo "AirOffice-Mac-1.7.1-Intel-x64.zip")
   ZIP="/tmp/$PKG"
   curl -fL "https://github.com/ZhifuXue/airoffice/raw/main/releases/$PKG" -o "$ZIP"
   rm -rf /Applications/AirOffice.app &amp;&amp; ditto -x -k "$ZIP" /Applications &amp;&amp; rm -f "$ZIP"
@@ -702,16 +702,16 @@ codesign --force --deep --sign - /Applications/AirOffice.app
           <span class="rec-tag" id="tag-mac-arm64" style="display:none">当前系统推荐</span>
         </div>
         <div class="dl-actions">
-          <a class="dl-row" id="link-mac-arm64" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.0-AppleSilicon-arm64.zip">
+          <a class="dl-row" id="link-mac-arm64" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.1-AppleSilicon-arm64.zip">
             <div>
-              <div class="dl-name">AirOffice-Mac-1.7.0-AppleSilicon-arm64.zip</div>
+              <div class="dl-name">AirOffice-Mac-1.7.1-AppleSilicon-arm64.zip</div>
               <div class="dl-desc" id="size-mac-arm64">Apple Silicon 免置灰直装包（含一键安装脚本 · 2.7 MB）</div>
             </div>
             <span class="dl-btn-pill">推荐 .zip</span>
           </a>
-          <a class="dl-row" id="link-mac-dmg-arm64" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.0-macOS-AppleSilicon-arm64.dmg">
+          <a class="dl-row" id="link-mac-dmg-arm64" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.1-macOS-AppleSilicon-arm64.dmg">
             <div>
-              <div class="dl-name">AirOffice-Installer-1.7.0-macOS-AppleSilicon-arm64.dmg</div>
+              <div class="dl-name">AirOffice-Installer-1.7.1-macOS-AppleSilicon-arm64.dmg</div>
               <div class="dl-desc" id="size-mac-dmg-arm64">Apple UDIF 高压缩磁盘镜像（2.7 MB）</div>
             </div>
             <span class="dl-btn-pill">下载 .dmg</span>
@@ -728,7 +728,7 @@ codesign --force --deep --sign - /Applications/AirOffice.app
               <span>💻 M 芯片 macOS 终端一键安装 &amp; 解禁命令（自动删安装包 + 后续云端无感免密升级）</span>
               <button type="button" class="mac-cmd-copy">复制命令</button>
             </div>
-            <pre class="mac-cmd-pre">pkill -f "[A]irOfficeAppDelegate" 2&gt;/dev/null || true; pkill -x "AirOffice" 2&gt;/dev/null || true; curl -fL "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.0-AppleSilicon-arm64.zip" -o /tmp/AirOffice-arm64.zip &amp;&amp; sudo rm -rf /Applications/AirOffice.app &amp;&amp; sudo ditto -x -k /tmp/AirOffice-arm64.zip /Applications &amp;&amp; rm -f /tmp/AirOffice-arm64.zip &amp;&amp; sudo chown -R "$(id -un):staff" /Applications/AirOffice.app &amp;&amp; /usr/bin/xattr -cr /Applications/AirOffice.app &amp;&amp; codesign --force --deep --sign - /Applications/AirOffice.app &amp;&amp; open /Applications/AirOffice.app</pre>
+            <pre class="mac-cmd-pre">pkill -f "[A]irOfficeAppDelegate" 2&gt;/dev/null || true; pkill -x "AirOffice" 2&gt;/dev/null || true; curl -fL "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.1-AppleSilicon-arm64.zip" -o /tmp/AirOffice-arm64.zip &amp;&amp; sudo rm -rf /Applications/AirOffice.app &amp;&amp; sudo ditto -x -k /tmp/AirOffice-arm64.zip /Applications &amp;&amp; rm -f /tmp/AirOffice-arm64.zip &amp;&amp; sudo chown -R "$(id -un):staff" /Applications/AirOffice.app &amp;&amp; /usr/bin/xattr -cr /Applications/AirOffice.app &amp;&amp; codesign --force --deep --sign - /Applications/AirOffice.app &amp;&amp; open /Applications/AirOffice.app</pre>
           </div>
         </div>
       </div>
@@ -743,16 +743,16 @@ codesign --force --deep --sign - /Applications/AirOffice.app
           <span class="rec-tag" id="tag-win-x64" style="display:none">当前系统推荐</span>
         </div>
         <div class="dl-actions">
-          <a class="dl-row" id="link-win-setup" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.7.0-Windows-x64.exe">
+          <a class="dl-row" id="link-win-setup" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.7.1-Windows-x64.exe">
             <div>
-              <div class="dl-name">AirOffice-Setup-1.7.0-Windows-x64.exe</div>
+              <div class="dl-name">AirOffice-Setup-1.7.1-Windows-x64.exe</div>
               <div class="dl-desc" id="size-win-setup">中文图形安装向导 · 含高清图标、桌面快捷方式与零残留卸载器 (2.5 MB)</div>
             </div>
             <span class="dl-btn-pill">下载 .exe</span>
           </a>
-          <a class="dl-row" id="link-win-portable" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.7.0-Windows-x64.exe">
+          <a class="dl-row" id="link-win-portable" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.7.1-Windows-x64.exe">
             <div>
-              <div class="dl-name">AirOffice-Portable-1.7.0-Windows-x64.exe</div>
+              <div class="dl-name">AirOffice-Portable-1.7.1-Windows-x64.exe</div>
               <div class="dl-desc" id="size-win-portable">免安装绿色单文件 .exe · 拷进 U 盘即插即用 (7.3 MB)</div>
             </div>
             <span class="dl-btn-pill">便携 .exe</span>
@@ -773,16 +773,16 @@ codesign --force --deep --sign - /Applications/AirOffice.app
           <span class="rec-tag" id="tag-mac-x64" style="display:none">当前系统推荐</span>
         </div>
         <div class="dl-actions">
-          <a class="dl-row" id="link-mac-x64" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.0-Intel-x64.zip">
+          <a class="dl-row" id="link-mac-x64" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.1-Intel-x64.zip">
             <div>
-              <div class="dl-name">AirOffice-Mac-1.7.0-Intel-x64.zip</div>
+              <div class="dl-name">AirOffice-Mac-1.7.1-Intel-x64.zip</div>
               <div class="dl-desc" id="size-mac-x64">Intel Mac 免置灰直装包 (2.9 MB)</div>
             </div>
             <span class="dl-btn-pill">下载 .zip</span>
           </a>
-          <a class="dl-row" id="link-mac-dmg-universal" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.0-macOS-Universal.dmg">
+          <a class="dl-row" id="link-mac-dmg-universal" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.1-macOS-Universal.dmg">
             <div>
-              <div class="dl-name">AirOffice-Installer-1.7.0-macOS-Universal.dmg</div>
+              <div class="dl-name">AirOffice-Installer-1.7.1-macOS-Universal.dmg</div>
               <div class="dl-desc" id="size-mac-dmg-universal">Apple Silicon + Intel 双架构 Universal 通用镜像 (5.5 MB)</div>
             </div>
             <span class="dl-btn-pill">通用 .dmg</span>
@@ -792,7 +792,7 @@ codesign --force --deep --sign - /Applications/AirOffice.app
               <span>💻 Intel Mac 终端一键安装 &amp; 解禁命令（自动删安装包）</span>
               <button type="button" class="mac-cmd-copy">复制命令</button>
             </div>
-            <pre class="mac-cmd-pre">pkill -f "[A]irOfficeAppDelegate" 2&gt;/dev/null || true; pkill -x "AirOffice" 2&gt;/dev/null || true; curl -fL "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.0-Intel-x64.zip" -o /tmp/AirOffice-x64.zip &amp;&amp; sudo rm -rf /Applications/AirOffice.app &amp;&amp; sudo ditto -x -k /tmp/AirOffice-x64.zip /Applications &amp;&amp; rm -f /tmp/AirOffice-x64.zip &amp;&amp; sudo chown -R "$(id -un):staff" /Applications/AirOffice.app &amp;&amp; /usr/bin/xattr -cr /Applications/AirOffice.app &amp;&amp; codesign --force --deep --sign - /Applications/AirOffice.app &amp;&amp; open /Applications/AirOffice.app</pre>
+            <pre class="mac-cmd-pre">pkill -f "[A]irOfficeAppDelegate" 2&gt;/dev/null || true; pkill -x "AirOffice" 2&gt;/dev/null || true; curl -fL "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.1-Intel-x64.zip" -o /tmp/AirOffice-x64.zip &amp;&amp; sudo rm -rf /Applications/AirOffice.app &amp;&amp; sudo ditto -x -k /tmp/AirOffice-x64.zip /Applications &amp;&amp; rm -f /tmp/AirOffice-x64.zip &amp;&amp; sudo chown -R "$(id -un):staff" /Applications/AirOffice.app &amp;&amp; /usr/bin/xattr -cr /Applications/AirOffice.app &amp;&amp; codesign --force --deep --sign - /Applications/AirOffice.app &amp;&amp; open /Applications/AirOffice.app</pre>
           </div>
         </div>
       </div>
@@ -807,9 +807,9 @@ codesign --force --deep --sign - /Applications/AirOffice.app
           <span class="rec-tag" id="tag-linux" style="display:none">当前系统推荐</span>
         </div>
         <div class="dl-actions">
-          <a class="dl-row" id="link-linux-deb" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.7.0-Linux-amd64.deb">
+          <a class="dl-row" id="link-linux-deb" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.7.1-Linux-amd64.deb">
             <div>
-              <div class="dl-name">AirOffice-1.7.0-Linux-amd64.deb</div>
+              <div class="dl-name">AirOffice-1.7.1-Linux-amd64.deb</div>
               <div class="dl-desc" id="size-linux-deb">Ubuntu / Debian 标准桌面包（含菜单图标 · 2.4 MB）</div>
             </div>
             <span class="dl-btn-pill">下载 .deb</span>

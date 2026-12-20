@@ -1,6 +1,6 @@
-# AirOffice · 轻氧办公（本地离线桌面版 v1.7.0）
+# AirOffice · 轻氧办公（本地离线桌面版 v1.7.1）
 
-> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.6 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **2.9 MB**（M 芯片专版）/ **5.8 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，直接调用系统本地磁盘「打开 / 另存为」对话框，**深度兼容 Microsoft Office / WPS 的 Word、Excel、PPT 复杂组件格式与精确定位（零乱码、零错位）**，原生支持 **本地 SQL 查询台与 `.sql` 工作台**、**百万行级 Excel/CSV/SQL/大文本磁盘流式丝滑翻页**、**JSON/YAML/XML/CONF 无损结构化预览** 与 **云端主动弹窗无感升级**。
+> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.6 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **2.9 MB**（M 芯片专版）/ **5.8 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，直接调用系统本地磁盘「打开 / 另存为」对话框，**双向深度兼容 Microsoft Office / WPS / LibreOffice / Apple iWork / Adobe Acrobat 的 Word、Excel、PPT、PDF、RTF 与 CSV 格式（导入零乱码、导出零修复弹窗）**，原生支持 **本地 SQL 查询台与 `.sql` 工作台**、**百万行级 Excel/CSV/SQL/大文本磁盘流式丝滑翻页**、**JSON/YAML/XML/CONF 无损结构化预览** 与 **云端主动弹窗无感升级**。
 
 - **🌐 官方下载主页（含 macOS「已损坏」1 秒解禁命令一键复制）**：[https://zhifuxue.github.io/airoffice/](https://zhifuxue.github.io/airoffice/)
 - **☁️ Google 云盘全平台镜像**：[AirOffice 本地离线小安装包云盘目录](https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t)
@@ -11,17 +11,17 @@
 
 | 操作系统 | 安装包文件（点击一键下载） | 体积 | 原生桌面架构与特性 |
 | :--- | :--- | :--- | :--- |
-| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.7.0-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.0-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.0-macOS-AppleSilicon-arm64.dmg) | **2.9 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（原生 Cocoa `WKWebView` + 高保真 Office/WPS 兼容 + 百万行流式 SQL） |
-| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.7.0-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.7.0-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.7.0-Windows-x64.exe) | **2.6 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 4K HiDPI + 免管理员权限秒装向导 + 静默升级） |
-| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.7.0-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.0-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.0-macOS-Universal.dmg) | **3.0 MB / 5.8 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
-| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.7.0-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.7.0-Linux-amd64.deb) | **2.5 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.7.1-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.1-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.1-macOS-AppleSilicon-arm64.dmg) | **2.9 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（原生 Cocoa `WKWebView` + 双向高保真 Office/WPS 兼容 + 百万行流式 SQL） |
+| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.7.1-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.7.1-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.7.1-Windows-x64.exe) | **2.6 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 4K HiDPI + 免管理员权限秒装向导 + 静默升级） |
+| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.7.1-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.1-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.1-macOS-Universal.dmg) | **3.0 MB / 5.8 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
+| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.7.1-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.7.1-Linux-amd64.deb) | **2.5 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
 
-### ✨ v1.7.0 MS Office / WPS 全量高保真 OOXML 兼容与防乱码引擎
-- **全局零乱码编码自动检测**：自动识别无 BOM 的 Windows 中文 **GB18030 / GBK**、Big5、Shift-JIS 与 UTF-16LE/BE（覆盖 `.csv` / `.tsv` / `.txt` / `.sql` / `.json` / `.conf` 及百万行流式大文件）；彻底重写代码页感知的 **RTF 解析器**（支持 `\ansicpg936` GBK 字节串与 `\uN` 符号，完整剥离 `\fonttbl`/`\stylesheet`/`\*\generator` 头部噪音，中文 RTF 零乱码）。
-- **Word (`.docx`) 全组件与版式高保真引擎**：完整解析 `word/theme/theme1.xml` 主题配色、`word/styles.xml` 样式继承链（`<w:basedOn>` + 中文本地化 `标题 1~4` 识别）、`word/numbering.xml` 多级真实自动编号、段落首行缩进（`firstLineChars`）/段间距/四边边框与底纹、行内字号/字体/高亮/上下标/超链接、浮动锚点图片（`<wp:anchor>` 精确 EMU 尺寸与左右环绕）、DrawingML 文本框（`<mc:AlternateContent>` 自动去重防重复显示）、合并/嵌套表格边框与行高、页眉页脚，以及横向/纵向与页边距自动应用。
-- **Excel (`.xlsx`) 样式、数值格式、公式与浮动组件高保真引擎**：完整解析 `xl/theme/theme1.xml` 主题色+`tint` 明暗、`xl/styles.xml`（粗体/斜体/下划线/字体/背景色/四边不同粗细颜色线框/对齐与自动换行）、合并单元格、自定义列宽与行高、冻结窗格（行/列/行列双冻结）、内置与中文自定义日期/货币/百分比格式（同步升级 Go 后端百万行流式 `.xlsx` 日期格式化，拒绝显示 `45658` 原始序列号）、未支持冷门公式自动回退 Excel 缓存计算值（绝不误报 `#NAME?` / `#ERR!`）、内嵌浮动图片与原生图表（`<xdr:pic>` / `<c:chart>`），并升级导出器为完整带样式/列宽/行高/冻结/合并的原生 `.xlsx`。
-- **PowerPoint (`.pptx`) 精确画布比例、母版继承与组合图形几何引擎**：精确还原 `<p:sldSz>` 任意画布比例（`16:9`、`4:3` 及自定义尺寸）与 `<p:sldIdLst>` 真实页序；完整级联 `theme` → `slideMaster` → `slideLayout`（渐变/纯色背景、`<p:clrMap>` 配色映射、占位符坐标与字号继承、母版装饰图形）；递归计算嵌套组合图形 `<p:grpSp>` 的仿射坐标缩放变换（`off`/`ext`/`chOff`/`chExt`），精准还原 16+ 预设几何图形、任意角度旋转与水平/垂直翻转、带箭头连接线（`<p:cxnSp>`）、嵌入式图片、合并样式表格（深色背景自动反白对比度）、原生柱状/折线/饼图与演讲者备注，并支持高保真 `.pptx` 双向导出。
-- **持续包含 v1.6.0 全套旗舰能力**：内置本地 SQL 工作台与 AirSheet 百万行流式 SQL 查询台、直觉化打开/保存/另存为工作流、百万行大表格/大文本 LRU 预取丝滑翻页、Quiet-Luxury 极简高定 UI、检测到新版本启动 2 秒主动弹窗升级与 25 套原创高定模板。
+### ✨ v1.7.1 全格式跨 Office 导出兼容性深度加固（第三方权威引擎 100% 实测通过）
+- **Word (`.docx`) & RTF (`.rtf`) 严格 ECMA-376 / RTF 1.9 导出**：完整保留嵌入式图片（`word/media/` + `<wp:inline>`）、行内富文本样式（字号/字体/颜色/底纹/加粗/斜体/删除线/上下标/外部 `<w:hyperlink>`）、合并单元格表格（`<w:tblGrid>` + `<w:gridSpan>` + `<w:vMerge>` + 三线表/网格边框）、横纵向纸张与页边距、页眉页脚（含首页不同 `<w:titlePg/>`）以及全套 `styles.xml`/`numbering.xml`/`settings.xml`/`fontTable.xml`/`docProps`；RTF 升级 `\ansicpg936` + `\uc1` + 有符号 16 位 `\uN` 与 CJK 字体表，在 MS Word、WPS、Apple Pages 与 TextEdit 中零乱码打开。
+- **Excel (`.xlsx`) & CSV 零警告原生兼容导出**：新增工作表名称非法字符过滤、首尾单引号剥离与 31 字符大小写不敏感自动去重；独立四边自定义线框（实线/粗线/虚线/双线/颜色）；补齐 `<cellStyles>` Normal 默认样式与 `<dxfs count="0"/>`（`openpyxl` 零警告打开）；严格区分数值/字符串(`t="str"`)/布尔(`t="b"`)/错误(`t="e"`)/未计算公式缓存值；内置合并单元格防重叠护盾，彻底杜绝 Excel 修复弹窗；CSV 标配 UTF-8 BOM + RFC 4180 转义。
+- **PowerPoint (`.pptx`) 零修复弹窗 + 原生可编辑组件导出**：完整补齐 `ppt/theme/theme1.xml`、`slideMaster1.xml` 必需的 `<p:clrMap>` 与 `<p:txStyles>`、`slideLayout1.xml.rels` 双向关系链、`presProps`/`viewProps`/`tableStyles`/`docProps`；支持原生线性渐变背景与图形填充、带箭头连接线（`<p:cxnSp>`）、严格矩形网格合并表格（`gridSpan`/`hMerge`/`rowSpan`/`vMerge` 补齐）、独立原生可编辑柱状/折线/饼图（严格 `<c:strLit>`/`<c:numLit>` 无悬空外部表引用）及真实演讲者备注页（`notesSlideN.xml`）。
+- **PDF (`.pdf`) 彻底终结中文 `????` 乱码**：升级 Adobe-GB1 CID Type0 中文字体（`/STSong-Light` + `/UniGB-UCS2-H` UTF-16BE）与 Helvetica 混排，彻底告别 ASCII-only `????` 乱码；桌面/浏览器端导出自动启用 **150 DPI 双层 Canvas 渲染（保留红章、批注便签、涂黑脱敏与水印）+ 不可见可搜索 CJK 文本层（`3 Tr`）+ 自动分页 + UTF-16BE 中文标题元数据**，Adobe Acrobat、macOS 预览、Chrome、Edge 与 WPS 全平台清晰显示且支持 `Ctrl+F` 搜索复制。
+- **全局 XML 1.0 控制符净化 & 持续包含 v1.7.0 高保真导入引擎**：所有导出 XML 自动剥离非法控制字符，并完整继承 v1.7.0 全量 MS Office / WPS 高保真 OOXML 导入防乱码引擎、本地 SQL 工作台、百万行流式翻页与云端主动弹窗无感升级。
 
 ---
 

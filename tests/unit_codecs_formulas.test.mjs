@@ -14,6 +14,7 @@ import {
   buildPdfBinary,
   parsePdfBuffer,
   buildZip,
+  readZip,
   indexLargeDelimitedFile,
   readDelimitedPage,
   indexLargeTextFile,
@@ -120,7 +121,7 @@ test("3. Authentic OOXML (.docx, .xlsx, .pptx) & %PDF-1.4 binary round-trips", a
     { type: "p", text: "零冗余纯净办公正文测试。" }
   ], "测试文档");
   const docxHtml = await importDocxBuffer(docxBytes);
-  assert.match(docxHtml, /<h1>AirOffice 年度报告<\/h1>/);
+  assert.match(docxHtml, /<h1\b[^>]*>[\s\S]*AirOffice 年度报告[\s\S]*<\/h1>/);
 
   const sheetIn = [{
     name: "花名册",
@@ -964,6 +965,158 @@ test("12. v1.7.0 High-Fidelity MS Office / WPS OOXML Compatibility & Anti-Garble
   assert.ok(rtSlides[0].elements.some(e => e.type === "image" && e.imgUrl.startsWith("data:image/png")), "Embedded image must survive PPTX export round-trip");
   assert.ok(rtSlides[0].elements.some(e => e.type === "table" && e.richRows[0].cells[0].colspan === 2), "Merged table must survive PPTX export round-trip");
 });
+
+test("13. Cross-Office Export Compatibility (Strict ECMA-376 DOCX/XLSX/PPTX, CJK Type0 PDF & Signed-16bit RTF 1.9)", async () => {
+  const dec = new TextDecoder();
+  const PNG_1X1 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+
+  // 13a. Strict ECMA-376 Rich Word DOCX Export
+  const docxBytes = exportDocxFromBlocks([
+    { type: "h1", text: "跨软件兼容报告\x00\x07", align: "center" },
+    {
+      type: "p",
+      runs: [
+        { text: "增长 " },
+        { text: "38.6%", bold: true, color: "#B91C1C", bg: "#FEF3C7" },
+        { text: " 官网", href: "https://zhifuxue.github.io/airoffice/", underline: true }
+      ]
+    },
+    { type: "image", src: PNG_1X1, widthPx: 200, heightPx: 100 },
+    {
+      type: "rich-table",
+      style: "three-line",
+      richTable: {
+        rows: [
+          { isHeader: true, cells: [{ text: "大区", rowspan: 2, bg: "#0F2942", color: "#FFFFFF" }, { text: "营收", colspan: 2, bg: "#0F2942", color: "#FFFFFF" }] },
+          { isHeader: true, cells: [{ text: "Q3" }, { text: "Q4" }] },
+          { cells: [{ text: "华东" }, { text: "1250" }, { text: "1680" }] }
+        ]
+      }
+    }
+  ], {
+    title: "兼容报告",
+    pageSetup: { orientation: "landscape", margin: "narrow" },
+    headerText: "AirOffice 页眉",
+    footerText: "AirOffice 页脚",
+    coverSkipPageNum: true
+  });
+  const docxEntries = await readZip(docxBytes);
+  assert.ok(docxEntries.has("word/styles.xml") && docxEntries.has("word/numbering.xml") && docxEntries.has("word/settings.xml") && docxEntries.has("word/fontTable.xml"));
+  assert.ok(docxEntries.has("word/header1.xml") && docxEntries.has("word/footer1.xml") && docxEntries.has("word/media/image1.png"));
+  assert.ok(docxEntries.has("docProps/core.xml") && docxEntries.has("docProps/app.xml"));
+  const docXml = docxEntries.getText("word/document.xml");
+  assert.ok(!/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(docXml), "DOCX XML must strip illegal XML 1.0 control chars");
+  assert.match(docXml, /w:orient="landscape"/);
+  assert.match(docXml, /w:titlePg/);
+  assert.match(docXml, /w:hyperlink/);
+  assert.match(docXml, /w:tblGrid/);
+  assert.match(docXml, /w:vMerge w:val="restart"/);
+  assert.match(docXml, /<w:vMerge\/>/);
+  assert.match(docXml, /w:gridSpan w:val="2"/);
+  const stylesDocXml = docxEntries.getText("word/styles.xml");
+  assert.match(stylesDocXml, /w:docDefaults/);
+  assert.match(stylesDocXml, /w:default="1" w:styleId="Normal"/);
+
+  // 13b. Strict ECMA-376 Hardened Excel XLSX Export
+  const xlsxBytes = exportXlsx([
+    {
+      name: "2026/Q4:财务[汇总]*超长工作表名称测试1234567890",
+      freeze: { row: 1, col: 1 },
+      merges: [
+        { r1: 0, c1: 0, r2: 0, c2: 2 },
+        { r1: 0, c1: 1, r2: 1, c2: 2 } // overlapping -> stripped!
+      ],
+      cells: {
+        "0,0": { raw: "标题\x08", value: "标题\x08", bold: true, borders: { top: "2px solid #0F2942", bottom: "1px dashed #DC2626" } },
+        "1,0": { raw: "=IF(B2>0,\"达标\",\"待提升\")", value: "达标" },
+        "1,1": { raw: "=1>0", value: true },
+        "1,2": { raw: "=1/0", value: "#DIV/0!" },
+        "2,0": { raw: "=SUM(B2:B3)" }, // uncached -> omit <v>
+        "2,1": { raw: "123E45", value: "123E45", isIdShield: true }
+      }
+    },
+    {
+      name: "2026/Q4:财务[汇总]*超长工作表名称测试1234567899",
+      cells: { "0,0": { raw: "重名去重", value: "重名去重" } }
+    }
+  ]);
+  const xlsxEntries = await readZip(xlsxBytes);
+  assert.ok(xlsxEntries.has("docProps/core.xml") && xlsxEntries.has("docProps/app.xml"));
+  const wbXml = xlsxEntries.getText("xl/workbook.xml");
+  const sheetNames = [...wbXml.matchAll(/name="([^"]+)"/g)].map(m => m[1]);
+  assert.equal(sheetNames.length, 2);
+  assert.ok(sheetNames.every(n => n.length <= 31 && !/[:\\/?*\[\]]/.test(n)), "Sheet names must be <=31 chars without illegal Excel chars");
+  assert.notEqual(sheetNames[0].toLowerCase(), sheetNames[1].toLowerCase(), "Sheet names must be case-insensitively unique");
+  assert.match(wbXml, /fullCalcOnLoad="1"/);
+  const xlStylesXml = xlsxEntries.getText("xl/styles.xml");
+  assert.match(xlStylesXml, /<cellStyles count="1"><cellStyle name="Normal"/, "styles.xml must include Normal cellStyle (zero openpyxl warnings)");
+  assert.match(xlStylesXml, /style="medium"/);
+  assert.match(xlStylesXml, /style="dashed"/);
+  const s1Xml = xlsxEntries.getText("xl/worksheets/sheet1.xml");
+  assert.ok(!/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(s1Xml));
+  assert.match(s1Xml, /<mergeCells count="1"><mergeCell ref="A1:C1"\/><\/mergeCells>/, "Overlapping merges must be dropped");
+  assert.match(s1Xml, /t="str"><f>IF\(B2&gt;0,&quot;达标&quot;,&quot;待提升&quot;\)<\/f><v>达标<\/v>/);
+  assert.match(s1Xml, /t="b"><f>1&gt;0<\/f><v>1<\/v>/);
+  assert.match(s1Xml, /t="e"><f>1\/0<\/f><v>#DIV\/0!<\/v>/);
+  assert.match(s1Xml, /<f>SUM\(B2:B3\)<\/f><\/c>/, "Uncached formula must omit <v>");
+
+  // 13c. Strict ECMA-376 Hardened PowerPoint PPTX Export
+  const pptxBytes = exportPptx([
+    {
+      slideW: 960,
+      slideH: 540,
+      bg: "linear-gradient(135deg, #0F172A 0%, #1E3A8A 100%)",
+      notes: "第一页演讲者备注",
+      elements: [
+        { type: "connector", x: 100, y: 100, w: 200, h: 4, color: "#38BDF8", tailType: "triangle" },
+        {
+          type: "table", x: 60, y: 150, w: 400, h: 160,
+          rows: [
+            [{ text: "大区", rowspan: 2 }, { text: "业绩", colspan: 2 }],
+            [{ text: "Q3" }, { text: "Q4" }]
+          ]
+        },
+        { type: "chart", chartType: "pie", chartTitle: "占比", x: 500, y: 150, w: 380, h: 200, labels: ["华东", "华南"], values: [60, 40] }
+      ]
+    }
+  ]);
+  const pptxEntries = await readZip(pptxBytes);
+  assert.ok(pptxEntries.has("ppt/theme/theme1.xml"), "PPTX must include theme1.xml");
+  assert.ok(pptxEntries.has("ppt/slideLayouts/_rels/slideLayout1.xml.rels"), "PPTX must include slideLayout1.xml.rels -> slideMaster1.xml");
+  assert.ok(pptxEntries.has("ppt/charts/chart1.xml"), "PPTX must export native editable chart part");
+  assert.ok(pptxEntries.has("ppt/notesSlides/notesSlide1.xml"), "PPTX must export speaker notes part");
+  const masterXml = pptxEntries.getText("ppt/slideMasters/slideMaster1.xml");
+  assert.match(masterXml, /<p:clrMap\b/, "slideMaster1.xml must declare p:clrMap");
+  const chartXml = pptxEntries.getText("ppt/charts/chart1.xml");
+  assert.match(chartXml, /<c:strLit>/, "Standalone PPTX chart must use strict <c:strLit>");
+  assert.match(chartXml, /<c:numLit>/, "Standalone PPTX chart must use strict <c:numLit>");
+  const pSlideXml = pptxEntries.getText("ppt/slides/slide1.xml");
+  assert.match(pSlideXml, /<a:gradFill>/, "Slide linear-gradient must export as OOXML gradFill");
+  assert.match(pSlideXml, /<p:cxnSp>/, "Connector must export as native p:cxnSp");
+  assert.match(pSlideXml, /vMerge="1"/, "Rowspan table must pad vMerge=1 cell");
+  assert.match(pSlideXml, /hMerge="1"/, "Colspan table must pad hMerge=1 cell");
+
+  // 13d. CJK Type0 CID PDF Export (Zero '????' mojibake + Auto-Pagination + UTF-16BE Title)
+  const manyLines = Array.from({ length: 45 }, (_, i) => `第${i + 1}行：财务分析报告 Mixed #${i + 1}`);
+  const pdfBytes = buildPdfBinary([{ title: "2026年Q4财报", textLines: manyLines }], "2026年Q4财报");
+  const pdfStr = dec.decode(pdfBytes);
+  assert.match(pdfStr, /\/Subtype \/Type0 \/BaseFont \/STSong-Light \/Encoding \/UniGB-UCS2-H/, "PDF must declare Adobe-GB1 CJK Type0 font");
+  assert.match(pdfStr, /\/Count 2/, "45-line PDF must auto-paginate to 2 pages");
+  assert.ok(!pdfStr.includes("????"), "PDF stream must never replace CJK characters with ????");
+  assert.match(pdfStr, /\/Title <FEFF/, "PDF Info /Title must use UTF-16BE BOM hex");
+
+  // 13e. Strict RTF 1.9 Signed 16-Bit Unicode Export
+  const rtfOut = exportRtfFromText(["财务报表高阶销售预测 — 2026年Q4"]);
+  assert.ok(rtfOut.startsWith("{\\rtf1\\ansi\\ansicpg936\\deff0\\nouicompat"));
+  assert.match(rtfOut, /\\uc1/);
+  const uVals = [...rtfOut.matchAll(/\\u(-?\d+)\?/g)].map(m => Number(m[1]));
+  assert.ok(uVals.length >= 10);
+  assert.ok(uVals.every(n => n >= -32768 && n <= 32767), "RTF 1.9 \\uN must be signed 16-bit (-32768..32767)");
+  assert.ok(uVals.some(n => n < 0), "High-codepoint CJK (>32767) must be negative signed 16-bit in RTF");
+  const rtRtfHtml = parseRtfToHtml(rtfOut);
+  assert.match(rtRtfHtml, /财务报表高阶销售预测/);
+});
+
 
 
 

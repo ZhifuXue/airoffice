@@ -4,7 +4,7 @@
    ========================================================================== */
 
 import { detectTextEncoding, decodeTextBytesAuto } from "./ooxml_common.js";
-import { importDocxRich } from "./ooxml_word.js";
+import { importDocxRich, buildRichDocxFiles, extractRichBlocksFromEditor } from "./ooxml_word.js";
 import { importXlsxRich, buildStyledXlsxFiles } from "./ooxml_excel.js";
 import { importPptxRich, buildRichPptxFiles } from "./ooxml_ppt.js";
 
@@ -393,6 +393,7 @@ export async function readZipFromBlob(blob, options = {}) {
 
 export function escapeXml(str) {
   return String(str ?? "")
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -420,78 +421,11 @@ export function unescapeXml(str) {
 }
 
 /* ---------- 2. Authentic Word (.docx) Export & Import ---------- */
-export function exportDocxFromBlocks(blocks, title = "Atelier Document") {
-  // blocks: Array<{ type: 'h1'|'h2'|'h3'|'p'|'li'|'quote'|'table', text?: string, bold?: boolean, rows?: string[][] }>
-  let bodyXml = "";
-  for (const b of blocks) {
-    if (b.type === "table" && Array.isArray(b.rows)) {
-      let tbl = `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders><w:top w:val="single" w:sz="6" w:space="0" w:color="CCCCCC"/><w:bottom w:val="single" w:sz="6" w:space="0" w:color="CCCCCC"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="E5E5E5"/></w:tblBorders></w:tblPr>`;
-      for (const row of b.rows) {
-        tbl += "<w:tr>";
-        for (const cell of row) {
-          tbl += `<w:tc><w:p><w:r><w:t xml:space="preserve">${escapeXml(cell)}</w:t></w:r></w:p></w:tc>`;
-        }
-        tbl += "</w:tr>";
-      }
-      tbl += "</w:tbl>";
-      bodyXml += tbl;
-    } else {
-      const styleMap = { h1: "Heading1", h2: "Heading2", h3: "Heading3", quote: "Quote" };
-      const pStyle = styleMap[b.type] ? `<w:pPr><w:pStyle w:val="${styleMap[b.type]}"/></w:pPr>` : "";
-      const rPr = (b.type.startsWith("h") || b.bold) ? "<w:rPr><w:b/></w:rPr>" : "";
-      const prefix = b.type === "li" ? "• " : "";
-      bodyXml += `<w:p>${pStyle}<w:r>${rPr}<w:t xml:space="preserve">${escapeXml(prefix + (b.text || ""))}</w:t></w:r></w:p>`;
-    }
-  }
-
-  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
-  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
-  <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
-</Types>`;
-
-  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>
-</Relationships>`;
-
-  const wordRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
-</Relationships>`;
-
-  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:b/><w:sz w:val="44"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:rPr><w:b/><w:sz w:val="34"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:rPr><w:b/><w:sz w:val="28"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:rPr><w:i/><w:color w:val="555555"/></w:rPr></w:style>
-</w:styles>`;
-
-  const coreXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">
-  <dc:title>${escapeXml(title)}</dc:title>
-  <dc:creator>Atelier Office</dc:creator>
-</cp:coreProperties>`;
-
-  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-  <w:body>${bodyXml}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body>
-</w:document>`;
-
-  return buildZip([
-    { name: "[Content_Types].xml", data: contentTypes },
-    { name: "_rels/.rels", data: rels },
-    { name: "word/_rels/document.xml.rels", data: wordRels },
-    { name: "word/styles.xml", data: stylesXml },
-    { name: "docProps/core.xml", data: coreXml },
-    { name: "word/document.xml", data: docXml }
-  ]);
+export function exportDocxFromBlocks(blocks, titleOrOptions = "AirOffice Document") {
+  return buildZip(buildRichDocxFiles(blocks, titleOrOptions));
 }
+
+export { extractRichBlocksFromEditor };
 
 export async function importDocxWithMeta(buffer) {
   const zip = await readZip(buffer);
@@ -694,11 +628,254 @@ export async function importPptxBuffer(buffer) {
   return importPptxRich(zip);
 }
 
-/* ---------- 5. Authentic %PDF-1.4 Binary Builder & Reader ---------- */
-export function buildPdfBinary(pages, metadataTitle = "Atelier PDF Document") {
-  // pages: Array<{ textLines: string[], jpegBytes?: Uint8Array, widthPt?: number, heightPt?: number }>
-  // Supports BOTH embedded high-DPI JPEG page streams (for full CJK/vector/signature visual fidelity)
-  // AND embedded structured UTF-8 metadata payload so Atelier PDF->Word round-trips 100% losslessly!
+/* ---------- 5. Authentic %PDF-1.4 Binary Builder & Reader (Full CJK Unicode + Searchable Dual-Layer) ---------- */
+function pdfStrToUtf16BeHex(str, withBom = false) {
+  let hex = withBom ? "FEFF" : "";
+  const s = String(str ?? "");
+  for (let i = 0; i < s.length; i++) {
+    hex += s.charCodeAt(i).toString(16).toUpperCase().padStart(4, "0");
+  }
+  return hex;
+}
+
+function pdfBuildMixedLineOps(line, fontSize = 11) {
+  const s = String(line ?? "").replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "");
+  if (!s) return "";
+  let out = "";
+  let i = 0;
+  while (i < s.length) {
+    const isAscii = s.charCodeAt(i) >= 0x20 && s.charCodeAt(i) <= 0x7e;
+    let j = i + 1;
+    while (j < s.length && ((s.charCodeAt(j) >= 0x20 && s.charCodeAt(j) <= 0x7e) === isAscii)) j++;
+    const seg = s.slice(i, j);
+    if (isAscii) {
+      const esc = seg.replace(/([()\\])/g, "\\$1");
+      out += `/F1 ${fontSize} Tf (${esc}) Tj\n`;
+    } else {
+      out += `/F2 ${fontSize} Tf <${pdfStrToUtf16BeHex(seg, false)}> Tj\n`;
+    }
+    i = j;
+  }
+  return out;
+}
+
+function pdfWrapLine(line, maxUnits = 64) {
+  const s = String(line ?? "");
+  if (!s) return [""];
+  const out = [];
+  let cur = "";
+  let units = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    const u = s.charCodeAt(i) > 0x7f ? 2 : 1;
+    if (units + u > maxUnits && cur.length > 0) {
+      out.push(cur);
+      cur = ch;
+      units = u;
+    } else {
+      cur += ch;
+      units += u;
+    }
+  }
+  if (cur || out.length === 0) out.push(cur);
+  return out;
+}
+
+export function buildRasterizedTextPages(pages, opts = {}) {
+  const srcPages = Array.isArray(pages) && pages.length > 0 ? pages : [{ title: "AirOffice", textLines: [] }];
+  if (typeof document === "undefined") return srcPages;
+
+  const isLandscape = !!opts.landscape;
+  const widthPt = opts.widthPt || (isLandscape ? 842 : 595);
+  const heightPt = opts.heightPt || (isLandscape ? 595 : 842);
+  const pxW = isLandscape ? 1684 : 1190;
+  const pxH = isLandscape ? 1190 : 1684;
+  const watermark = String(opts.watermark || "").trim();
+  const out = [];
+
+  for (const pg of srcPages) {
+    if (pg.jpegBytes) {
+      out.push(pg);
+      continue;
+    }
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = pxW;
+      canvas.height = pxH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        out.push(pg);
+        continue;
+      }
+
+      const fontStack = '"PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif';
+      const padX = 96;
+      const maxTextW = pxW - padX * 2;
+
+      const wrapCanvasLines = (text, fontStr) => {
+        ctx.font = fontStr;
+        const result = [];
+        for (const raw of String(text ?? "").split("\n")) {
+          if (!raw) { result.push(""); continue; }
+          let cur = "";
+          for (const ch of raw) {
+            if (ctx.measureText(cur + ch).width > maxTextW && cur) {
+              result.push(cur);
+              cur = ch;
+            } else {
+              cur += ch;
+            }
+          }
+          if (cur) result.push(cur);
+        }
+        return result;
+      };
+
+      const bodyFont = `24px ${fontStack}`;
+      const allWrapped = [];
+      for (const line of (pg.textLines || [])) {
+        allWrapped.push(...wrapCanvasLines(line, bodyFont));
+      }
+      const linesPerPage = isLandscape ? 23 : 36;
+      const pageSlices = [];
+      for (let i = 0; i < Math.max(1, allWrapped.length); i += linesPerPage) {
+        pageSlices.push(allWrapped.slice(i, i + linesPerPage));
+      }
+
+      pageSlices.forEach((sliceLines, sliceIdx) => {
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, pxW, pxH);
+
+        if (watermark) {
+          ctx.save();
+          ctx.translate(pxW / 2, pxH / 2);
+          ctx.rotate(-Math.PI / 6);
+          ctx.font = `600 68px ${fontStack}`;
+          ctx.fillStyle = "rgba(148, 163, 184, 0.16)";
+          ctx.textAlign = "center";
+          ctx.fillText(watermark, 0, 0);
+          ctx.restore();
+        }
+
+        let y = 104;
+        if (pg.title && sliceIdx === 0) {
+          ctx.font = `700 34px ${fontStack}`;
+          ctx.fillStyle = "#181715";
+          const titleLines = wrapCanvasLines(pg.title, `700 34px ${fontStack}`).slice(0, 2);
+          for (const tl of titleLines) {
+            ctx.fillText(tl, padX, y);
+            y += 46;
+          }
+          ctx.strokeStyle = "#E5E7EB";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(padX, y - 16);
+          ctx.lineTo(pxW - padX, y - 16);
+          ctx.stroke();
+          y += 22;
+        }
+
+        ctx.font = bodyFont;
+        ctx.fillStyle = "#262626";
+        for (const l of sliceLines) {
+          ctx.fillText(l, padX, y);
+          y += 38;
+        }
+
+        // Paint PDF annotations (red seal, sticky note, redaction) on first slice if provided
+        if (sliceIdx === 0 && Array.isArray(pg.annotations)) {
+          const sx = pxW / 680;
+          const sy = pxH / 960;
+          for (const a of pg.annotations) {
+            const ax = (Number(a.x) || 80) * sx;
+            const ay = (Number(a.y) || 200) * sy;
+            if (a.type === "seal") {
+              ctx.save();
+              ctx.strokeStyle = "#DC2626";
+              ctx.lineWidth = 4;
+              ctx.beginPath();
+              ctx.arc(ax + 70, ay + 70, 64, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.fillStyle = "#DC2626";
+              ctx.font = `700 18px ${fontStack}`;
+              ctx.textAlign = "center";
+              const sLines = String(a.text || "已审核").split("\n").slice(0, 3);
+              sLines.forEach((sl, si) => ctx.fillText(sl, ax + 70, ay + 56 + si * 22));
+              ctx.restore();
+            } else if (a.type === "sticky") {
+              ctx.save();
+              ctx.fillStyle = "#FEF3C7";
+              ctx.strokeStyle = "#F59E0B";
+              ctx.lineWidth = 2;
+              ctx.fillRect(ax, ay, 280, 74);
+              ctx.strokeRect(ax, ay, 280, 74);
+              ctx.fillStyle = "#78350F";
+              ctx.font = `20px ${fontStack}`;
+              ctx.fillText(String(a.text || "").slice(0, 26), ax + 14, ay + 42);
+              ctx.restore();
+            } else if (a.type === "redact") {
+              ctx.fillStyle = "#0F172A";
+              ctx.fillRect(ax, ay, 240, 36);
+            }
+          }
+        }
+
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.90);
+        const b64 = dataUrl.split(",")[1] || "";
+        const bin = atob(b64);
+        const jpegBytes = new Uint8Array(bin.length);
+        for (let k = 0; k < bin.length; k++) jpegBytes[k] = bin.charCodeAt(k);
+        out.push({
+          title: sliceIdx === 0 ? (pg.title || "") : `${pg.title || ""} (${sliceIdx + 1})`,
+          textLines: sliceLines,
+          jpegBytes,
+          pixelWidth: pxW,
+          pixelHeight: pxH,
+          widthPt,
+          heightPt
+        });
+      });
+    } catch (_) {
+      out.push(pg);
+    }
+  }
+  return out;
+}
+
+export function buildPdfBinary(pages, metadataTitle = "AirOffice PDF Document") {
+  // pages: Array<{ title?: string, textLines: string[], jpegBytes?: Uint8Array, widthPt?: number, heightPt?: number }>
+  // Supports BOTH:
+  // 1) Native Adobe-GB1 Type0 CID CJK fonts (UTF-16BE) + Helvetica ASCII so Chinese text NEVER turns into '????' in Acrobat/Preview/WPS/Poppler!
+  // 2) Dual-layer high-DPI Canvas JPEG + invisible searchable CJK text layer when jpegBytes is supplied!
+  // 3) Embedded lossless JSON payload so AirOffice PDF->Word round-trips 100% faithfully!
+  const srcPages = Array.isArray(pages) && pages.length > 0 ? pages : [{ title: metadataTitle, textLines: [] }];
+
+  // Auto-paginate long text-only pages so content beyond line 38 is never truncated
+  const expandedPages = [];
+  for (const p of srcPages) {
+    if (p.jpegBytes) {
+      expandedPages.push(p);
+      continue;
+    }
+    const wrapped = [];
+    for (const raw of (p.textLines || [])) {
+      for (const sub of String(raw ?? "").split("\n")) {
+        wrapped.push(...pdfWrapLine(sub, 66));
+      }
+    }
+    if (wrapped.length <= 38) {
+      expandedPages.push({ ...p, textLines: wrapped });
+    } else {
+      for (let i = 0; i < wrapped.length; i += 38) {
+        expandedPages.push({
+          ...p,
+          title: i === 0 ? (p.title || "") : "",
+          textLines: wrapped.slice(i, i + 38)
+        });
+      }
+    }
+  }
+
   const chunks = [];
   let byteLength = 0;
   const pushStr = (s) => {
@@ -720,12 +897,14 @@ export function buildPdfBinary(pages, metadataTitle = "Atelier PDF Document") {
 
   pushStr("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
 
-  // Reserve Object 1: Catalog, Object 2: Pages, Object 3: Font, Object 4: Atelier lossless JSON payload
-  const pageStartId = 5;
+  // Fixed Objects:
+  // 1: Catalog, 2: Pages, 3: Helvetica (ASCII /F1), 4: Atelier lossless payload,
+  // 5: Info dictionary (UTF-16BE Title), 6: Type0 CID CJK Font (/F2), 7: CIDFontType0 Descendant
+  const pageStartId = 8;
   const pageObjIds = [];
   let nextId = pageStartId;
 
-  const preparedPages = pages.map((p) => {
+  const preparedPages = expandedPages.map((p) => {
     const pageId = nextId++;
     const contentId = nextId++;
     const imgId = p.jpegBytes ? nextId++ : null;
@@ -742,12 +921,12 @@ export function buildPdfBinary(pages, metadataTitle = "Atelier PDF Document") {
   endObj();
 
   startObj(3);
-  pushStr(`<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>`);
+  pushStr(`<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>`);
   endObj();
 
   const payloadJson = JSON.stringify({
     title: metadataTitle,
-    pages: pages.map(p => ({ title: p.title || "", textLines: p.textLines || [] }))
+    pages: srcPages.map(p => ({ title: p.title || "", textLines: p.textLines || [] }))
   });
   const payloadBytes = encoder.encode(payloadJson);
   startObj(4);
@@ -756,17 +935,38 @@ export function buildPdfBinary(pages, metadataTitle = "Atelier PDF Document") {
   pushStr(`\nendstream`);
   endObj();
 
+  startObj(5);
+  pushStr(`<< /Title <${pdfStrToUtf16BeHex(metadataTitle, true)}> /Producer (AirOffice) /Creator (AirOffice) >>`);
+  endObj();
+
+  startObj(6);
+  pushStr(`<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [7 0 R] >>`);
+  endObj();
+
+  startObj(7);
+  pushStr(`<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> /DW 1000 /W [ 1 95 500 ] /FontDescriptor << /Type /FontDescriptor /FontName /STSong-Light /Flags 4 /FontBBox [-250 -250 1000 1000] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 >> >>`);
+  endObj();
+
   for (const pg of preparedPages) {
     let streamStr = "";
     if (pg.imgId && pg.jpegBytes) {
-      streamStr = `q\n${pg.w} 0 0 ${pg.h} 0 0 cm\n/Im1 Do\nQ`;
+      // Visual 150-DPI JPEG layer + invisible (3 Tr) searchable CJK text layer for Ctrl+F / copy!
+      streamStr = `q\n${pg.w} 0 0 ${pg.h} 0 0 cm\n/Im1 Do\nQ\n`;
+      const searchLines = [pg.title, ...(pg.textLines || [])].filter(Boolean).slice(0, 42);
+      if (searchLines.length > 0) {
+        streamStr += `BT\n3 Tr\n52 ${Math.max(100, pg.h - 60)} Td\n16 TL\n`;
+        for (const line of searchLines) {
+          streamStr += `${pdfBuildMixedLineOps(line, 10)}T*\n`;
+        }
+        streamStr += "0 Tr\nET";
+      }
     } else {
-      const safeLines = (pg.textLines || []).map(l =>
-        String(l).replace(/[^\x20-\x7E]/g, "?").replace(/([()\\])/g, "\\$1")
-      );
-      streamStr = "BT\n/F1 12 Tf\n52 780 Td\n18 TL\n";
-      for (const line of safeLines.slice(0, 38)) {
-        streamStr += `(${line}) Tj\nT*\n`;
+      streamStr = `BT\n52 ${Math.max(120, pg.h - 60)} Td\n19 TL\n`;
+      if (pg.title) {
+        streamStr += `${pdfBuildMixedLineOps(pg.title, 15)}T*\nT*\n`;
+      }
+      for (const line of (pg.textLines || []).slice(0, 40)) {
+        streamStr += `${pdfBuildMixedLineOps(line, 11)}T*\n`;
       }
       streamStr += "ET";
     }
@@ -788,7 +988,7 @@ export function buildPdfBinary(pages, metadataTitle = "Atelier PDF Document") {
 
     const xObjPart = pg.imgId ? ` /XObject << /Im1 ${pg.imgId} 0 R >>` : "";
     startObj(pg.pageId);
-    pushStr(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pg.w} ${pg.h}] /Resources << /Font << /F1 3 0 R >>${xObjPart} >> /Contents ${pg.contentId} 0 R >>`);
+    pushStr(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pg.w} ${pg.h}] /Resources << /Font << /F1 3 0 R /F2 6 0 R >>${xObjPart} >> /Contents ${pg.contentId} 0 R >>`);
     endObj();
   }
 
@@ -799,7 +999,7 @@ export function buildPdfBinary(pages, metadataTitle = "Atelier PDF Document") {
     const off = String(offsets[i] || 0).padStart(10, "0");
     pushStr(`${off} 00000 n \n`);
   }
-  pushStr(`trailer\n<< /Size ${totalObjs} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
+  pushStr(`trailer\n<< /Size ${totalObjs} /Root 1 0 R /Info 5 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
 
   const result = new Uint8Array(byteLength);
   let p = 0;

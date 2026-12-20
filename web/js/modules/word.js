@@ -7,9 +7,11 @@
 
 import {
   exportDocxFromBlocks,
+  extractRichBlocksFromEditor,
   importDocxBuffer,
   importDocxWithMeta,
   buildPdfBinary,
+  buildRasterizedTextPages,
   indexLargeTextFile,
   readLargeTextPage,
   triggerDownload,
@@ -2491,29 +2493,26 @@ export const WordStudio = {
     if (this._largeDocState?.fullText) {
       return this._largeDocState.fullText.replace(/\r\n/g, "\n").split(/\n+/).filter(Boolean).map(t => ({ type: "p", text: t }));
     }
-    const blocks = [];
-    for (const el of Array.from(this.editor.children)) {
-      if (el.classList?.contains("large-chunk-banner")) continue;
-      const tag = el.tagName.toLowerCase();
-      if (tag === "h1" || tag === "h2" || tag === "h3") {
-        blocks.push({ type: tag, text: (el.textContent || "").trim(), bold: true });
-      } else if (tag === "blockquote") {
-        blocks.push({ type: "quote", text: (el.textContent || "").trim() });
-      } else if (tag === "ul" || tag === "ol") {
-        el.querySelectorAll("li").forEach(li => blocks.push({ type: "li", text: (li.textContent || "").trim() }));
-      } else if (tag === "table" || (el.classList?.contains("docx-table-wrap") && el.querySelector(":scope > table"))) {
-        const tbl = tag === "table" ? el : el.querySelector(":scope > table");
-        const directRows = Array.from(tbl.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr"));
-        const rows = directRows.map(tr =>
-          Array.from(tr.querySelectorAll(":scope > th, :scope > td")).map(c => (c.textContent || "").trim())
-        );
-        if (rows.length > 0) blocks.push({ type: "table", rows });
-      } else {
-        const txt = (el.textContent || "").trim();
-        if (txt) blocks.push({ type: "p", text: txt });
-      }
-    }
-    return blocks;
+    return extractRichBlocksFromEditor(this.editor);
+  },
+
+  getDocxExportOptions(titleOverride = "") {
+    const paper = document.getElementById("word-paper");
+    const orientation = paper?.classList?.contains("page-landscape") ? "landscape" : "portrait";
+    const margin = paper?.classList?.contains("margin-narrow")
+      ? "narrow"
+      : (paper?.classList?.contains("margin-wide") ? "wide" : "normal");
+    const hdrEl = this.editor?.querySelector(".docx-running-header");
+    const ftrEl = this.editor?.querySelector(".docx-running-footer");
+    const headerText = (hdrEl?.textContent || [this.state.headerLeft, this.state.headerRight].filter(Boolean).join("  ·  ") || "").trim();
+    const footerText = (ftrEl?.textContent || "").trim();
+    return {
+      title: titleOverride || this.state.title || "未命名文档",
+      pageSetup: { orientation, margin },
+      headerText,
+      footerText,
+      coverSkipPageNum: !!this.state.coverSkipPageNum
+    };
   },
 
   async saveDocument({ format = "docx", baseName = "", directPath = "", saveAs = false } = {}) {
@@ -2544,23 +2543,32 @@ export const WordStudio = {
       return saveFileSmart(`${title}.md`, md, "text/markdown;charset=utf-8", opts);
     }
     if (format === "rtf") {
-      const paras = this.extractBlocksForExport().map(b => b.text || (b.rows ? b.rows.map(r => r.join(" | ")).join("\n") : "")).filter(Boolean);
+      const paras = this.extractBlocksForExport().map(b => b.text || (b.richTable ? b.richTable.rows.map(r => r.cells.map(c => c.text).join(" | ")).join("\n") : (b.rows ? b.rows.map(r => r.join(" | ")).join("\n") : ""))).filter(Boolean);
       return saveFileSmart(`${title}.rtf`, exportRtfFromText(paras), "application/rtf", opts);
     }
     if (format === "pdf") {
-      const lines = this.extractBlocksForExport().flatMap(b => b.rows ? b.rows.map(r => r.join("  |  ")) : [b.text || ""]).filter(Boolean);
-      return saveFileSmart(`${title}.pdf`, buildPdfBinary([{ title, textLines: lines }], title), "application/pdf", opts);
+      const lines = this.extractBlocksForExport().flatMap(b => b.richTable ? b.richTable.rows.map(r => r.cells.map(c => c.text).join("  |  ")) : (b.rows ? b.rows.map(r => r.join("  |  ")) : [b.text || ""])).filter(Boolean);
+      const docxOpts = this.getDocxExportOptions(title);
+      const pdfBytes = buildPdfBinary(
+        buildRasterizedTextPages([{ title, textLines: lines }], {
+          landscape: docxOpts.pageSetup?.orientation === "landscape",
+          watermark: this.state.watermark || ""
+        }),
+        title
+      );
+      return saveFileSmart(`${title}.pdf`, pdfBytes, "application/pdf", opts);
     }
     if (format === "txt") {
       const txt = this._largeDocState?.fullText ?? (this.state.mode === "wysiwyg" ? (this.editor.innerText || "") : this.mdTextarea.value);
       return saveFileSmart(`${title}.txt`, txt, "text/plain;charset=utf-8", opts);
     }
-    const bytes = exportDocxFromBlocks(this.extractBlocksForExport(), title);
+    const bytes = exportDocxFromBlocks(this.extractBlocksForExport(), this.getDocxExportOptions(title));
     return saveFileSmart(`${title}.docx`, bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", opts);
   },
 
   exportDocx() {
-    const bytes = exportDocxFromBlocks(this.extractBlocksForExport(), this.state.title);
+    this.clearFindHighlights();
+    const bytes = exportDocxFromBlocks(this.extractBlocksForExport(), this.getDocxExportOptions(this.state.title));
     triggerDownload(`${this.state.title}.docx`, bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     showToast(`已导出标准 Word 文档 (${this.state.title}.docx)`);
   },
@@ -2573,14 +2581,21 @@ export const WordStudio = {
   },
 
   exportRtf() {
-    const paras = this.extractBlocksForExport().map(b => b.text || (b.rows ? b.rows.map(r => r.join(" | ")).join("\n") : "")).filter(Boolean);
+    const paras = this.extractBlocksForExport().map(b => b.text || (b.richTable ? b.richTable.rows.map(r => r.cells.map(c => c.text).join(" | ")).join("\n") : (b.rows ? b.rows.map(r => r.join(" | ")).join("\n") : ""))).filter(Boolean);
     triggerDownload(`${this.state.title}.rtf`, exportRtfFromText(paras), "application/rtf");
     showToast(`已导出富文本 (${this.state.title}.rtf)`);
   },
 
   exportPdf() {
-    const lines = this.extractBlocksForExport().flatMap(b => b.rows ? b.rows.map(r => r.join("  |  ")) : [b.text || ""]).filter(Boolean);
-    const pdfBytes = buildPdfBinary([{ title: this.state.title, textLines: lines }], this.state.title);
+    const lines = this.extractBlocksForExport().flatMap(b => b.richTable ? b.richTable.rows.map(r => r.cells.map(c => c.text).join("  |  ")) : (b.rows ? b.rows.map(r => r.join("  |  ")) : [b.text || ""])).filter(Boolean);
+    const docxOpts = this.getDocxExportOptions(this.state.title);
+    const pdfBytes = buildPdfBinary(
+      buildRasterizedTextPages([{ title: this.state.title, textLines: lines }], {
+        landscape: docxOpts.pageSetup?.orientation === "landscape",
+        watermark: this.state.watermark || ""
+      }),
+      this.state.title
+    );
     triggerDownload(`${this.state.title}.pdf`, pdfBytes, "application/pdf");
     showToast(`已导出 PDF (${this.state.title}.pdf)`);
   },

@@ -474,17 +474,27 @@ export function parseRtfToHtml(rtfText) {
 }
 
 export function exportRtfFromText(paragraphs) {
-  const lines = paragraphs.map(p => {
+  const lines = (paragraphs || []).map(p => {
+    const s = String(p ?? "");
     let escaped = "";
-    for (const ch of p) {
-      const code = ch.charCodeAt(0);
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      const code = s.charCodeAt(i);
       if (ch === "\\" || ch === "{" || ch === "}") escaped += "\\" + ch;
-      else if (code > 127) escaped += `\\u${code}?`;
-      else escaped += ch;
+      else if (ch === "\r") continue;
+      else if (ch === "\n") escaped += "\\line ";
+      else if (ch === "\t") escaped += "\\tab ";
+      else if (code > 127) {
+        // RTF 1.9 spec strictly requires signed 16-bit integers (-32768..32767) for \uN!
+        const signed = code > 32767 ? code - 65536 : code;
+        escaped += `\\u${signed}?`;
+      } else if (code >= 32) {
+        escaped += ch;
+      }
     }
-    return escaped + "\\par";
+    return `\\pard\\sa120\\sl276\\slmult1\\f0\\fs22 ${escaped}\\par`;
   });
-  return `{\\rtf1\\ansi\\ansicpg65001\\deff0\n${lines.join("\n")}\n}`;
+  return `{\\rtf1\\ansi\\ansicpg936\\deff0\\nouicompat{\\fonttbl{\\f0\\fnil\\fcharset134 Microsoft YaHei;}{\\f1\\fnil\\fcharset0 Calibri;}}\\viewkind4\\uc1\n${lines.join("\n")}\n}`;
 }
 
 export async function importOdtBuffer(buffer) {

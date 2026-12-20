@@ -5,7 +5,7 @@
            Merge, Split/Extract, E-Signature, Red Seal, Redaction & PDF->Word!
    ========================================================================== */
 
-import { buildPdfBinary, parsePdfBuffer, exportDocxFromBlocks, triggerDownload, saveFileSmart, escapeXml } from "../core/codecs.js";
+import { buildPdfBinary, buildRasterizedTextPages, parsePdfBuffer, exportDocxFromBlocks, triggerDownload, saveFileSmart, escapeXml } from "../core/codecs.js";
 import { showToast, openModal } from "../core/vault.js";
 
 export const PdfStudio = {
@@ -444,17 +444,29 @@ export const PdfStudio = {
     showToast(`已免费提取 PDF 全文为 Markdown (${this.state.title}.md)`);
   },
 
-  exportStandardPdf() {
-    const outPages = this.state.pages.map(pg => {
+  buildExportPagesPayload() {
+    return this.state.pages.map(pg => {
       const annotNotes = (pg.annotations || []).map(a => {
-        if (a.type === "seal") return `[已盖章: ${a.text.replace(/\n/g, " ")}]`;
+        if (a.type === "seal") return `[已盖章: ${String(a.text || "").replace(/\n/g, " ")}]`;
         if (a.type === "signature") return `[已附电子手写签名]`;
-        if (a.type === "sticky") return `[批注: ${a.text}]`;
+        if (a.type === "sticky") return `[批注: ${a.text || ""}]`;
         return a.text || "";
       }).filter(Boolean);
-      return { title: pg.title, textLines: [pg.title, ...(pg.textLines || []), ...annotNotes] };
+      return {
+        title: pg.title || "",
+        textLines: [...(pg.textLines || []), ...annotNotes],
+        annotations: pg.annotations || []
+      };
     });
-    triggerDownload(`${this.state.title}.pdf`, buildPdfBinary(outPages, this.state.title), "application/pdf");
+  },
+
+  exportStandardPdf() {
+    const outPages = this.buildExportPagesPayload();
+    const pdfBytes = buildPdfBinary(
+      buildRasterizedTextPages(outPages, { watermark: this.state.watermark || "" }),
+      this.state.title
+    );
+    triggerDownload(`${this.state.title}.pdf`, pdfBytes, "application/pdf");
     showToast(`已导出含原地改字与签章批注的标准 PDF (${this.state.title}.pdf)`);
   },
 
@@ -474,16 +486,12 @@ export const PdfStudio = {
       const md = this.state.pages.map((pg, idx) => `## ${pg.title || `Page ${idx + 1}`}\n\n${(pg.textLines || []).join("\n\n")}`).join("\n\n---\n\n");
       return saveFileSmart(`${title}.md`, md, "text/markdown;charset=utf-8", opts);
     }
-    const outPages = this.state.pages.map(pg => {
-      const annotNotes = (pg.annotations || []).map(a => {
-        if (a.type === "seal") return `[已盖章: ${a.text.replace(/\n/g, " ")}]`;
-        if (a.type === "signature") return `[已附电子手写签名]`;
-        if (a.type === "sticky") return `[批注: ${a.text}]`;
-        return a.text || "";
-      }).filter(Boolean);
-      return { title: pg.title, textLines: [pg.title, ...(pg.textLines || []), ...annotNotes] };
-    });
-    return saveFileSmart(`${title}.pdf`, buildPdfBinary(outPages, title), "application/pdf", opts);
+    const outPages = this.buildExportPagesPayload();
+    const pdfBytes = buildPdfBinary(
+      buildRasterizedTextPages(outPages, { watermark: this.state.watermark || "" }),
+      title
+    );
+    return saveFileSmart(`${title}.pdf`, pdfBytes, "application/pdf", opts);
   },
 
   renderAll() {

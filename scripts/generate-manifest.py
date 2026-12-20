@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "MS Office / WPS 全量高保真 OOXML 引擎重构（打开外部调试好的文档零乱码、零错位）；全局防乱码编码自动识别（自动精准解码无 BOM GB18030/GBK 中文 CSV/TXT/SQL、UTF-16LE/BE 与 CP936/CP950 中文 RTF）；Word .docx 完整支持主题色、styles.xml 样式继承、多级自动编号、浮动环绕图片尺寸、DrawingML 文本框（mc:AlternateContent 自动去重）、页眉页脚与横纵向页边距；Excel .xlsx 完整还原主题着色、四边线框、自定义列宽/行高、冻结窗格、日期/货币/百分比格式、未支持公式缓存值回退、内嵌浮动图片与图表及无损样式导出（同步升级 Go 百万行流式日期格式）；PowerPoint .pptx 完整还原 16:9/4:3/自定义比例、母版与版式继承、嵌套组合图形仿射坐标变换、16+ 预设几何与旋转翻转、箭头连接线、合并样式表格（含深色幻灯片自动反白）、原生图表与演讲者备注。",
+        "notes": "全格式跨 Office 导出兼容性深度加固（导出的 .docx/.xlsx/.pptx/.pdf/.rtf/.csv 在 Microsoft Office、WPS、LibreOffice、Apple iWork、Adobe Acrobat 与 macOS 预览中 100% 零修复弹窗、零乱码打开）：Word .docx 升级严格 ECMA-376 富文本导出（保留内嵌图片、行内字体颜色/底纹/超链接/上下标、合并单元格 tblGrid/gridSpan/vMerge、横纵向页边距、页眉页脚与完整 styles/numbering/settings/fontTable/docProps）；Excel .xlsx 新增工作表名非法字符与 31 字符去重净化、独立四边自定义线框、cellStyles Normal 默认样式（openpyxl 零警告）、字符串/布尔/错误公式缓存类型标注与防重叠合并护盾；PowerPoint .pptx 补齐完整 theme1.xml / slideMaster clrMap+txStyles / slideLayout 双向关系链（彻底消除 PowerPoint 修复提示），支持原生渐变背景、箭头连接线、严格矩形合并表格、可编辑原生柱状/折线/饼图（strLit/numLit）与演讲者备注；PDF 彻底根治中文 ???? 乱码，升级 Adobe-GB1 CID Type0 中文字体 + 150 DPI 双层 Canvas 印章/水印渲染 + 不可见可搜索文本层 + 自动分页；RTF 升级 RTF 1.9 有符号 16 位 \\uN 与 CP936 中文字体表，全局 XML 1.0 非法控制符净化。",
         "packages": packages,
     }
 

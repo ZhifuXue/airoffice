@@ -15,6 +15,7 @@ import {
   indexLargeDelimitedFile,
   readDelimitedPage,
   buildPdfBinary,
+  buildRasterizedTextPages,
   triggerDownload,
   saveFileSmart,
   escapeXml
@@ -2950,7 +2951,8 @@ export const ExcelStudio = {
     }
     if (format === "pdf") {
       const lines = this.extractGrid2D().slice(0, 200).map(r => r.join("   |   "));
-      return saveFileSmart(`${title}.pdf`, buildPdfBinary([{ title, textLines: lines }], title), "application/pdf", opts);
+      const pdfBytes = buildPdfBinary(buildRasterizedTextPages([{ title, textLines: lines }], { landscape: true }), title);
+      return saveFileSmart(`${title}.pdf`, pdfBytes, "application/pdf", opts);
     }
     if (sheet) {
       sheet.colWidths = { ...this.state.colWidths };
@@ -3045,7 +3047,8 @@ export const ExcelStudio = {
 
   exportAsPdf() {
     const lines = this.extractGrid2D().slice(0, 200).map(r => r.join("   |   "));
-    triggerDownload(`${this.state.title}.pdf`, buildPdfBinary([{ title: this.state.title, textLines: lines }], this.state.title), "application/pdf");
+    const pdfBytes = buildPdfBinary(buildRasterizedTextPages([{ title: this.state.title, textLines: lines }], { landscape: true }), this.state.title);
+    triggerDownload(`${this.state.title}.pdf`, pdfBytes, "application/pdf");
     showToast(`已导出 PDF (${this.state.title}.pdf)`);
   },
 

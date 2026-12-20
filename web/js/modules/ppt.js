@@ -5,7 +5,7 @@
            Stack Picker!), non-straight lines, tedious alignment & ugly themes!
    ========================================================================== */
 
-import { exportPptx, importPptxBuffer, buildPdfBinary, triggerDownload, saveFileSmart, escapeXml } from "../core/codecs.js";
+import { exportPptx, importPptxBuffer, buildPdfBinary, buildRasterizedTextPages, triggerDownload, saveFileSmart, escapeXml } from "../core/codecs.js";
 import { importOdpBuffer, markdownSlidesToDeck, deckToMarkdownSlides } from "../core/formats.js";
 import { showToast } from "../core/vault.js";
 
@@ -1053,12 +1053,43 @@ export const PptStudio = {
     showToast(`已导出 Markdown 幻灯片源码 (${this.state.title}.slides.md)`);
   },
 
+  buildPdfSlidePages() {
+    return this.state.slides.map((s, idx) => {
+      const lines = [];
+      for (const e of (s.elements || [])) {
+        if (e.type === "table" && Array.isArray(e.rows)) {
+          for (const row of e.rows) {
+            if (!Array.isArray(row)) continue;
+            const rowTxt = row.map(c => (c && typeof c === "object") ? String(c.text ?? "") : String(c ?? "")).join("  |  ").trim();
+            if (rowTxt) lines.push(rowTxt);
+          }
+        } else if (e.type === "chart") {
+          const pairs = Array.isArray(e.labels) && Array.isArray(e.values)
+            ? e.labels.map((lb, ci) => `${lb}: ${e.values[ci] ?? ""}`)
+            : (e.data || []).map(d => `${d.label || ""}: ${d.value ?? ""}`);
+          const summary = pairs.join("，");
+          lines.push(`${e.chartTitle || "数据图表"}${summary ? ` — ${summary}` : ""}`);
+        } else if (e.text) {
+          lines.push(e.text);
+        } else if (e.title) {
+          lines.push(e.title);
+        } else if (e.value) {
+          lines.push(`${e.value} - ${e.label || ""}`);
+        }
+      }
+      if (s.notes && String(s.notes).trim()) {
+        lines.push(`【演讲者备注】${String(s.notes).trim()}`);
+      }
+      return {
+        title: `Slide ${idx + 1}`,
+        textLines: lines.filter(Boolean)
+      };
+    });
+  },
+
   exportAsPdf() {
-    const pages = this.state.slides.map((s, idx) => ({
-      title: `Slide ${idx + 1}`,
-      textLines: (s.elements || []).map(e => e.text || e.title || (e.value ? `${e.value} - ${e.label}` : e.chartTitle || "")).filter(Boolean)
-    }));
-    triggerDownload(`${this.state.title}.pdf`, buildPdfBinary(pages, this.state.title), "application/pdf");
+    const pages = this.buildPdfSlidePages();
+    triggerDownload(`${this.state.title}.pdf`, buildPdfBinary(buildRasterizedTextPages(pages, { landscape: true }), this.state.title), "application/pdf");
     showToast(`已导出多页讲义 PDF (${this.state.title}.pdf)`);
   },
 
@@ -1083,19 +1114,19 @@ export const PptStudio = {
       return saveFileSmart(`${title}.slides.md`, deckToMarkdownSlides(this.state.slides), "text/markdown;charset=utf-8", opts);
     }
     if (format === "html") {
-      const slidesHtml = this.state.slides.map(s => `
-        <section style="width:960px;height:540px;margin:32px auto;position:relative;background:${s.bg};border-radius:10px;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.22);font-family:system-ui,sans-serif;">
-          ${(s.elements || []).map(el => `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;">${this.renderElementInnerHtml(el, false)}</div>`).join("")}
-        </section>`).join("\n");
+      const slidesHtml = this.state.slides.map(s => {
+        const { w: sW, h: sH } = this.getSlideSize(s);
+        return `
+        <section style="width:${sW}px;height:${sH}px;margin:32px auto;position:relative;background:${s.bg};border-radius:10px;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.22);font-family:system-ui,sans-serif;">
+          ${(s.elements || []).map(el => `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;${this.buildElTransformCss(el)}">${this.renderElementInnerHtml(el, false)}</div>`).join("")}
+        </section>`;
+      }).join("\n");
       const doc = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"/><title>${escapeXml(title)}</title></head><body style="background:#1c1b19;margin:0;padding:24px;">${slidesHtml}</body></html>`;
       return saveFileSmart(`${title}.deck.html`, doc, "text/html;charset=utf-8", opts);
     }
     if (format === "pdf") {
-      const pages = this.state.slides.map((s, idx) => ({
-        title: `Slide ${idx + 1}`,
-        textLines: (s.elements || []).map(e => e.text || e.title || (e.value ? `${e.value} - ${e.label}` : e.chartTitle || "")).filter(Boolean)
-      }));
-      return saveFileSmart(`${title}.pdf`, buildPdfBinary(pages, title), "application/pdf", opts);
+      const pages = this.buildPdfSlidePages();
+      return saveFileSmart(`${title}.pdf`, buildPdfBinary(buildRasterizedTextPages(pages, { landscape: true }), title), "application/pdf", opts);
     }
     return saveFileSmart(`${title}.pptx`, exportPptx(this.state.slides), "application/vnd.openxmlformats-officedocument.presentationml.presentation", opts);
   },
