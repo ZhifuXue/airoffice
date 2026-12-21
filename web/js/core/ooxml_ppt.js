@@ -23,6 +23,8 @@ import {
   resolveDrawingColor,
   resolveDrawingFill,
   resolveDrawingStroke,
+  resolveOfficeFontCss,
+  resolveOfficeFontPair,
   DEFAULT_OFFICE_THEME_COLORS
 } from "./ooxml_common.js";
 import { parseOoxmlChartXml } from "./ooxml_excel.js";
@@ -345,9 +347,12 @@ function parsePptTextBody(txBodyXml, ctx, defaults = {}) {
       if (rPr) {
         const ea = ooxmlGetChild(rPr.inner, "a:ea");
         const latin = ooxmlGetChild(rPr.inner, "a:latin");
-        const fams = [ea && ooxmlGetAttr(ea.openTag, "typeface"), latin && ooxmlGetAttr(latin.openTag, "typeface")]
-          .filter(f => f && !/^\+/.test(f));
-        if (fams.length) fontFamily = Array.from(new Set(fams)).map(f => `'${f.replace(/['"]/g, "")}'`).join(", ");
+        let eaTf = ea ? ooxmlGetAttr(ea.openTag, "typeface") : "";
+        let latTf = latin ? ooxmlGetAttr(latin.openTag, "typeface") : "";
+        if (eaTf && /^\+/.test(eaTf)) eaTf = "DengXian";
+        if (latTf && /^\+/.test(latTf)) latTf = "Calibri";
+        const fams = [latTf, eaTf].filter(Boolean);
+        if (fams.length) fontFamily = resolveOfficeFontCss(fams.join(", "));
       }
 
       if (!firstFontSizePx) firstFontSizePx = px;
@@ -1159,8 +1164,9 @@ export function buildRichPptxFiles(slides) {
       const algn = algnMap[el.align] || "l";
       const vAnchor = el.vAlign === "middle" || el.vAlign === "center" ? ' anchor="ctr"' : (el.vAlign === "bottom" ? ' anchor="b"' : ' anchor="t"');
       const lines = String(label || "").split("\n");
+      const elFontPair = resolveOfficeFontPair(el.fontFamily || "Microsoft YaHei", "Calibri", "Microsoft YaHei");
       const parasXml = lines.map(line => line
-        ? `<a:p><a:pPr algn="${algn}"/><a:r><a:rPr lang="zh-CN" sz="${sz}"${boldAttr} dirty="0"><a:solidFill><a:srgbClr val="${colHex}"/></a:solidFill><a:latin typeface="Calibri"/><a:ea typeface="Microsoft YaHei"/></a:rPr><a:t>${ooxmlEscape(line)}</a:t></a:r></a:p>`
+        ? `<a:p><a:pPr algn="${algn}"/><a:r><a:rPr lang="zh-CN" sz="${sz}"${boldAttr} dirty="0"><a:solidFill><a:srgbClr val="${colHex}"/></a:solidFill><a:latin typeface="${ooxmlEscape(elFontPair.ascii)}"/><a:ea typeface="${ooxmlEscape(elFontPair.eastAsia)}"/></a:rPr><a:t>${ooxmlEscape(line)}</a:t></a:r></a:p>`
         : `<a:p><a:pPr algn="${algn}"/><a:endParaRPr lang="zh-CN" sz="${sz}"/></a:p>`
       ).join("");
 
@@ -1308,9 +1314,9 @@ export function buildRichPptxFiles(slides) {
       <a:hlink><a:srgbClr val="2563EB"/></a:hlink>
       <a:folHlink><a:srgbClr val="7C3AED"/></a:folHlink>
     </a:clrScheme>
-    <a:fontScheme name="AirOffice">
-      <a:majorFont><a:latin typeface="Calibri"/><a:ea typeface="Microsoft YaHei"/><a:cs typeface=""/></a:majorFont>
-      <a:minorFont><a:latin typeface="Calibri"/><a:ea typeface="Microsoft YaHei"/><a:cs typeface=""/></a:minorFont>
+    <a:fontScheme name="Office">
+      <a:majorFont><a:latin typeface="Calibri"/><a:ea typeface="DengXian"/><a:cs typeface=""/><a:font script="Hans" typeface="等线"/><a:font script="Hant" typeface="新細明體"/></a:majorFont>
+      <a:minorFont><a:latin typeface="Calibri"/><a:ea typeface="DengXian"/><a:cs typeface=""/><a:font script="Hans" typeface="等线"/><a:font script="Hant" typeface="新細明體"/></a:minorFont>
     </a:fontScheme>
     <a:fmtScheme name="AirOffice">
       <a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>

@@ -29,6 +29,12 @@ import {
   jsonToSheetCells
 } from "../core/formats.js";
 import { highlightSqlToHtml, sqlToSheetCells } from "../core/sql.js";
+import {
+  resolveOfficeFontCss,
+  lookupOfficeFont,
+  buildOfficeFontOptionsHtml,
+  buildOfficeFontSizeOptionsHtml
+} from "../core/ooxml_common.js";
 import { showToast, openModal } from "../core/vault.js";
 
 export const WordStudio = {
@@ -118,26 +124,42 @@ export const WordStudio = {
       };
     }
 
-    // Font Lock (Solves Rant: "Hit Enter for a new paragraph and Word randomly changes my font!")
+    // Full MS Office / WPS Font Picker & Font Lock (applies to selection if any, or locks global doc font!)
     const fontSel = document.getElementById("word-font-select");
     if (fontSel) {
+      fontSel.innerHTML = buildOfficeFontOptionsHtml(this.state.lockedFont || "DengXian");
       fontSel.onchange = () => {
-        const map = {
-          sans: "var(--font-sans)",
-          serif: "var(--font-serif)",
-          kaiti: '"Kaiti SC", "STKaiti", "KaiTi", serif',
-          mono: "var(--font-mono)"
-        };
-        this.state.lockedFont = fontSel.value;
-        this.paperEl.style.fontFamily = map[fontSel.value] || "var(--font-sans)";
-        this.editor.style.fontFamily = map[fontSel.value] || "var(--font-sans)";
-        showToast("已全局锁定文档字体：回车换行或新建文本框绝不擅自跳回默认字体！");
+        const val = fontSel.value;
+        const cssStack = resolveOfficeFontCss(val);
+        const entry = lookupOfficeFont(val);
+        const dispName = entry ? entry.label.split(" ")[0] : val;
+        const sel = window.getSelection();
+        const hasSelection = sel && sel.rangeCount > 0 && !sel.isCollapsed && this.editor.contains(sel.getRangeAt(0).commonAncestorContainer);
+        if (hasSelection) {
+          this.applyInlineStyle("fontFamily", cssStack);
+          showToast(`已将选中文字设为 Office 字体「${dispName}」`);
+        } else {
+          this.state.lockedFont = val;
+          this.paperEl.style.fontFamily = cssStack;
+          this.editor.style.fontFamily = cssStack;
+          showToast(`已全局锁定 Office 字体「${dispName}」：回车换行与导出 DOCX/PDF 100% 保持一致`);
+        }
       };
     }
 
     const sizeSel = document.getElementById("word-fontsize-select");
     if (sizeSel) {
-      sizeSel.onchange = () => this.applyInlineStyle("fontSize", sizeSel.value);
+      sizeSel.innerHTML = buildOfficeFontSizeOptionsHtml(10.5, "pt", true);
+      sizeSel.onchange = () => {
+        const sel = window.getSelection();
+        const hasSelection = sel && sel.rangeCount > 0 && !sel.isCollapsed && this.editor.contains(sel.getRangeAt(0).commonAncestorContainer);
+        if (hasSelection) {
+          this.applyInlineStyle("fontSize", sizeSel.value);
+        } else {
+          this.editor.style.fontSize = sizeSel.value;
+          showToast(`正文默认字号已设为 ${sizeSel.options[sizeSel.selectedIndex]?.text || sizeSel.value}`);
+        }
+      };
     }
 
     const lhSel = document.getElementById("word-lineheight-select");
@@ -168,7 +190,7 @@ export const WordStudio = {
       this.syncFromWysiwyg();
     });
 
-    // Format Painter (格式刷)
+    // Format Painter (格式刷 — copies exact Office fontFamily too!)
     const painterBtn = document.getElementById("word-btn-painter");
     if (painterBtn) {
       painterBtn.onclick = () => {
@@ -177,6 +199,7 @@ export const WordStudio = {
         if (node && this.editor.contains(node)) {
           const cs = window.getComputedStyle(node);
           this.state.painterStyle = {
+            fontFamily: cs.fontFamily,
             fontWeight: cs.fontWeight,
             fontStyle: cs.fontStyle,
             color: cs.color,
@@ -185,7 +208,7 @@ export const WordStudio = {
             textDecoration: cs.textDecorationLine
           };
           painterBtn.classList.add("active");
-          showToast("格式刷已取样：框选目标文字即可刷入样式");
+          showToast("格式刷已取样（含字体/字号/颜色）：框选目标文字即可刷入样式");
         } else {
           this.state.painterStyle = { fontWeight: "700", color: "#1f4b8f" };
           painterBtn.classList.add("active");
@@ -2508,6 +2531,7 @@ export const WordStudio = {
     const footerText = (ftrEl?.textContent || "").trim();
     return {
       title: titleOverride || this.state.title || "未命名文档",
+      defaultFont: this.state.lockedFont || "DengXian",
       pageSetup: { orientation, margin },
       headerText,
       footerText,

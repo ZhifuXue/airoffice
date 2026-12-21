@@ -529,6 +529,227 @@
       padding-right: 16px;
     }
 
+    /* Nav GitHub Pill Button */
+    .nav-github-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #f4f8ff;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(92, 232, 255, 0.34);
+      transition: background 0.16s, border-color 0.16s, transform 0.14s;
+    }
+    .nav-github-btn:hover {
+      background: rgba(92, 232, 255, 0.16);
+      border-color: var(--cyan);
+      transform: translateY(-1px);
+    }
+    .nav-star-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: rgba(251, 191, 36, 0.16);
+      color: #fde68a;
+      border: 1px solid rgba(251, 191, 36, 0.32);
+    }
+
+    /* Live Download & User Telemetry Strip */
+    .live-stats-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .stat-card {
+      position: relative;
+      padding: 14px 16px;
+      border-radius: 13px;
+      background: linear-gradient(145deg, rgba(13, 21, 36, 0.92), rgba(9, 15, 27, 0.84));
+      border: 1px solid rgba(92, 232, 255, 0.22);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      transition: border-color 0.18s ease, transform 0.18s ease;
+    }
+    .stat-card:hover {
+      border-color: rgba(92, 232, 255, 0.48);
+    }
+    .stat-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--text-sec);
+    }
+    .live-dot {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--emerald);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .live-dot::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 8px var(--emerald);
+      animation: pulse-dot 2s infinite;
+    }
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.82); }
+    }
+    .stat-num {
+      font-family: var(--font-mono);
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      line-height: 1.2;
+      transition: color 0.25s ease, transform 0.25s ease;
+    }
+    .stat-num.accent-cyan {
+      background: linear-gradient(120deg, #5ce8ff, #19f0a0);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .stat-num.bump {
+      transform: scale(1.06);
+    }
+    .stat-sub {
+      font-size: 11.2px;
+      color: var(--text-dim);
+      font-family: var(--font-mono);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Dedicated Prominent GitHub Hub Section */
+    .github-hub {
+      margin-top: 22px;
+      padding: 24px 26px;
+      border-radius: 16px;
+      background:
+        radial-gradient(620px 240px at 96% 12%, rgba(92, 232, 255, 0.14), transparent 60%),
+        linear-gradient(135deg, rgba(14, 21, 35, 0.94), rgba(8, 12, 22, 0.96));
+      border: 1px solid rgba(92, 232, 255, 0.34);
+      box-shadow: 0 18px 46px -22px rgba(92, 232, 255, 0.28);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .github-hub-left {
+      display: flex;
+      align-items: flex-start;
+      gap: 16px;
+      flex: 1 1 380px;
+      min-width: 0;
+    }
+    .github-emblem {
+      width: 48px;
+      height: 48px;
+      border-radius: 13px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(148, 179, 214, 0.22);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: #f4f8ff;
+    }
+    .github-hub-title {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .github-hub-title a {
+      color: var(--text);
+      transition: color 0.15s;
+    }
+    .github-hub-title a:hover {
+      color: var(--cyan);
+    }
+    .github-hub-desc {
+      margin: 6px 0 12px;
+      font-size: 13px;
+      color: var(--text-sec);
+      line-height: 1.6;
+    }
+    .github-meta-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+    }
+    .gh-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: rgba(6, 9, 16, 0.78);
+      border: 1px solid rgba(148, 179, 214, 0.18);
+      color: var(--text-sec);
+    }
+    .gh-chip strong { color: var(--text); }
+    .github-hub-actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(156px, 1fr));
+      gap: 10px;
+      flex: 0 1 356px;
+    }
+    .gh-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 12.8px;
+      font-weight: 600;
+      border: 1px solid rgba(148, 179, 214, 0.24);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      text-align: center;
+      transition: background 0.15s, border-color 0.15s, transform 0.14s;
+    }
+    .gh-btn:hover {
+      background: rgba(92, 232, 255, 0.12);
+      border-color: var(--cyan);
+      transform: translateY(-1px);
+    }
+    .gh-btn.gh-btn-main {
+      grid-column: 1 / -1;
+      background: linear-gradient(135deg, #f4f8ff, #d9ecff);
+      color: #07101f;
+      border-color: transparent;
+      font-weight: 700;
+      padding: 11px 16px;
+    }
+    .gh-btn.gh-btn-main:hover {
+      background: linear-gradient(135deg, #ffffff, #5ce8ff);
+      color: #050a14;
+    }
+
     footer {
       margin-top: 44px;
       padding-top: 20px;
@@ -544,11 +765,14 @@
     @media (max-width: 880px) {
       .hero-split { grid-template-columns: 1fr; }
       .suite-pills { grid-template-columns: repeat(2, 1fr); }
+      .live-stats-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .github-hub-actions { flex: 1 1 100%; }
     }
     @media (max-width: 760px) {
       .metrics { grid-template-columns: repeat(2, 1fr); }
       .grid { grid-template-columns: 1fr; }
       .nav-links .hide-sm { display: none; }
+      .github-hub-actions { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -574,31 +798,39 @@
         <a class="nav-link hide-sm" href="https://evergreen-8b.vercel.app/" target="_blank" rel="noopener">← Evergreen-8B</a>
         <a class="nav-link hide-sm" href="https://evergreen-8b.vercel.app/masterbrain" target="_blank" rel="noopener">MASTERBRAIN IDE</a>
         <a class="nav-link" href="https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t" target="_blank" rel="noopener">云盘镜像库</a>
-        <a class="nav-link" href="https://github.com/ZhifuXue/airoffice" target="_blank" rel="noopener">GitHub (MIT)</a>
+        <a class="nav-github-btn" href="https://github.com/ZhifuXue/airoffice" target="_blank" rel="noopener" aria-label="前往 AirOffice GitHub 仓库">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.05 11.05 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+          <span>GitHub 开源</span>
+          <span class="nav-star-pill" id="nav-gh-stars">★ —</span>
+        </a>
       </nav>
     </header>
 
     <!-- Hero Left + Side-by-Side macOS Gatekeeper Unlock Command Right -->
     <section class="hero-split">
       <div class="hero-left">
-        <div class="version-line" id="hero-version-pill">AIROFFICE v1.7.1 · PURE GO · 100% LOCAL OFFLINE · MIT</div>
+        <div class="version-line" id="hero-version-pill">AIROFFICE v1.7.2 · PURE GO · 100% LOCAL OFFLINE · MIT</div>
         <h1>仅 2.5 MB 的极简高定<br />本地离线全能 Office 套件</h1>
         <p>
           100% 纯本地独立桌面软件（非网页在线版），完整覆盖 <strong>Word + Markdown + JSON/YAML/XML/CONF 无损结构化预览 · Excel · PPT · PDF</strong>，打开文件按内容魔数自适应匹配对应套件。
-          内置 25 套原创高定模板、云端零残留无感升级，永久零广告零会员墙，根治 28 项 Office 与 WPS 痛点。
+          内置 25 套原创高定模板、字体与 Microsoft Office 完全对齐、云端新版本主动弹窗无感升级，永久零广告零会员墙，根治 28 项 Office 与 WPS 痛点。
         </p>
 
         <div class="hero-cta-row">
-          <a id="primary-dl-btn" class="btn-primary" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.1-AppleSilicon-arm64.zip">
+          <a id="primary-dl-btn" class="btn-primary" data-dl-track="primary" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.2-AppleSilicon-arm64.zip">
             <span id="primary-dl-label">⬇ 下载 AirOffice 本地安装包</span>
           </a>
-          <a class="btn-secondary" href="https://github.com/ZhifuXue/airoffice#二-全网真实用户吐槽大抓取-vs-airoffice-28-项针对性优化实录" target="_blank" rel="noopener">
-            28 项痛点优化清单 →
+          <a class="btn-secondary" href="https://github.com/ZhifuXue/airoffice" target="_blank" rel="noopener">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.05 11.05 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+            <span>GitHub 仓库主页 ↗</span>
+          </a>
+          <a class="btn-secondary" href="#github-hub">
+            开源与统计 ↓
           </a>
         </div>
 
         <div class="build-meta-line">
-          <span>版本: <strong id="meta-version">v1.7.1</strong></span>
+          <span>版本: <strong id="meta-version">v1.7.2</strong></span>
           <span>构建时间: <strong id="meta-build-time">同步加载中...</strong></span>
           <span>运行形态: <strong>独立本地窗口 · 断网可用</strong></span>
         </div>
@@ -628,7 +860,7 @@
           <div class="mac-cmd-box">
             <div class="mac-cmd-head">
               <span>🚀 方式 2：全自动查找 .zip / .dmg / 下载最新版 + 免签安装启动</span>
-              <button type="button" class="mac-cmd-copy" id="copy-hero-auto">复制全自动指令</button>
+              <button type="button" class="mac-cmd-copy" id="copy-hero-auto" data-dl-track="mac">复制全自动指令</button>
             </div>
             <pre class="mac-cmd-pre" id="hero-auto-code">sudo bash -c '
 U="${SUDO_USER:-$USER}"; H="/Users/$U"; [ -d "$H" ] || H="$HOME"
@@ -656,7 +888,7 @@ elif [ -n "$DMG" ]; then
   rm -rf /Applications/AirOffice.app &amp;&amp; ditto "$MNT/AirOffice.app" /Applications/AirOffice.app
   hdiutil detach "$MNT" -quiet 2&gt;/dev/null || true
 else
-  PKG=$([ "$(uname -m)" = "arm64" ] &amp;&amp; echo "AirOffice-Mac-1.7.1-AppleSilicon-arm64.zip" || echo "AirOffice-Mac-1.7.1-Intel-x64.zip")
+  PKG=$([ "$(uname -m)" = "arm64" ] &amp;&amp; echo "AirOffice-Mac-1.7.2-AppleSilicon-arm64.zip" || echo "AirOffice-Mac-1.7.2-Intel-x64.zip")
   ZIP="/tmp/$PKG"
   curl -fL "https://github.com/ZhifuXue/airoffice/raw/main/releases/$PKG" -o "$ZIP"
   rm -rf /Applications/AirOffice.app &amp;&amp; ditto -x -k "$ZIP" /Applications &amp;&amp; rm -f "$ZIP"
@@ -670,6 +902,42 @@ codesign --force --deep --sign - /Applications/AirOffice.app
           </div>
         </div>
       </aside>
+    </section>
+
+    <!-- Live Real-Time Download Count, Unique User Count & GitHub Stats -->
+    <section class="live-stats-strip" id="live-stats" aria-label="实时下载量与用户统计">
+      <div class="stat-card">
+        <div class="stat-head">
+          <span>累计下载量 (Downloads)</span>
+          <span class="live-dot">LIVE</span>
+        </div>
+        <div class="stat-num accent-cyan" id="stat-downloads">—</div>
+        <div class="stat-sub" id="stat-downloads-sub">点击安装包或复制一键命令实时计数</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-head">
+          <span>累计独立用户数 (Users)</span>
+          <span class="live-dot">UV</span>
+        </div>
+        <div class="stat-num accent-cyan" id="stat-users">—</div>
+        <div class="stat-sub" id="stat-visits-sub">累计页面访问：同步中...</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-head">
+          <span>GitHub 开源社区</span>
+          <span class="live-dot">MIT</span>
+        </div>
+        <div class="stat-num" id="stat-gh-stars">★ —</div>
+        <div class="stat-sub" id="stat-gh-sub">Forks: — · ZhifuXue/airoffice</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-head">
+          <span>轻氧体量 · 零付费墙</span>
+          <span class="live-dot">OFFLINE</span>
+        </div>
+        <div class="stat-num">2.6 MB</div>
+        <div class="stat-sub">Office 字体对齐 · 28 项痛点根治</div>
+      </div>
     </section>
 
     <section class="metrics">
@@ -702,16 +970,16 @@ codesign --force --deep --sign - /Applications/AirOffice.app
           <span class="rec-tag" id="tag-mac-arm64" style="display:none">当前系统推荐</span>
         </div>
         <div class="dl-actions">
-          <a class="dl-row" id="link-mac-arm64" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.1-AppleSilicon-arm64.zip">
+          <a class="dl-row" id="link-mac-arm64" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.2-AppleSilicon-arm64.zip">
             <div>
-              <div class="dl-name">AirOffice-Mac-1.7.1-AppleSilicon-arm64.zip</div>
+              <div class="dl-name">AirOffice-Mac-1.7.2-AppleSilicon-arm64.zip</div>
               <div class="dl-desc" id="size-mac-arm64">Apple Silicon 免置灰直装包（含一键安装脚本 · 2.7 MB）</div>
             </div>
             <span class="dl-btn-pill">推荐 .zip</span>
           </a>
-          <a class="dl-row" id="link-mac-dmg-arm64" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.1-macOS-AppleSilicon-arm64.dmg">
+          <a class="dl-row" id="link-mac-dmg-arm64" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.2-macOS-AppleSilicon-arm64.dmg">
             <div>
-              <div class="dl-name">AirOffice-Installer-1.7.1-macOS-AppleSilicon-arm64.dmg</div>
+              <div class="dl-name">AirOffice-Installer-1.7.2-macOS-AppleSilicon-arm64.dmg</div>
               <div class="dl-desc" id="size-mac-dmg-arm64">Apple UDIF 高压缩磁盘镜像（2.7 MB）</div>
             </div>
             <span class="dl-btn-pill">下载 .dmg</span>
@@ -728,7 +996,7 @@ codesign --force --deep --sign - /Applications/AirOffice.app
               <span>💻 M 芯片 macOS 终端一键安装 &amp; 解禁命令（自动删安装包 + 后续云端无感免密升级）</span>
               <button type="button" class="mac-cmd-copy">复制命令</button>
             </div>
-            <pre class="mac-cmd-pre">pkill -f "[A]irOfficeAppDelegate" 2&gt;/dev/null || true; pkill -x "AirOffice" 2&gt;/dev/null || true; curl -fL "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.1-AppleSilicon-arm64.zip" -o /tmp/AirOffice-arm64.zip &amp;&amp; sudo rm -rf /Applications/AirOffice.app &amp;&amp; sudo ditto -x -k /tmp/AirOffice-arm64.zip /Applications &amp;&amp; rm -f /tmp/AirOffice-arm64.zip &amp;&amp; sudo chown -R "$(id -un):staff" /Applications/AirOffice.app &amp;&amp; /usr/bin/xattr -cr /Applications/AirOffice.app &amp;&amp; codesign --force --deep --sign - /Applications/AirOffice.app &amp;&amp; open /Applications/AirOffice.app</pre>
+            <pre class="mac-cmd-pre">pkill -f "[A]irOfficeAppDelegate" 2&gt;/dev/null || true; pkill -x "AirOffice" 2&gt;/dev/null || true; curl -fL "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.2-AppleSilicon-arm64.zip" -o /tmp/AirOffice-arm64.zip &amp;&amp; sudo rm -rf /Applications/AirOffice.app &amp;&amp; sudo ditto -x -k /tmp/AirOffice-arm64.zip /Applications &amp;&amp; rm -f /tmp/AirOffice-arm64.zip &amp;&amp; sudo chown -R "$(id -un):staff" /Applications/AirOffice.app &amp;&amp; /usr/bin/xattr -cr /Applications/AirOffice.app &amp;&amp; codesign --force --deep --sign - /Applications/AirOffice.app &amp;&amp; open /Applications/AirOffice.app</pre>
           </div>
         </div>
       </div>
@@ -743,16 +1011,16 @@ codesign --force --deep --sign - /Applications/AirOffice.app
           <span class="rec-tag" id="tag-win-x64" style="display:none">当前系统推荐</span>
         </div>
         <div class="dl-actions">
-          <a class="dl-row" id="link-win-setup" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.7.1-Windows-x64.exe">
+          <a class="dl-row" id="link-win-setup" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.7.2-Windows-x64.exe">
             <div>
-              <div class="dl-name">AirOffice-Setup-1.7.1-Windows-x64.exe</div>
+              <div class="dl-name">AirOffice-Setup-1.7.2-Windows-x64.exe</div>
               <div class="dl-desc" id="size-win-setup">中文图形安装向导 · 含高清图标、桌面快捷方式与零残留卸载器 (2.5 MB)</div>
             </div>
             <span class="dl-btn-pill">下载 .exe</span>
           </a>
-          <a class="dl-row" id="link-win-portable" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.7.1-Windows-x64.exe">
+          <a class="dl-row" id="link-win-portable" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.7.2-Windows-x64.exe">
             <div>
-              <div class="dl-name">AirOffice-Portable-1.7.1-Windows-x64.exe</div>
+              <div class="dl-name">AirOffice-Portable-1.7.2-Windows-x64.exe</div>
               <div class="dl-desc" id="size-win-portable">免安装绿色单文件 .exe · 拷进 U 盘即插即用 (7.3 MB)</div>
             </div>
             <span class="dl-btn-pill">便携 .exe</span>
@@ -773,16 +1041,16 @@ codesign --force --deep --sign - /Applications/AirOffice.app
           <span class="rec-tag" id="tag-mac-x64" style="display:none">当前系统推荐</span>
         </div>
         <div class="dl-actions">
-          <a class="dl-row" id="link-mac-x64" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.1-Intel-x64.zip">
+          <a class="dl-row" id="link-mac-x64" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.2-Intel-x64.zip">
             <div>
-              <div class="dl-name">AirOffice-Mac-1.7.1-Intel-x64.zip</div>
+              <div class="dl-name">AirOffice-Mac-1.7.2-Intel-x64.zip</div>
               <div class="dl-desc" id="size-mac-x64">Intel Mac 免置灰直装包 (2.9 MB)</div>
             </div>
             <span class="dl-btn-pill">下载 .zip</span>
           </a>
-          <a class="dl-row" id="link-mac-dmg-universal" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.1-macOS-Universal.dmg">
+          <a class="dl-row" id="link-mac-dmg-universal" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.2-macOS-Universal.dmg">
             <div>
-              <div class="dl-name">AirOffice-Installer-1.7.1-macOS-Universal.dmg</div>
+              <div class="dl-name">AirOffice-Installer-1.7.2-macOS-Universal.dmg</div>
               <div class="dl-desc" id="size-mac-dmg-universal">Apple Silicon + Intel 双架构 Universal 通用镜像 (5.5 MB)</div>
             </div>
             <span class="dl-btn-pill">通用 .dmg</span>
@@ -792,7 +1060,7 @@ codesign --force --deep --sign - /Applications/AirOffice.app
               <span>💻 Intel Mac 终端一键安装 &amp; 解禁命令（自动删安装包）</span>
               <button type="button" class="mac-cmd-copy">复制命令</button>
             </div>
-            <pre class="mac-cmd-pre">pkill -f "[A]irOfficeAppDelegate" 2&gt;/dev/null || true; pkill -x "AirOffice" 2&gt;/dev/null || true; curl -fL "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.1-Intel-x64.zip" -o /tmp/AirOffice-x64.zip &amp;&amp; sudo rm -rf /Applications/AirOffice.app &amp;&amp; sudo ditto -x -k /tmp/AirOffice-x64.zip /Applications &amp;&amp; rm -f /tmp/AirOffice-x64.zip &amp;&amp; sudo chown -R "$(id -un):staff" /Applications/AirOffice.app &amp;&amp; /usr/bin/xattr -cr /Applications/AirOffice.app &amp;&amp; codesign --force --deep --sign - /Applications/AirOffice.app &amp;&amp; open /Applications/AirOffice.app</pre>
+            <pre class="mac-cmd-pre">pkill -f "[A]irOfficeAppDelegate" 2&gt;/dev/null || true; pkill -x "AirOffice" 2&gt;/dev/null || true; curl -fL "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.2-Intel-x64.zip" -o /tmp/AirOffice-x64.zip &amp;&amp; sudo rm -rf /Applications/AirOffice.app &amp;&amp; sudo ditto -x -k /tmp/AirOffice-x64.zip /Applications &amp;&amp; rm -f /tmp/AirOffice-x64.zip &amp;&amp; sudo chown -R "$(id -un):staff" /Applications/AirOffice.app &amp;&amp; /usr/bin/xattr -cr /Applications/AirOffice.app &amp;&amp; codesign --force --deep --sign - /Applications/AirOffice.app &amp;&amp; open /Applications/AirOffice.app</pre>
           </div>
         </div>
       </div>
@@ -807,9 +1075,9 @@ codesign --force --deep --sign - /Applications/AirOffice.app
           <span class="rec-tag" id="tag-linux" style="display:none">当前系统推荐</span>
         </div>
         <div class="dl-actions">
-          <a class="dl-row" id="link-linux-deb" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.7.1-Linux-amd64.deb">
+          <a class="dl-row" id="link-linux-deb" href="https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.7.2-Linux-amd64.deb">
             <div>
-              <div class="dl-name">AirOffice-1.7.1-Linux-amd64.deb</div>
+              <div class="dl-name">AirOffice-1.7.2-Linux-amd64.deb</div>
               <div class="dl-desc" id="size-linux-deb">Ubuntu / Debian 标准桌面包（含菜单图标 · 2.4 MB）</div>
             </div>
             <span class="dl-btn-pill">下载 .deb</span>
@@ -825,6 +1093,40 @@ codesign --force --deep --sign - /Applications/AirOffice.app
             git clone https://github.com/ZhifuXue/airoffice.git &amp;&amp; cd airoffice &amp;&amp; npm run build:packages
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- Dedicated Prominent GitHub Open-Source Repository Hub -->
+    <section class="github-hub" id="github-hub" aria-label="GitHub 开源仓库与项目主页">
+      <div class="github-hub-left">
+        <div class="github-emblem" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.05 11.05 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
+          </svg>
+        </div>
+        <div style="min-width:0;">
+          <div class="github-hub-title">
+            <a href="https://github.com/ZhifuXue/airoffice" target="_blank" rel="noopener">ZhifuXue / airoffice</a>
+            <span class="rec-tag">MIT 开源项目</span>
+          </div>
+          <p class="github-hub-desc">
+            100% 透明开源：全部 Go 桌面端源码、Word / Excel / PPT / PDF 高保真引擎、25 套设计师模板与跨平台打包脚本均托管在 GitHub。欢迎查阅源码、下载历史版本、反馈建议或点亮 Star 支持！
+          </p>
+          <div class="github-meta-chips">
+            <span class="gh-chip">★ Stars <strong id="gh-hub-stars">—</strong></span>
+            <span class="gh-chip">⑂ Forks <strong id="gh-hub-forks">—</strong></span>
+            <span class="gh-chip">🏷 最新版 <strong id="gh-hub-tag">v1.7.2</strong></span>
+            <span class="gh-chip">⚖ 协议 <strong>MIT</strong></span>
+          </div>
+        </div>
+      </div>
+      <div class="github-hub-actions">
+        <a class="gh-btn gh-btn-main" href="https://github.com/ZhifuXue/airoffice" target="_blank" rel="noopener">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.05 11.05 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+          <span>前往 GitHub 仓库主页 →</span>
+        </a>
+        <a class="gh-btn" href="https://github.com/ZhifuXue/airoffice/releases" target="_blank" rel="noopener">📦 全部 Releases</a>
+        <a class="gh-btn" href="https://github.com/ZhifuXue/airoffice/issues" target="_blank" rel="noopener">💬 提建议 / Bug</a>
       </div>
     </section>
 
@@ -866,7 +1168,7 @@ codesign --force --deep --sign - /Applications/AirOffice.app
 
     <footer>
       <span>AirOffice · 轻氧办公 · Open-Source under the MIT License</span>
-      <span>Powered by Pure Go Native Offline Engine · Hosted on Evergreen-8B Gateway (/airoffice)</span>
+      <span><a href="https://github.com/ZhifuXue/airoffice" target="_blank" rel="noopener" style="color:var(--cyan);">GitHub: ZhifuXue/airoffice ↗</a> · Hosted on GitHub Pages &amp; Evergreen-8B Gateway</span>
     </footer>
   </div>
 
@@ -895,26 +1197,263 @@ codesign --force --deep --sign - /Applications/AirOffice.app
           document.getElementById('card-mac-arm64')?.classList.add('recommended');
           document.getElementById('tag-mac-arm64').style.display = 'inline-block';
           btn.href = pkgs?.['mac-arm64']?.url || document.getElementById('link-mac-arm64').href;
-          lbl.textContent = '⬇ 下载 macOS 版 (Apple Silicon · 2.7 MB)';
+          lbl.textContent = '⬇ 下载 macOS 版 (Apple Silicon · 3.2 MB)';
         } else if (detected === 'mac-x64') {
           document.getElementById('card-mac-x64')?.classList.add('recommended');
           document.getElementById('tag-mac-x64').style.display = 'inline-block';
           btn.href = pkgs?.['mac-x64']?.url || document.getElementById('link-mac-x64').href;
-          lbl.textContent = '⬇ 下载 macOS 版 (Intel x64 · 2.9 MB)';
+          lbl.textContent = '⬇ 下载 macOS 版 (Intel x64 · 3.3 MB)';
         } else if (detected === 'linux') {
           document.getElementById('card-linux')?.classList.add('recommended');
           document.getElementById('tag-linux').style.display = 'inline-block';
           btn.href = pkgs?.['linux-deb']?.url || document.getElementById('link-linux-deb').href;
-          lbl.textContent = '⬇ 下载 Linux 桌面版 (.deb · 2.4 MB)';
+          lbl.textContent = '⬇ 下载 Linux 桌面版 (.deb · 2.7 MB)';
         } else {
           document.getElementById('card-win-x64')?.classList.add('recommended');
           document.getElementById('tag-win-x64').style.display = 'inline-block';
           btn.href = pkgs?.['win-x64-setup']?.url || document.getElementById('link-win-setup').href;
-          lbl.textContent = '⬇ 下载 Windows 64-bit 安装包 (.exe · 2.5 MB)';
+          lbl.textContent = '⬇ 下载 Windows 64-bit 安装包 (.exe · 2.9 MB)';
         }
       };
 
       applyOS(null);
+
+      /* ---------- Real-Time Download Count, Unique User Count & GitHub Live Stats ---------- */
+      const COUNTER_API = 'https://abacus.jasoncameron.dev';
+      const COUNTER_NS = 'zhifuxue-airoffice';
+      const UID_KEY = 'airoffice_portal_uid_v1';
+      const VISIT_SS_KEY = 'airoffice_portal_visited_ss_v1';
+      const CACHE_KEY = 'airoffice_portal_stats_cache_v1';
+
+      const loadStatsCache = () => {
+        try {
+          const raw = localStorage.getItem(CACHE_KEY);
+          return raw ? JSON.parse(raw) : {};
+        } catch (e) { return {}; }
+      };
+      const saveStatsCache = (patch) => {
+        try {
+          const next = Object.assign(loadStatsCache(), patch, { updatedAt: Date.now() });
+          localStorage.setItem(CACHE_KEY, JSON.stringify(next));
+        } catch (e) {}
+      };
+
+      const statsState = {
+        downloads: Number(loadStatsCache().downloads) || 0,
+        users: Number(loadStatsCache().users) || 0,
+        visits: Number(loadStatsCache().visits) || 0,
+        ghReleaseDownloads: Number(loadStatsCache().ghReleaseDownloads) || 0,
+        dlMac: Number(loadStatsCache().dlMac) || 0,
+        dlWin: Number(loadStatsCache().dlWin) || 0,
+        dlLinux: Number(loadStatsCache().dlLinux) || 0,
+        stars: loadStatsCache().stars ?? null,
+        forks: loadStatsCache().forks ?? null
+      };
+
+      const fmtCount = (n) => (Number.isFinite(n) && n >= 0) ? Math.round(n).toLocaleString('zh-CN') : '—';
+
+      const renderLiveStats = (bumpDl = false) => {
+        const dlEl = document.getElementById('stat-downloads');
+        const dlSubEl = document.getElementById('stat-downloads-sub');
+        const usrEl = document.getElementById('stat-users');
+        const visEl = document.getElementById('stat-visits-sub');
+        const totalDl = statsState.downloads + statsState.ghReleaseDownloads;
+        if (dlEl) {
+          dlEl.textContent = fmtCount(totalDl);
+          if (bumpDl) {
+            dlEl.classList.add('bump');
+            setTimeout(() => dlEl.classList.remove('bump'), 320);
+          }
+        }
+        if (dlSubEl) {
+          const parts = [];
+          if (statsState.dlMac > 0) parts.push('Mac ' + fmtCount(statsState.dlMac));
+          if (statsState.dlWin > 0) parts.push('Win ' + fmtCount(statsState.dlWin));
+          if (statsState.dlLinux > 0) parts.push('Linux ' + fmtCount(statsState.dlLinux));
+          dlSubEl.textContent = parts.length ? parts.join(' · ') : '点击安装包或复制一键命令实时累计';
+        }
+        if (usrEl) usrEl.textContent = fmtCount(Math.max(1, statsState.users));
+        if (visEl) visEl.textContent = '累计页面访问：' + fmtCount(Math.max(1, statsState.visits)) + ' 次';
+      };
+
+      const abacusCall = async (mode, key, opts = {}) => {
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 5000);
+          const r = await fetch(`${COUNTER_API}/${mode}/${COUNTER_NS}/${key}`, {
+            cache: 'no-store',
+            keepalive: !!opts.keepalive,
+            signal: opts.keepalive ? undefined : ctrl.signal
+          });
+          clearTimeout(timer);
+          if (r.status === 404) return 0;
+          if (!r.ok) return null;
+          const data = await r.json();
+          return typeof data?.value === 'number' ? data.value : null;
+        } catch (e) {
+          return null;
+        }
+      };
+
+      const inferOsBucket = (el) => {
+        const explicit = el?.getAttribute?.('data-dl-track');
+        if (explicit === 'mac' || explicit === 'win' || explicit === 'linux') return explicit;
+        const href = String(el?.getAttribute?.('href') || '').toLowerCase();
+        if (href.includes('mac') || href.includes('.dmg') || href.includes('install-macos')) return 'mac';
+        if (href.includes('win') || href.includes('.exe')) return 'win';
+        if (href.includes('linux') || href.includes('.deb') || href.includes('.tar.gz')) return 'linux';
+        if (detected.startsWith('mac')) return 'mac';
+        if (detected === 'linux') return 'linux';
+        return 'win';
+      };
+
+      let lastDlTrackMs = 0;
+      const trackDownloadEvent = (osBucket) => {
+        const now = Date.now();
+        if (now - lastDlTrackMs < 600) return;
+        lastDlTrackMs = now;
+        statsState.downloads += 1;
+        if (osBucket === 'mac') statsState.dlMac += 1;
+        else if (osBucket === 'win') statsState.dlWin += 1;
+        else if (osBucket === 'linux') statsState.dlLinux += 1;
+        saveStatsCache({
+          downloads: statsState.downloads,
+          dlMac: statsState.dlMac,
+          dlWin: statsState.dlWin,
+          dlLinux: statsState.dlLinux
+        });
+        renderLiveStats(true);
+
+        abacusCall('hit', 'downloads', { keepalive: true }).then((v) => {
+          if (typeof v === 'number' && v >= statsState.downloads) {
+            statsState.downloads = v;
+            saveStatsCache({ downloads: v });
+            renderLiveStats(false);
+          }
+        });
+        if (osBucket === 'mac' || osBucket === 'win' || osBucket === 'linux') {
+          abacusCall('hit', 'dl-' + osBucket, { keepalive: true }).then((v) => {
+            if (typeof v === 'number') {
+              if (osBucket === 'mac') statsState.dlMac = Math.max(statsState.dlMac, v);
+              if (osBucket === 'win') statsState.dlWin = Math.max(statsState.dlWin, v);
+              if (osBucket === 'linux') statsState.dlLinux = Math.max(statsState.dlLinux, v);
+              saveStatsCache({ dlMac: statsState.dlMac, dlWin: statsState.dlWin, dlLinux: statsState.dlLinux });
+              renderLiveStats(false);
+            }
+          });
+        }
+      };
+
+      // Attach download tracking to primary CTA & all installer download links
+      document.querySelectorAll('#primary-dl-btn, a.dl-row[href*="/releases/"]').forEach((aEl) => {
+        aEl.addEventListener('click', () => trackDownloadEvent(inferOsBucket(aEl)));
+      });
+
+      (async function initLiveStatsAndGithub() {
+        renderLiveStats(false);
+        let isNewUser = false;
+        try {
+          if (!localStorage.getItem(UID_KEY)) {
+            isNewUser = true;
+            localStorage.setItem(UID_KEY, 'u_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8));
+          }
+        } catch (e) {}
+
+        let isNewSession = false;
+        try {
+          if (!sessionStorage.getItem(VISIT_SS_KEY)) {
+            isNewSession = true;
+            sessionStorage.setItem(VISIT_SS_KEY, '1');
+          }
+        } catch (e) {}
+
+        if (isNewUser) statsState.users = Math.max(1, statsState.users + 1);
+        if (isNewSession) statsState.visits = Math.max(1, statsState.visits + 1);
+        saveStatsCache({ users: statsState.users, visits: statsState.visits });
+        renderLiveStats(false);
+
+        const [uVal, vVal, dVal, mVal, wVal, lVal] = await Promise.all([
+          abacusCall(isNewUser ? 'hit' : 'get', 'users'),
+          abacusCall(isNewSession ? 'hit' : 'get', 'visits'),
+          abacusCall('get', 'downloads'),
+          abacusCall('get', 'dl-mac'),
+          abacusCall('get', 'dl-win'),
+          abacusCall('get', 'dl-linux')
+        ]);
+
+        if (typeof uVal === 'number') statsState.users = Math.max(uVal, isNewUser ? 1 : 0);
+        if (typeof vVal === 'number') statsState.visits = Math.max(vVal, isNewSession ? 1 : 0);
+        if (typeof dVal === 'number') statsState.downloads = Math.max(dVal, statsState.downloads);
+        if (typeof mVal === 'number') statsState.dlMac = Math.max(mVal, statsState.dlMac);
+        if (typeof wVal === 'number') statsState.dlWin = Math.max(wVal, statsState.dlWin);
+        if (typeof lVal === 'number') statsState.dlLinux = Math.max(lVal, statsState.dlLinux);
+        saveStatsCache({
+          users: statsState.users,
+          visits: statsState.visits,
+          downloads: statsState.downloads,
+          dlMac: statsState.dlMac,
+          dlWin: statsState.dlWin,
+          dlLinux: statsState.dlLinux
+        });
+        renderLiveStats(false);
+
+        // Fetch live GitHub repository stars, forks & release asset counts
+        try {
+          const [repoRes, relRes] = await Promise.all([
+            fetch('https://api.github.com/repos/ZhifuXue/airoffice', { cache: 'no-store' }),
+            fetch('https://api.github.com/repos/ZhifuXue/airoffice/releases?per_page=10', { cache: 'no-store' })
+          ]);
+          if (repoRes.ok) {
+            const repo = await repoRes.json();
+            const stars = Number(repo?.stargazers_count ?? 0);
+            const forks = Number(repo?.forks_count ?? 0);
+            statsState.stars = stars;
+            statsState.forks = forks;
+            saveStatsCache({ stars, forks });
+            const navStar = document.getElementById('nav-gh-stars');
+            if (navStar) navStar.textContent = '★ ' + fmtCount(stars);
+            const statStar = document.getElementById('stat-gh-stars');
+            if (statStar) statStar.textContent = '★ ' + fmtCount(stars);
+            const statGhSub = document.getElementById('stat-gh-sub');
+            if (statGhSub) statGhSub.textContent = 'Forks: ' + fmtCount(forks) + ' · ZhifuXue/airoffice';
+            const hubStars = document.getElementById('gh-hub-stars');
+            if (hubStars) hubStars.textContent = fmtCount(stars);
+            const hubForks = document.getElementById('gh-hub-forks');
+            if (hubForks) hubForks.textContent = fmtCount(forks);
+          }
+          if (relRes.ok) {
+            const rels = await relRes.json();
+            if (Array.isArray(rels)) {
+              let ghAssetDl = 0;
+              rels.forEach((rel) => {
+                (rel.assets || []).forEach((a) => { ghAssetDl += Number(a?.download_count || 0); });
+              });
+              if (ghAssetDl > 0) {
+                statsState.ghReleaseDownloads = ghAssetDl;
+                saveStatsCache({ ghReleaseDownloads: ghAssetDl });
+                renderLiveStats(false);
+              }
+              if (rels[0]?.tag_name) {
+                const hubTag = document.getElementById('gh-hub-tag');
+                if (hubTag) hubTag.textContent = rels[0].tag_name;
+              }
+            }
+          }
+        } catch (e) {
+          if (statsState.stars !== null) {
+            const navStar = document.getElementById('nav-gh-stars');
+            if (navStar) navStar.textContent = '★ ' + fmtCount(statsState.stars);
+            const statStar = document.getElementById('stat-gh-stars');
+            if (statStar) statStar.textContent = '★ ' + fmtCount(statsState.stars);
+            const hubStars = document.getElementById('gh-hub-stars');
+            if (hubStars) hubStars.textContent = fmtCount(statsState.stars);
+          }
+          if (statsState.forks !== null) {
+            const hubForks = document.getElementById('gh-hub-forks');
+            if (hubForks) hubForks.textContent = fmtCount(statsState.forks);
+          }
+        }
+      })();
 
       const fmtMB = (bytes) => bytes ? (bytes / (1024 * 1024)).toFixed(1) + ' MB' : '';
       const urls = [
@@ -942,6 +1481,8 @@ codesign --force --deep --sign - /Applications/AirOffice.app
         document.getElementById('meta-version').textContent = 'v' + best.version;
         document.getElementById('hero-version-pill').textContent =
           'AIROFFICE v' + best.version + ' · PURE GO · 100% LOCAL OFFLINE · MIT';
+        const hubTag = document.getElementById('gh-hub-tag');
+        if (hubTag) hubTag.textContent = 'v' + best.version;
         if (best.buildTimestamp) {
           const d = new Date(Number(best.buildTimestamp) * 1000);
           document.getElementById('meta-build-time').textContent =
@@ -1007,7 +1548,12 @@ codesign --force --deep --sign - /Applications/AirOffice.app
           const box = btnEl.closest('.mac-cmd-box');
           const pre = box && box.querySelector('.mac-cmd-pre');
           if (!pre) return;
-          const ok = await copyText(pre.textContent.trim());
+          const cmdTxt = pre.textContent.trim();
+          const ok = await copyText(cmdTxt);
+          // Count copying one-click curl installer commands toward macOS downloads
+          if (cmdTxt.includes('curl -fL') && cmdTxt.includes('/releases/')) {
+            trackDownloadEvent('mac');
+          }
           if (ok) {
             const prev = btnEl.textContent;
             btnEl.textContent = '✓ 已复制';

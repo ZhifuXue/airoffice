@@ -380,7 +380,10 @@ export const AirOfficeApp = {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search || "");
     const hasNativeFlag = params.get("nativeDesktop") === "1" || document.cookie.includes("airoffice_native=1");
-    if (!hasNativeFlag) return;
+    if (!hasNativeFlag) {
+      this.initStandaloneVersionChecker();
+      return;
+    }
 
     window.__airNativeDesktop = { isNativeDesktop: true };
 
@@ -394,9 +397,15 @@ export const AirOfficeApp = {
             updBtn.textContent = `v${info.version}`;
           }
           this.initCloudUpdater();
+        } else {
+          window.__airNativeDesktop = null;
+          this.initStandaloneVersionChecker();
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        window.__airNativeDesktop = null;
+        this.initStandaloneVersionChecker();
+      });
 
     window.addEventListener("airoffice:native-saved", (e) => {
       const savedPath = e.detail?.savedPath || e.detail?.filename || "";
@@ -405,21 +414,122 @@ export const AirOfficeApp = {
     });
   },
 
-  initCloudUpdater() {
-    const pollStatus = async (allowRetry = false) => {
+  compareSemver(remote, local) {
+    const a = String(remote || "0").replace(/^v/i, "").split(".").map(n => parseInt(n, 10) || 0);
+    const b = String(local || "0").replace(/^v/i, "").split(".").map(n => parseInt(n, 10) || 0);
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      const d = (a[i] || 0) - (b[i] || 0);
+      if (d !== 0) return d;
+    }
+    return 0;
+  },
+
+  async fetchStandaloneUpdateStatus() {
+    const rawText = (document.getElementById("btn-cloud-update")?.dataset?.localVersion
+      || document.getElementById("btn-cloud-update")?.textContent
+      || "1.7.2");
+    const verMatch = rawText.match(/(\d+\.\d+\.\d+)/);
+    const localVer = verMatch ? verMatch[1] : "1.7.2";
+    const mirrors = [
+      "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json",
+      "https://zhifuxue.github.io/airoffice/manifest.json",
+      "https://evergreen-8b.vercel.app/airoffice/manifest.json"
+    ];
+    for (const url of mirrors) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3500);
       try {
-        const r = await fetch("/api/update/status");
+        const r = await fetch(url + (url.includes("?") ? "&" : "?") + "t=" + Date.now(), { cache: "no-store", signal: ctrl.signal });
+        if (!r.ok) continue;
+        const mf = await r.json();
+        if (mf && mf.version) {
+          const hasUpdate = this.compareSemver(mf.version, localVer) > 0;
+          return {
+            localVersion: localVer,
+            hasUpdate,
+            reason: hasUpdate ? "new_version" : "up_to_date",
+            latestManifest: mf,
+            lastCheckedAt: new Date().toISOString()
+          };
+        }
+      } catch (_) {
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    return {
+      localVersion: localVer,
+      hasUpdate: false,
+      checkError: "无法连接更新源，请检查网络或直接访问发布主页"
+    };
+  },
+
+  initStandaloneVersionChecker() {
+    if (this._standaloneUpdInit) return;
+    this._standaloneUpdInit = true;
+    const updBtn = document.getElementById("btn-cloud-update");
+    if (updBtn && !updBtn.dataset.localVersion) {
+      const m = (updBtn.textContent || "").match(/(\d+\.\d+\.\d+)/);
+      if (m) updBtn.dataset.localVersion = m[1];
+    }
+    let lastWebCheckMs = Date.now();
+    const checkWeb = async () => {
+      if (window.__airNativeDesktop) return;
+      const st = await this.fetchStandaloneUpdateStatus();
+      if (st && st.latestManifest) {
+        this.handleUpdateStatus(st, { proactive: true });
+      }
+    };
+    setTimeout(checkWeb, 1800);
+    setInterval(() => {
+      lastWebCheckMs = Date.now();
+      checkWeb();
+    }, 30 * 60 * 1000);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && Date.now() - lastWebCheckMs > 15 * 60 * 1000) {
+        lastWebCheckMs = Date.now();
+        checkWeb();
+      }
+    });
+  },
+
+  initCloudUpdater() {
+    if (this._desktopUpdInit) return;
+    this._desktopUpdInit = true;
+    let lastActiveCheckMs = Date.now();
+    // Multi-stage polling handles both fast (~1.5s) and slow/China networks (~15–25s) reliably!
+    const retryDelays = [1800, 3800, 6800, 11000, 17000, 26000];
+    let stage = 0;
+
+    const pollStatus = async (forceRemoteCheck = false) => {
+      try {
+        const endpoint = forceRemoteCheck ? "/api/update/check" : "/api/update/status";
+        const r = await fetch(endpoint, forceRemoteCheck ? { method: "POST" } : undefined);
         if (!r.ok) return;
         const st = await r.json();
         this.handleUpdateStatus(st, { proactive: true });
-        if (allowRetry && !st?.lastCheckedAt) {
-          setTimeout(() => pollStatus(false), 4500);
+        if (st?.hasUpdate) return;
+        if ((!st?.lastCheckedAt || st?.checkError) && stage < retryDelays.length) {
+          const nextWait = retryDelays[stage++];
+          const shouldForce = Boolean(st?.checkError) || stage === 4;
+          setTimeout(() => pollStatus(shouldForce), nextWait);
         }
       } catch (_) {}
     };
-    // Prompt check right after Go updater's 2s startup check finishes, then hourly
-    setTimeout(() => pollStatus(true), 3200);
-    setInterval(() => pollStatus(false), 60 * 60 * 1000);
+
+    setTimeout(() => pollStatus(false), retryDelays[stage++]);
+    setInterval(() => {
+      lastActiveCheckMs = Date.now();
+      pollStatus(true);
+    }, 30 * 60 * 1000);
+
+    // Re-check gently when user returns to AirOffice window after >= 15 min
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && Date.now() - lastActiveCheckMs > 15 * 60 * 1000) {
+        lastActiveCheckMs = Date.now();
+        pollStatus(true);
+      }
+    });
   },
 
   getUpdateIdentityKey(st) {
@@ -440,7 +550,7 @@ export const AirOfficeApp = {
         btn.style.color = "var(--status-ok)";
         btn.style.fontWeight = "600";
       } else {
-        btn.textContent = `v${st.localVersion || "1.6.0"}`;
+        btn.textContent = `v${st.localVersion || "1.7.2"}`;
         btn.style.background = "";
         btn.style.borderColor = "";
         btn.style.color = "";
@@ -468,20 +578,33 @@ export const AirOfficeApp = {
     this.openCloudUpdateModal({ autoTriggered: true, prefetchedStatus: st });
   },
 
-  async openCloudUpdateModal({ autoTriggered = false, prefetchedStatus = null } = {}) {
+  async openCloudUpdateModal({ autoTriggered = false, prefetchedStatus = null, _skipBgRefresh = false } = {}) {
     let st = prefetchedStatus || this._lastUpdateStatus || null;
-    if (!autoTriggered && window.__airNativeDesktop) {
-      try {
-        const r = await fetch("/api/update/check", { method: "POST" });
-        if (r.ok) st = await r.json();
-      } catch (_) {}
-    }
     if (st) {
       this._lastUpdateStatus = st;
       this.handleUpdateStatus(st, { proactive: false });
     }
 
-    const localVer = st?.localVersion || "1.7.1";
+    // Trigger live background refresh without blocking modal opening
+    if (!autoTriggered && !_skipBgRefresh) {
+      const prevKey = this.getUpdateIdentityKey(st);
+      const prevHas = Boolean(st?.hasUpdate);
+      const refreshTask = window.__airNativeDesktop
+        ? fetch("/api/update/check", { method: "POST" }).then(r => (r.ok ? r.json() : null)).catch(() => null)
+        : this.fetchStandaloneUpdateStatus().catch(() => null);
+      refreshTask.then(fresh => {
+        if (!fresh) return;
+        this._lastUpdateStatus = fresh;
+        this.handleUpdateStatus(fresh, { proactive: false });
+        const modal = document.getElementById("universal-modal");
+        const isUpdateModalOpen = modal?.classList.contains("open") && modal?.querySelector(".modal-update, .upd-hero");
+        if (isUpdateModalOpen && (Boolean(fresh.hasUpdate) !== prevHas || this.getUpdateIdentityKey(fresh) !== prevKey)) {
+          this.openCloudUpdateModal({ autoTriggered: false, prefetchedStatus: fresh, _skipBgRefresh: true });
+        }
+      });
+    }
+
+    const localVer = st?.localVersion || "1.7.2";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;
@@ -547,13 +670,13 @@ export const AirOfficeApp = {
                 ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">${isReady ? `立即重启升级至 v${escapeXml(remoteVer)}` : `立即升级至 v${escapeXml(remoteVer)}`}</button>`
                 : isDesktop
                   ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">重新检查并更新</button>`
-                  : `<a class="btn btn-primary btn-sm" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener">前往下载新版 ↗</a>`
+                  : `<a class="btn btn-primary btn-sm" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener" style="text-decoration:none;">前往下载新版 ↗</a>`
               }
               <button type="button" class="btn btn-sm" id="btn-upd-later">${hasUpdate ? "稍后提醒" : "关闭"}</button>
             </div>
             <div style="display:flex;gap:6px;align-items:center;">
               ${hasUpdate ? `<button type="button" class="btn btn-sm btn-ghost" id="btn-upd-skip" style="font-size:11.5px;color:var(--ink-tertiary);">忽略此版本</button>` : ""}
-              <a class="btn btn-sm btn-ghost" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener" style="font-size:11.5px;">发布主页 ↗</a>
+              <a class="btn btn-sm btn-ghost" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener" style="font-size:11.5px;text-decoration:none;">发布主页 ↗</a>
             </div>
           </div>
         </div>

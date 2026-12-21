@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.7.1"
+VERSION = "1.7.2"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "全格式跨 Office 导出兼容性深度加固（导出的 .docx/.xlsx/.pptx/.pdf/.rtf/.csv 在 Microsoft Office、WPS、LibreOffice、Apple iWork、Adobe Acrobat 与 macOS 预览中 100% 零修复弹窗、零乱码打开）：Word .docx 升级严格 ECMA-376 富文本导出（保留内嵌图片、行内字体颜色/底纹/超链接/上下标、合并单元格 tblGrid/gridSpan/vMerge、横纵向页边距、页眉页脚与完整 styles/numbering/settings/fontTable/docProps）；Excel .xlsx 新增工作表名非法字符与 31 字符去重净化、独立四边自定义线框、cellStyles Normal 默认样式（openpyxl 零警告）、字符串/布尔/错误公式缓存类型标注与防重叠合并护盾；PowerPoint .pptx 补齐完整 theme1.xml / slideMaster clrMap+txStyles / slideLayout 双向关系链（彻底消除 PowerPoint 修复提示），支持原生渐变背景、箭头连接线、严格矩形合并表格、可编辑原生柱状/折线/饼图（strLit/numLit）与演讲者备注；PDF 彻底根治中文 ???? 乱码，升级 Adobe-GB1 CID Type0 中文字体 + 150 DPI 双层 Canvas 印章/水印渲染 + 不可见可搜索文本层 + 自动分页；RTF 升级 RTF 1.9 有符号 16 位 \\uN 与 CP936 中文字体表，全局 XML 1.0 非法控制符净化。",
+        "notes": "字体全面对齐 Microsoft Office / WPS（内置 31 款 Office 标准中英文字体与 16 档 Word 中文号字初号～八号；Word/Excel/PPT 默认排版、选区字体、格式刷与双向 OOXML fontTable/rFonts/charset=134/theme1.xml 全链对齐，跨 Windows/macOS/Linux 自动等价回退不跑版）；新版本检测主动弹窗升级全面加固（原生桌面端多阶段慢网重试 + 窗口切回自动复查，单文件离线/网页端同步接入云端版本检测与瞬开弹窗提示）；官方主页新增实时全网下载量（含分平台明细）与累计独立用户数/访问量统计面板，以及专属 GitHub 开源仓库直达专区。",
         "packages": packages,
     }
 

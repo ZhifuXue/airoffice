@@ -18,7 +18,9 @@ import {
   applyExcelTint,
   EXCEL_INDEXED_COLORS,
   EXCEL_BUILTIN_NUMFMTS,
-  DEFAULT_OFFICE_THEME_COLORS
+  DEFAULT_OFFICE_THEME_COLORS,
+  resolveOfficeFontPair,
+  lookupOfficeFont
 } from "./ooxml_common.js";
 
 const EXCEL_THEME_INDEX_ORDER = [
@@ -900,7 +902,9 @@ export function buildStyledXlsxFiles(sheets, colIndexToLetterFn) {
   const fontIndex = new Map([["default", 0]]);
   const getFontId = (c) => {
     const cleanSz = c.fontSize ? Math.max(6, Math.min(144, Number(c.fontSize))) : 11;
-    const cleanFam = c.fontFamily ? String(c.fontFamily).replace(/['"]/g, "").trim() : "";
+    const rawFam = c.fontFamily ? String(c.fontFamily).replace(/['"]/g, "").trim() : "";
+    const resolvedPair = rawFam ? resolveOfficeFontPair(rawFam, "Calibri", "DengXian") : null;
+    const cleanFam = resolvedPair ? resolvedPair.primary : "";
     const key = `${c.bold ? 1 : 0}|${c.italic ? 1 : 0}|${c.underline ? 1 : 0}|${c.strike ? 1 : 0}|${cleanSz}|${c.color || ""}|${cleanFam}`;
     if (!c.bold && !c.italic && !c.underline && !c.strike && !c.fontSize && !c.color && !cleanFam) return 0;
     if (fontIndex.has(key)) return fontIndex.get(key);
@@ -911,7 +915,12 @@ export function buildStyledXlsxFiles(sheets, colIndexToLetterFn) {
     if (c.strike) inner += "<strike/>";
     inner += `<sz val="${cleanSz}"/>`;
     if (c.color && /^#[0-9A-Fa-f]{6}$/.test(c.color)) inner += `<color rgb="FF${c.color.slice(1).toUpperCase()}"/>`;
-    inner += `<name val="${ooxmlEscape(cleanFam || "Calibri")}"/>`;
+    const finalFam = cleanFam || "Calibri";
+    inner += `<name val="${ooxmlEscape(finalFam)}"/>`;
+    const fEntry = lookupOfficeFont(finalFam);
+    if ((fEntry && fEntry.isCjk) || /[\u4e00-\u9fff]/.test(finalFam)) {
+      inner += `<charset val="134"/>`;
+    }
     const id = fonts.length;
     fonts.push({ key, xml: `<font>${inner}</font>` });
     fontIndex.set(key, id);

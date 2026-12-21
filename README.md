@@ -1,8 +1,9 @@
-# AirOffice · 轻氧办公（本地离线桌面版 v1.7.1）
+# AirOffice · 轻氧办公（本地离线桌面版 v1.7.2）
 
-> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.6 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **2.9 MB**（M 芯片专版）/ **5.8 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，直接调用系统本地磁盘「打开 / 另存为」对话框，**双向深度兼容 Microsoft Office / WPS / LibreOffice / Apple iWork / Adobe Acrobat 的 Word、Excel、PPT、PDF、RTF 与 CSV 格式（导入零乱码、导出零修复弹窗）**，原生支持 **本地 SQL 查询台与 `.sql` 工作台**、**百万行级 Excel/CSV/SQL/大文本磁盘流式丝滑翻页**、**JSON/YAML/XML/CONF 无损结构化预览** 与 **云端主动弹窗无感升级**。
+> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.6 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **2.9 MB**（M 芯片专版）/ **5.8 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，直接调用系统本地磁盘「打开 / 另存为」对话框，**字体与 Microsoft Office / WPS 全面对齐，双向深度兼容 Word、Excel、PPT、PDF、RTF 与 CSV（导入零乱码、导出零修复弹窗）**，原生支持 **本地 SQL 查询台与 `.sql` 工作台**、**百万行级 Excel/CSV/SQL/大文本磁盘流式丝滑翻页**、**JSON/YAML/XML/CONF 无损结构化预览** 与 **云端新版本主动弹窗无感升级**。
 
-- **🌐 官方下载主页（含 macOS「已损坏」1 秒解禁命令一键复制）**：[https://zhifuxue.github.io/airoffice/](https://zhifuxue.github.io/airoffice/)
+- **🌐 官方下载主页（含实时下载量/用户数统计 & macOS「已损坏」1 秒解禁命令一键复制）**：[https://zhifuxue.github.io/airoffice/](https://zhifuxue.github.io/airoffice/)
+- **🐙 GitHub 开源仓库主页（源码 / Releases / Issues）**：[https://github.com/ZhifuXue/airoffice](https://github.com/ZhifuXue/airoffice)
 - **☁️ Google 云盘全平台镜像**：[AirOffice 本地离线小安装包云盘目录](https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t)
 
 ---
@@ -11,15 +12,20 @@
 
 | 操作系统 | 安装包文件（点击一键下载） | 体积 | 原生桌面架构与特性 |
 | :--- | :--- | :--- | :--- |
-| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.7.1-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.1-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.1-macOS-AppleSilicon-arm64.dmg) | **2.9 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（原生 Cocoa `WKWebView` + 双向高保真 Office/WPS 兼容 + 百万行流式 SQL） |
-| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.7.1-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.7.1-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.7.1-Windows-x64.exe) | **2.6 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 4K HiDPI + 免管理员权限秒装向导 + 静默升级） |
-| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.7.1-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.1-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.1-macOS-Universal.dmg) | **3.0 MB / 5.8 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
-| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.7.1-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.7.1-Linux-amd64.deb) | **2.5 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.7.2-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.2-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.2-macOS-AppleSilicon-arm64.dmg) | **2.9 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（原生 Cocoa `WKWebView` + Office 字体全对齐 + 双向高保真兼容） |
+| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.7.2-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.7.2-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.7.2-Windows-x64.exe) | **2.6 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 4K HiDPI + 免管理员权限秒装向导 + 主动弹窗无感升级） |
+| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.7.2-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.2-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.2-macOS-Universal.dmg) | **3.0 MB / 5.8 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
+| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.7.2-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.7.2-Linux-amd64.deb) | **2.5 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+
+### ✨ v1.7.2 全面对齐 Microsoft Office 字体 + 新版本主动弹窗加固 + 官网实时统计与 GitHub 专区
+- **字体与 Microsoft Office / WPS 全链对齐**：统一内置 **31 款标准 Office 中英文字体**（等线 `DengXian`、微软雅黑 `Microsoft YaHei`、宋体 `SimSun`、黑体 `SimHei`、楷体 `KaiTi`、仿宋 `FangSong`、公文标准 `FangSong_GB2312` / `KaiTi_GB2312` / 华文中宋 `STZhongsong`、Calibri、Aptos、Times New Roman、Arial、Cambria、Consolas 等）与 **16 档 Word 官方中文号字（初号 42pt ～ 八号 5pt）**；Word（含选区字体与格式刷）、Excel 单元格格式面板、PPT 属性检查器及 CSS 默认排版全部切换至 Office 标准字体栈；OOXML 双向导入/导出严格写入中英分离 `<w:rFonts w:ascii w:hAnsi w:eastAsia w:cs>`、动态 `word/fontTable.xml`、Excel `<charset val="134"/>` 与 PPT `<a:latin>`/`<a:ea>`/`theme1.xml` 东亚等线字体方案，在 Windows/macOS/Linux 跨平台自动等价映射不跑版。
+- **检测到新版本主动弹窗提醒（原生桌面 + 单页离线双端覆盖）**：原生桌面端升级为 6 阶段慢网容错轮询（1.8s ～ 26s）+ 网络异常自动复查 + 切回窗口自动复检；单文件离线/网页模式同样接入多镜像云端版本检测，发现新版立即主动弹出精美版本更新提示窗（展示版本号对比与更新日志，支持一键升级/下载、稍后提醒或忽略此版本），手动点击版本号瞬开弹窗不阻塞。
+- **官方主页实时下载量、独立用户数与 GitHub 开源直达区**：主页顶部导航、Hero 主视觉与专属 **GitHub 开源社区板块（`ZhifuXue / airoffice`）** 清晰展示仓库、Releases 与 Issues 入口；顶部实时统计栏自动持久记录并展示全网累计下载量（含 macOS / Windows / Linux 分平台明细，点击下载链接或复制一键安装命令即时 +1）、累计独立用户数（UV 去重）与累计访问量，并实时拉取 GitHub Stars / Forks 与最新版本状态。
 
 ### ✨ v1.7.1 全格式跨 Office 导出兼容性深度加固（第三方权威引擎 100% 实测通过）
 - **Word (`.docx`) & RTF (`.rtf`) 严格 ECMA-376 / RTF 1.9 导出**：完整保留嵌入式图片（`word/media/` + `<wp:inline>`）、行内富文本样式（字号/字体/颜色/底纹/加粗/斜体/删除线/上下标/外部 `<w:hyperlink>`）、合并单元格表格（`<w:tblGrid>` + `<w:gridSpan>` + `<w:vMerge>` + 三线表/网格边框）、横纵向纸张与页边距、页眉页脚（含首页不同 `<w:titlePg/>`）以及全套 `styles.xml`/`numbering.xml`/`settings.xml`/`fontTable.xml`/`docProps`；RTF 升级 `\ansicpg936` + `\uc1` + 有符号 16 位 `\uN` 与 CJK 字体表，在 MS Word、WPS、Apple Pages 与 TextEdit 中零乱码打开。
 - **Excel (`.xlsx`) & CSV 零警告原生兼容导出**：新增工作表名称非法字符过滤、首尾单引号剥离与 31 字符大小写不敏感自动去重；独立四边自定义线框（实线/粗线/虚线/双线/颜色）；补齐 `<cellStyles>` Normal 默认样式与 `<dxfs count="0"/>`（`openpyxl` 零警告打开）；严格区分数值/字符串(`t="str"`)/布尔(`t="b"`)/错误(`t="e"`)/未计算公式缓存值；内置合并单元格防重叠护盾，彻底杜绝 Excel 修复弹窗；CSV 标配 UTF-8 BOM + RFC 4180 转义。
-- **PowerPoint (`.pptx`) 零修复弹窗 + 原生可编辑组件导出**：完整补齐 `ppt/theme/theme1.xml`、`slideMaster1.xml` 必需的 `<p:clrMap>` 与 `<p:txStyles>`、`slideLayout1.xml.rels` 双向关系链、`presProps`/`viewProps`/`tableStyles`/`docProps`；支持原生线性渐变背景与图形填充、带箭头连接线（`<p:cxnSp>`）、严格矩形网格合并表格（`gridSpan`/`hMerge`/`rowSpan`/`vMerge` 补齐）、独立原生可编辑柱状/折线/饼图（严格 `<c:strLit>`/`<c:numLit>` 无悬空外部表引用）及真实演讲者备注页（`notesSlideN.xml`）。
+- **PowerPoint (`.pptx`) 零修复弹窗 + 原生可编辑组件导出**：完整补齐 `ppt/theme/theme1.xml`、`slideMaster1.xml` 必需的 `<p:clrMap>` 与 `<p:txStyles>`、`slideLayout1.xml.rels` 双向关系链、`presProps`/`viewProps`/`tableStyles`/`docProps`；支持原生渐变背景与图形填充、带箭头连接线（`<p:cxnSp>`）、严格矩形网格合并表格（`gridSpan`/`hMerge`/`rowSpan`/`vMerge` 补齐）、独立原生可编辑柱状/折线/饼图（严格 `<c:strLit>`/`<c:numLit>` 无悬空外部表引用）及真实演讲者备注页（`notesSlideN.xml`）。
 - **PDF (`.pdf`) 彻底终结中文 `????` 乱码**：升级 Adobe-GB1 CID Type0 中文字体（`/STSong-Light` + `/UniGB-UCS2-H` UTF-16BE）与 Helvetica 混排，彻底告别 ASCII-only `????` 乱码；桌面/浏览器端导出自动启用 **150 DPI 双层 Canvas 渲染（保留红章、批注便签、涂黑脱敏与水印）+ 不可见可搜索 CJK 文本层（`3 Tr`）+ 自动分页 + UTF-16BE 中文标题元数据**，Adobe Acrobat、macOS 预览、Chrome、Edge 与 WPS 全平台清晰显示且支持 `Ctrl+F` 搜索复制。
 - **全局 XML 1.0 控制符净化 & 持续包含 v1.7.0 高保真导入引擎**：所有导出 XML 自动剥离非法控制字符，并完整继承 v1.7.0 全量 MS Office / WPS 高保真 OOXML 导入防乱码引擎、本地 SQL 工作台、百万行流式翻页与云端主动弹窗无感升级。
 

@@ -22,7 +22,12 @@ import {
 } from "../core/codecs.js";
 import { importOdsBuffer, jsonToSheetCells } from "../core/formats.js";
 import { executeSqlOnSheets, formatSqlText } from "../core/sql.js";
-import { formatExcelNumber } from "../core/ooxml_common.js";
+import {
+  formatExcelNumber,
+  resolveOfficeFontCss,
+  buildOfficeFontOptionsHtml,
+  buildOfficeFontSizeOptionsHtml
+} from "../core/ooxml_common.js";
 import { showToast, openModal } from "../core/vault.js";
 
 /* ---------- 1. Smart Long-Number, 18-Digit ID & '123E45' SKU Shield ---------- */
@@ -831,6 +836,26 @@ export const ExcelStudio = {
     });
     document.getElementById("excel-fg-color")?.addEventListener("input", (e) => this.setSelectionProp("color", e.target.value));
     document.getElementById("excel-bg-color")?.addEventListener("input", (e) => this.setSelectionProp("bg", e.target.value));
+
+    const excelFontSel = document.getElementById("excel-font-select");
+    if (excelFontSel) {
+      excelFontSel.innerHTML = buildOfficeFontOptionsHtml("DengXian");
+      excelFontSel.onchange = () => {
+        this.setSelectionProp("fontFamily", excelFontSel.value);
+        showToast(`单元格字体已设为：${excelFontSel.options[excelFontSel.selectedIndex]?.text || excelFontSel.value}`);
+      };
+    }
+    const excelFsSel = document.getElementById("excel-fontsize-select");
+    if (excelFsSel) {
+      excelFsSel.innerHTML = buildOfficeFontSizeOptionsHtml(11, "num", false);
+      excelFsSel.onchange = () => {
+        const sz = Number(excelFsSel.value);
+        if (Number.isFinite(sz) && sz >= 6) {
+          this.setSelectionProp("fontSize", sz);
+          showToast(`单元格字号已设为：${sz}pt`);
+        }
+      };
+    }
 
     const fmtSel = document.getElementById("excel-numfmt-select");
     if (fmtSel) {
@@ -2404,8 +2429,8 @@ export const ExcelStudio = {
         if (cell?.underline && cell?.strike) styleStr += "text-decoration:underline line-through;";
         else if (cell?.underline) styleStr += "text-decoration:underline;";
         else if (cell?.strike) styleStr += "text-decoration:line-through;";
-        if (cell?.fontSize) styleStr += `font-size:${Math.max(9, Math.min(36, cell.fontSize))}pt;`;
-        if (cell?.fontFamily) styleStr += `font-family:'${cell.fontFamily.replace(/['"]/g, "")}',sans-serif;`;
+        if (cell?.fontSize) styleStr += `font-size:${Math.max(8, Math.min(48, cell.fontSize))}pt;`;
+        if (cell?.fontFamily) styleStr += `font-family:${resolveOfficeFontCss(cell.fontFamily)};`;
         if (cell?.vAlign) styleStr += `vertical-align:${cell.vAlign};`;
         if (cell?.indent > 0) styleStr += `padding-left:${Math.min(72, 8 + cell.indent * 12)}px;`;
         if (cell?.color) styleStr += `color:${cell.color};`;

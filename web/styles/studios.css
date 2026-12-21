@@ -531,8 +531,9 @@ body.resizing-split {
 .word-editor {
   min-height: 920px;
   outline: none;
-  font-size: 15px;
-  line-height: 1.72;
+  font-family: var(--font-office-body);
+  font-size: 10.5pt;
+  line-height: 1.5;
   color: var(--paper-ink);
   position: relative;
   z-index: 3;
@@ -984,7 +985,8 @@ body.resizing-split {
   padding: 0 8px;
   border-right: 1px solid var(--border-hairline);
   border-bottom: 1px solid var(--border-hairline);
-  font-size: 12.5px;
+  font-family: var(--font-office-excel);
+  font-size: 11pt;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1169,6 +1171,7 @@ body.resizing-split {
   user-select: none;
   transform-origin: center center;
   flex-shrink: 0;
+  font-family: var(--font-office-ppt);
 }
 
 .ppt-guide-line {

@@ -18,7 +18,10 @@ import {
   parseOoxmlTheme,
   resolveDrawingFill,
   resolveDrawingStroke,
-  DEFAULT_OFFICE_THEME_COLORS
+  DEFAULT_OFFICE_THEME_COLORS,
+  resolveOfficeFontCss,
+  resolveOfficeFontPair,
+  buildOfficeFontTableXml
 } from "./ooxml_common.js";
 
 const DOCX_UNWRAP = new Set([
@@ -129,10 +132,16 @@ function parseWordRPr(rPrXml, themeColors) {
   const fontsM = rPrXml.match(/<w:rFonts\s+([^>]+?)\/?>/i);
   if (fontsM) {
     const fAttrs = " " + fontsM[1];
-    const ea = ooxmlGetAttr(fAttrs, "w:eastAsia");
-    const asc = ooxmlGetAttr(fAttrs, "w:ascii") || ooxmlGetAttr(fAttrs, "w:hAnsi");
-    const families = [ea, asc].filter(f => f && !/^\+/.test(f));
-    if (families.length > 0) out.fontFamily = Array.from(new Set(families)).map(f => `'${f.replace(/['"]/g, "")}'`).join(", ");
+    let ea = ooxmlGetAttr(fAttrs, "w:eastAsia");
+    let asc = ooxmlGetAttr(fAttrs, "w:ascii") || ooxmlGetAttr(fAttrs, "w:hAnsi");
+    const eaTheme = ooxmlGetAttr(fAttrs, "w:eastAsiaTheme");
+    const ascTheme = ooxmlGetAttr(fAttrs, "w:asciiTheme") || ooxmlGetAttr(fAttrs, "w:hAnsiTheme");
+    if (!ea && eaTheme) ea = /major/i.test(eaTheme) ? "DengXian" : "DengXian";
+    if (!asc && ascTheme) asc = /major/i.test(ascTheme) ? "Calibri" : "Calibri";
+    if (ea && /^\+/.test(ea)) ea = "DengXian";
+    if (asc && /^\+/.test(asc)) asc = "Calibri";
+    const families = [asc, ea].filter(Boolean);
+    if (families.length > 0) out.fontFamily = resolveOfficeFontCss(families.join(", "));
   }
 
   const colorM = rPrXml.match(/<w:color\s+([^>]+?)\/?>/i);
@@ -1081,8 +1090,10 @@ function docxCollectRunsFromNode(node, inherited = {}, runs = []) {
     const pt = docxParseFontSizePt(st.fontSize);
     if (pt > 0) next.fontSizePt = pt;
     if (st.fontFamily) {
-      const fam = st.fontFamily.split(",")[0].replace(/['"]/g, "").trim();
-      if (fam && !/^(var\(|inherit|sans-serif|serif|monospace|system-ui)/i.test(fam)) next.fontFamily = fam;
+      const famClean = st.fontFamily.trim();
+      if (famClean && !/^(var\(|inherit|initial|unset|sans-serif|serif|monospace|system-ui)/i.test(famClean)) {
+        next.fontFamily = famClean;
+      }
     }
   }
   for (const child of Array.from(node.childNodes || [])) {
@@ -1196,6 +1207,12 @@ export function buildRichDocxFiles(blocks, options = {}) {
   const headerText = (typeof options === "object" && options?.headerText) ? String(options.headerText).trim() : "";
   const footerText = (typeof options === "object" && options?.footerText) ? String(options.footerText).trim() : "";
   const coverSkipPageNum = !!(typeof options === "object" && options?.coverSkipPageNum);
+  const defFontPair = resolveOfficeFontPair(
+    (typeof options === "object" && options?.defaultFont) ? options.defaultFont : "DengXian",
+    "Calibri",
+    "DengXian"
+  );
+  const usedFonts = new Set([defFontPair.ascii, defFontPair.eastAsia]);
 
   const pgW = orientation === "landscape" ? 16838 : 11906;
   const pgH = orientation === "landscape" ? 11906 : 16838;
@@ -1266,8 +1283,10 @@ export function buildRichDocxFiles(blocks, options = {}) {
 
     let rPr = "";
     if (run.fontFamily) {
-      const fam = ooxmlEscape(run.fontFamily);
-      rPr += `<w:rFonts w:ascii="${fam}" w:hAnsi="${fam}" w:eastAsia="${fam}"/>`;
+      const fp = resolveOfficeFontPair(run.fontFamily, defFontPair.ascii, defFontPair.eastAsia);
+      usedFonts.add(fp.ascii);
+      usedFonts.add(fp.eastAsia);
+      rPr += `<w:rFonts w:ascii="${ooxmlEscape(fp.ascii)}" w:hAnsi="${ooxmlEscape(fp.hAnsi)}" w:eastAsia="${ooxmlEscape(fp.eastAsia)}" w:cs="${ooxmlEscape(fp.cs)}"/>`;
     }
     if (run.bold) rPr += `<w:b/>`;
     if (run.italic) rPr += `<w:i/>`;
@@ -1508,12 +1527,12 @@ export function buildRichDocxFiles(blocks, options = {}) {
     data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:docDefaults>
-    <w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:eastAsia="Microsoft YaHei" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-US" w:eastAsia="zh-CN"/></w:rPr></w:rPrDefault>
+    <w:rPrDefault><w:rPr><w:rFonts w:ascii="${ooxmlEscape(defFontPair.ascii)}" w:eastAsia="${ooxmlEscape(defFontPair.eastAsia)}" w:hAnsi="${ooxmlEscape(defFontPair.hAnsi)}" w:cs="${ooxmlEscape(defFontPair.cs)}"/><w:sz w:val="21"/><w:szCs w:val="21"/><w:lang w:val="en-US" w:eastAsia="zh-CN"/></w:rPr></w:rPrDefault>
     <w:pPrDefault><w:pPr><w:spacing w:after="140" w:line="320" w:lineRule="auto"/></w:pPr></w:pPrDefault>
   </w:docDefaults>
   <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
   <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="280" w:after="160"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="44"/><w:szCs w:val="44"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="34"/><w:szCs w:val="34"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>
   <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="200" w:after="100"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style>
   <w:style w:type="paragraph" w:styleId="Heading4"><w:name w:val="heading 4"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="160" w:after="80"/><w:outlineLvl w:val="3"/></w:pPr><w:rPr><w:b/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style>
   <w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr><w:pBdr><w:left w:val="single" w:sz="18" w:space="12" w:color="94A3B8"/></w:pBdr><w:ind w:left="360"/></w:pPr><w:rPr><w:i/><w:color w:val="4B5563"/></w:rPr></w:style>
@@ -1543,12 +1562,7 @@ export function buildRichDocxFiles(blocks, options = {}) {
   });
   files.push({
     name: "word/fontTable.xml",
-    data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:fonts xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-  <w:font w:name="Calibri"><w:charset w:val="00"/><w:family w:val="swiss"/></w:font>
-  <w:font w:name="Microsoft YaHei"><w:charset w:val="86"/><w:family w:val="swiss"/></w:font>
-  <w:font w:name="Consolas"><w:charset w:val="00"/><w:family w:val="modern"/></w:font>
-</w:fonts>`
+    data: buildOfficeFontTableXml(Array.from(usedFonts))
   });
   files.push({
     name: "docProps/core.xml",

@@ -1087,3 +1087,417 @@ export function formatExcelNumber(value, numFmtCode = "", numFmtId = 0, date1904
   if (wrapParens) return `(${formatted})`;
   return formatted;
 }
+
+/* ---------- 7. Unified Microsoft Office / WPS Canonical Font Alignment Engine ---------- */
+// Aligns 100% with Microsoft Office (Word / Excel / PowerPoint 2016–365) & WPS Office:
+// - Full Chinese standard Office & GB/T 9704 official document fonts (等线, 微软雅黑, 宋体, 黑体, 楷体, 仿宋, 仿宋_GB2312, 华文中宋...)
+// - Full Latin standard Office fonts (Calibri, Aptos, Times New Roman, Arial, Cambria, Georgia, Consolas...)
+// - Cross-platform metric-compatible CSS stacks (Windows <-> macOS <-> Linux zero-distortion substitution)
+// - Bidirectional OOXML Latin (w:ascii/w:hAnsi/a:latin) + EastAsia (w:eastAsia/a:ea) + fontTable.xml builder
+export const OFFICE_FONT_CATALOG = [
+  // Chinese MS Office / WPS / GB/T 9704 Standard Fonts
+  {
+    id: "DengXian", label: "等线 (Office 默认)", group: "zh", isCjk: true,
+    ascii: "Calibri", eastAsia: "DengXian", altName: "等线", charset: "86", family: "swiss",
+    aliases: ["等线", "dengxian", "dengxian light", "等线 light", "sans"],
+    css: "'Calibri', 'DengXian', '等线', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', sans-serif"
+  },
+  {
+    id: "Microsoft YaHei", label: "微软雅黑", group: "zh", isCjk: true,
+    ascii: "Microsoft YaHei", eastAsia: "Microsoft YaHei", altName: "微软雅黑", charset: "86", family: "swiss",
+    aliases: ["微软雅黑", "microsoft yahei", "microsoft yahei ui", "msyh", "yahei"],
+    css: "'Microsoft YaHei', '微软雅黑', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', sans-serif"
+  },
+  {
+    id: "SimSun", label: "宋体", group: "zh", isCjk: true,
+    ascii: "SimSun", eastAsia: "SimSun", altName: "宋体", charset: "86", family: "auto",
+    aliases: ["宋体", "simsun", "nsimsun", "新宋体", "songti sc", "stsong", "serif"],
+    css: "'SimSun', '宋体', 'NSimSun', 'Songti SC', 'STSong', 'Noto Serif CJK SC', serif"
+  },
+  {
+    id: "SimHei", label: "黑体", group: "zh", isCjk: true,
+    ascii: "SimHei", eastAsia: "SimHei", altName: "黑体", charset: "86", family: "modern",
+    aliases: ["黑体", "simhei", "heiti sc", "stheiti"],
+    css: "'SimHei', '黑体', 'Heiti SC', 'STHeiti', 'PingFang SC', 'Noto Sans CJK SC', sans-serif"
+  },
+  {
+    id: "KaiTi", label: "楷体", group: "zh", isCjk: true,
+    ascii: "KaiTi", eastAsia: "KaiTi", altName: "楷体", charset: "86", family: "script",
+    aliases: ["楷体", "kaiti", "kaiti sc", "stkaiti", "标楷体", "dfkai-sb"],
+    css: "'KaiTi', '楷体', 'KaiTi_GB2312', 'Kaiti SC', 'STKaiti', 'AR PL UKai CN', serif"
+  },
+  {
+    id: "FangSong", label: "仿宋", group: "zh", isCjk: true,
+    ascii: "FangSong", eastAsia: "FangSong", altName: "仿宋", charset: "86", family: "roman",
+    aliases: ["仿宋", "fangsong", "stfangsong"],
+    css: "'FangSong', '仿宋', 'FangSong_GB2312', 'STFangsong', 'Songti SC', 'Noto Serif CJK SC', serif"
+  },
+  {
+    id: "FangSong_GB2312", label: "仿宋_GB2312 (公文正文)", group: "zh", isCjk: true,
+    ascii: "FangSong_GB2312", eastAsia: "FangSong_GB2312", altName: "仿宋_GB2312", charset: "86", family: "roman",
+    aliases: ["仿宋_gb2312", "fangsong_gb2312"],
+    css: "'FangSong_GB2312', '仿宋_GB2312', 'FangSong', '仿宋', 'STFangsong', 'Songti SC', serif"
+  },
+  {
+    id: "KaiTi_GB2312", label: "楷体_GB2312", group: "zh", isCjk: true,
+    ascii: "KaiTi_GB2312", eastAsia: "KaiTi_GB2312", altName: "楷体_GB2312", charset: "86", family: "script",
+    aliases: ["楷体_gb2312", "kaiti_gb2312"],
+    css: "'KaiTi_GB2312', '楷体_GB2312', 'KaiTi', '楷体', 'Kaiti SC', 'STKaiti', serif"
+  },
+  {
+    id: "STZhongsong", label: "华文中宋 (红头标题)", group: "zh", isCjk: true,
+    ascii: "STZhongsong", eastAsia: "STZhongsong", altName: "华文中宋", charset: "86", family: "roman",
+    aliases: ["华文中宋", "stzhongsong", "方正小标宋简体", "fzxbsjw--gb1-0"],
+    css: "'STZhongsong', '华文中宋', 'Songti SC', 'STSong', 'SimSun', 'Noto Serif CJK SC', serif"
+  },
+  {
+    id: "STSong", label: "华文宋体", group: "zh", isCjk: true,
+    ascii: "STSong", eastAsia: "STSong", altName: "华文宋体", charset: "86", family: "roman",
+    aliases: ["华文宋体", "stsong"],
+    css: "'STSong', '华文宋体', 'Songti SC', 'SimSun', 'Noto Serif CJK SC', serif"
+  },
+  {
+    id: "STKaiti", label: "华文楷体", group: "zh", isCjk: true,
+    ascii: "STKaiti", eastAsia: "STKaiti", altName: "华文楷体", charset: "86", family: "script",
+    aliases: ["华文楷体", "stkaiti"],
+    css: "'STKaiti', '华文楷体', 'Kaiti SC', 'KaiTi', serif"
+  },
+  {
+    id: "STFangsong", label: "华文仿宋", group: "zh", isCjk: true,
+    ascii: "STFangsong", eastAsia: "STFangsong", altName: "华文仿宋", charset: "86", family: "roman",
+    aliases: ["华文仿宋", "stfangsong"],
+    css: "'STFangsong', '华文仿宋', 'FangSong', 'Songti SC', serif"
+  },
+  {
+    id: "STXihei", label: "华文细黑", group: "zh", isCjk: true,
+    ascii: "STXihei", eastAsia: "STXihei", altName: "华文细黑", charset: "86", family: "swiss",
+    aliases: ["华文细黑", "stxihei", "华文黑体"],
+    css: "'STXihei', '华文细黑', 'Heiti SC', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+  },
+  {
+    id: "STXingkai", label: "华文行楷", group: "zh", isCjk: true,
+    ascii: "STXingkai", eastAsia: "STXingkai", altName: "华文行楷", charset: "86", family: "script",
+    aliases: ["华文行楷", "stxingkai"],
+    css: "'STXingkai', '华文行楷', 'Xingkai SC', 'KaiTi', serif"
+  },
+  {
+    id: "LiSu", label: "隶书", group: "zh", isCjk: true,
+    ascii: "LiSu", eastAsia: "LiSu", altName: "隶书", charset: "86", family: "roman",
+    aliases: ["隶书", "lisu"],
+    css: "'LiSu', '隶书', 'Baoli SC', 'Songti SC', 'SimSun', serif"
+  },
+  {
+    id: "YouYuan", label: "幼圆", group: "zh", isCjk: true,
+    ascii: "YouYuan", eastAsia: "YouYuan", altName: "幼圆", charset: "86", family: "swiss",
+    aliases: ["幼圆", "youyuan"],
+    css: "'YouYuan', '幼圆', 'Yuanti SC', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+  },
+  {
+    id: "PingFang SC", label: "苹方 (macOS)", group: "zh", isCjk: true,
+    ascii: "PingFang SC", eastAsia: "PingFang SC", altName: "苹方-简", charset: "86", family: "swiss",
+    aliases: ["苹方", "苹方-简", "pingfang sc", "pingfang tc", "hiragino sans gb"],
+    css: "'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif"
+  },
+  {
+    id: "Noto Sans SC", label: "思源黑体", group: "zh", isCjk: true,
+    ascii: "Noto Sans SC", eastAsia: "Noto Sans SC", altName: "思源黑体", charset: "86", family: "swiss",
+    aliases: ["思源黑体", "noto sans sc", "noto sans cjk sc", "source han sans sc", "source han sans cn"],
+    css: "'Noto Sans SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Noto Serif SC", label: "思源宋体", group: "zh", isCjk: true,
+    ascii: "Noto Serif SC", eastAsia: "Noto Serif SC", altName: "思源宋体", charset: "86", family: "roman",
+    aliases: ["思源宋体", "noto serif sc", "noto serif cjk sc", "source han serif sc", "source han serif cn"],
+    css: "'Noto Serif SC', 'Noto Serif CJK SC', 'Source Han Serif SC', 'SimSun', 'Songti SC', serif"
+  },
+
+  // Latin MS Office Standard Fonts (Office 2007–365)
+  {
+    id: "Calibri", label: "Calibri (Office 经典默认)", group: "en", isCjk: false,
+    ascii: "Calibri", eastAsia: "DengXian", altName: "", charset: "00", family: "swiss",
+    aliases: ["calibri", "calibri light", "carlito"],
+    css: "'Calibri', 'Carlito', 'DengXian', '等线', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Aptos", label: "Aptos (Office 365 默认)", group: "en", isCjk: false,
+    ascii: "Aptos", eastAsia: "DengXian", altName: "", charset: "00", family: "swiss",
+    aliases: ["aptos", "aptos display", "aptos narrow", "bierstadt"],
+    css: "'Aptos', 'Calibri', 'Segoe UI', 'DengXian', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Times New Roman", label: "Times New Roman", group: "en", isCjk: false,
+    ascii: "Times New Roman", eastAsia: "SimSun", altName: "", charset: "00", family: "roman",
+    aliases: ["times new roman", "times", "liberation serif"],
+    css: "'Times New Roman', 'Liberation Serif', 'SimSun', '宋体', 'Songti SC', serif"
+  },
+  {
+    id: "Arial", label: "Arial", group: "en", isCjk: false,
+    ascii: "Arial", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "swiss",
+    aliases: ["arial", "arial narrow", "liberation sans", "helvetica"],
+    css: "'Arial', 'Helvetica Neue', 'Liberation Sans', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Cambria", label: "Cambria", group: "en", isCjk: false,
+    ascii: "Cambria", eastAsia: "SimSun", altName: "", charset: "00", family: "roman",
+    aliases: ["cambria", "cambria math", "caladea"],
+    css: "'Cambria', 'Caladea', 'Georgia', 'SimSun', 'Songti SC', serif"
+  },
+  {
+    id: "Georgia", label: "Georgia", group: "en", isCjk: false,
+    ascii: "Georgia", eastAsia: "SimSun", altName: "", charset: "00", family: "roman",
+    aliases: ["georgia"],
+    css: "'Georgia', 'Times New Roman', 'SimSun', 'Songti SC', serif"
+  },
+  {
+    id: "Segoe UI", label: "Segoe UI", group: "en", isCjk: false,
+    ascii: "Segoe UI", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "swiss",
+    aliases: ["segoe ui", "segoe ui semibold"],
+    css: "'Segoe UI', 'Microsoft YaHei', 'PingFang SC', -apple-system, sans-serif"
+  },
+  {
+    id: "Verdana", label: "Verdana", group: "en", isCjk: false,
+    ascii: "Verdana", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "swiss",
+    aliases: ["verdana"],
+    css: "'Verdana', 'Geneva', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Tahoma", label: "Tahoma", group: "en", isCjk: false,
+    ascii: "Tahoma", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "swiss",
+    aliases: ["tahoma"],
+    css: "'Tahoma', 'Geneva', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Helvetica Neue", label: "Helvetica Neue", group: "en", isCjk: false,
+    ascii: "Helvetica Neue", eastAsia: "PingFang SC", altName: "", charset: "00", family: "swiss",
+    aliases: ["helvetica neue"],
+    css: "'Helvetica Neue', 'Arial', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+  },
+  {
+    id: "Consolas", label: "Consolas (等宽代码)", group: "en", isCjk: false,
+    ascii: "Consolas", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "modern",
+    aliases: ["consolas", "sf mono", "menlo", "jetbrains mono", "mono", "monospace"],
+    css: "'Consolas', 'SF Mono', 'Menlo', 'Liberation Mono', 'Courier New', monospace"
+  },
+  {
+    id: "Courier New", label: "Courier New", group: "en", isCjk: false,
+    ascii: "Courier New", eastAsia: "SimSun", altName: "", charset: "00", family: "modern",
+    aliases: ["courier new", "courier"],
+    css: "'Courier New', 'Consolas', 'Liberation Mono', monospace"
+  }
+];
+
+// Exact MS Word / WPS Chinese Point-Name Scale + Standard Numeric Sizes (in pt)
+export const OFFICE_FONT_SIZES = [
+  { pt: 42, label: "初号 (42pt)", group: "zh" },
+  { pt: 36, label: "小初 (36pt)", group: "zh" },
+  { pt: 26, label: "一号 (26pt)", group: "zh" },
+  { pt: 24, label: "小一 (24pt)", group: "zh" },
+  { pt: 22, label: "二号 (22pt)", group: "zh" },
+  { pt: 18, label: "小二 (18pt)", group: "zh" },
+  { pt: 16, label: "三号 (16pt)", group: "zh" },
+  { pt: 15, label: "小三 (15pt)", group: "zh" },
+  { pt: 14, label: "四号 (14pt)", group: "zh" },
+  { pt: 12, label: "小四 (12pt)", group: "zh" },
+  { pt: 10.5, label: "五号 (10.5pt)", group: "zh" },
+  { pt: 9, label: "小五 (9pt)", group: "zh" },
+  { pt: 7.5, label: "六号 (7.5pt)", group: "zh" },
+  { pt: 6.5, label: "小六 (6.5pt)", group: "zh" },
+  { pt: 5.5, label: "七号 (5.5pt)", group: "zh" },
+  { pt: 5, label: "八号 (5pt)", group: "zh" },
+  { pt: 8, label: "8 pt", group: "num" },
+  { pt: 9, label: "9 pt", group: "num" },
+  { pt: 10, label: "10 pt", group: "num" },
+  { pt: 10.5, label: "10.5 pt", group: "num" },
+  { pt: 11, label: "11 pt", group: "num" },
+  { pt: 12, label: "12 pt", group: "num" },
+  { pt: 14, label: "14 pt", group: "num" },
+  { pt: 16, label: "16 pt", group: "num" },
+  { pt: 18, label: "18 pt", group: "num" },
+  { pt: 20, label: "20 pt", group: "num" },
+  { pt: 22, label: "22 pt", group: "num" },
+  { pt: 24, label: "24 pt", group: "num" },
+  { pt: 26, label: "26 pt", group: "num" },
+  { pt: 28, label: "28 pt", group: "num" },
+  { pt: 36, label: "36 pt", group: "num" },
+  { pt: 48, label: "48 pt", group: "num" },
+  { pt: 72, label: "72 pt", group: "num" }
+];
+
+const OFFICE_FONT_LOOKUP = new Map();
+for (const entry of OFFICE_FONT_CATALOG) {
+  OFFICE_FONT_LOOKUP.set(entry.id.toLowerCase(), entry);
+  if (entry.altName) OFFICE_FONT_LOOKUP.set(entry.altName.toLowerCase(), entry);
+  for (const al of entry.aliases || []) {
+    const key = al.toLowerCase();
+    if (!OFFICE_FONT_LOOKUP.has(key)) OFFICE_FONT_LOOKUP.set(key, entry);
+  }
+}
+
+export function lookupOfficeFont(rawName) {
+  const clean = String(rawName || "").replace(/['"]/g, "").trim();
+  if (!clean) return null;
+  const exact = OFFICE_FONT_LOOKUP.get(clean.toLowerCase());
+  if (exact) return exact;
+  // Strip localized weight suffixes like "等线 Light" or "Microsoft YaHei Bold"
+  const stripped = clean.replace(/\s+(light|regular|medium|semibold|bold|thin|normal|gb2312)$/i, "").trim().toLowerCase();
+  return OFFICE_FONT_LOOKUP.get(stripped) || null;
+}
+
+/**
+ * Resolve one or more Office font names (e.g. "SimSun", "宋体", "Calibri, 微软雅黑", "仿宋_GB2312")
+ * into a cross-platform CSS font-family stack (single-quoted, HTML-attribute safe) so documents render
+ * identically on Windows, macOS, and Linux!
+ */
+export function resolveOfficeFontCss(fontInput, extraEastAsia = "") {
+  const rawList = [];
+  for (const part of String(fontInput || "").split(",")) {
+    const c = part.replace(/['"]/g, "").trim();
+    if (c && !/^(var\(|inherit|initial|unset|sans-serif|serif|monospace|system-ui|-apple-system|blinkmacsystemfont)$/i.test(c)) {
+      rawList.push(c);
+    }
+  }
+  if (extraEastAsia) {
+    const ea = String(extraEastAsia).replace(/['"]/g, "").trim();
+    if (ea) rawList.push(ea);
+  }
+  if (rawList.length === 0) return OFFICE_FONT_CATALOG[0].css;
+
+  const out = [];
+  const seen = new Set();
+  let generic = "sans-serif";
+  const addTok = (tok) => {
+    const bare = tok.replace(/['"]/g, "").trim();
+    if (!bare) return;
+    const low = bare.toLowerCase();
+    if (low === "serif" || low === "sans-serif" || low === "monospace") {
+      generic = low;
+      return;
+    }
+    if (seen.has(low)) return;
+    seen.add(low);
+    out.push(`'${bare}'`);
+  };
+
+  for (const name of rawList) {
+    const entry = lookupOfficeFont(name);
+    if (entry) {
+      // Preserve explicit font first, then canonical ID & cross-platform metric-compatible stack
+      addTok(name);
+      for (const tok of entry.css.split(",")) addTok(tok);
+    } else {
+      addTok(name);
+    }
+  }
+  out.push(generic);
+  return out.join(", ");
+}
+
+/**
+ * Split any Office font name or CSS font-family stack into canonical OOXML Latin + EastAsia pair
+ * for 100% Microsoft Office / WPS compatible export.
+ */
+export function resolveOfficeFontPair(fontSpec, fallbackLatin = "Calibri", fallbackEa = "DengXian") {
+  const parts = String(fontSpec || "")
+    .split(",")
+    .map(p => p.replace(/['"]/g, "").trim())
+    .filter(p => p && !/^(var\(|inherit|initial|unset|sans-serif|serif|monospace|system-ui|-apple-system|blinkmacsystemfont)$/i.test(p));
+
+  if (parts.length === 0) {
+    return { ascii: fallbackLatin, hAnsi: fallbackLatin, eastAsia: fallbackEa, cs: fallbackLatin, primary: fallbackEa };
+  }
+
+  let latin = "";
+  let eastAsia = "";
+  let firstPrimary = "";
+
+  for (const p of parts) {
+    const entry = lookupOfficeFont(p);
+    if (entry) {
+      if (!firstPrimary) firstPrimary = entry.id;
+      if (entry.isCjk) {
+        if (!eastAsia) eastAsia = entry.eastAsia;
+        if (!latin && parts.length === 1) latin = entry.ascii;
+      } else {
+        if (!latin) latin = entry.ascii;
+        if (!eastAsia && parts.length === 1) eastAsia = entry.eastAsia;
+      }
+    } else {
+      const isCjkRaw = /[\u4e00-\u9fff]|song|hei|kai|fang|yahei|pingfang|dengxian|lisu|youyuan|noto.*cjk|han/i.test(p);
+      if (!firstPrimary) firstPrimary = p;
+      if (isCjkRaw && !eastAsia) eastAsia = p;
+      else if (!isCjkRaw && !latin) latin = p;
+    }
+    if (latin && eastAsia) break;
+  }
+
+  if (!latin && eastAsia) {
+    const eaEntry = lookupOfficeFont(eastAsia);
+    latin = eaEntry ? eaEntry.ascii : eastAsia;
+  }
+  if (!eastAsia && latin) {
+    const latEntry = lookupOfficeFont(latin);
+    eastAsia = latEntry ? latEntry.eastAsia : fallbackEa;
+  }
+  return {
+    ascii: latin || fallbackLatin,
+    hAnsi: latin || fallbackLatin,
+    eastAsia: eastAsia || fallbackEa,
+    cs: latin || fallbackLatin,
+    primary: firstPrimary || eastAsia || latin || fallbackLatin
+  };
+}
+
+/**
+ * Build a complete ECMA-376 word/fontTable.xml registering every font used in the document
+ * with proper <w:altName>, <w:charset>, and <w:family> attributes identical to MS Word.
+ */
+export function buildOfficeFontTableXml(usedFontNames = []) {
+  const names = new Set(["Calibri", "DengXian", "Microsoft YaHei", "SimSun", "Times New Roman", "Consolas"]);
+  for (const n of usedFontNames || []) {
+    const clean = String(n || "").replace(/['"]/g, "").trim();
+    if (clean) names.add(clean);
+  }
+  const fontTags = Array.from(names).map((name) => {
+    const entry = lookupOfficeFont(name);
+    const charset = entry ? entry.charset : (/[\u4e00-\u9fff]/.test(name) ? "86" : "00");
+    const family = entry ? entry.family : "auto";
+    const altXml = entry && entry.altName && entry.altName !== name
+      ? `<w:altName w:val="${ooxmlEscape(entry.altName)}"/>`
+      : "";
+    return `  <w:font w:name="${ooxmlEscape(name)}">${altXml}<w:charset w:val="${charset}"/><w:family w:val="${family}"/></w:font>`;
+  }).join("\n");
+
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:fonts xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+${fontTags}
+</w:fonts>`;
+}
+
+export function buildOfficeFontOptionsHtml(selectedId = "DengXian", includeDefaultOpt = false) {
+  const selNorm = String(selectedId || "").trim().toLowerCase();
+  const zhOpts = OFFICE_FONT_CATALOG.filter(f => f.group === "zh").map(f =>
+    `<option value="${ooxmlEscape(f.id)}"${f.id.toLowerCase() === selNorm ? " selected" : ""}>${ooxmlEscape(f.label)}</option>`
+  ).join("");
+  const enOpts = OFFICE_FONT_CATALOG.filter(f => f.group === "en").map(f =>
+    `<option value="${ooxmlEscape(f.id)}"${f.id.toLowerCase() === selNorm ? " selected" : ""}>${ooxmlEscape(f.label)}</option>`
+  ).join("");
+  const defOpt = includeDefaultOpt ? `<option value=""${!selNorm ? " selected" : ""}>默认 (Calibri / 等线)</option>` : "";
+  return `${defOpt}<optgroup label="中文字体（Office 标准）">${zhOpts}</optgroup><optgroup label="西文字体（Office 标准）">${enOpts}</optgroup>`;
+}
+
+export function buildOfficeFontSizeOptionsHtml(selectedPt = 10.5, unit = "pt", includeChinese = true) {
+  const selNum = Number(selectedPt);
+  let matched = false;
+  const mkOpt = (item) => {
+    const val = unit === "pt" ? `${item.pt}pt` : String(item.pt);
+    const isSel = !matched && Number.isFinite(selNum) && Math.abs(item.pt - selNum) < 0.05;
+    if (isSel) matched = true;
+    return `<option value="${val}"${isSel ? " selected" : ""}>${ooxmlEscape(item.label)}</option>`;
+  };
+  const zhHtml = includeChinese
+    ? `<optgroup label="中文字号（Word 标准）">${OFFICE_FONT_SIZES.filter(s => s.group === "zh").map(mkOpt).join("")}</optgroup>`
+    : "";
+  const numHtml = `<optgroup label="磅值字号 (pt)">${OFFICE_FONT_SIZES.filter(s => s.group === "num").map(mkOpt).join("")}</optgroup>`;
+  return zhHtml + numHtml;
+}
+

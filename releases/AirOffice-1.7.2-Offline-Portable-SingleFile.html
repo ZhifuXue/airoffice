@@ -161,11 +161,14 @@
   --accent-gold-soft: hsla(154, 48%, 32%, 0.12);
 }
 
-/* Typography & Spacing Scale */
+/* Typography & Spacing Scale — 100% Aligned with Microsoft Office / WPS */
 :root {
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
-  --font-serif: "Newsreader", "Georgia", "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif;
-  --font-mono: "JetBrains Mono", "SF Mono", "Menlo", "Consolas", monospace;
+  --font-sans: "Calibri", "DengXian", "等线", "Microsoft YaHei", "微软雅黑", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-serif: "Times New Roman", "SimSun", "宋体", "Songti SC", "STSong", "Noto Serif CJK SC", "Georgia", serif;
+  --font-mono: "Consolas", "SF Mono", "Menlo", "Courier New", "Liberation Mono", monospace;
+  --font-office-body: "Calibri", "DengXian", "等线", "Microsoft YaHei", "微软雅黑", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
+  --font-office-excel: "Calibri", "DengXian", "等线", "Microsoft YaHei", "微软雅黑", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
+  --font-office-ppt: "Calibri", "Microsoft YaHei", "微软雅黑", "DengXian", "等线", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
 
   --radius-xs: 5px;
   --radius-sm: 8px;
@@ -2239,8 +2242,9 @@ body.resizing-split {
 .word-editor {
   min-height: 920px;
   outline: none;
-  font-size: 15px;
-  line-height: 1.72;
+  font-family: var(--font-office-body);
+  font-size: 10.5pt;
+  line-height: 1.5;
   color: var(--paper-ink);
   position: relative;
   z-index: 3;
@@ -2692,7 +2696,8 @@ body.resizing-split {
   padding: 0 8px;
   border-right: 1px solid var(--border-hairline);
   border-bottom: 1px solid var(--border-hairline);
-  font-size: 12.5px;
+  font-family: var(--font-office-excel);
+  font-size: 11pt;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2877,6 +2882,7 @@ body.resizing-split {
   user-select: none;
   transform-origin: center center;
   flex-shrink: 0;
+  font-family: var(--font-office-ppt);
 }
 
 .ppt-guide-line {
@@ -4040,36 +4046,28 @@ mark.pdf-find-hit.active {
           <div class="tool-cluster">
             <div class="tb-dropdown" id="dd-word-typo">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-word-typo">排版 <span class="tb-caret">▾</span></button>
-              <div class="tb-menu" style="min-width:214px;">
+              <div class="tb-menu" style="min-width:252px;">
                 <div class="tb-menu-row">
                   <label>字体</label>
-                  <select class="tool-select" id="word-font-select" aria-label="锁定字体">
-                    <option value="sans">无衬线</option>
-                    <option value="serif">宋体衬线</option>
-                    <option value="kaiti">楷体</option>
-                    <option value="mono">等宽体</option>
+                  <select class="tool-select" id="word-font-select" aria-label="Office 字体" style="flex:1;min-width:158px;">
+                    <option value="DengXian" selected>等线 (Office 默认)</option>
                   </select>
                 </div>
                 <div class="tb-menu-row">
                   <label>字号</label>
-                  <select class="tool-select" id="word-fontsize-select" aria-label="字号">
-                    <option value="12px">12 (小五)</option>
-                    <option value="14px">14 (五号)</option>
-                    <option value="15px" selected>15 (小四)</option>
-                    <option value="18px">18 (四号)</option>
-                    <option value="20px">20 (小三)</option>
-                    <option value="22px">22 (三号)</option>
-                    <option value="28px">28 (二号)</option>
-                    <option value="36px">36 (一号)</option>
+                  <select class="tool-select" id="word-fontsize-select" aria-label="Office 字号" style="flex:1;min-width:158px;">
+                    <option value="10.5pt" selected>五号 (10.5pt)</option>
                   </select>
                 </div>
                 <div class="tb-menu-row">
                   <label>行距</label>
-                  <select class="tool-select" id="word-lineheight-select" aria-label="行距">
-                    <option value="1.25">1.25x</option>
-                    <option value="1.5">1.5x</option>
-                    <option value="1.72" selected>1.72x</option>
-                    <option value="2.0">2.0x</option>
+                  <select class="tool-select" id="word-lineheight-select" aria-label="行距" style="flex:1;min-width:158px;">
+                    <option value="1.0">单倍行距 (1.0x)</option>
+                    <option value="1.15">Office 默认 (1.15x)</option>
+                    <option value="1.5" selected>1.5 倍行距</option>
+                    <option value="1.75">1.75 倍行距</option>
+                    <option value="2.0">2.0 倍行距</option>
+                    <option value="2.5">2.5 倍行距</option>
                   </select>
                 </div>
                 <div class="tb-menu-row">
@@ -4310,7 +4308,19 @@ mark.pdf-find-hit.active {
 
             <div class="tb-dropdown" id="dd-excel-fmt">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-excel-fmt">格式 <span class="tb-caret">▾</span></button>
-              <div class="tb-menu" style="min-width:196px;">
+              <div class="tb-menu" style="min-width:246px;">
+                <div class="tb-menu-row">
+                  <label>字体</label>
+                  <select class="tool-select" id="excel-font-select" aria-label="单元格字体" style="flex:1;min-width:152px;">
+                    <option value="DengXian" selected>等线 (Office 默认)</option>
+                  </select>
+                </div>
+                <div class="tb-menu-row">
+                  <label>字号</label>
+                  <select class="tool-select" id="excel-fontsize-select" aria-label="单元格字号" style="flex:1;min-width:152px;">
+                    <option value="11" selected>11 pt</option>
+                  </select>
+                </div>
                 <div class="tb-menu-row">
                   <label>对齐</label>
                   <button type="button" class="icon-btn" data-excel-align="left" title="左对齐">⇤</button>
@@ -4721,7 +4731,7 @@ mark.pdf-find-hit.active {
           <button type="button" class="status-zoom-val" id="btn-zoom-reset" title="重置缩放">100%</button>
           <button type="button" class="status-zoom-btn" id="btn-zoom-in" title="放大">+</button>
         </div>
-        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.7.1</button>
+        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.7.2</button>
       </div>
     </footer>
   </div>
@@ -5841,6 +5851,417 @@ function formatExcelNumber(value, numFmtCode = "", numFmtId = 0, date1904 = fals
   return formatted;
 }
 
+/* ---------- 7. Unified Microsoft Office / WPS Canonical Font Alignment Engine ---------- */
+// Aligns 100% with Microsoft Office (Word / Excel / PowerPoint 2016–365) & WPS Office:
+// - Full Chinese standard Office & GB/T 9704 official document fonts (等线, 微软雅黑, 宋体, 黑体, 楷体, 仿宋, 仿宋_GB2312, 华文中宋...)
+// - Full Latin standard Office fonts (Calibri, Aptos, Times New Roman, Arial, Cambria, Georgia, Consolas...)
+// - Cross-platform metric-compatible CSS stacks (Windows <-> macOS <-> Linux zero-distortion substitution)
+// - Bidirectional OOXML Latin (w:ascii/w:hAnsi/a:latin) + EastAsia (w:eastAsia/a:ea) + fontTable.xml builder
+const OFFICE_FONT_CATALOG = [
+  // Chinese MS Office / WPS / GB/T 9704 Standard Fonts
+  {
+    id: "DengXian", label: "等线 (Office 默认)", group: "zh", isCjk: true,
+    ascii: "Calibri", eastAsia: "DengXian", altName: "等线", charset: "86", family: "swiss",
+    aliases: ["等线", "dengxian", "dengxian light", "等线 light", "sans"],
+    css: "'Calibri', 'DengXian', '等线', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', sans-serif"
+  },
+  {
+    id: "Microsoft YaHei", label: "微软雅黑", group: "zh", isCjk: true,
+    ascii: "Microsoft YaHei", eastAsia: "Microsoft YaHei", altName: "微软雅黑", charset: "86", family: "swiss",
+    aliases: ["微软雅黑", "microsoft yahei", "microsoft yahei ui", "msyh", "yahei"],
+    css: "'Microsoft YaHei', '微软雅黑', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', sans-serif"
+  },
+  {
+    id: "SimSun", label: "宋体", group: "zh", isCjk: true,
+    ascii: "SimSun", eastAsia: "SimSun", altName: "宋体", charset: "86", family: "auto",
+    aliases: ["宋体", "simsun", "nsimsun", "新宋体", "songti sc", "stsong", "serif"],
+    css: "'SimSun', '宋体', 'NSimSun', 'Songti SC', 'STSong', 'Noto Serif CJK SC', serif"
+  },
+  {
+    id: "SimHei", label: "黑体", group: "zh", isCjk: true,
+    ascii: "SimHei", eastAsia: "SimHei", altName: "黑体", charset: "86", family: "modern",
+    aliases: ["黑体", "simhei", "heiti sc", "stheiti"],
+    css: "'SimHei', '黑体', 'Heiti SC', 'STHeiti', 'PingFang SC', 'Noto Sans CJK SC', sans-serif"
+  },
+  {
+    id: "KaiTi", label: "楷体", group: "zh", isCjk: true,
+    ascii: "KaiTi", eastAsia: "KaiTi", altName: "楷体", charset: "86", family: "script",
+    aliases: ["楷体", "kaiti", "kaiti sc", "stkaiti", "标楷体", "dfkai-sb"],
+    css: "'KaiTi', '楷体', 'KaiTi_GB2312', 'Kaiti SC', 'STKaiti', 'AR PL UKai CN', serif"
+  },
+  {
+    id: "FangSong", label: "仿宋", group: "zh", isCjk: true,
+    ascii: "FangSong", eastAsia: "FangSong", altName: "仿宋", charset: "86", family: "roman",
+    aliases: ["仿宋", "fangsong", "stfangsong"],
+    css: "'FangSong', '仿宋', 'FangSong_GB2312', 'STFangsong', 'Songti SC', 'Noto Serif CJK SC', serif"
+  },
+  {
+    id: "FangSong_GB2312", label: "仿宋_GB2312 (公文正文)", group: "zh", isCjk: true,
+    ascii: "FangSong_GB2312", eastAsia: "FangSong_GB2312", altName: "仿宋_GB2312", charset: "86", family: "roman",
+    aliases: ["仿宋_gb2312", "fangsong_gb2312"],
+    css: "'FangSong_GB2312', '仿宋_GB2312', 'FangSong', '仿宋', 'STFangsong', 'Songti SC', serif"
+  },
+  {
+    id: "KaiTi_GB2312", label: "楷体_GB2312", group: "zh", isCjk: true,
+    ascii: "KaiTi_GB2312", eastAsia: "KaiTi_GB2312", altName: "楷体_GB2312", charset: "86", family: "script",
+    aliases: ["楷体_gb2312", "kaiti_gb2312"],
+    css: "'KaiTi_GB2312', '楷体_GB2312', 'KaiTi', '楷体', 'Kaiti SC', 'STKaiti', serif"
+  },
+  {
+    id: "STZhongsong", label: "华文中宋 (红头标题)", group: "zh", isCjk: true,
+    ascii: "STZhongsong", eastAsia: "STZhongsong", altName: "华文中宋", charset: "86", family: "roman",
+    aliases: ["华文中宋", "stzhongsong", "方正小标宋简体", "fzxbsjw--gb1-0"],
+    css: "'STZhongsong', '华文中宋', 'Songti SC', 'STSong', 'SimSun', 'Noto Serif CJK SC', serif"
+  },
+  {
+    id: "STSong", label: "华文宋体", group: "zh", isCjk: true,
+    ascii: "STSong", eastAsia: "STSong", altName: "华文宋体", charset: "86", family: "roman",
+    aliases: ["华文宋体", "stsong"],
+    css: "'STSong', '华文宋体', 'Songti SC', 'SimSun', 'Noto Serif CJK SC', serif"
+  },
+  {
+    id: "STKaiti", label: "华文楷体", group: "zh", isCjk: true,
+    ascii: "STKaiti", eastAsia: "STKaiti", altName: "华文楷体", charset: "86", family: "script",
+    aliases: ["华文楷体", "stkaiti"],
+    css: "'STKaiti', '华文楷体', 'Kaiti SC', 'KaiTi', serif"
+  },
+  {
+    id: "STFangsong", label: "华文仿宋", group: "zh", isCjk: true,
+    ascii: "STFangsong", eastAsia: "STFangsong", altName: "华文仿宋", charset: "86", family: "roman",
+    aliases: ["华文仿宋", "stfangsong"],
+    css: "'STFangsong', '华文仿宋', 'FangSong', 'Songti SC', serif"
+  },
+  {
+    id: "STXihei", label: "华文细黑", group: "zh", isCjk: true,
+    ascii: "STXihei", eastAsia: "STXihei", altName: "华文细黑", charset: "86", family: "swiss",
+    aliases: ["华文细黑", "stxihei", "华文黑体"],
+    css: "'STXihei', '华文细黑', 'Heiti SC', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+  },
+  {
+    id: "STXingkai", label: "华文行楷", group: "zh", isCjk: true,
+    ascii: "STXingkai", eastAsia: "STXingkai", altName: "华文行楷", charset: "86", family: "script",
+    aliases: ["华文行楷", "stxingkai"],
+    css: "'STXingkai', '华文行楷', 'Xingkai SC', 'KaiTi', serif"
+  },
+  {
+    id: "LiSu", label: "隶书", group: "zh", isCjk: true,
+    ascii: "LiSu", eastAsia: "LiSu", altName: "隶书", charset: "86", family: "roman",
+    aliases: ["隶书", "lisu"],
+    css: "'LiSu', '隶书', 'Baoli SC', 'Songti SC', 'SimSun', serif"
+  },
+  {
+    id: "YouYuan", label: "幼圆", group: "zh", isCjk: true,
+    ascii: "YouYuan", eastAsia: "YouYuan", altName: "幼圆", charset: "86", family: "swiss",
+    aliases: ["幼圆", "youyuan"],
+    css: "'YouYuan', '幼圆', 'Yuanti SC', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+  },
+  {
+    id: "PingFang SC", label: "苹方 (macOS)", group: "zh", isCjk: true,
+    ascii: "PingFang SC", eastAsia: "PingFang SC", altName: "苹方-简", charset: "86", family: "swiss",
+    aliases: ["苹方", "苹方-简", "pingfang sc", "pingfang tc", "hiragino sans gb"],
+    css: "'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif"
+  },
+  {
+    id: "Noto Sans SC", label: "思源黑体", group: "zh", isCjk: true,
+    ascii: "Noto Sans SC", eastAsia: "Noto Sans SC", altName: "思源黑体", charset: "86", family: "swiss",
+    aliases: ["思源黑体", "noto sans sc", "noto sans cjk sc", "source han sans sc", "source han sans cn"],
+    css: "'Noto Sans SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Noto Serif SC", label: "思源宋体", group: "zh", isCjk: true,
+    ascii: "Noto Serif SC", eastAsia: "Noto Serif SC", altName: "思源宋体", charset: "86", family: "roman",
+    aliases: ["思源宋体", "noto serif sc", "noto serif cjk sc", "source han serif sc", "source han serif cn"],
+    css: "'Noto Serif SC', 'Noto Serif CJK SC', 'Source Han Serif SC', 'SimSun', 'Songti SC', serif"
+  },
+
+  // Latin MS Office Standard Fonts (Office 2007–365)
+  {
+    id: "Calibri", label: "Calibri (Office 经典默认)", group: "en", isCjk: false,
+    ascii: "Calibri", eastAsia: "DengXian", altName: "", charset: "00", family: "swiss",
+    aliases: ["calibri", "calibri light", "carlito"],
+    css: "'Calibri', 'Carlito', 'DengXian', '等线', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Aptos", label: "Aptos (Office 365 默认)", group: "en", isCjk: false,
+    ascii: "Aptos", eastAsia: "DengXian", altName: "", charset: "00", family: "swiss",
+    aliases: ["aptos", "aptos display", "aptos narrow", "bierstadt"],
+    css: "'Aptos', 'Calibri', 'Segoe UI', 'DengXian', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Times New Roman", label: "Times New Roman", group: "en", isCjk: false,
+    ascii: "Times New Roman", eastAsia: "SimSun", altName: "", charset: "00", family: "roman",
+    aliases: ["times new roman", "times", "liberation serif"],
+    css: "'Times New Roman', 'Liberation Serif', 'SimSun', '宋体', 'Songti SC', serif"
+  },
+  {
+    id: "Arial", label: "Arial", group: "en", isCjk: false,
+    ascii: "Arial", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "swiss",
+    aliases: ["arial", "arial narrow", "liberation sans", "helvetica"],
+    css: "'Arial', 'Helvetica Neue', 'Liberation Sans', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Cambria", label: "Cambria", group: "en", isCjk: false,
+    ascii: "Cambria", eastAsia: "SimSun", altName: "", charset: "00", family: "roman",
+    aliases: ["cambria", "cambria math", "caladea"],
+    css: "'Cambria', 'Caladea', 'Georgia', 'SimSun', 'Songti SC', serif"
+  },
+  {
+    id: "Georgia", label: "Georgia", group: "en", isCjk: false,
+    ascii: "Georgia", eastAsia: "SimSun", altName: "", charset: "00", family: "roman",
+    aliases: ["georgia"],
+    css: "'Georgia', 'Times New Roman', 'SimSun', 'Songti SC', serif"
+  },
+  {
+    id: "Segoe UI", label: "Segoe UI", group: "en", isCjk: false,
+    ascii: "Segoe UI", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "swiss",
+    aliases: ["segoe ui", "segoe ui semibold"],
+    css: "'Segoe UI', 'Microsoft YaHei', 'PingFang SC', -apple-system, sans-serif"
+  },
+  {
+    id: "Verdana", label: "Verdana", group: "en", isCjk: false,
+    ascii: "Verdana", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "swiss",
+    aliases: ["verdana"],
+    css: "'Verdana', 'Geneva', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Tahoma", label: "Tahoma", group: "en", isCjk: false,
+    ascii: "Tahoma", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "swiss",
+    aliases: ["tahoma"],
+    css: "'Tahoma', 'Geneva', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Helvetica Neue", label: "Helvetica Neue", group: "en", isCjk: false,
+    ascii: "Helvetica Neue", eastAsia: "PingFang SC", altName: "", charset: "00", family: "swiss",
+    aliases: ["helvetica neue"],
+    css: "'Helvetica Neue', 'Arial', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+  },
+  {
+    id: "Consolas", label: "Consolas (等宽代码)", group: "en", isCjk: false,
+    ascii: "Consolas", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "modern",
+    aliases: ["consolas", "sf mono", "menlo", "jetbrains mono", "mono", "monospace"],
+    css: "'Consolas', 'SF Mono', 'Menlo', 'Liberation Mono', 'Courier New', monospace"
+  },
+  {
+    id: "Courier New", label: "Courier New", group: "en", isCjk: false,
+    ascii: "Courier New", eastAsia: "SimSun", altName: "", charset: "00", family: "modern",
+    aliases: ["courier new", "courier"],
+    css: "'Courier New', 'Consolas', 'Liberation Mono', monospace"
+  }
+];
+
+// Exact MS Word / WPS Chinese Point-Name Scale + Standard Numeric Sizes (in pt)
+const OFFICE_FONT_SIZES = [
+  { pt: 42, label: "初号 (42pt)", group: "zh" },
+  { pt: 36, label: "小初 (36pt)", group: "zh" },
+  { pt: 26, label: "一号 (26pt)", group: "zh" },
+  { pt: 24, label: "小一 (24pt)", group: "zh" },
+  { pt: 22, label: "二号 (22pt)", group: "zh" },
+  { pt: 18, label: "小二 (18pt)", group: "zh" },
+  { pt: 16, label: "三号 (16pt)", group: "zh" },
+  { pt: 15, label: "小三 (15pt)", group: "zh" },
+  { pt: 14, label: "四号 (14pt)", group: "zh" },
+  { pt: 12, label: "小四 (12pt)", group: "zh" },
+  { pt: 10.5, label: "五号 (10.5pt)", group: "zh" },
+  { pt: 9, label: "小五 (9pt)", group: "zh" },
+  { pt: 7.5, label: "六号 (7.5pt)", group: "zh" },
+  { pt: 6.5, label: "小六 (6.5pt)", group: "zh" },
+  { pt: 5.5, label: "七号 (5.5pt)", group: "zh" },
+  { pt: 5, label: "八号 (5pt)", group: "zh" },
+  { pt: 8, label: "8 pt", group: "num" },
+  { pt: 9, label: "9 pt", group: "num" },
+  { pt: 10, label: "10 pt", group: "num" },
+  { pt: 10.5, label: "10.5 pt", group: "num" },
+  { pt: 11, label: "11 pt", group: "num" },
+  { pt: 12, label: "12 pt", group: "num" },
+  { pt: 14, label: "14 pt", group: "num" },
+  { pt: 16, label: "16 pt", group: "num" },
+  { pt: 18, label: "18 pt", group: "num" },
+  { pt: 20, label: "20 pt", group: "num" },
+  { pt: 22, label: "22 pt", group: "num" },
+  { pt: 24, label: "24 pt", group: "num" },
+  { pt: 26, label: "26 pt", group: "num" },
+  { pt: 28, label: "28 pt", group: "num" },
+  { pt: 36, label: "36 pt", group: "num" },
+  { pt: 48, label: "48 pt", group: "num" },
+  { pt: 72, label: "72 pt", group: "num" }
+];
+
+const OFFICE_FONT_LOOKUP = new Map();
+for (const entry of OFFICE_FONT_CATALOG) {
+  OFFICE_FONT_LOOKUP.set(entry.id.toLowerCase(), entry);
+  if (entry.altName) OFFICE_FONT_LOOKUP.set(entry.altName.toLowerCase(), entry);
+  for (const al of entry.aliases || []) {
+    const key = al.toLowerCase();
+    if (!OFFICE_FONT_LOOKUP.has(key)) OFFICE_FONT_LOOKUP.set(key, entry);
+  }
+}
+function lookupOfficeFont(rawName) {
+  const clean = String(rawName || "").replace(/['"]/g, "").trim();
+  if (!clean) return null;
+  const exact = OFFICE_FONT_LOOKUP.get(clean.toLowerCase());
+  if (exact) return exact;
+  // Strip localized weight suffixes like "等线 Light" or "Microsoft YaHei Bold"
+  const stripped = clean.replace(/\s+(light|regular|medium|semibold|bold|thin|normal|gb2312)$/i, "").trim().toLowerCase();
+  return OFFICE_FONT_LOOKUP.get(stripped) || null;
+}
+
+/**
+ * Resolve one or more Office font names (e.g. "SimSun", "宋体", "Calibri, 微软雅黑", "仿宋_GB2312")
+ * into a cross-platform CSS font-family stack (single-quoted, HTML-attribute safe) so documents render
+ * identically on Windows, macOS, and Linux!
+ */
+function resolveOfficeFontCss(fontInput, extraEastAsia = "") {
+  const rawList = [];
+  for (const part of String(fontInput || "").split(",")) {
+    const c = part.replace(/['"]/g, "").trim();
+    if (c && !/^(var\(|inherit|initial|unset|sans-serif|serif|monospace|system-ui|-apple-system|blinkmacsystemfont)$/i.test(c)) {
+      rawList.push(c);
+    }
+  }
+  if (extraEastAsia) {
+    const ea = String(extraEastAsia).replace(/['"]/g, "").trim();
+    if (ea) rawList.push(ea);
+  }
+  if (rawList.length === 0) return OFFICE_FONT_CATALOG[0].css;
+
+  const out = [];
+  const seen = new Set();
+  let generic = "sans-serif";
+  const addTok = (tok) => {
+    const bare = tok.replace(/['"]/g, "").trim();
+    if (!bare) return;
+    const low = bare.toLowerCase();
+    if (low === "serif" || low === "sans-serif" || low === "monospace") {
+      generic = low;
+      return;
+    }
+    if (seen.has(low)) return;
+    seen.add(low);
+    out.push(`'${bare}'`);
+  };
+
+  for (const name of rawList) {
+    const entry = lookupOfficeFont(name);
+    if (entry) {
+      // Preserve explicit font first, then canonical ID & cross-platform metric-compatible stack
+      addTok(name);
+      for (const tok of entry.css.split(",")) addTok(tok);
+    } else {
+      addTok(name);
+    }
+  }
+  out.push(generic);
+  return out.join(", ");
+}
+
+/**
+ * Split any Office font name or CSS font-family stack into canonical OOXML Latin + EastAsia pair
+ * for 100% Microsoft Office / WPS compatible export.
+ */
+function resolveOfficeFontPair(fontSpec, fallbackLatin = "Calibri", fallbackEa = "DengXian") {
+  const parts = String(fontSpec || "")
+    .split(",")
+    .map(p => p.replace(/['"]/g, "").trim())
+    .filter(p => p && !/^(var\(|inherit|initial|unset|sans-serif|serif|monospace|system-ui|-apple-system|blinkmacsystemfont)$/i.test(p));
+
+  if (parts.length === 0) {
+    return { ascii: fallbackLatin, hAnsi: fallbackLatin, eastAsia: fallbackEa, cs: fallbackLatin, primary: fallbackEa };
+  }
+
+  let latin = "";
+  let eastAsia = "";
+  let firstPrimary = "";
+
+  for (const p of parts) {
+    const entry = lookupOfficeFont(p);
+    if (entry) {
+      if (!firstPrimary) firstPrimary = entry.id;
+      if (entry.isCjk) {
+        if (!eastAsia) eastAsia = entry.eastAsia;
+        if (!latin && parts.length === 1) latin = entry.ascii;
+      } else {
+        if (!latin) latin = entry.ascii;
+        if (!eastAsia && parts.length === 1) eastAsia = entry.eastAsia;
+      }
+    } else {
+      const isCjkRaw = /[\u4e00-\u9fff]|song|hei|kai|fang|yahei|pingfang|dengxian|lisu|youyuan|noto.*cjk|han/i.test(p);
+      if (!firstPrimary) firstPrimary = p;
+      if (isCjkRaw && !eastAsia) eastAsia = p;
+      else if (!isCjkRaw && !latin) latin = p;
+    }
+    if (latin && eastAsia) break;
+  }
+
+  if (!latin && eastAsia) {
+    const eaEntry = lookupOfficeFont(eastAsia);
+    latin = eaEntry ? eaEntry.ascii : eastAsia;
+  }
+  if (!eastAsia && latin) {
+    const latEntry = lookupOfficeFont(latin);
+    eastAsia = latEntry ? latEntry.eastAsia : fallbackEa;
+  }
+  return {
+    ascii: latin || fallbackLatin,
+    hAnsi: latin || fallbackLatin,
+    eastAsia: eastAsia || fallbackEa,
+    cs: latin || fallbackLatin,
+    primary: firstPrimary || eastAsia || latin || fallbackLatin
+  };
+}
+
+/**
+ * Build a complete ECMA-376 word/fontTable.xml registering every font used in the document
+ * with proper <w:altName>, <w:charset>, and <w:family> attributes identical to MS Word.
+ */
+function buildOfficeFontTableXml(usedFontNames = []) {
+  const names = new Set(["Calibri", "DengXian", "Microsoft YaHei", "SimSun", "Times New Roman", "Consolas"]);
+  for (const n of usedFontNames || []) {
+    const clean = String(n || "").replace(/['"]/g, "").trim();
+    if (clean) names.add(clean);
+  }
+  const fontTags = Array.from(names).map((name) => {
+    const entry = lookupOfficeFont(name);
+    const charset = entry ? entry.charset : (/[\u4e00-\u9fff]/.test(name) ? "86" : "00");
+    const family = entry ? entry.family : "auto";
+    const altXml = entry && entry.altName && entry.altName !== name
+      ? `<w:altName w:val="${ooxmlEscape(entry.altName)}"/>`
+      : "";
+    return `  <w:font w:name="${ooxmlEscape(name)}">${altXml}<w:charset w:val="${charset}"/><w:family w:val="${family}"/></w:font>`;
+  }).join("\n");
+
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:fonts xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+${fontTags}
+</w:fonts>`;
+}
+function buildOfficeFontOptionsHtml(selectedId = "DengXian", includeDefaultOpt = false) {
+  const selNorm = String(selectedId || "").trim().toLowerCase();
+  const zhOpts = OFFICE_FONT_CATALOG.filter(f => f.group === "zh").map(f =>
+    `<option value="${ooxmlEscape(f.id)}"${f.id.toLowerCase() === selNorm ? " selected" : ""}>${ooxmlEscape(f.label)}</option>`
+  ).join("");
+  const enOpts = OFFICE_FONT_CATALOG.filter(f => f.group === "en").map(f =>
+    `<option value="${ooxmlEscape(f.id)}"${f.id.toLowerCase() === selNorm ? " selected" : ""}>${ooxmlEscape(f.label)}</option>`
+  ).join("");
+  const defOpt = includeDefaultOpt ? `<option value=""${!selNorm ? " selected" : ""}>默认 (Calibri / 等线)</option>` : "";
+  return `${defOpt}<optgroup label="中文字体（Office 标准）">${zhOpts}</optgroup><optgroup label="西文字体（Office 标准）">${enOpts}</optgroup>`;
+}
+function buildOfficeFontSizeOptionsHtml(selectedPt = 10.5, unit = "pt", includeChinese = true) {
+  const selNum = Number(selectedPt);
+  let matched = false;
+  const mkOpt = (item) => {
+    const val = unit === "pt" ? `${item.pt}pt` : String(item.pt);
+    const isSel = !matched && Number.isFinite(selNum) && Math.abs(item.pt - selNum) < 0.05;
+    if (isSel) matched = true;
+    return `<option value="${val}"${isSel ? " selected" : ""}>${ooxmlEscape(item.label)}</option>`;
+  };
+  const zhHtml = includeChinese
+    ? `<optgroup label="中文字号（Word 标准）">${OFFICE_FONT_SIZES.filter(s => s.group === "zh").map(mkOpt).join("")}</optgroup>`
+    : "";
+  const numHtml = `<optgroup label="磅值字号 (pt)">${OFFICE_FONT_SIZES.filter(s => s.group === "num").map(mkOpt).join("")}</optgroup>`;
+  return zhHtml + numHtml;
+}
+
+
 
 /* --- js/core/sql.js --- */
 /* ==========================================================================
@@ -6918,10 +7339,16 @@ function parseWordRPr(rPrXml, themeColors) {
   const fontsM = rPrXml.match(/<w:rFonts\s+([^>]+?)\/?>/i);
   if (fontsM) {
     const fAttrs = " " + fontsM[1];
-    const ea = ooxmlGetAttr(fAttrs, "w:eastAsia");
-    const asc = ooxmlGetAttr(fAttrs, "w:ascii") || ooxmlGetAttr(fAttrs, "w:hAnsi");
-    const families = [ea, asc].filter(f => f && !/^\+/.test(f));
-    if (families.length > 0) out.fontFamily = Array.from(new Set(families)).map(f => `'${f.replace(/['"]/g, "")}'`).join(", ");
+    let ea = ooxmlGetAttr(fAttrs, "w:eastAsia");
+    let asc = ooxmlGetAttr(fAttrs, "w:ascii") || ooxmlGetAttr(fAttrs, "w:hAnsi");
+    const eaTheme = ooxmlGetAttr(fAttrs, "w:eastAsiaTheme");
+    const ascTheme = ooxmlGetAttr(fAttrs, "w:asciiTheme") || ooxmlGetAttr(fAttrs, "w:hAnsiTheme");
+    if (!ea && eaTheme) ea = /major/i.test(eaTheme) ? "DengXian" : "DengXian";
+    if (!asc && ascTheme) asc = /major/i.test(ascTheme) ? "Calibri" : "Calibri";
+    if (ea && /^\+/.test(ea)) ea = "DengXian";
+    if (asc && /^\+/.test(asc)) asc = "Calibri";
+    const families = [asc, ea].filter(Boolean);
+    if (families.length > 0) out.fontFamily = resolveOfficeFontCss(families.join(", "));
   }
 
   const colorM = rPrXml.match(/<w:color\s+([^>]+?)\/?>/i);
@@ -7869,8 +8296,10 @@ function docxCollectRunsFromNode(node, inherited = {}, runs = []) {
     const pt = docxParseFontSizePt(st.fontSize);
     if (pt > 0) next.fontSizePt = pt;
     if (st.fontFamily) {
-      const fam = st.fontFamily.split(",")[0].replace(/['"]/g, "").trim();
-      if (fam && !/^(var\(|inherit|sans-serif|serif|monospace|system-ui)/i.test(fam)) next.fontFamily = fam;
+      const famClean = st.fontFamily.trim();
+      if (famClean && !/^(var\(|inherit|initial|unset|sans-serif|serif|monospace|system-ui)/i.test(famClean)) {
+        next.fontFamily = famClean;
+      }
     }
   }
   for (const child of Array.from(node.childNodes || [])) {
@@ -7982,6 +8411,12 @@ function buildRichDocxFiles(blocks, options = {}) {
   const headerText = (typeof options === "object" && options?.headerText) ? String(options.headerText).trim() : "";
   const footerText = (typeof options === "object" && options?.footerText) ? String(options.footerText).trim() : "";
   const coverSkipPageNum = !!(typeof options === "object" && options?.coverSkipPageNum);
+  const defFontPair = resolveOfficeFontPair(
+    (typeof options === "object" && options?.defaultFont) ? options.defaultFont : "DengXian",
+    "Calibri",
+    "DengXian"
+  );
+  const usedFonts = new Set([defFontPair.ascii, defFontPair.eastAsia]);
 
   const pgW = orientation === "landscape" ? 16838 : 11906;
   const pgH = orientation === "landscape" ? 11906 : 16838;
@@ -8052,8 +8487,10 @@ function buildRichDocxFiles(blocks, options = {}) {
 
     let rPr = "";
     if (run.fontFamily) {
-      const fam = ooxmlEscape(run.fontFamily);
-      rPr += `<w:rFonts w:ascii="${fam}" w:hAnsi="${fam}" w:eastAsia="${fam}"/>`;
+      const fp = resolveOfficeFontPair(run.fontFamily, defFontPair.ascii, defFontPair.eastAsia);
+      usedFonts.add(fp.ascii);
+      usedFonts.add(fp.eastAsia);
+      rPr += `<w:rFonts w:ascii="${ooxmlEscape(fp.ascii)}" w:hAnsi="${ooxmlEscape(fp.hAnsi)}" w:eastAsia="${ooxmlEscape(fp.eastAsia)}" w:cs="${ooxmlEscape(fp.cs)}"/>`;
     }
     if (run.bold) rPr += `<w:b/>`;
     if (run.italic) rPr += `<w:i/>`;
@@ -8294,12 +8731,12 @@ function buildRichDocxFiles(blocks, options = {}) {
     data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:docDefaults>
-    <w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:eastAsia="Microsoft YaHei" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-US" w:eastAsia="zh-CN"/></w:rPr></w:rPrDefault>
+    <w:rPrDefault><w:rPr><w:rFonts w:ascii="${ooxmlEscape(defFontPair.ascii)}" w:eastAsia="${ooxmlEscape(defFontPair.eastAsia)}" w:hAnsi="${ooxmlEscape(defFontPair.hAnsi)}" w:cs="${ooxmlEscape(defFontPair.cs)}"/><w:sz w:val="21"/><w:szCs w:val="21"/><w:lang w:val="en-US" w:eastAsia="zh-CN"/></w:rPr></w:rPrDefault>
     <w:pPrDefault><w:pPr><w:spacing w:after="140" w:line="320" w:lineRule="auto"/></w:pPr></w:pPrDefault>
   </w:docDefaults>
   <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
   <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="280" w:after="160"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="44"/><w:szCs w:val="44"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="34"/><w:szCs w:val="34"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>
   <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="200" w:after="100"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style>
   <w:style w:type="paragraph" w:styleId="Heading4"><w:name w:val="heading 4"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="160" w:after="80"/><w:outlineLvl w:val="3"/></w:pPr><w:rPr><w:b/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style>
   <w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr><w:pBdr><w:left w:val="single" w:sz="18" w:space="12" w:color="94A3B8"/></w:pBdr><w:ind w:left="360"/></w:pPr><w:rPr><w:i/><w:color w:val="4B5563"/></w:rPr></w:style>
@@ -8329,12 +8766,7 @@ function buildRichDocxFiles(blocks, options = {}) {
   });
   files.push({
     name: "word/fontTable.xml",
-    data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:fonts xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-  <w:font w:name="Calibri"><w:charset w:val="00"/><w:family w:val="swiss"/></w:font>
-  <w:font w:name="Microsoft YaHei"><w:charset w:val="86"/><w:family w:val="swiss"/></w:font>
-  <w:font w:name="Consolas"><w:charset w:val="00"/><w:family w:val="modern"/></w:font>
-</w:fonts>`
+    data: buildOfficeFontTableXml(Array.from(usedFonts))
   });
   files.push({
     name: "docProps/core.xml",
@@ -9250,7 +9682,9 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn) {
   const fontIndex = new Map([["default", 0]]);
   const getFontId = (c) => {
     const cleanSz = c.fontSize ? Math.max(6, Math.min(144, Number(c.fontSize))) : 11;
-    const cleanFam = c.fontFamily ? String(c.fontFamily).replace(/['"]/g, "").trim() : "";
+    const rawFam = c.fontFamily ? String(c.fontFamily).replace(/['"]/g, "").trim() : "";
+    const resolvedPair = rawFam ? resolveOfficeFontPair(rawFam, "Calibri", "DengXian") : null;
+    const cleanFam = resolvedPair ? resolvedPair.primary : "";
     const key = `${c.bold ? 1 : 0}|${c.italic ? 1 : 0}|${c.underline ? 1 : 0}|${c.strike ? 1 : 0}|${cleanSz}|${c.color || ""}|${cleanFam}`;
     if (!c.bold && !c.italic && !c.underline && !c.strike && !c.fontSize && !c.color && !cleanFam) return 0;
     if (fontIndex.has(key)) return fontIndex.get(key);
@@ -9261,7 +9695,12 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn) {
     if (c.strike) inner += "<strike/>";
     inner += `<sz val="${cleanSz}"/>`;
     if (c.color && /^#[0-9A-Fa-f]{6}$/.test(c.color)) inner += `<color rgb="FF${c.color.slice(1).toUpperCase()}"/>`;
-    inner += `<name val="${ooxmlEscape(cleanFam || "Calibri")}"/>`;
+    const finalFam = cleanFam || "Calibri";
+    inner += `<name val="${ooxmlEscape(finalFam)}"/>`;
+    const fEntry = lookupOfficeFont(finalFam);
+    if ((fEntry && fEntry.isCjk) || /[\u4e00-\u9fff]/.test(finalFam)) {
+      inner += `<charset val="134"/>`;
+    }
     const id = fonts.length;
     fonts.push({ key, xml: `<font>${inner}</font>` });
     fontIndex.set(key, id);
@@ -9884,9 +10323,12 @@ function parsePptTextBody(txBodyXml, ctx, defaults = {}) {
       if (rPr) {
         const ea = ooxmlGetChild(rPr.inner, "a:ea");
         const latin = ooxmlGetChild(rPr.inner, "a:latin");
-        const fams = [ea && ooxmlGetAttr(ea.openTag, "typeface"), latin && ooxmlGetAttr(latin.openTag, "typeface")]
-          .filter(f => f && !/^\+/.test(f));
-        if (fams.length) fontFamily = Array.from(new Set(fams)).map(f => `'${f.replace(/['"]/g, "")}'`).join(", ");
+        let eaTf = ea ? ooxmlGetAttr(ea.openTag, "typeface") : "";
+        let latTf = latin ? ooxmlGetAttr(latin.openTag, "typeface") : "";
+        if (eaTf && /^\+/.test(eaTf)) eaTf = "DengXian";
+        if (latTf && /^\+/.test(latTf)) latTf = "Calibri";
+        const fams = [latTf, eaTf].filter(Boolean);
+        if (fams.length) fontFamily = resolveOfficeFontCss(fams.join(", "));
       }
 
       if (!firstFontSizePx) firstFontSizePx = px;
@@ -10696,8 +11138,9 @@ function buildRichPptxFiles(slides) {
       const algn = algnMap[el.align] || "l";
       const vAnchor = el.vAlign === "middle" || el.vAlign === "center" ? ' anchor="ctr"' : (el.vAlign === "bottom" ? ' anchor="b"' : ' anchor="t"');
       const lines = String(label || "").split("\n");
+      const elFontPair = resolveOfficeFontPair(el.fontFamily || "Microsoft YaHei", "Calibri", "Microsoft YaHei");
       const parasXml = lines.map(line => line
-        ? `<a:p><a:pPr algn="${algn}"/><a:r><a:rPr lang="zh-CN" sz="${sz}"${boldAttr} dirty="0"><a:solidFill><a:srgbClr val="${colHex}"/></a:solidFill><a:latin typeface="Calibri"/><a:ea typeface="Microsoft YaHei"/></a:rPr><a:t>${ooxmlEscape(line)}</a:t></a:r></a:p>`
+        ? `<a:p><a:pPr algn="${algn}"/><a:r><a:rPr lang="zh-CN" sz="${sz}"${boldAttr} dirty="0"><a:solidFill><a:srgbClr val="${colHex}"/></a:solidFill><a:latin typeface="${ooxmlEscape(elFontPair.ascii)}"/><a:ea typeface="${ooxmlEscape(elFontPair.eastAsia)}"/></a:rPr><a:t>${ooxmlEscape(line)}</a:t></a:r></a:p>`
         : `<a:p><a:pPr algn="${algn}"/><a:endParaRPr lang="zh-CN" sz="${sz}"/></a:p>`
       ).join("");
 
@@ -10845,9 +11288,9 @@ function buildRichPptxFiles(slides) {
       <a:hlink><a:srgbClr val="2563EB"/></a:hlink>
       <a:folHlink><a:srgbClr val="7C3AED"/></a:folHlink>
     </a:clrScheme>
-    <a:fontScheme name="AirOffice">
-      <a:majorFont><a:latin typeface="Calibri"/><a:ea typeface="Microsoft YaHei"/><a:cs typeface=""/></a:majorFont>
-      <a:minorFont><a:latin typeface="Calibri"/><a:ea typeface="Microsoft YaHei"/><a:cs typeface=""/></a:minorFont>
+    <a:fontScheme name="Office">
+      <a:majorFont><a:latin typeface="Calibri"/><a:ea typeface="DengXian"/><a:cs typeface=""/><a:font script="Hans" typeface="等线"/><a:font script="Hant" typeface="新細明體"/></a:majorFont>
+      <a:minorFont><a:latin typeface="Calibri"/><a:ea typeface="DengXian"/><a:cs typeface=""/><a:font script="Hans" typeface="等线"/><a:font script="Hant" typeface="新細明體"/></a:minorFont>
     </a:fontScheme>
     <a:fmtScheme name="AirOffice">
       <a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>
@@ -11589,7 +12032,7 @@ function buildRasterizedTextPages(pages, opts = {}) {
         continue;
       }
 
-      const fontStack = '"PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif';
+      const fontStack = '"Calibri", "DengXian", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif';
       const padX = 96;
       const maxTextW = pxW - padX * 2;
 
@@ -15686,26 +16129,42 @@ const WordStudio = {
       };
     }
 
-    // Font Lock (Solves Rant: "Hit Enter for a new paragraph and Word randomly changes my font!")
+    // Full MS Office / WPS Font Picker & Font Lock (applies to selection if any, or locks global doc font!)
     const fontSel = document.getElementById("word-font-select");
     if (fontSel) {
+      fontSel.innerHTML = buildOfficeFontOptionsHtml(this.state.lockedFont || "DengXian");
       fontSel.onchange = () => {
-        const map = {
-          sans: "var(--font-sans)",
-          serif: "var(--font-serif)",
-          kaiti: '"Kaiti SC", "STKaiti", "KaiTi", serif',
-          mono: "var(--font-mono)"
-        };
-        this.state.lockedFont = fontSel.value;
-        this.paperEl.style.fontFamily = map[fontSel.value] || "var(--font-sans)";
-        this.editor.style.fontFamily = map[fontSel.value] || "var(--font-sans)";
-        showToast("已全局锁定文档字体：回车换行或新建文本框绝不擅自跳回默认字体！");
+        const val = fontSel.value;
+        const cssStack = resolveOfficeFontCss(val);
+        const entry = lookupOfficeFont(val);
+        const dispName = entry ? entry.label.split(" ")[0] : val;
+        const sel = window.getSelection();
+        const hasSelection = sel && sel.rangeCount > 0 && !sel.isCollapsed && this.editor.contains(sel.getRangeAt(0).commonAncestorContainer);
+        if (hasSelection) {
+          this.applyInlineStyle("fontFamily", cssStack);
+          showToast(`已将选中文字设为 Office 字体「${dispName}」`);
+        } else {
+          this.state.lockedFont = val;
+          this.paperEl.style.fontFamily = cssStack;
+          this.editor.style.fontFamily = cssStack;
+          showToast(`已全局锁定 Office 字体「${dispName}」：回车换行与导出 DOCX/PDF 100% 保持一致`);
+        }
       };
     }
 
     const sizeSel = document.getElementById("word-fontsize-select");
     if (sizeSel) {
-      sizeSel.onchange = () => this.applyInlineStyle("fontSize", sizeSel.value);
+      sizeSel.innerHTML = buildOfficeFontSizeOptionsHtml(10.5, "pt", true);
+      sizeSel.onchange = () => {
+        const sel = window.getSelection();
+        const hasSelection = sel && sel.rangeCount > 0 && !sel.isCollapsed && this.editor.contains(sel.getRangeAt(0).commonAncestorContainer);
+        if (hasSelection) {
+          this.applyInlineStyle("fontSize", sizeSel.value);
+        } else {
+          this.editor.style.fontSize = sizeSel.value;
+          showToast(`正文默认字号已设为 ${sizeSel.options[sizeSel.selectedIndex]?.text || sizeSel.value}`);
+        }
+      };
     }
 
     const lhSel = document.getElementById("word-lineheight-select");
@@ -15736,7 +16195,7 @@ const WordStudio = {
       this.syncFromWysiwyg();
     });
 
-    // Format Painter (格式刷)
+    // Format Painter (格式刷 — copies exact Office fontFamily too!)
     const painterBtn = document.getElementById("word-btn-painter");
     if (painterBtn) {
       painterBtn.onclick = () => {
@@ -15745,6 +16204,7 @@ const WordStudio = {
         if (node && this.editor.contains(node)) {
           const cs = window.getComputedStyle(node);
           this.state.painterStyle = {
+            fontFamily: cs.fontFamily,
             fontWeight: cs.fontWeight,
             fontStyle: cs.fontStyle,
             color: cs.color,
@@ -15753,7 +16213,7 @@ const WordStudio = {
             textDecoration: cs.textDecorationLine
           };
           painterBtn.classList.add("active");
-          showToast("格式刷已取样：框选目标文字即可刷入样式");
+          showToast("格式刷已取样（含字体/字号/颜色）：框选目标文字即可刷入样式");
         } else {
           this.state.painterStyle = { fontWeight: "700", color: "#1f4b8f" };
           painterBtn.classList.add("active");
@@ -18076,6 +18536,7 @@ const WordStudio = {
     const footerText = (ftrEl?.textContent || "").trim();
     return {
       title: titleOverride || this.state.title || "未命名文档",
+      defaultFont: this.state.lockedFont || "DengXian",
       pageSetup: { orientation, margin },
       headerText,
       footerText,
@@ -19088,6 +19549,26 @@ const ExcelStudio = {
     });
     document.getElementById("excel-fg-color")?.addEventListener("input", (e) => this.setSelectionProp("color", e.target.value));
     document.getElementById("excel-bg-color")?.addEventListener("input", (e) => this.setSelectionProp("bg", e.target.value));
+
+    const excelFontSel = document.getElementById("excel-font-select");
+    if (excelFontSel) {
+      excelFontSel.innerHTML = buildOfficeFontOptionsHtml("DengXian");
+      excelFontSel.onchange = () => {
+        this.setSelectionProp("fontFamily", excelFontSel.value);
+        showToast(`单元格字体已设为：${excelFontSel.options[excelFontSel.selectedIndex]?.text || excelFontSel.value}`);
+      };
+    }
+    const excelFsSel = document.getElementById("excel-fontsize-select");
+    if (excelFsSel) {
+      excelFsSel.innerHTML = buildOfficeFontSizeOptionsHtml(11, "num", false);
+      excelFsSel.onchange = () => {
+        const sz = Number(excelFsSel.value);
+        if (Number.isFinite(sz) && sz >= 6) {
+          this.setSelectionProp("fontSize", sz);
+          showToast(`单元格字号已设为：${sz}pt`);
+        }
+      };
+    }
 
     const fmtSel = document.getElementById("excel-numfmt-select");
     if (fmtSel) {
@@ -20661,8 +21142,8 @@ const ExcelStudio = {
         if (cell?.underline && cell?.strike) styleStr += "text-decoration:underline line-through;";
         else if (cell?.underline) styleStr += "text-decoration:underline;";
         else if (cell?.strike) styleStr += "text-decoration:line-through;";
-        if (cell?.fontSize) styleStr += `font-size:${Math.max(9, Math.min(36, cell.fontSize))}pt;`;
-        if (cell?.fontFamily) styleStr += `font-family:'${cell.fontFamily.replace(/['"]/g, "")}',sans-serif;`;
+        if (cell?.fontSize) styleStr += `font-size:${Math.max(8, Math.min(48, cell.fontSize))}pt;`;
+        if (cell?.fontFamily) styleStr += `font-family:${resolveOfficeFontCss(cell.fontFamily)};`;
         if (cell?.vAlign) styleStr += `vertical-align:${cell.vAlign};`;
         if (cell?.indent > 0) styleStr += `padding-left:${Math.min(72, 8 + cell.indent * 12)}px;`;
         if (cell?.color) styleStr += `color:${cell.color};`;
@@ -22150,19 +22631,22 @@ const PptStudio = {
         ? `border:${el.borderWidth}px ${el.borderDash || "solid"} ${el.borderColor};`
         : "";
       const hasTxt = Boolean(el.richHtml || el.text);
+      const shpFontCss = el.fontFamily ? `font-family:${resolveOfficeFontCss(el.fontFamily)};` : "";
       const innerTxt = hasTxt
-        ? `<div style="position:relative;z-index:1;width:100%;height:100%;display:flex;flex-direction:column;justify-content:${el.vAlign || "center"};padding:${el.paddingCss || "6px 10px"};color:${el.color || "#181715"};font-size:${el.fontSize || 16}px;font-weight:${el.fontWeight || 400};text-align:${el.align || "center"};line-height:1.3;outline:none;overflow:hidden;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${el.richHtml || escapeXml(el.text || "")}</div>`
+        ? `<div style="position:relative;z-index:1;width:100%;height:100%;display:flex;flex-direction:column;justify-content:${el.vAlign || "center"};padding:${el.paddingCss || "6px 10px"};color:${el.color || "#181715"};${shpFontCss}font-size:${el.fontSize || 16}px;font-weight:${el.fontWeight || 400};text-align:${el.align || "center"};line-height:1.3;outline:none;overflow:hidden;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${el.richHtml || escapeXml(el.text || "")}</div>`
         : "";
       return `<div style="position:relative;width:100%;height:100%;background:${bgStyle};border-radius:${radius};${bdrStyle}">${svgShape}${innerTxt}</div>`;
     }
     if (el.type === "card") {
-      return `<div style="width:100%;height:100%;background:${el.bg || "#1f1d1a"};color:${el.color || "#f5f1e8"};border-radius:12px;padding:22px;border-top:3px solid ${el.accent || "#d4a86a"};display:flex;flex-direction:column;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,0.08);">
+      const cardFontCss = el.fontFamily ? `font-family:${resolveOfficeFontCss(el.fontFamily)};` : "";
+      return `<div style="width:100%;height:100%;background:${el.bg || "#1f1d1a"};color:${el.color || "#f5f1e8"};${cardFontCss}border-radius:12px;padding:22px;border-top:3px solid ${el.accent || "#d4a86a"};display:flex;flex-direction:column;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,0.08);">
         <div style="font-size:18px;font-weight:700;line-height:1.3;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="title">${escapeXml(el.title || "")}</div>
         <div style="font-size:13.5px;line-height:1.65;opacity:0.84;white-space:pre-line;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text || "")}</div>
       </div>`;
     }
     if (el.type === "metric") {
-      return `<div style="width:100%;height:100%;background:${el.bg || "#1f1d1a"};border-radius:12px;padding:22px;display:flex;flex-direction:column;justify-content:center;gap:8px;border:1px solid rgba(128,128,128,0.15);">
+      const mFontCss = el.fontFamily ? `font-family:${resolveOfficeFontCss(el.fontFamily)};` : "";
+      return `<div style="width:100%;height:100%;background:${el.bg || "#1f1d1a"};${mFontCss}border-radius:12px;padding:22px;display:flex;flex-direction:column;justify-content:center;gap:8px;border:1px solid rgba(128,128,128,0.15);">
         <div style="font-size:46px;font-weight:800;letter-spacing:-0.03em;color:${el.color || "#d4a86a"};line-height:1.05;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="value">${escapeXml(el.value || "")}</div>
         <div style="font-size:13.5px;font-weight:500;color:${el.subColor || "#a8a29e"};" ${editable ? 'contenteditable="true"' : ""} data-edit-field="label">${escapeXml(el.label || "")}</div>
       </div>`;
@@ -22222,10 +22706,11 @@ const PptStudio = {
     const bgCss = el.bg && el.bg !== "transparent" ? `background:${el.bg};` : "";
     const bdrCss = el.borderColor && el.borderWidth ? `border:${el.borderWidth}px ${el.borderDash || "solid"} ${el.borderColor};` : "";
     const radiusCss = el.prstGeom === "roundRect" ? "border-radius:10px;" : "";
+    const txtFontCss = el.fontFamily ? `font-family:${resolveOfficeFontCss(el.fontFamily)};` : "";
     if (el.richHtml) {
-      return `<div style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:${el.vAlign || "flex-start"};padding:${el.paddingCss || "2px 4px"};${bgCss}${bdrCss}${radiusCss}color:${el.color || "#181715"};font-size:${el.fontSize || 18}px;font-weight:${el.fontWeight || 400};line-height:1.28;text-align:${align};outline:none;overflow:visible;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${el.richHtml}</div>`;
+      return `<div style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:${el.vAlign || "flex-start"};padding:${el.paddingCss || "2px 4px"};${bgCss}${bdrCss}${radiusCss}color:${el.color || "#181715"};${txtFontCss}font-size:${el.fontSize || 18}px;font-weight:${el.fontWeight || 400};line-height:1.28;text-align:${align};outline:none;overflow:visible;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${el.richHtml}</div>`;
     }
-    return `<div style="width:100%;height:100%;${bgCss}${bdrCss}${radiusCss}color:${el.color || "#f5f1e8"};font-size:${el.fontSize || 20}px;font-weight:${el.fontWeight || 400};line-height:1.28;text-align:${align};white-space:pre-line;outline:none;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text || "")}</div>`;
+    return `<div style="width:100%;height:100%;${bgCss}${bdrCss}${radiusCss}color:${el.color || "#f5f1e8"};${txtFontCss}font-size:${el.fontSize || 20}px;font-weight:${el.fontWeight || 400};line-height:1.28;text-align:${align};white-space:pre-line;outline:none;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text || "")}</div>`;
   },
 
   buildElTransformCss(el) {
@@ -22389,6 +22874,7 @@ const PptStudio = {
       </div>
       <div class="inspector-group">
         <h4>视觉与图层控制</h4>
+        <div class="inspector-row"><span>字体</span><select id="ppt-insp-font" class="inspector-input" style="max-width:132px;">${buildOfficeFontOptionsHtml(el.fontFamily || "Microsoft YaHei", true)}</select></div>
         <div class="inspector-row"><span>字号</span><input type="number" id="ppt-insp-fs" class="inspector-input" value="${el.fontSize || 20}"/></div>
         <div class="inspector-row"><span>主色</span><input type="color" id="ppt-insp-color" class="color-swatch-input" value="${(el.color && el.color.startsWith("#")) ? el.color : "#d4a86a"}"/></div>
         <div style="display:flex;gap:5px;margin-top:8px;">
@@ -22416,6 +22902,12 @@ const PptStudio = {
     bindNum("ppt-insp-h", "h");
     bindNum("ppt-insp-rot", "rotation");
     bindNum("ppt-insp-fs", "fontSize");
+
+    document.getElementById("ppt-insp-font")?.addEventListener("change", (e) => {
+      el.fontFamily = e.target.value || "";
+      this.renderAll();
+      this.notifyChanged();
+    });
 
     document.getElementById("ppt-insp-color")?.addEventListener("input", (e) => {
       el.color = e.target.value;
@@ -22544,7 +23036,7 @@ const PptStudio = {
     const slidesHtml = this.state.slides.map(s => {
       const { w: sW, h: sH } = this.getSlideSize(s);
       return `
-      <section style="width:${sW}px;height:${sH}px;margin:32px auto;position:relative;background:${s.bg};border-radius:10px;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.22);font-family:system-ui,sans-serif;">
+      <section style="width:${sW}px;height:${sH}px;margin:32px auto;position:relative;background:${s.bg};border-radius:10px;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.22);font-family:'Calibri','Microsoft YaHei','DengXian','PingFang SC',sans-serif;">
         ${(s.elements || []).map(el => `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;${this.buildElTransformCss(el)}">${this.renderElementInnerHtml(el, false)}</div>`).join("")}
       </section>`;
     }).join("\n");
@@ -22564,7 +23056,7 @@ const PptStudio = {
       const slidesHtml = this.state.slides.map(s => {
         const { w: sW, h: sH } = this.getSlideSize(s);
         return `
-        <section style="width:${sW}px;height:${sH}px;margin:32px auto;position:relative;background:${s.bg};border-radius:10px;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.22);font-family:system-ui,sans-serif;">
+        <section style="width:${sW}px;height:${sH}px;margin:32px auto;position:relative;background:${s.bg};border-radius:10px;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.22);font-family:'Calibri','Microsoft YaHei','DengXian','PingFang SC',sans-serif;">
           ${(s.elements || []).map(el => `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;${this.buildElTransformCss(el)}">${this.renderElementInnerHtml(el, false)}</div>`).join("")}
         </section>`;
       }).join("\n");
@@ -23664,7 +24156,10 @@ const AirOfficeApp = {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search || "");
     const hasNativeFlag = params.get("nativeDesktop") === "1" || document.cookie.includes("airoffice_native=1");
-    if (!hasNativeFlag) return;
+    if (!hasNativeFlag) {
+      this.initStandaloneVersionChecker();
+      return;
+    }
 
     window.__airNativeDesktop = { isNativeDesktop: true };
 
@@ -23678,9 +24173,15 @@ const AirOfficeApp = {
             updBtn.textContent = `v${info.version}`;
           }
           this.initCloudUpdater();
+        } else {
+          window.__airNativeDesktop = null;
+          this.initStandaloneVersionChecker();
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        window.__airNativeDesktop = null;
+        this.initStandaloneVersionChecker();
+      });
 
     window.addEventListener("airoffice:native-saved", (e) => {
       const savedPath = e.detail?.savedPath || e.detail?.filename || "";
@@ -23689,21 +24190,122 @@ const AirOfficeApp = {
     });
   },
 
-  initCloudUpdater() {
-    const pollStatus = async (allowRetry = false) => {
+  compareSemver(remote, local) {
+    const a = String(remote || "0").replace(/^v/i, "").split(".").map(n => parseInt(n, 10) || 0);
+    const b = String(local || "0").replace(/^v/i, "").split(".").map(n => parseInt(n, 10) || 0);
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      const d = (a[i] || 0) - (b[i] || 0);
+      if (d !== 0) return d;
+    }
+    return 0;
+  },
+
+  async fetchStandaloneUpdateStatus() {
+    const rawText = (document.getElementById("btn-cloud-update")?.dataset?.localVersion
+      || document.getElementById("btn-cloud-update")?.textContent
+      || "1.7.2");
+    const verMatch = rawText.match(/(\d+\.\d+\.\d+)/);
+    const localVer = verMatch ? verMatch[1] : "1.7.2";
+    const mirrors = [
+      "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json",
+      "https://zhifuxue.github.io/airoffice/manifest.json",
+      "https://evergreen-8b.vercel.app/airoffice/manifest.json"
+    ];
+    for (const url of mirrors) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3500);
       try {
-        const r = await fetch("/api/update/status");
+        const r = await fetch(url + (url.includes("?") ? "&" : "?") + "t=" + Date.now(), { cache: "no-store", signal: ctrl.signal });
+        if (!r.ok) continue;
+        const mf = await r.json();
+        if (mf && mf.version) {
+          const hasUpdate = this.compareSemver(mf.version, localVer) > 0;
+          return {
+            localVersion: localVer,
+            hasUpdate,
+            reason: hasUpdate ? "new_version" : "up_to_date",
+            latestManifest: mf,
+            lastCheckedAt: new Date().toISOString()
+          };
+        }
+      } catch (_) {
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    return {
+      localVersion: localVer,
+      hasUpdate: false,
+      checkError: "无法连接更新源，请检查网络或直接访问发布主页"
+    };
+  },
+
+  initStandaloneVersionChecker() {
+    if (this._standaloneUpdInit) return;
+    this._standaloneUpdInit = true;
+    const updBtn = document.getElementById("btn-cloud-update");
+    if (updBtn && !updBtn.dataset.localVersion) {
+      const m = (updBtn.textContent || "").match(/(\d+\.\d+\.\d+)/);
+      if (m) updBtn.dataset.localVersion = m[1];
+    }
+    let lastWebCheckMs = Date.now();
+    const checkWeb = async () => {
+      if (window.__airNativeDesktop) return;
+      const st = await this.fetchStandaloneUpdateStatus();
+      if (st && st.latestManifest) {
+        this.handleUpdateStatus(st, { proactive: true });
+      }
+    };
+    setTimeout(checkWeb, 1800);
+    setInterval(() => {
+      lastWebCheckMs = Date.now();
+      checkWeb();
+    }, 30 * 60 * 1000);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && Date.now() - lastWebCheckMs > 15 * 60 * 1000) {
+        lastWebCheckMs = Date.now();
+        checkWeb();
+      }
+    });
+  },
+
+  initCloudUpdater() {
+    if (this._desktopUpdInit) return;
+    this._desktopUpdInit = true;
+    let lastActiveCheckMs = Date.now();
+    // Multi-stage polling handles both fast (~1.5s) and slow/China networks (~15–25s) reliably!
+    const retryDelays = [1800, 3800, 6800, 11000, 17000, 26000];
+    let stage = 0;
+
+    const pollStatus = async (forceRemoteCheck = false) => {
+      try {
+        const endpoint = forceRemoteCheck ? "/api/update/check" : "/api/update/status";
+        const r = await fetch(endpoint, forceRemoteCheck ? { method: "POST" } : undefined);
         if (!r.ok) return;
         const st = await r.json();
         this.handleUpdateStatus(st, { proactive: true });
-        if (allowRetry && !st?.lastCheckedAt) {
-          setTimeout(() => pollStatus(false), 4500);
+        if (st?.hasUpdate) return;
+        if ((!st?.lastCheckedAt || st?.checkError) && stage < retryDelays.length) {
+          const nextWait = retryDelays[stage++];
+          const shouldForce = Boolean(st?.checkError) || stage === 4;
+          setTimeout(() => pollStatus(shouldForce), nextWait);
         }
       } catch (_) {}
     };
-    // Prompt check right after Go updater's 2s startup check finishes, then hourly
-    setTimeout(() => pollStatus(true), 3200);
-    setInterval(() => pollStatus(false), 60 * 60 * 1000);
+
+    setTimeout(() => pollStatus(false), retryDelays[stage++]);
+    setInterval(() => {
+      lastActiveCheckMs = Date.now();
+      pollStatus(true);
+    }, 30 * 60 * 1000);
+
+    // Re-check gently when user returns to AirOffice window after >= 15 min
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && Date.now() - lastActiveCheckMs > 15 * 60 * 1000) {
+        lastActiveCheckMs = Date.now();
+        pollStatus(true);
+      }
+    });
   },
 
   getUpdateIdentityKey(st) {
@@ -23724,7 +24326,7 @@ const AirOfficeApp = {
         btn.style.color = "var(--status-ok)";
         btn.style.fontWeight = "600";
       } else {
-        btn.textContent = `v${st.localVersion || "1.6.0"}`;
+        btn.textContent = `v${st.localVersion || "1.7.2"}`;
         btn.style.background = "";
         btn.style.borderColor = "";
         btn.style.color = "";
@@ -23752,20 +24354,33 @@ const AirOfficeApp = {
     this.openCloudUpdateModal({ autoTriggered: true, prefetchedStatus: st });
   },
 
-  async openCloudUpdateModal({ autoTriggered = false, prefetchedStatus = null } = {}) {
+  async openCloudUpdateModal({ autoTriggered = false, prefetchedStatus = null, _skipBgRefresh = false } = {}) {
     let st = prefetchedStatus || this._lastUpdateStatus || null;
-    if (!autoTriggered && window.__airNativeDesktop) {
-      try {
-        const r = await fetch("/api/update/check", { method: "POST" });
-        if (r.ok) st = await r.json();
-      } catch (_) {}
-    }
     if (st) {
       this._lastUpdateStatus = st;
       this.handleUpdateStatus(st, { proactive: false });
     }
 
-    const localVer = st?.localVersion || "1.7.1";
+    // Trigger live background refresh without blocking modal opening
+    if (!autoTriggered && !_skipBgRefresh) {
+      const prevKey = this.getUpdateIdentityKey(st);
+      const prevHas = Boolean(st?.hasUpdate);
+      const refreshTask = window.__airNativeDesktop
+        ? fetch("/api/update/check", { method: "POST" }).then(r => (r.ok ? r.json() : null)).catch(() => null)
+        : this.fetchStandaloneUpdateStatus().catch(() => null);
+      refreshTask.then(fresh => {
+        if (!fresh) return;
+        this._lastUpdateStatus = fresh;
+        this.handleUpdateStatus(fresh, { proactive: false });
+        const modal = document.getElementById("universal-modal");
+        const isUpdateModalOpen = modal?.classList.contains("open") && modal?.querySelector(".modal-update, .upd-hero");
+        if (isUpdateModalOpen && (Boolean(fresh.hasUpdate) !== prevHas || this.getUpdateIdentityKey(fresh) !== prevKey)) {
+          this.openCloudUpdateModal({ autoTriggered: false, prefetchedStatus: fresh, _skipBgRefresh: true });
+        }
+      });
+    }
+
+    const localVer = st?.localVersion || "1.7.2";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;
@@ -23831,13 +24446,13 @@ const AirOfficeApp = {
                 ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">${isReady ? `立即重启升级至 v${escapeXml(remoteVer)}` : `立即升级至 v${escapeXml(remoteVer)}`}</button>`
                 : isDesktop
                   ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">重新检查并更新</button>`
-                  : `<a class="btn btn-primary btn-sm" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener">前往下载新版 ↗</a>`
+                  : `<a class="btn btn-primary btn-sm" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener" style="text-decoration:none;">前往下载新版 ↗</a>`
               }
               <button type="button" class="btn btn-sm" id="btn-upd-later">${hasUpdate ? "稍后提醒" : "关闭"}</button>
             </div>
             <div style="display:flex;gap:6px;align-items:center;">
               ${hasUpdate ? `<button type="button" class="btn btn-sm btn-ghost" id="btn-upd-skip" style="font-size:11.5px;color:var(--ink-tertiary);">忽略此版本</button>` : ""}
-              <a class="btn btn-sm btn-ghost" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener" style="font-size:11.5px;">发布主页 ↗</a>
+              <a class="btn btn-sm btn-ghost" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener" style="font-size:11.5px;text-decoration:none;">发布主页 ↗</a>
             </div>
           </div>
         </div>

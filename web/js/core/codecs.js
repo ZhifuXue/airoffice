@@ -708,7 +708,7 @@ export function buildRasterizedTextPages(pages, opts = {}) {
         continue;
       }
 
-      const fontStack = '"PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif';
+      const fontStack = '"Calibri", "DengXian", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif';
       const padX = 96;
       const maxTextW = pxW - padX * 2;
 

@@ -7,6 +7,7 @@
 
 import { exportPptx, importPptxBuffer, buildPdfBinary, buildRasterizedTextPages, triggerDownload, saveFileSmart, escapeXml } from "../core/codecs.js";
 import { importOdpBuffer, markdownSlidesToDeck, deckToMarkdownSlides } from "../core/formats.js";
+import { resolveOfficeFontCss, buildOfficeFontOptionsHtml } from "../core/ooxml_common.js";
 import { showToast } from "../core/vault.js";
 
 export const STAGE_THEMES = {
@@ -703,19 +704,22 @@ export const PptStudio = {
         ? `border:${el.borderWidth}px ${el.borderDash || "solid"} ${el.borderColor};`
         : "";
       const hasTxt = Boolean(el.richHtml || el.text);
+      const shpFontCss = el.fontFamily ? `font-family:${resolveOfficeFontCss(el.fontFamily)};` : "";
       const innerTxt = hasTxt
-        ? `<div style="position:relative;z-index:1;width:100%;height:100%;display:flex;flex-direction:column;justify-content:${el.vAlign || "center"};padding:${el.paddingCss || "6px 10px"};color:${el.color || "#181715"};font-size:${el.fontSize || 16}px;font-weight:${el.fontWeight || 400};text-align:${el.align || "center"};line-height:1.3;outline:none;overflow:hidden;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${el.richHtml || escapeXml(el.text || "")}</div>`
+        ? `<div style="position:relative;z-index:1;width:100%;height:100%;display:flex;flex-direction:column;justify-content:${el.vAlign || "center"};padding:${el.paddingCss || "6px 10px"};color:${el.color || "#181715"};${shpFontCss}font-size:${el.fontSize || 16}px;font-weight:${el.fontWeight || 400};text-align:${el.align || "center"};line-height:1.3;outline:none;overflow:hidden;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${el.richHtml || escapeXml(el.text || "")}</div>`
         : "";
       return `<div style="position:relative;width:100%;height:100%;background:${bgStyle};border-radius:${radius};${bdrStyle}">${svgShape}${innerTxt}</div>`;
     }
     if (el.type === "card") {
-      return `<div style="width:100%;height:100%;background:${el.bg || "#1f1d1a"};color:${el.color || "#f5f1e8"};border-radius:12px;padding:22px;border-top:3px solid ${el.accent || "#d4a86a"};display:flex;flex-direction:column;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,0.08);">
+      const cardFontCss = el.fontFamily ? `font-family:${resolveOfficeFontCss(el.fontFamily)};` : "";
+      return `<div style="width:100%;height:100%;background:${el.bg || "#1f1d1a"};color:${el.color || "#f5f1e8"};${cardFontCss}border-radius:12px;padding:22px;border-top:3px solid ${el.accent || "#d4a86a"};display:flex;flex-direction:column;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,0.08);">
         <div style="font-size:18px;font-weight:700;line-height:1.3;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="title">${escapeXml(el.title || "")}</div>
         <div style="font-size:13.5px;line-height:1.65;opacity:0.84;white-space:pre-line;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text || "")}</div>
       </div>`;
     }
     if (el.type === "metric") {
-      return `<div style="width:100%;height:100%;background:${el.bg || "#1f1d1a"};border-radius:12px;padding:22px;display:flex;flex-direction:column;justify-content:center;gap:8px;border:1px solid rgba(128,128,128,0.15);">
+      const mFontCss = el.fontFamily ? `font-family:${resolveOfficeFontCss(el.fontFamily)};` : "";
+      return `<div style="width:100%;height:100%;background:${el.bg || "#1f1d1a"};${mFontCss}border-radius:12px;padding:22px;display:flex;flex-direction:column;justify-content:center;gap:8px;border:1px solid rgba(128,128,128,0.15);">
         <div style="font-size:46px;font-weight:800;letter-spacing:-0.03em;color:${el.color || "#d4a86a"};line-height:1.05;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="value">${escapeXml(el.value || "")}</div>
         <div style="font-size:13.5px;font-weight:500;color:${el.subColor || "#a8a29e"};" ${editable ? 'contenteditable="true"' : ""} data-edit-field="label">${escapeXml(el.label || "")}</div>
       </div>`;
@@ -775,10 +779,11 @@ export const PptStudio = {
     const bgCss = el.bg && el.bg !== "transparent" ? `background:${el.bg};` : "";
     const bdrCss = el.borderColor && el.borderWidth ? `border:${el.borderWidth}px ${el.borderDash || "solid"} ${el.borderColor};` : "";
     const radiusCss = el.prstGeom === "roundRect" ? "border-radius:10px;" : "";
+    const txtFontCss = el.fontFamily ? `font-family:${resolveOfficeFontCss(el.fontFamily)};` : "";
     if (el.richHtml) {
-      return `<div style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:${el.vAlign || "flex-start"};padding:${el.paddingCss || "2px 4px"};${bgCss}${bdrCss}${radiusCss}color:${el.color || "#181715"};font-size:${el.fontSize || 18}px;font-weight:${el.fontWeight || 400};line-height:1.28;text-align:${align};outline:none;overflow:visible;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${el.richHtml}</div>`;
+      return `<div style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:${el.vAlign || "flex-start"};padding:${el.paddingCss || "2px 4px"};${bgCss}${bdrCss}${radiusCss}color:${el.color || "#181715"};${txtFontCss}font-size:${el.fontSize || 18}px;font-weight:${el.fontWeight || 400};line-height:1.28;text-align:${align};outline:none;overflow:visible;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${el.richHtml}</div>`;
     }
-    return `<div style="width:100%;height:100%;${bgCss}${bdrCss}${radiusCss}color:${el.color || "#f5f1e8"};font-size:${el.fontSize || 20}px;font-weight:${el.fontWeight || 400};line-height:1.28;text-align:${align};white-space:pre-line;outline:none;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text || "")}</div>`;
+    return `<div style="width:100%;height:100%;${bgCss}${bdrCss}${radiusCss}color:${el.color || "#f5f1e8"};${txtFontCss}font-size:${el.fontSize || 20}px;font-weight:${el.fontWeight || 400};line-height:1.28;text-align:${align};white-space:pre-line;outline:none;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text || "")}</div>`;
   },
 
   buildElTransformCss(el) {
@@ -942,6 +947,7 @@ export const PptStudio = {
       </div>
       <div class="inspector-group">
         <h4>视觉与图层控制</h4>
+        <div class="inspector-row"><span>字体</span><select id="ppt-insp-font" class="inspector-input" style="max-width:132px;">${buildOfficeFontOptionsHtml(el.fontFamily || "Microsoft YaHei", true)}</select></div>
         <div class="inspector-row"><span>字号</span><input type="number" id="ppt-insp-fs" class="inspector-input" value="${el.fontSize || 20}"/></div>
         <div class="inspector-row"><span>主色</span><input type="color" id="ppt-insp-color" class="color-swatch-input" value="${(el.color && el.color.startsWith("#")) ? el.color : "#d4a86a"}"/></div>
         <div style="display:flex;gap:5px;margin-top:8px;">
@@ -969,6 +975,12 @@ export const PptStudio = {
     bindNum("ppt-insp-h", "h");
     bindNum("ppt-insp-rot", "rotation");
     bindNum("ppt-insp-fs", "fontSize");
+
+    document.getElementById("ppt-insp-font")?.addEventListener("change", (e) => {
+      el.fontFamily = e.target.value || "";
+      this.renderAll();
+      this.notifyChanged();
+    });
 
     document.getElementById("ppt-insp-color")?.addEventListener("input", (e) => {
       el.color = e.target.value;
@@ -1097,7 +1109,7 @@ export const PptStudio = {
     const slidesHtml = this.state.slides.map(s => {
       const { w: sW, h: sH } = this.getSlideSize(s);
       return `
-      <section style="width:${sW}px;height:${sH}px;margin:32px auto;position:relative;background:${s.bg};border-radius:10px;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.22);font-family:system-ui,sans-serif;">
+      <section style="width:${sW}px;height:${sH}px;margin:32px auto;position:relative;background:${s.bg};border-radius:10px;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.22);font-family:'Calibri','Microsoft YaHei','DengXian','PingFang SC',sans-serif;">
         ${(s.elements || []).map(el => `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;${this.buildElTransformCss(el)}">${this.renderElementInnerHtml(el, false)}</div>`).join("")}
       </section>`;
     }).join("\n");
@@ -1117,7 +1129,7 @@ export const PptStudio = {
       const slidesHtml = this.state.slides.map(s => {
         const { w: sW, h: sH } = this.getSlideSize(s);
         return `
-        <section style="width:${sW}px;height:${sH}px;margin:32px auto;position:relative;background:${s.bg};border-radius:10px;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.22);font-family:system-ui,sans-serif;">
+        <section style="width:${sW}px;height:${sH}px;margin:32px auto;position:relative;background:${s.bg};border-radius:10px;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,0.22);font-family:'Calibri','Microsoft YaHei','DengXian','PingFang SC',sans-serif;">
           ${(s.elements || []).map(el => `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;${this.buildElTransformCss(el)}">${this.renderElementInnerHtml(el, false)}</div>`).join("")}
         </section>`;
       }).join("\n");

@@ -187,36 +187,28 @@
           <div class="tool-cluster">
             <div class="tb-dropdown" id="dd-word-typo">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-word-typo">排版 <span class="tb-caret">▾</span></button>
-              <div class="tb-menu" style="min-width:214px;">
+              <div class="tb-menu" style="min-width:252px;">
                 <div class="tb-menu-row">
                   <label>字体</label>
-                  <select class="tool-select" id="word-font-select" aria-label="锁定字体">
-                    <option value="sans">无衬线</option>
-                    <option value="serif">宋体衬线</option>
-                    <option value="kaiti">楷体</option>
-                    <option value="mono">等宽体</option>
+                  <select class="tool-select" id="word-font-select" aria-label="Office 字体" style="flex:1;min-width:158px;">
+                    <option value="DengXian" selected>等线 (Office 默认)</option>
                   </select>
                 </div>
                 <div class="tb-menu-row">
                   <label>字号</label>
-                  <select class="tool-select" id="word-fontsize-select" aria-label="字号">
-                    <option value="12px">12 (小五)</option>
-                    <option value="14px">14 (五号)</option>
-                    <option value="15px" selected>15 (小四)</option>
-                    <option value="18px">18 (四号)</option>
-                    <option value="20px">20 (小三)</option>
-                    <option value="22px">22 (三号)</option>
-                    <option value="28px">28 (二号)</option>
-                    <option value="36px">36 (一号)</option>
+                  <select class="tool-select" id="word-fontsize-select" aria-label="Office 字号" style="flex:1;min-width:158px;">
+                    <option value="10.5pt" selected>五号 (10.5pt)</option>
                   </select>
                 </div>
                 <div class="tb-menu-row">
                   <label>行距</label>
-                  <select class="tool-select" id="word-lineheight-select" aria-label="行距">
-                    <option value="1.25">1.25x</option>
-                    <option value="1.5">1.5x</option>
-                    <option value="1.72" selected>1.72x</option>
-                    <option value="2.0">2.0x</option>
+                  <select class="tool-select" id="word-lineheight-select" aria-label="行距" style="flex:1;min-width:158px;">
+                    <option value="1.0">单倍行距 (1.0x)</option>
+                    <option value="1.15">Office 默认 (1.15x)</option>
+                    <option value="1.5" selected>1.5 倍行距</option>
+                    <option value="1.75">1.75 倍行距</option>
+                    <option value="2.0">2.0 倍行距</option>
+                    <option value="2.5">2.5 倍行距</option>
                   </select>
                 </div>
                 <div class="tb-menu-row">
@@ -457,7 +449,19 @@
 
             <div class="tb-dropdown" id="dd-excel-fmt">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-excel-fmt">格式 <span class="tb-caret">▾</span></button>
-              <div class="tb-menu" style="min-width:196px;">
+              <div class="tb-menu" style="min-width:246px;">
+                <div class="tb-menu-row">
+                  <label>字体</label>
+                  <select class="tool-select" id="excel-font-select" aria-label="单元格字体" style="flex:1;min-width:152px;">
+                    <option value="DengXian" selected>等线 (Office 默认)</option>
+                  </select>
+                </div>
+                <div class="tb-menu-row">
+                  <label>字号</label>
+                  <select class="tool-select" id="excel-fontsize-select" aria-label="单元格字号" style="flex:1;min-width:152px;">
+                    <option value="11" selected>11 pt</option>
+                  </select>
+                </div>
                 <div class="tb-menu-row">
                   <label>对齐</label>
                   <button type="button" class="icon-btn" data-excel-align="left" title="左对齐">⇤</button>
@@ -868,7 +872,7 @@
           <button type="button" class="status-zoom-val" id="btn-zoom-reset" title="重置缩放">100%</button>
           <button type="button" class="status-zoom-btn" id="btn-zoom-in" title="放大">+</button>
         </div>
-        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.7.1</button>
+        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.7.2</button>
       </div>
     </footer>
   </div>

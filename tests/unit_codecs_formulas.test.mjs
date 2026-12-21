@@ -24,7 +24,12 @@ import {
 import {
   detectTextEncoding,
   decodeTextBytesAuto,
-  formatExcelNumber
+  formatExcelNumber,
+  OFFICE_FONT_CATALOG,
+  OFFICE_FONT_SIZES,
+  resolveOfficeFontCss,
+  resolveOfficeFontPair,
+  buildOfficeFontTableXml
 } from "../web/js/core/ooxml_common.js";
 
 import {
@@ -1116,6 +1121,81 @@ test("13. Cross-Office Export Compatibility (Strict ECMA-376 DOCX/XLSX/PPTX, CJK
   const rtRtfHtml = parseRtfToHtml(rtfOut);
   assert.match(rtRtfHtml, /财务报表高阶销售预测/);
 });
+
+test("14. Full MS Office / WPS Font Alignment (Catalog, Chinese Point Sizes, Cross-Platform CSS & OOXML Round-Trip)", async () => {
+  // 14a. Catalog & Chinese point-name scale completeness
+  assert.ok(OFFICE_FONT_CATALOG.length >= 30, "Catalog must cover >=30 standard MS Office Chinese + Latin fonts");
+  const ids = new Set(OFFICE_FONT_CATALOG.map(f => f.id));
+  for (const required of ["DengXian", "Microsoft YaHei", "SimSun", "SimHei", "KaiTi", "FangSong", "FangSong_GB2312", "STZhongsong", "Calibri", "Aptos", "Times New Roman", "Arial", "Cambria", "Consolas"]) {
+    assert.ok(ids.has(required), `Missing required MS Office font: ${required}`);
+  }
+  const zhSizes = OFFICE_FONT_SIZES.filter(s => s.group === "zh");
+  assert.equal(zhSizes.length, 16, "Must include all 16 official Word Chinese point sizes (初号..八号)");
+  assert.equal(zhSizes.find(s => s.label.startsWith("初号"))?.pt, 42);
+  assert.equal(zhSizes.find(s => s.label.startsWith("五号"))?.pt, 10.5);
+  assert.equal(zhSizes.find(s => s.label.startsWith("小四"))?.pt, 12);
+
+  // 14b. Cross-platform metric-equivalent CSS stack resolver
+  const simsunCss = resolveOfficeFontCss("SimSun");
+  assert.match(simsunCss, /'SimSun'[\s\S]*'Songti SC'[\s\S]*'STSong'[\s\S]*serif$/);
+  const fangsongCss = resolveOfficeFontCss("仿宋_GB2312");
+  assert.match(fangsongCss, /'FangSong_GB2312'[\s\S]*'STFangsong'[\s\S]*serif$/);
+  const calibriCss = resolveOfficeFontCss("Calibri");
+  assert.match(calibriCss, /'Calibri'[\s\S]*'DengXian'[\s\S]*sans-serif$/);
+
+  // 14c. Bidirectional Latin + EastAsia splitter & dynamic fontTable.xml
+  const dualPair = resolveOfficeFontPair("'Times New Roman', '宋体', serif");
+  assert.equal(dualPair.ascii, "Times New Roman");
+  assert.equal(dualPair.eastAsia, "SimSun");
+  const govPair = resolveOfficeFontPair("仿宋_GB2312");
+  assert.equal(govPair.ascii, "FangSong_GB2312");
+  assert.equal(govPair.eastAsia, "FangSong_GB2312");
+  const fontTblXml = buildOfficeFontTableXml(["FangSong_GB2312", "STZhongsong", "Aptos"]);
+  assert.match(fontTblXml, /w:name="FangSong_GB2312"><w:altName w:val="仿宋_GB2312"\/><w:charset w:val="86"/);
+  assert.match(fontTblXml, /w:name="STZhongsong"><w:altName w:val="华文中宋"\/><w:charset w:val="86"/);
+  assert.match(fontTblXml, /w:name="Aptos"><w:charset w:val="00"/);
+
+  // 14d. DOCX export aligns docDefaults, per-run Latin/EastAsia <w:rFonts>, and dynamic word/fontTable.xml
+  const docxBytes = exportDocxFromBlocks([
+    { type: "h1", runs: [{ text: "红头文件大标题", fontFamily: "华文中宋", fontSizePt: 22, bold: true }] },
+    { type: "p", runs: [{ text: "公文正文 Mixed 2026", fontFamily: "'Times New Roman', '宋体'", fontSizePt: 16 }] }
+  ], { title: "公文测试", defaultFont: "FangSong_GB2312" });
+  const dZip = await readZip(docxBytes);
+  const dStyles = dZip.getText("word/styles.xml");
+  assert.match(dStyles, /w:eastAsia="FangSong_GB2312"/, "docDefaults must honor defaultFont");
+  assert.match(dStyles, /w:sz w:val="21"/, "docDefaults default size must be 10.5pt (五号 = 21 half-points)");
+  const dDoc = dZip.getText("word/document.xml");
+  assert.match(dDoc, /w:eastAsia="STZhongsong"/, "华文中宋 must export as canonical STZhongsong");
+  assert.match(dDoc, /w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="SimSun"/, "Dual Latin+CJK run must preserve both Times New Roman & SimSun");
+  const dFt = dZip.getText("word/fontTable.xml");
+  assert.match(dFt, /w:name="FangSong_GB2312"/);
+  assert.match(dFt, /w:name="STZhongsong"/);
+
+  // 14e. XLSX export writes canonical Office font name + GB2312 charset=134 for CJK fonts
+  const xlsxBytes = exportXlsx([{
+    name: "字体测试",
+    cells: {
+      "0,0": { raw: "宋体标题", value: "宋体标题", fontFamily: "宋体", fontSize: 12, bold: true },
+      "1,0": { raw: "Aptos Data", value: "Aptos Data", fontFamily: "Aptos", fontSize: 11 }
+    }
+  }]);
+  const xZip = await readZip(xlsxBytes);
+  const xStyles = xZip.getText("xl/styles.xml");
+  assert.match(xStyles, /<name val="SimSun"\/><charset val="134"\/>/, "Excel CJK font must export canonical SimSun + charset 134");
+  assert.match(xStyles, /<name val="Aptos"\/>/, "Excel Latin font must export Aptos");
+
+  // 14f. PPTX export writes per-element <a:latin> + <a:ea> & Office Hans theme fontScheme
+  const pptxBytes = exportPptx([{
+    bg: "#FFFFFF",
+    elements: [
+      { type: "text", x: 60, y: 60, w: 600, h: 80, text: "华文中宋演示标题", fontFamily: "华文中宋", fontSize: 32, bold: true }
+    ]
+  }]);
+  const pZip = await readZip(pptxBytes);
+  assert.match(pZip.getText("ppt/slides/slide1.xml"), /<a:ea typeface="STZhongsong"\/>/);
+  assert.match(pZip.getText("ppt/theme/theme1.xml"), /<a:font script="Hans" typeface="等线"\/>/);
+});
+
 
 
 

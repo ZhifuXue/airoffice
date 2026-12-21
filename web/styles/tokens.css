@@ -152,11 +152,14 @@
   --accent-gold-soft: hsla(154, 48%, 32%, 0.12);
 }
 
-/* Typography & Spacing Scale */
+/* Typography & Spacing Scale — 100% Aligned with Microsoft Office / WPS */
 :root {
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
-  --font-serif: "Newsreader", "Georgia", "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif;
-  --font-mono: "JetBrains Mono", "SF Mono", "Menlo", "Consolas", monospace;
+  --font-sans: "Calibri", "DengXian", "等线", "Microsoft YaHei", "微软雅黑", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-serif: "Times New Roman", "SimSun", "宋体", "Songti SC", "STSong", "Noto Serif CJK SC", "Georgia", serif;
+  --font-mono: "Consolas", "SF Mono", "Menlo", "Courier New", "Liberation Mono", monospace;
+  --font-office-body: "Calibri", "DengXian", "等线", "Microsoft YaHei", "微软雅黑", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
+  --font-office-excel: "Calibri", "DengXian", "等线", "Microsoft YaHei", "微软雅黑", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
+  --font-office-ppt: "Calibri", "Microsoft YaHei", "微软雅黑", "DengXian", "等线", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
 
   --radius-xs: 5px;
   --radius-sm: 8px;
