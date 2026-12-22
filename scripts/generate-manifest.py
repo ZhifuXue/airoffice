@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.8.0"
+VERSION = "1.8.1"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "全新悬浮胶囊多文档页签栏（批量打开/拖拽多文件、拖拽排序、固定、副本、关闭其他/右侧、未保存提醒、⌘⇧T 恢复、Alt+1..9 快捷切换与全页签检索）；全新「首页」与前进/后退返回导航（←/→ 及 Alt+←/→），持久记录跨会话打开历史支持一键直达重开；Excel/BigSheet、Word 与 PPT 全面格式零损保真（修复纯色填充底色覆盖、cellStyleXfs 继承、合并外框边框、多行换行、百万行流式保留样式/合并/行高/列宽/冻结、Word 表格样式/主题底纹与 PPT lstStyle/tableStyles 单元格边框）；macOS Finder 打开/另存为重构为进程内原生 Cocoa NSOpenPanel/NSSavePanel 零转圈秒开。",
+        "notes": "彻底根治 Excel 导入视觉与格式偏差（清除模板遗留的幽灵绿色进度条 dataBarsCol；完整支持隐藏列/隐藏行导入渲染、双线提示、一键取消隐藏与导出保留；修复表头不加粗与 3 行折行问题——升级标准 700 粗体、修复 applyFont=0 丢字体、支持富文本共享字符串、精确校准 Excel 字号/列宽/行高与默认表头冻结，新增工作簿 activeTab、隐藏工作表、showGridLines=0 及 IFERROR/SUMIFS/COUNTIFS/SUBTOTAL 公式与缓存值保护）；新增桌面左上角与窗口左上角「检查更新…」标准下拉菜单（macOS 原生顶部菜单栏 AirOffice/文件/编辑/帮助 + 全平台应用左上角 A 品牌菜单）；同步修复 Word 与 PDF 导入时模板页眉/水印残留问题。",
         "packages": packages,
     }
 

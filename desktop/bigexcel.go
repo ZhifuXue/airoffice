@@ -37,15 +37,19 @@ type bigFreezeSpec struct {
 }
 
 type bigSheetMeta struct {
-	Idx        int             `json:"idx"`
-	Name       string          `json:"name"`
-	TotalRows  int             `json:"totalRows"`
-	TotalCols  int             `json:"totalCols"`
-	Header     []string        `json:"header"`
-	Merges     []bigMergeRange `json:"merges,omitempty"`
-	ColWidths  map[int]int     `json:"colWidths,omitempty"`
-	RowHeights map[int]int     `json:"rowHeights,omitempty"`
-	Freeze     *bigFreezeSpec  `json:"freeze,omitempty"`
+	Idx                int             `json:"idx"`
+	Name               string          `json:"name"`
+	TotalRows          int             `json:"totalRows"`
+	TotalCols          int             `json:"totalCols"`
+	Header             []string        `json:"header"`
+	Merges             []bigMergeRange `json:"merges,omitempty"`
+	ColWidths          map[int]int     `json:"colWidths,omitempty"`
+	RowHeights         map[int]int     `json:"rowHeights,omitempty"`
+	HiddenCols         map[int]bool    `json:"hiddenCols,omitempty"`
+	HiddenRows         map[int]bool    `json:"hiddenRows,omitempty"`
+	DefaultColWidthPx  int             `json:"defaultColWidthPx,omitempty"`
+	DefaultRowHeightPx int             `json:"defaultRowHeightPx,omitempty"`
+	Freeze             *bigFreezeSpec  `json:"freeze,omitempty"`
 }
 
 type bigWorkbookMeta struct {
@@ -79,23 +83,27 @@ type bigPageResp struct {
 }
 
 type bigSheetData struct {
-	name          string
-	packPath      string // either temp .pack file (for xlsx) or original source path (for csv/tsv)
-	stylePackPath string // optional parallel per-row style index pack file for xlsx
-	isTemp        bool
-	isCsv         bool
-	isTsv         bool
-	offsets       []int64
-	styleOffsets  []int64
-	fileSize      int64
-	styleFileSize int64
-	totalCols     int
-	header        []string
-	merges        []bigMergeRange
-	colWidths     map[int]int
-	rowHeights    map[int]int
-	freeze        *bigFreezeSpec
-	edits         map[int]map[int]string
+	name               string
+	packPath           string // either temp .pack file (for xlsx) or original source path (for csv/tsv)
+	stylePackPath      string // optional parallel per-row style index pack file for xlsx
+	isTemp             bool
+	isCsv              bool
+	isTsv              bool
+	offsets            []int64
+	styleOffsets       []int64
+	fileSize           int64
+	styleFileSize      int64
+	totalCols          int
+	header             []string
+	merges             []bigMergeRange
+	colWidths          map[int]int
+	rowHeights         map[int]int
+	hiddenCols         map[int]bool
+	hiddenRows         map[int]bool
+	defaultColWidthPx  int
+	defaultRowHeightPx int
+	freeze             *bigFreezeSpec
+	edits              map[int]map[int]string
 }
 
 type bigSession struct {
@@ -234,15 +242,19 @@ func (e *BigExcelEngine) OpenFile(filePath string) (*bigWorkbookMeta, error) {
 	}
 	for i, s := range sheets {
 		meta.Sheets[i] = bigSheetMeta{
-			Idx:        i,
-			Name:       s.name,
-			TotalRows:  len(s.offsets),
-			TotalCols:  s.totalCols,
-			Header:     s.header,
-			Merges:     s.merges,
-			ColWidths:  s.colWidths,
-			RowHeights: s.rowHeights,
-			Freeze:     s.freeze,
+			Idx:                i,
+			Name:               s.name,
+			TotalRows:          len(s.offsets),
+			TotalCols:          s.totalCols,
+			Header:             s.header,
+			Merges:             s.merges,
+			ColWidths:          s.colWidths,
+			RowHeights:         s.rowHeights,
+			HiddenCols:         s.hiddenCols,
+			HiddenRows:         s.hiddenRows,
+			DefaultColWidthPx:  s.defaultColWidthPx,
+			DefaultRowHeightPx: s.defaultRowHeightPx,
+			Freeze:             s.freeze,
 		}
 	}
 	return meta, nil
@@ -1193,6 +1205,10 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath, stylePackPath stri
 	colWidths := make(map[int]int)
 	colStyles := make(map[int]int)
 	rowHeights := make(map[int]int)
+	hiddenCols := make(map[int]bool)
+	hiddenRows := make(map[int]bool)
+	defaultColWidthPx := 0
+	defaultRowHeightPx := 0
 	var merges []bigMergeRange
 	var freeze *bigFreezeSpec
 
@@ -1303,6 +1319,31 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath, stylePackPath stri
 		switch t := tok.(type) {
 		case xml.StartElement:
 			switch t.Name.Local {
+			case "sheetFormatPr":
+				for _, a := range t.Attr {
+					switch a.Name.Local {
+					case "defaultColWidth":
+						if f, e := strconv.ParseFloat(a.Value, 64); e == nil && f > 0 {
+							px := int(math.Round(f*8.0 + 10))
+							if px < 40 {
+								px = 40
+							} else if px > 360 {
+								px = 360
+							}
+							defaultColWidthPx = px
+						}
+					case "defaultRowHeight":
+						if f, e := strconv.ParseFloat(a.Value, 64); e == nil && f > 0 {
+							px := int(math.Round(f * 1.28))
+							if px < 18 {
+								px = 18
+							} else if px > 180 {
+								px = 180
+							}
+							defaultRowHeightPx = px
+						}
+					}
+				}
 			case "pane":
 				var xSplit, ySplit int
 				state := ""
@@ -1326,6 +1367,9 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath, stylePackPath stri
 			case "col":
 				var minC, maxC, colStyle int
 				var width float64
+				hasWidth := false
+				customW := false
+				colHidden := false
 				for _, a := range t.Attr {
 					switch a.Name.Local {
 					case "min":
@@ -1333,22 +1377,39 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath, stylePackPath stri
 					case "max":
 						maxC, _ = strconv.Atoi(a.Value)
 					case "width":
-						width, _ = strconv.ParseFloat(a.Value, 64)
+						if f, e := strconv.ParseFloat(a.Value, 64); e == nil {
+							width = f
+							hasWidth = true
+						}
+					case "customWidth":
+						v := strings.ToLower(strings.TrimSpace(a.Value))
+						customW = v == "1" || v == "true"
+					case "hidden":
+						v := strings.ToLower(strings.TrimSpace(a.Value))
+						colHidden = v == "1" || v == "true"
 					case "style":
 						colStyle, _ = strconv.Atoi(a.Value)
 					}
 				}
+				if customW && hasWidth && width == 0 {
+					colHidden = true
+				}
 				if minC > 0 && maxC >= minC {
 					cappedMax := maxC
-					if cappedMax > 200 {
-						cappedMax = 200
+					if cappedMax > 512 {
+						cappedMax = 512
+					}
+					if colHidden {
+						for c := minC - 1; c < cappedMax; c++ {
+							hiddenCols[c] = true
+						}
 					}
 					if width > 0 {
-						px := int(math.Round(width*7.6 + 12))
-						if px < 48 {
-							px = 48
-						} else if px > 480 {
-							px = 480
+						px := int(math.Round(width*8.0 + 10))
+						if px < 36 {
+							px = 36
+						} else if px > 560 {
+							px = 560
 						}
 						for c := minC - 1; c < cappedMax; c++ {
 							colWidths[c] = px
@@ -1386,6 +1447,7 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath, stylePackPath stri
 				rAttr := ""
 				htAttr := ""
 				sAttr := ""
+				rowHidden := false
 				for _, a := range t.Attr {
 					switch a.Name.Local {
 					case "r":
@@ -1394,6 +1456,9 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath, stylePackPath stri
 						htAttr = a.Value
 					case "s":
 						sAttr = a.Value
+					case "hidden":
+						v := strings.ToLower(strings.TrimSpace(a.Value))
+						rowHidden = v == "1" || v == "true"
 					}
 				}
 				if rAttr != "" {
@@ -1405,13 +1470,16 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath, stylePackPath stri
 				} else {
 					curRowIdx = lastRowIdx + 1
 				}
+				if rowHidden && len(hiddenRows) < 50000 {
+					hiddenRows[curRowIdx] = true
+				}
 				if htAttr != "" && len(rowHeights) < 10000 {
 					if htPt, convErr := strconv.ParseFloat(htAttr, 64); convErr == nil && htPt > 0 {
-						px := int(math.Round(htPt * 1.333))
-						if px < 22 {
-							px = 22
-						} else if px > 260 {
-							px = 260
+						px := int(math.Round(htPt * 1.28))
+						if px < 18 {
+							px = 18
+						} else if px > 360 {
+							px = 360
 						}
 						rowHeights[curRowIdx] = px
 					}
@@ -1531,22 +1599,26 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath, stylePackPath stri
 	}
 
 	return &bigSheetData{
-		name:          sheetName,
-		packPath:      packPath,
-		stylePackPath: stylePackPath,
-		isTemp:        true,
-		isCsv:         false,
-		isTsv:         false,
-		offsets:       offsets,
-		styleOffsets:  styleOffsets,
-		fileSize:      writtenBytes,
-		styleFileSize: styleWrittenBytes,
-		totalCols:     maxCols,
-		header:        header,
-		merges:        merges,
-		colWidths:     colWidths,
-		rowHeights:    rowHeights,
-		freeze:        freeze,
-		edits:         make(map[int]map[int]string),
+		name:               sheetName,
+		packPath:           packPath,
+		stylePackPath:      stylePackPath,
+		isTemp:             true,
+		isCsv:              false,
+		isTsv:              false,
+		offsets:            offsets,
+		styleOffsets:       styleOffsets,
+		fileSize:           writtenBytes,
+		styleFileSize:      styleWrittenBytes,
+		totalCols:          maxCols,
+		header:             header,
+		merges:             merges,
+		colWidths:          colWidths,
+		rowHeights:         rowHeights,
+		hiddenCols:         hiddenCols,
+		hiddenRows:         hiddenRows,
+		defaultColWidthPx:  defaultColWidthPx,
+		defaultRowHeightPx: defaultRowHeightPx,
+		freeze:             freeze,
+		edits:              make(map[int]map[int]string),
 	}, nil
 }

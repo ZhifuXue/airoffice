@@ -1592,9 +1592,9 @@ export const AirOfficeApp = {
   async fetchStandaloneUpdateStatus() {
     const rawText = (document.getElementById("btn-cloud-update")?.dataset?.localVersion
       || document.getElementById("btn-cloud-update")?.textContent
-      || "1.8.0");
+      || "1.8.1");
     const verMatch = rawText.match(/(\d+\.\d+\.\d+)/);
-    const localVer = verMatch ? verMatch[1] : "1.8.0";
+    const localVer = verMatch ? verMatch[1] : "1.8.1";
     const mirrors = [
       "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json",
       "https://zhifuxue.github.io/airoffice/manifest.json",
@@ -1715,12 +1715,22 @@ export const AirOfficeApp = {
         btn.style.color = "var(--status-ok)";
         btn.style.fontWeight = "600";
       } else {
-        btn.textContent = `v${st.localVersion || "1.8.0"}`;
+        btn.textContent = `v${st.localVersion || "1.8.1"}`;
         btn.style.background = "";
         btn.style.borderColor = "";
         btn.style.color = "";
         btn.style.fontWeight = "";
       }
+    }
+    const brandBtn = document.getElementById("btn-brand-menu");
+    const brandVer = document.getElementById("brand-menu-ver");
+    const brandUpdItem = document.getElementById("btn-brand-update");
+    const brandUpdPill = document.getElementById("brand-update-pill");
+    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.8.1"}`;
+    if (brandBtn) brandBtn.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
+    if (brandUpdItem) brandUpdItem.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
+    if (brandUpdPill) {
+      brandUpdPill.textContent = (st.hasUpdate && st.latestManifest) ? `✦ v${st.latestManifest.version}` : "已最新";
     }
 
     if (!proactive || !st.hasUpdate || !st.latestManifest) return;
@@ -1769,7 +1779,7 @@ export const AirOfficeApp = {
       });
     }
 
-    const localVer = st?.localVersion || "1.8.0";
+    const localVer = st?.localVersion || "1.8.1";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;
@@ -2173,6 +2183,13 @@ export const AirOfficeApp = {
     document.getElementById("btn-time-machine")?.addEventListener("click", () => this.openTimeMachineModal());
     document.getElementById("btn-cloud-update")?.addEventListener("click", () => this.openCloudUpdateModal());
     document.getElementById("btn-menu-update")?.addEventListener("click", () => this.openCloudUpdateModal());
+    document.getElementById("btn-brand-update")?.addEventListener("click", () => this.openCloudUpdateModal());
+    document.getElementById("btn-brand-about")?.addEventListener("click", () => this.openCloudUpdateModal());
+    document.getElementById("btn-brand-home")?.addEventListener("click", () => this.switchModule("templates"));
+    document.getElementById("btn-brand-open")?.addEventListener("click", () => this.triggerOpenFile());
+    document.getElementById("btn-brand-save")?.addEventListener("click", () => document.getElementById("btn-save-file")?.click());
+    document.getElementById("btn-brand-save-as")?.addEventListener("click", () => this.openSaveAsModal());
+    document.getElementById("btn-brand-cmd")?.addEventListener("click", () => this.openCommandPalette());
 
     document.getElementById("status-metric-primary")?.addEventListener("click", () => {
       if (this.activeModule === "word") WordStudio.openWordCountModal?.();
@@ -2211,6 +2228,9 @@ export const AirOfficeApp = {
       if ((e.metaKey || e.ctrlKey) && key === "k") {
         e.preventDefault();
         this.openCommandPalette();
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && key === "0") {
+        e.preventDefault();
+        this.switchModule("templates");
       } else if ((e.metaKey || e.ctrlKey) && key === "o") {
         e.preventDefault();
         this.triggerOpenFile();

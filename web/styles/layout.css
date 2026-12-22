@@ -26,9 +26,16 @@
   gap: 6px;
 }
 
+.brand-dropdown {
+  position: relative;
+  margin-bottom: 10px;
+}
+
 .brand-mark {
   width: 34px;
   height: 34px;
+  border: none;
+  cursor: pointer;
   border-radius: 10px;
   background: var(--ink-primary);
   color: var(--ink-on-accent);
@@ -38,14 +45,14 @@
   font-weight: 700;
   font-size: 15px;
   letter-spacing: -0.03em;
-  margin-bottom: 10px;
   box-shadow: var(--shadow-xs);
   position: relative;
-  transition: transform var(--transition-fast);
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .brand-mark:hover {
-  transform: translateY(-1px) scale(1.02);
+  transform: translateY(-1px) scale(1.03);
+  box-shadow: var(--shadow-sm);
 }
 
 .brand-mark::after {
@@ -57,6 +64,75 @@
   position: absolute;
   bottom: 5.5px;
   right: 5.5px;
+}
+
+.brand-mark.has-update::after {
+  width: 7px;
+  height: 7px;
+  top: -2px;
+  right: -2px;
+  bottom: auto;
+  background: var(--status-ok);
+  box-shadow: 0 0 0 2px var(--bg-surface);
+}
+
+.brand-dropdown .brand-menu-pop {
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 260;
+}
+
+.brand-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px 8px;
+  border-bottom: 1px solid var(--border-hairline);
+  margin-bottom: 4px;
+}
+
+.brand-menu-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.brand-menu-ver {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+
+.brand-update-item {
+  justify-content: space-between !important;
+  font-weight: 600;
+}
+
+.brand-update-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--ink-tertiary);
+}
+
+.brand-update-item.has-update .brand-update-pill {
+  background: hsla(154, 52%, 34%, 0.16);
+  color: var(--status-ok);
+  font-weight: 700;
+}
+
+.brand-ext-link {
+  text-decoration: none;
+  display: flex !important;
+  justify-content: space-between !important;
+  align-items: center;
 }
 
 .rail-group {

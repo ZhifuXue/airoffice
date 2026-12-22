@@ -936,15 +936,20 @@ body.resizing-split {
 .excel-table th {
   position: sticky;
   top: 0;
+  box-sizing: border-box;
   background: var(--bg-subtle);
   color: var(--ink-secondary);
   font-weight: 600;
-  font-size: 11.5px;
-  height: 28px;
+  font-size: 11px;
+  height: 24px;
   border-right: 1px solid var(--border-hairline);
   border-bottom: 1px solid var(--border-strong);
   z-index: 5;
   text-align: center;
+}
+
+.excel-table th.has-hidden-before {
+  border-left: 3px double var(--mod-excel);
 }
 
 .excel-table th.row-hdr {
@@ -953,6 +958,10 @@ body.resizing-split {
   min-width: 44px;
   z-index: 8;
   border-right: 1px solid var(--border-strong);
+}
+
+.excel-table th.row-hdr.has-hidden-before {
+  border-top: 3px double var(--mod-excel);
 }
 
 .excel-table th.corner-hdr {
@@ -964,23 +973,23 @@ body.resizing-split {
 /* 1-Click Freeze First Data Row (Row 1 Header) & First Data Column (Col A)! */
 .excel-table.freeze-row1 tbody tr:first-child th.row-hdr {
   position: sticky;
-  top: 28px;
+  top: 24px;
   left: 0;
   z-index: 11;
 }
 
 .excel-table.freeze-row1 tbody tr:first-child td {
   position: sticky;
-  top: 28px;
+  top: 24px;
   z-index: 6;
-  box-shadow: 0 2px 0 var(--mod-excel-soft), 0 1px 0 var(--border-strong);
+  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.22);
 }
 
 .excel-table.freeze-col0 tbody td[data-c="0"] {
   position: sticky;
   left: 44px;
   z-index: 6;
-  box-shadow: 2px 0 0 var(--border-strong);
+  box-shadow: 1px 0 0 rgba(15, 23, 42, 0.22);
 }
 
 .excel-table.freeze-row1.freeze-col0 tbody tr:first-child td[data-c="0"] {
@@ -988,14 +997,16 @@ body.resizing-split {
 }
 
 .excel-table td {
-  width: 118px;
-  min-width: 96px;
-  height: 29px;
-  padding: 0 8px;
+  box-sizing: border-box;
+  width: 104px;
+  min-width: 36px;
+  height: 23px;
+  padding: 1px 5px;
   border-right: 1px solid var(--border-hairline);
   border-bottom: 1px solid var(--border-hairline);
   font-family: var(--font-office-excel);
-  font-size: 11pt;
+  font-size: 13px;
+  line-height: 1.22;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1003,6 +1014,11 @@ body.resizing-split {
   background: var(--bg-surface);
   color: var(--ink-primary);
   cursor: cell;
+}
+
+.excel-table.no-gridlines td {
+  border-right-color: transparent;
+  border-bottom-color: transparent;
 }
 
 .excel-table td.in-selection {
@@ -1680,8 +1696,8 @@ mark.pdf-find-hit.active {
   word-break: break-word;
   overflow: visible;
   text-overflow: clip;
-  line-height: 1.32;
-  padding: 4px 8px;
+  line-height: 1.24;
+  padding: 2px 5px;
   height: auto;
 }
 
@@ -1740,7 +1756,7 @@ mark.pdf-find-hit.active {
 
 .excel-table tbody tr {
   content-visibility: auto;
-  contain-intrinsic-size: auto 28px;
+  contain-intrinsic-size: auto 23px;
 }
 
 /* Smooth Scrub Range Slider (Excel & BigText Million-Row Pagers) */

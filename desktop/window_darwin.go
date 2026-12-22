@@ -171,9 +171,28 @@ ObjC.import('Foundation');
 
 var gTargetURL = '';
 var gMainWindow = null;
+var gMainWebView = null;
 var gStdinHandle = null;
 var gStdoutHandle = null;
 var gStdinBuf = '';
+
+function aoEvalWebJS(js) {
+  try {
+    var app = $.NSApplication.sharedApplication;
+    app.activateIgnoringOtherApps(true);
+    if (gMainWindow) gMainWindow.makeKeyAndOrderFront($());
+    if (gMainWebView) {
+      gMainWebView.evaluateJavaScriptCompletionHandler($(js), $());
+    }
+  } catch (e) {}
+}
+
+function aoOpenExternalURL(urlStr) {
+  try {
+    var nsUrl = $.NSURL.URLWithString($(urlStr));
+    if (nsUrl) $.NSWorkspace.sharedWorkspace.openURL(nsUrl);
+  } catch (e) {}
+}
 
 function aoSendRawLine(line) {
   try {
@@ -264,17 +283,50 @@ ObjC.registerSubclass({
         var app = $.NSApplication.sharedApplication;
         app.setActivationPolicy($.NSApplicationActivationPolicyRegular);
 
-        // Standard macOS Menu Bar (Quit Cmd+Q & Edit Cut/Copy/Paste/Undo/SelectAll for WKWebView)
+        var delegate = this;
+        function addActionItem(menu, title, action, keyEq, mask) {
+          var mi = $.NSMenuItem.alloc.initWithTitleActionKeyEquivalent($(title), action, $(keyEq || ''));
+          mi.target = delegate;
+          if (mask) mi.keyEquivalentModifierMask = mask;
+          menu.addItem(mi);
+          return mi;
+        }
+
+        // Standard macOS Top-Left Menu Bar: AirOffice (with Check for Updates!), File, Edit, Help
         var menubar = $.NSMenu.alloc.init;
+
+        // 1. AirOffice Application Menu (top-left dropdown)
         var appMenuItem = $.NSMenuItem.alloc.init;
         menubar.addItem(appMenuItem);
         var appMenu = $.NSMenu.alloc.initWithTitle($('AirOffice'));
-        appMenu.addItemWithTitleActionKeyEquivalent($('关于 AirOffice 轻氧办公'), 'orderFrontStandardAboutPanel:', $(''));
+        addActionItem(appMenu, '关于 AirOffice 轻氧办公', 'menuShowAbout:', '');
+        addActionItem(appMenu, '检查更新…', 'menuCheckUpdates:', '');
+        appMenu.addItem($.NSMenuItem.separatorItem);
+        addActionItem(appMenu, '命令面板…', 'menuOpenCommandPalette:', 'k');
         appMenu.addItem($.NSMenuItem.separatorItem);
         appMenu.addItemWithTitleActionKeyEquivalent($('隐藏 AirOffice'), 'hide:', $('h'));
         appMenu.addItemWithTitleActionKeyEquivalent($('退出 AirOffice'), 'terminate:', $('q'));
         appMenuItem.setSubmenu(appMenu);
 
+        // 2. File Menu
+        var fileMenuItem = $.NSMenuItem.alloc.init;
+        menubar.addItem(fileMenuItem);
+        var fileMenu = $.NSMenu.alloc.initWithTitle($('文件'));
+        addActionItem(fileMenu, '首页 / 最近打开', 'menuGoHome:', '0');
+        fileMenu.addItem($.NSMenuItem.separatorItem);
+        addActionItem(fileMenu, '新建文字文档', 'menuNewWord:', '');
+        addActionItem(fileMenu, '新建数据表格', 'menuNewExcel:', '');
+        addActionItem(fileMenu, '新建演示文稿', 'menuNewPpt:', '');
+        addActionItem(fileMenu, '新建 PDF 文档', 'menuNewPdf:', '');
+        fileMenu.addItem($.NSMenuItem.separatorItem);
+        addActionItem(fileMenu, '打开文件…', 'menuOpenFile:', 'o');
+        addActionItem(fileMenu, '保存', 'menuSaveFile:', 's');
+        addActionItem(fileMenu, '另存为…', 'menuSaveAs:', 's', $.NSEventModifierFlagCommand | $.NSEventModifierFlagShift);
+        fileMenu.addItem($.NSMenuItem.separatorItem);
+        addActionItem(fileMenu, '关闭当前页签', 'menuCloseTab:', 'w');
+        fileMenuItem.setSubmenu(fileMenu);
+
+        // 3. Edit Menu
         var editMenuItem = $.NSMenuItem.alloc.init;
         menubar.addItem(editMenuItem);
         var editMenu = $.NSMenu.alloc.initWithTitle($('编辑'));
@@ -286,6 +338,17 @@ ObjC.registerSubclass({
         editMenu.addItemWithTitleActionKeyEquivalent($('粘贴'), 'paste:', $('v'));
         editMenu.addItemWithTitleActionKeyEquivalent($('全选'), 'selectAll:', $('a'));
         editMenuItem.setSubmenu(editMenu);
+
+        // 4. Help Menu
+        var helpMenuItem = $.NSMenuItem.alloc.init;
+        menubar.addItem(helpMenuItem);
+        var helpMenu = $.NSMenu.alloc.initWithTitle($('帮助'));
+        addActionItem(helpMenu, '检查更新…', 'menuCheckUpdates:', '');
+        helpMenu.addItem($.NSMenuItem.separatorItem);
+        addActionItem(helpMenu, '访问官方下载主页', 'menuOpenPortal:', '');
+        addActionItem(helpMenu, '访问 GitHub 开源仓库', 'menuOpenGithub:', '');
+        helpMenuItem.setSubmenu(helpMenu);
+
         app.mainMenu = menubar;
 
         var styleMask =
@@ -312,6 +375,7 @@ ObjC.registerSubclass({
         win.contentView = webview;
 
         gMainWindow = win;
+        gMainWebView = webview;
         win.makeKeyAndOrderFront($());
         app.activateIgnoringOtherApps(true);
 
@@ -328,6 +392,90 @@ ObjC.registerSubclass({
           gStdinHandle.readInBackgroundAndNotify;
           aoSendRawLine('AO_IPC_READY');
         } catch (e) {}
+      }
+    },
+    'menuShowAbout:': {
+      types: ['void', ['id']],
+      implementation: function(sender) {
+        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.openCloudUpdateModal({ autoTriggered: false })');
+      }
+    },
+    'menuCheckUpdates:': {
+      types: ['void', ['id']],
+      implementation: function(sender) {
+        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.openCloudUpdateModal({ autoTriggered: false })');
+      }
+    },
+    'menuOpenCommandPalette:': {
+      types: ['void', ['id']],
+      implementation: function(sender) {
+        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.openCommandPalette && window.AirOfficeApp.openCommandPalette()');
+      }
+    },
+    'menuGoHome:': {
+      types: ['void', ['id']],
+      implementation: function(sender) {
+        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.switchModule && window.AirOfficeApp.switchModule("templates")');
+      }
+    },
+    'menuNewWord:': {
+      types: ['void', ['id']],
+      implementation: function(sender) {
+        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.createBlankDocument && window.AirOfficeApp.createBlankDocument("word")');
+      }
+    },
+    'menuNewExcel:': {
+      types: ['void', ['id']],
+      implementation: function(sender) {
+        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.createBlankDocument && window.AirOfficeApp.createBlankDocument("excel")');
+      }
+    },
+    'menuNewPpt:': {
+      types: ['void', ['id']],
+      implementation: function(sender) {
+        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.createBlankDocument && window.AirOfficeApp.createBlankDocument("ppt")');
+      }
+    },
+    'menuNewPdf:': {
+      types: ['void', ['id']],
+      implementation: function(sender) {
+        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.createBlankDocument && window.AirOfficeApp.createBlankDocument("pdf")');
+      }
+    },
+    'menuOpenFile:': {
+      types: ['void', ['id']],
+      implementation: function(sender) {
+        aoEvalWebJS('document.getElementById("btn-open-file") && document.getElementById("btn-open-file").click()');
+      }
+    },
+    'menuSaveFile:': {
+      types: ['void', ['id']],
+      implementation: function(sender) {
+        aoEvalWebJS('document.getElementById("btn-save-file") && document.getElementById("btn-save-file").click()');
+      }
+    },
+    'menuSaveAs:': {
+      types: ['void', ['id']],
+      implementation: function(sender) {
+        aoEvalWebJS('document.getElementById("btn-save-as") && document.getElementById("btn-save-as").click()');
+      }
+    },
+    'menuCloseTab:': {
+      types: ['void', ['id']],
+      implementation: function(sender) {
+        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.activeTabId && window.AirOfficeApp.closeTab(window.AirOfficeApp.activeTabId)');
+      }
+    },
+    'menuOpenPortal:': {
+      types: ['void', ['id']],
+      implementation: function(sender) {
+        aoOpenExternalURL('https://zhifuxue.github.io/airoffice/');
+      }
+    },
+    'menuOpenGithub:': {
+      types: ['void', ['id']],
+      implementation: function(sender) {
+        aoOpenExternalURL('https://github.com/ZhifuXue/airoffice');
       }
     },
     'handleStdinRead:': {

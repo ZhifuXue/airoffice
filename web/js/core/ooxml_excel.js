@@ -115,10 +115,22 @@ export function parseXlsxStylesXml(stylesXml, themeColors = DEFAULT_OFFICE_THEME
   const fontsEl = ooxmlGetChild(body, "fonts");
   if (fontsEl) {
     for (const f of ooxmlIterDirect(fontsEl.inner, new Set(["font"]))) {
-      const bold = /<b(?:\s+val="(?:1|true)"|\s*\/?>)/i.test(f.inner);
-      const italic = /<i(?:\s+val="(?:1|true)"|\s*\/?>)/i.test(f.inner);
-      const underline = /<u(?:\s+val="(?!none)[^"]+"|\s*\/?>)/i.test(f.inner);
-      const strike = /<strike(?:\s+val="(?:1|true)"|\s*\/?>)/i.test(f.inner);
+      const bEl = ooxmlGetChild(f.inner, "b");
+      const bVal = bEl ? ooxmlGetAttr(bEl.openTag, "val").toLowerCase() : "";
+      const bold = !!bEl && bVal !== "0" && bVal !== "false";
+
+      const iEl = ooxmlGetChild(f.inner, "i");
+      const iVal = iEl ? ooxmlGetAttr(iEl.openTag, "val").toLowerCase() : "";
+      const italic = !!iEl && iVal !== "0" && iVal !== "false";
+
+      const uEl = ooxmlGetChild(f.inner, "u");
+      const uVal = uEl ? ooxmlGetAttr(uEl.openTag, "val").toLowerCase() : "";
+      const underline = !!uEl && uVal !== "none" && uVal !== "0" && uVal !== "false";
+
+      const sEl = ooxmlGetChild(f.inner, "strike");
+      const sVal = sEl ? ooxmlGetAttr(sEl.openTag, "val").toLowerCase() : "";
+      const strike = !!sEl && sVal !== "0" && sVal !== "false";
+
       const szEl = ooxmlGetChild(f.inner, "sz");
       const fontSize = szEl ? parseFloat(ooxmlGetAttr(szEl.openTag, "val")) : 0;
       const nameEl = ooxmlGetChild(f.inner, "name");
@@ -199,16 +211,17 @@ export function parseXlsxStylesXml(stylesXml, themeColors = DEFAULT_OFFICE_THEME
       const xfIdAttr = ooxmlGetAttr(xf.openTag, "xfId");
       const base = xfIdAttr !== "" ? (styleXfs[parseInt(xfIdAttr, 10)] || null) : null;
 
+      // ECMA-376 / MS Excel rule: explicit non-zero id on <cellXfs><xf> ALWAYS wins
+      // (even when applyFont="0", which openpyxl/pandas/Excel-for-Mac frequently emit).
+      // Inherit from cellStyleXfs[xfId] only when id is 0/omitted and apply!="1".
       const pickId = (attrName, applyAttrName, baseVal) => {
         const rawVal = ooxmlGetAttr(xf.openTag, attrName);
-        const apply = ooxmlGetAttr(xf.openTag, applyAttrName);
+        const apply = ooxmlGetAttr(xf.openTag, applyAttrName).toLowerCase();
         const parsed = rawVal !== "" ? (parseInt(rawVal, 10) || 0) : -1;
-        if (apply === "0" || apply.toLowerCase() === "false") {
-          return base ? baseVal : Math.max(0, parsed);
-        }
         if (parsed > 0) return parsed;
-        if (apply === "1" || apply.toLowerCase() === "true") return Math.max(0, parsed);
-        return (base && baseVal > 0) ? baseVal : Math.max(0, parsed);
+        if (apply === "1" || apply === "true") return Math.max(0, parsed);
+        if (base && baseVal > 0) return baseVal;
+        return Math.max(0, parsed);
       };
 
       const numFmtId = pickId("numFmtId", "applyNumberFormat", base?.numFmtId || 0);
@@ -249,7 +262,7 @@ export function parseXlsxStylesXml(stylesXml, themeColors = DEFAULT_OFFICE_THEME
     }
   }
 
-  return { numFmts, cellXfs };
+  return { numFmts, cellXfs, defaultFont: fonts[0] || {} };
 }
 
 function parseSharedStringItemFast(siXml) {
@@ -270,6 +283,49 @@ function parseSharedStringItemFast(siXml) {
     pos = closeT + 4;
   }
   return out;
+}
+
+function parseSharedStringRichRuns(siXml, themeColors) {
+  if (!siXml || !siXml.includes("<rPr")) return null;
+  const cleaned = siXml.includes("<rPh") ? siXml.replace(/<rPh[\s>][\s\S]*?<\/rPh>/g, "") : siXml;
+  const inner = cleaned.replace(/^<(?:si|is)\b[^>]*>/i, "").replace(/<\/(?:si|is)>\s*$/i, "");
+  const rEls = ooxmlIterDirect(inner, new Set(["r"]));
+  if (rEls.length === 0) return null;
+  const runs = [];
+  let hasStyledRun = false;
+  for (const rEl of rEls) {
+    const tEl = ooxmlGetChild(rEl.inner, "t");
+    const text = tEl ? ooxmlUnescape(tEl.inner) : "";
+    const rPr = ooxmlGetChild(rEl.inner, "rPr");
+    const run = { text };
+    if (rPr && rPr.inner) {
+      const bEl = ooxmlGetChild(rPr.inner, "b");
+      if (bEl && !/^(0|false)$/i.test(ooxmlGetAttr(bEl.openTag, "val"))) { run.bold = true; hasStyledRun = true; }
+      const iEl = ooxmlGetChild(rPr.inner, "i");
+      if (iEl && !/^(0|false)$/i.test(ooxmlGetAttr(iEl.openTag, "val"))) { run.italic = true; hasStyledRun = true; }
+      const uEl = ooxmlGetChild(rPr.inner, "u");
+      if (uEl && !/^(none|0|false)$/i.test(ooxmlGetAttr(uEl.openTag, "val"))) { run.underline = true; hasStyledRun = true; }
+      const sEl = ooxmlGetChild(rPr.inner, "strike");
+      if (sEl && !/^(0|false)$/i.test(ooxmlGetAttr(sEl.openTag, "val"))) { run.strike = true; hasStyledRun = true; }
+      const szEl = ooxmlGetChild(rPr.inner, "sz");
+      if (szEl) {
+        const sz = parseFloat(ooxmlGetAttr(szEl.openTag, "val"));
+        if (Number.isFinite(sz) && sz > 0) { run.fontSize = sz; hasStyledRun = true; }
+      }
+      const fEl = ooxmlGetChild(rPr.inner, "rFont") || ooxmlGetChild(rPr.inner, "name");
+      if (fEl) {
+        const fam = ooxmlGetAttr(fEl.openTag, "val");
+        if (fam) { run.fontFamily = fam; hasStyledRun = true; }
+      }
+      const cEl = ooxmlGetChild(rPr.inner, "color");
+      if (cEl) {
+        const col = resolveExcelColorTag(cEl.openTag, themeColors);
+        if (col) { run.color = col; hasStyledRun = true; }
+      }
+    }
+    if (text !== "") runs.push(run);
+  }
+  return (hasStyledRun && runs.length > 0) ? runs : null;
 }
 
 function extractFastAttr(tagStr, attrName) {
@@ -339,8 +395,16 @@ function parseMergeCellsXml(tailXml) {
 function parseSheetHeaderMeta(headXml) {
   const colWidths = {};
   const colStyles = {};
+  const hiddenCols = {};
+  let defaultColWidthPx = 0;
+  let defaultRowHeightPx = 0;
   let freeze = null;
-  if (!headXml) return { colWidths, colStyles, freeze };
+  let hideGridLines = false;
+  if (!headXml) return { colWidths, colStyles, hiddenCols, defaultColWidthPx, defaultRowHeightPx, freeze, hideGridLines };
+
+  if (/<sheetView\b[^>]*showGridLines="(?:0|false)"/i.test(headXml)) {
+    hideGridLines = true;
+  }
 
   // <pane xSplit="1" ySplit="1" state="frozen"/>
   const paneM = headXml.match(/<pane\s+([^>]+?)\/?>/i);
@@ -354,7 +418,21 @@ function parseSheetHeaderMeta(headXml) {
     }
   }
 
-  // <cols><col min="1" max="3" width="18.5" customWidth="1" style="2"/></cols>
+  // <sheetFormatPr defaultColWidth="11.5" defaultRowHeight="15"/>
+  const fmtM = headXml.match(/<sheetFormatPr\s+([^>]+?)\/?>/i);
+  if (fmtM) {
+    const a = " " + fmtM[1];
+    const dcw = parseFloat(ooxmlGetAttr(a, "defaultColWidth") || "0");
+    if (Number.isFinite(dcw) && dcw > 0) {
+      defaultColWidthPx = Math.max(40, Math.min(360, Math.round(dcw * 8.0 + 10)));
+    }
+    const drh = parseFloat(ooxmlGetAttr(a, "defaultRowHeight") || "0");
+    if (Number.isFinite(drh) && drh > 0) {
+      defaultRowHeightPx = Math.max(18, Math.min(180, Math.round(drh * 1.28)));
+    }
+  }
+
+  // <cols><col min="1" max="3" width="18.5" customWidth="1" hidden="1" style="2"/></cols>
   const colsM = headXml.match(/<cols\b[^>]*>([\s\S]*?)<\/cols>/i);
   if (colsM) {
     const colRe = /<col\s+([^>]+?)\/?>/gi;
@@ -363,12 +441,20 @@ function parseSheetHeaderMeta(headXml) {
       const a = " " + cm[1];
       const min = parseInt(ooxmlGetAttr(a, "min") || "0", 10);
       const max = parseInt(ooxmlGetAttr(a, "max") || "0", 10);
-      const w = parseFloat(ooxmlGetAttr(a, "width") || "0");
+      const wRaw = ooxmlGetAttr(a, "width");
+      const w = wRaw !== "" ? parseFloat(wRaw) : NaN;
       const st = parseInt(ooxmlGetAttr(a, "style") || "0", 10);
+      const hiddenAttr = ooxmlGetAttr(a, "hidden").toLowerCase();
+      const customWAttr = ooxmlGetAttr(a, "customWidth").toLowerCase();
+      const isHidden = hiddenAttr === "1" || hiddenAttr === "true"
+        || ((customWAttr === "1" || customWAttr === "true") && Number.isFinite(w) && w === 0);
       if (min >= 1 && max >= min) {
-        const lim = Math.min(max, min + 120);
+        const lim = Math.min(max, Math.min(min + 256, 512));
+        if (isHidden) {
+          for (let c = min - 1; c < lim; c++) hiddenCols[c] = true;
+        }
         if (Number.isFinite(w) && w > 0) {
-          const px = Math.max(46, Math.min(480, Math.round(w * 7.5 + 10)));
+          const px = Math.max(36, Math.min(560, Math.round(w * 8.0 + 10)));
           for (let c = min - 1; c < lim; c++) colWidths[c] = px;
         }
         if (Number.isFinite(st) && st > 0) {
@@ -377,7 +463,7 @@ function parseSheetHeaderMeta(headXml) {
       }
     }
   }
-  return { colWidths, colStyles, freeze };
+  return { colWidths, colStyles, hiddenCols, defaultColWidthPx, defaultRowHeightPx, freeze, hideGridLines };
 }
 
 export function parseOoxmlChartXml(chartXml) {
@@ -587,10 +673,13 @@ export async function importXlsxRich(zip, options = {}) {
   // 1. Parse Theme + Styles (small files, <200KB typically)
   const theme = parseOoxmlTheme(zip.has("xl/theme/theme1.xml") ? await zip.getTextAsync("xl/theme/theme1.xml") : "");
   const stylesXml = zip.has("xl/styles.xml") ? await zip.getTextAsync("xl/styles.xml") : "";
-  const { cellXfs } = parseXlsxStylesXml(stylesXml, theme.colors);
+  const { cellXfs, defaultFont } = parseXlsxStylesXml(stylesXml, theme.colors);
+  const baseFontSize = (defaultFont && defaultFont.fontSize > 0) ? defaultFont.fontSize : 11;
+  const baseFontFamily = (defaultFont && defaultFont.fontFamily) || "";
 
   // 2. Stream xl/sharedStrings.xml without giant contiguous string
   const sharedStrings = [];
+  const sharedRichMap = new Map();
   if (zip.has("xl/sharedStrings.xml")) {
     const ssStream = await getEntryStream("xl/sharedStrings.xml");
     if (ssStream) {
@@ -608,7 +697,15 @@ export async function importXlsxRich(zip, options = {}) {
             if (endIdx === -1) break;
             const seg = buf.slice(pos, endIdx + 5);
             const start = seg.lastIndexOf("<si");
-            if (start !== -1) sharedStrings.push(parseSharedStringItemFast(seg.slice(start)));
+            if (start !== -1) {
+              const siChunk = seg.slice(start);
+              const ssIdx = sharedStrings.length;
+              sharedStrings.push(parseSharedStringItemFast(siChunk));
+              if (sharedRichMap.size < 5000 && siChunk.includes("<rPr")) {
+                const runs = parseSharedStringRichRuns(siChunk, theme.colors);
+                if (runs) sharedRichMap.set(ssIdx, runs);
+              }
+            }
             pos = endIdx + 5;
           }
           if (pos > 0) buf = buf.slice(pos);
@@ -623,6 +720,8 @@ export async function importXlsxRich(zip, options = {}) {
   // 3. Workbook metadata + sheet paths
   const wbXml = await zip.getTextAsync("xl/workbook.xml");
   const date1904 = /<workbookPr[^>]*date1904="(?:1|true)"/i.test(wbXml || "");
+  const activeTabM = (wbXml || "").match(/<workbookView\b[^>]*activeTab="(\d+)"/i);
+  const workbookActiveTab = activeTabM ? parseInt(activeTabM[1], 10) : -1;
   const relsXml = await zip.getTextAsync("xl/_rels/workbook.xml.rels");
   const relMap = ooxmlParseRels(relsXml, "xl");
 
@@ -634,9 +733,11 @@ export async function importXlsxRich(zip, options = {}) {
       const attrs = " " + sm[1];
       const name = ooxmlGetAttr(attrs, "name") || `Sheet${sheetSpecs.length + 1}`;
       const rId = ooxmlGetAttr(attrs, "r:id");
+      const stateAttr = ooxmlGetAttr(attrs, "state").toLowerCase();
+      const isHiddenSheet = stateAttr === "hidden" || stateAttr === "veryhidden";
       const rel = rId ? relMap.get(rId) : null;
       const targetPath = rel && zip.has(rel.fullPath) ? rel.fullPath : "";
-      sheetSpecs.push({ name, path: targetPath });
+      sheetSpecs.push({ name, path: targetPath, isHiddenSheet, isActiveTab: sheetSpecs.length === workbookActiveTab });
     }
   }
 
@@ -644,7 +745,7 @@ export async function importXlsxRich(zip, options = {}) {
     .filter(n => /^xl\/worksheets\/sheet\d+\.xml$/i.test(n))
     .sort((a, b) => parseInt(a.match(/sheet(\d+)/i)?.[1] || "0", 10) - parseInt(b.match(/sheet(\d+)/i)?.[1] || "0", 10));
   if (sheetSpecs.length === 0) {
-    fallbackFiles.forEach((p, idx) => sheetSpecs.push({ name: `Sheet${idx + 1}`, path: p }));
+    fallbackFiles.forEach((p, idx) => sheetSpecs.push({ name: `Sheet${idx + 1}`, path: p, isHiddenSheet: false, isActiveTab: idx === 0 }));
   } else {
     sheetSpecs.forEach((sp, idx) => { if (!sp.path && fallbackFiles[idx]) sp.path = fallbackFiles[idx]; });
   }
@@ -667,8 +768,10 @@ export async function importXlsxRich(zip, options = {}) {
     let lastRowIdx = -1;
     let parsedRowCounter = 0;
     const rowHeights = {};
+    const hiddenRows = {};
     let rowHeightCount = 0;
-    let headMeta = { colWidths: {}, colStyles: {}, freeze: null };
+    let hiddenRowCount = 0;
+    let headMeta = { colWidths: {}, colStyles: {}, hiddenCols: {}, defaultColWidthPx: 0, defaultRowHeightPx: 0, freeze: null, hideGridLines: false };
     let tailXmlCaptured = "";
 
     const encodeBigCell = (val) => String(val ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n/g, "\x1e");
@@ -743,12 +846,18 @@ export async function importXlsxRich(zip, options = {}) {
         const rowStyleAttr = extractFastAttr(rowHeader, "s");
         const rowStyleId = rowStyleAttr ? (parseInt(rowStyleAttr, 10) || 0) : 0;
 
+        const rHiddenAttr = extractFastAttr(rowHeader, "hidden").toLowerCase();
+        if ((rHiddenAttr === "1" || rHiddenAttr === "true") && hiddenRowCount < 50_000) {
+          hiddenRows[rowIdx] = true;
+          hiddenRowCount++;
+        }
+
         if (!isBig || rowHeightCount < 5000) {
           const htAttr = extractFastAttr(rowHeader, "ht");
           if (htAttr) {
             const htPt = parseFloat(htAttr);
             if (Number.isFinite(htPt) && htPt > 0) {
-              rowHeights[rowIdx] = Math.max(22, Math.min(260, Math.round(htPt * 1.333)));
+              rowHeights[rowIdx] = Math.max(18, Math.min(360, Math.round(htPt * 1.28)));
               rowHeightCount++;
             }
           }
@@ -814,6 +923,7 @@ export async function importXlsxRich(zip, options = {}) {
 
           let raw = "";
           let cachedValue = undefined;
+          let richRuns = null;
           if (fTxt !== null && fTxt !== "") {
             raw = "=" + ooxmlUnescape(fTxt);
             if (vTxt !== null && vTxt !== "") {
@@ -826,9 +936,12 @@ export async function importXlsxRich(zip, options = {}) {
               }
             }
           } else if (type === "s" && vTxt !== null) {
-            raw = sharedStrings[parseInt(vTxt, 10)] ?? "";
+            const ssIdx = parseInt(vTxt, 10);
+            raw = sharedStrings[ssIdx] ?? "";
+            if (!isBig && sharedRichMap.has(ssIdx)) richRuns = sharedRichMap.get(ssIdx);
           } else if (type === "inlineStr") {
             raw = parseSharedStringItemFast(cInner);
+            if (!isBig && cInner.includes("<rPr")) richRuns = parseSharedStringRichRuns(cInner, theme.colors);
           } else if (type === "b" && vTxt !== null) {
             raw = vTxt === "1" ? "TRUE" : "FALSE";
           } else if (vTxt !== null) {
@@ -848,7 +961,7 @@ export async function importXlsxRich(zip, options = {}) {
               if (xf.italic) cellObj.italic = true;
               if (xf.underline) cellObj.underline = true;
               if (xf.strike) cellObj.strike = true;
-              if (xf.fontSize && Math.abs(xf.fontSize - 11) > 0.5) cellObj.fontSize = xf.fontSize;
+              if (xf.fontSize && Math.abs(xf.fontSize - baseFontSize) > 0.4) cellObj.fontSize = xf.fontSize;
               if (xf.fontFamily) cellObj.fontFamily = xf.fontFamily;
               if (xf.color) cellObj.color = xf.color;
               if (xf.bg) cellObj.bg = xf.bg;
@@ -862,6 +975,12 @@ export async function importXlsxRich(zip, options = {}) {
                 if (xf.numFmtCode) cellObj.numFmtCode = xf.numFmtCode;
                 if (date1904) cellObj.date1904 = true;
               }
+            }
+            if (richRuns && richRuns.length > 0) {
+              cellObj.richRuns = richRuns;
+              const nonWs = richRuns.filter(r => r.text && r.text.trim() !== "");
+              if (nonWs.length > 0 && nonWs.every(r => r.bold)) cellObj.bold = true;
+              if (nonWs.length > 0 && nonWs.every(r => r.italic)) cellObj.italic = true;
             }
             const ck = `${actualRow},${colIdx}`;
             cells[ck] = cellObj;
@@ -942,8 +1061,18 @@ export async function importXlsxRich(zip, options = {}) {
         name: spec.name,
         merges,
         colWidths: headMeta.colWidths,
+        hiddenCols: headMeta.hiddenCols,
+        hiddenRows,
+        defaultColWidthPx: headMeta.defaultColWidthPx,
+        defaultRowHeightPx: headMeta.defaultRowHeightPx,
+        defaultFontSize: baseFontSize,
+        defaultFontFamily: baseFontFamily,
         rowHeights,
         freeze: headMeta.freeze,
+        hideGridLines: !!headMeta.hideGridLines,
+        isHiddenSheet: !!spec.isHiddenSheet,
+        isActiveTab: !!spec.isActiveTab,
+        isImported: true,
         cellXfs,
         date1904,
         cells: {},
@@ -959,8 +1088,18 @@ export async function importXlsxRich(zip, options = {}) {
         name: spec.name,
         merges,
         colWidths: headMeta.colWidths,
+        hiddenCols: headMeta.hiddenCols,
+        hiddenRows,
+        defaultColWidthPx: headMeta.defaultColWidthPx,
+        defaultRowHeightPx: headMeta.defaultRowHeightPx,
+        defaultFontSize: baseFontSize,
+        defaultFontFamily: baseFontFamily,
         rowHeights,
         freeze: headMeta.freeze,
+        hideGridLines: !!headMeta.hideGridLines,
+        isHiddenSheet: !!spec.isHiddenSheet,
+        isActiveTab: !!spec.isActiveTab,
+        isImported: true,
         drawings,
         date1904,
         cells
@@ -1244,16 +1383,34 @@ export function buildStyledXlsxFiles(sheets, colIndexToLetterFn) {
     }
     const viewsXml = `<sheetViews><sheetView${idx === 0 ? ' tabSelected="1"' : ""} workbookViewId="0">${viewInner}</sheetView></sheetViews>`;
 
-    // <cols> column widths (strictly ascending min/max)
+    // <cols> column widths & hidden columns (strictly ascending min/max)
     let colsXml = "";
-    const cwEntries = Object.entries(sheet.colWidths || {}).filter(([cIdx, px]) => Number.isInteger(Number(cIdx)) && Number(cIdx) >= 0 && Number(px) > 0);
-    if (cwEntries.length > 0) {
-      const colTags = cwEntries.sort((a, b) => Number(a[0]) - Number(b[0])).map(([cIdx, px]) => {
-        const colNum = Number(cIdx) + 1;
-        const excelW = Math.max(4, Math.min(255, (Number(px) - 10) / 7.5)).toFixed(2);
-        return `<col min="${colNum}" max="${colNum}" width="${excelW}" customWidth="1"/>`;
+    const colMetaIdxSet = new Set();
+    for (const [cIdx, px] of Object.entries(sheet.colWidths || {})) {
+      const n = Number(cIdx);
+      if (Number.isInteger(n) && n >= 0 && Number(px) > 0) colMetaIdxSet.add(n);
+    }
+    for (const [cIdx, isHid] of Object.entries(sheet.hiddenCols || {})) {
+      const n = Number(cIdx);
+      if (isHid && Number.isInteger(n) && n >= 0) colMetaIdxSet.add(n);
+    }
+    if (colMetaIdxSet.size > 0) {
+      const colTags = Array.from(colMetaIdxSet).sort((a, b) => a - b).map((cIdx) => {
+        const colNum = cIdx + 1;
+        const px = Number(sheet.colWidths?.[cIdx] || 0);
+        const hid = !!sheet.hiddenCols?.[cIdx];
+        const excelW = px > 0 ? Math.max(4, Math.min(255, (px - 10) / 8.0)).toFixed(2) : "11.50";
+        return `<col min="${colNum}" max="${colNum}" width="${excelW}"${px > 0 ? ' customWidth="1"' : ""}${hid ? ' hidden="1"' : ""}/>`;
       }).join("");
       colsXml = `<cols>${colTags}</cols>`;
+    }
+
+    // Ensure any hidden empty rows within bounds are still represented in sheetData
+    for (const [rStr, isHid] of Object.entries(sheet.hiddenRows || {})) {
+      const r = Number(rStr);
+      if (isHid && Number.isInteger(r) && r >= 0 && r <= maxR && !rowMap.has(r)) {
+        rowMap.set(r, []);
+      }
     }
 
     const sortedRows = Array.from(rowMap.keys()).sort((a, b) => a - b);
@@ -1261,8 +1418,9 @@ export function buildStyledXlsxFiles(sheets, colIndexToLetterFn) {
     for (const r of sortedRows) {
       const items = rowMap.get(r).sort((a, b) => a.c - b.c);
       const rhPx = sheet.rowHeights?.[r];
-      const htAttr = rhPx && Number(rhPx) > 0 ? ` ht="${Math.max(8, Math.min(409, Number(rhPx) / 1.333)).toFixed(1)}" customHeight="1"` : "";
-      sheetData += `<row r="${r + 1}"${htAttr}>`;
+      const htAttr = rhPx && Number(rhPx) > 0 ? ` ht="${Math.max(8, Math.min(409, Number(rhPx) / 1.28)).toFixed(1)}" customHeight="1"` : "";
+      const hidRowAttr = sheet.hiddenRows?.[r] ? ' hidden="1"' : "";
+      sheetData += `<row r="${r + 1}"${htAttr}${hidRowAttr}>`;
       for (const { c, cell } of items) {
         const ref = `${colIndexToLetterFn(c)}${r + 1}`;
         const raw = String(cell.raw ?? "");

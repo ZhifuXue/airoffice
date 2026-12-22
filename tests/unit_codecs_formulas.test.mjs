@@ -1432,6 +1432,95 @@ test("15. v1.8.0 Full Format Fidelity Regression Suite (Excel Merges/BigSheet/So
   assert.ok(tblEl.richRows[1].cells[0].bg && tblEl.richRows[1].cells[0].bg !== "#1E6B4B", "PPT bandRow=1 must apply light tinted band fill");
 });
 
+test("16. v1.8.1 Excel Hidden Cols/Rows Round-Trip, applyFont=0 Bold, Rich-Text SharedStrings & sheetFormatPr", async () => {
+  const xlsxBuf = buildZip([
+    { name: "[Content_Types].xml", data: `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>` },
+    { name: "xl/workbook.xml", data: `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="EU_Sales" sheetId="1" r:id="rId1"/></sheets></workbook>` },
+    { name: "xl/_rels/workbook.xml.rels", data: `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>` },
+    {
+      name: "xl/styles.xml",
+      data: `<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <fonts count="3">
+          <font><sz val="10"/><name val="Calibri"/></font>
+          <font><b/><sz val="12"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
+          <font><sz val="10"/><color rgb="FFFF0000"/><name val="Calibri"/></font>
+        </fonts>
+        <fills count="3">
+          <fill><patternFill patternType="none"/></fill>
+          <fill><patternFill patternType="gray125"/></fill>
+          <fill><patternFill patternType="solid"><fgColor rgb="FF000080"/><bgColor indexed="64"/></patternFill></fill>
+        </fills>
+        <borders count="1"><border><left/><right/><top/><bottom/></border></borders>
+        <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+        <cellXfs count="3">
+          <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+          <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="0" applyFill="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+          <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+        </cellXfs>
+      </styleSheet>`
+    },
+    {
+      name: "xl/sharedStrings.xml",
+      data: `<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="4" uniqueCount="4">
+        <si><t>FY26 Dec(EUR)</t></si>
+        <si><r><rPr><b/><sz val="12"/><color rgb="FFFFFFFF"/><rFont val="Calibri"/></rPr><t>ASPU (EUR)&#10;Average Selling Price per Unit</t></r></si>
+        <si><t>Site ID</t></si>
+        <si><t>C1 ID</t></si>
+      </sst>`
+    },
+    {
+      name: "xl/worksheets/sheet1.xml",
+      data: `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <sheetFormatPr defaultColWidth="12" defaultRowHeight="15"/>
+        <cols>
+          <col min="1" max="1" width="10" customWidth="1"/>
+          <col min="7" max="7" width="30" customWidth="1"/>
+          <col min="8" max="9" width="10" hidden="1"/>
+        </cols>
+        <sheetData>
+          <row r="1" ht="30" customHeight="1">
+            <c r="C1" s="1" t="s"><v>0</v></c>
+            <c r="G1" s="1" t="s"><v>1</v></c>
+            <c r="H1" t="s"><v>2</v></c>
+            <c r="I1" t="s"><v>3</v></c>
+          </row>
+          <row r="2">
+            <c r="C2" s="2"><v>394245</v></c>
+            <c r="H2"><v>1100</v></c>
+          </row>
+          <row r="3" hidden="1">
+            <c r="C3" s="2"><v>999999</v></c>
+          </row>
+        </sheetData>
+      </worksheet>`
+    }
+  ]);
+
+  const parsed = await importXlsxBuffer(xlsxBuf);
+  assert.equal(parsed.length, 1);
+  const sh = parsed[0];
+  assert.equal(sh.hiddenCols[7], true, "Column H (idx 7) must be parsed as hidden");
+  assert.equal(sh.hiddenCols[8], true, "Column I (idx 8) must be parsed as hidden");
+  assert.equal(sh.hiddenCols[6], undefined, "Column G (idx 6) must stay visible");
+  assert.equal(sh.hiddenRows[2], true, "Row 3 (idx 2) must be parsed as hidden");
+  assert.equal(sh.defaultFontSize, 10, "Normal workbook default font size 10pt must be parsed");
+  assert.ok(sh.defaultColWidthPx > 0 && sh.defaultRowHeightPx > 0, "sheetFormatPr defaults must be parsed");
+  assert.equal(sh.cells["0,2"].bold, true, "applyFont='0' with explicit fontId='1' must STILL preserve bold=true");
+  assert.equal(sh.cells["0,2"].bg, "#000080", "Navy header fill must be preserved");
+  assert.equal(sh.cells["0,2"].color, "#FFFFFF", "White header text must be preserved");
+  assert.equal(sh.cells["0,2"].fontSize, 12, "Explicit 12pt header fontSize must be preserved");
+  assert.ok(Array.isArray(sh.cells["0,6"].richRuns) && sh.cells["0,6"].richRuns[0].bold === true, "Rich-text sharedString <r><rPr><b/> must be preserved");
+  assert.equal(sh.cells["1,2"].color, "#FF0000", "Red number text must be preserved");
+
+  // Round-trip export must preserve hiddenCols & hiddenRows!
+  const rtBytes = exportXlsx([sh]);
+  const rtParsed = await importXlsxBuffer(rtBytes);
+  assert.equal(rtParsed[0].hiddenCols[7], true, "Exported XLSX must preserve hidden column H");
+  assert.equal(rtParsed[0].hiddenCols[8], true, "Exported XLSX must preserve hidden column I");
+  assert.equal(rtParsed[0].hiddenRows[2], true, "Exported XLSX must preserve hidden row 3");
+});
+
+
 
 
 

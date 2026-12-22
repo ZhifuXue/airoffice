@@ -267,9 +267,16 @@ button {
   gap: 6px;
 }
 
+.brand-dropdown {
+  position: relative;
+  margin-bottom: 10px;
+}
+
 .brand-mark {
   width: 34px;
   height: 34px;
+  border: none;
+  cursor: pointer;
   border-radius: 10px;
   background: var(--ink-primary);
   color: var(--ink-on-accent);
@@ -279,14 +286,14 @@ button {
   font-weight: 700;
   font-size: 15px;
   letter-spacing: -0.03em;
-  margin-bottom: 10px;
   box-shadow: var(--shadow-xs);
   position: relative;
-  transition: transform var(--transition-fast);
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .brand-mark:hover {
-  transform: translateY(-1px) scale(1.02);
+  transform: translateY(-1px) scale(1.03);
+  box-shadow: var(--shadow-sm);
 }
 
 .brand-mark::after {
@@ -298,6 +305,75 @@ button {
   position: absolute;
   bottom: 5.5px;
   right: 5.5px;
+}
+
+.brand-mark.has-update::after {
+  width: 7px;
+  height: 7px;
+  top: -2px;
+  right: -2px;
+  bottom: auto;
+  background: var(--status-ok);
+  box-shadow: 0 0 0 2px var(--bg-surface);
+}
+
+.brand-dropdown .brand-menu-pop {
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 260;
+}
+
+.brand-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px 8px;
+  border-bottom: 1px solid var(--border-hairline);
+  margin-bottom: 4px;
+}
+
+.brand-menu-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.brand-menu-ver {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+
+.brand-update-item {
+  justify-content: space-between !important;
+  font-weight: 600;
+}
+
+.brand-update-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--ink-tertiary);
+}
+
+.brand-update-item.has-update .brand-update-pill {
+  background: hsla(154, 52%, 34%, 0.16);
+  color: var(--status-ok);
+  font-weight: 700;
+}
+
+.brand-ext-link {
+  text-decoration: none;
+  display: flex !important;
+  justify-content: space-between !important;
+  align-items: center;
 }
 
 .rail-group {
@@ -3525,15 +3601,20 @@ body.resizing-split {
 .excel-table th {
   position: sticky;
   top: 0;
+  box-sizing: border-box;
   background: var(--bg-subtle);
   color: var(--ink-secondary);
   font-weight: 600;
-  font-size: 11.5px;
-  height: 28px;
+  font-size: 11px;
+  height: 24px;
   border-right: 1px solid var(--border-hairline);
   border-bottom: 1px solid var(--border-strong);
   z-index: 5;
   text-align: center;
+}
+
+.excel-table th.has-hidden-before {
+  border-left: 3px double var(--mod-excel);
 }
 
 .excel-table th.row-hdr {
@@ -3542,6 +3623,10 @@ body.resizing-split {
   min-width: 44px;
   z-index: 8;
   border-right: 1px solid var(--border-strong);
+}
+
+.excel-table th.row-hdr.has-hidden-before {
+  border-top: 3px double var(--mod-excel);
 }
 
 .excel-table th.corner-hdr {
@@ -3553,23 +3638,23 @@ body.resizing-split {
 /* 1-Click Freeze First Data Row (Row 1 Header) & First Data Column (Col A)! */
 .excel-table.freeze-row1 tbody tr:first-child th.row-hdr {
   position: sticky;
-  top: 28px;
+  top: 24px;
   left: 0;
   z-index: 11;
 }
 
 .excel-table.freeze-row1 tbody tr:first-child td {
   position: sticky;
-  top: 28px;
+  top: 24px;
   z-index: 6;
-  box-shadow: 0 2px 0 var(--mod-excel-soft), 0 1px 0 var(--border-strong);
+  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.22);
 }
 
 .excel-table.freeze-col0 tbody td[data-c="0"] {
   position: sticky;
   left: 44px;
   z-index: 6;
-  box-shadow: 2px 0 0 var(--border-strong);
+  box-shadow: 1px 0 0 rgba(15, 23, 42, 0.22);
 }
 
 .excel-table.freeze-row1.freeze-col0 tbody tr:first-child td[data-c="0"] {
@@ -3577,14 +3662,16 @@ body.resizing-split {
 }
 
 .excel-table td {
-  width: 118px;
-  min-width: 96px;
-  height: 29px;
-  padding: 0 8px;
+  box-sizing: border-box;
+  width: 104px;
+  min-width: 36px;
+  height: 23px;
+  padding: 1px 5px;
   border-right: 1px solid var(--border-hairline);
   border-bottom: 1px solid var(--border-hairline);
   font-family: var(--font-office-excel);
-  font-size: 11pt;
+  font-size: 13px;
+  line-height: 1.22;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3592,6 +3679,11 @@ body.resizing-split {
   background: var(--bg-surface);
   color: var(--ink-primary);
   cursor: cell;
+}
+
+.excel-table.no-gridlines td {
+  border-right-color: transparent;
+  border-bottom-color: transparent;
 }
 
 .excel-table td.in-selection {
@@ -4269,8 +4361,8 @@ mark.pdf-find-hit.active {
   word-break: break-word;
   overflow: visible;
   text-overflow: clip;
-  line-height: 1.32;
-  padding: 4px 8px;
+  line-height: 1.24;
+  padding: 2px 5px;
   height: auto;
 }
 
@@ -4329,7 +4421,7 @@ mark.pdf-find-hit.active {
 
 .excel-table tbody tr {
   content-visibility: auto;
-  contain-intrinsic-size: auto 28px;
+  contain-intrinsic-size: auto 23px;
 }
 
 /* Smooth Scrub Range Slider (Excel & BigText Million-Row Pagers) */
@@ -4773,7 +4865,30 @@ mark.pdf-find-hit.active {
   <div class="app-shell" id="app-shell">
     <!-- Left Navigation Rail -->
     <nav class="nav-rail" aria-label="主工作台">
-      <div class="brand-mark" title="AirOffice 轻氧办公">A</div>
+      <div class="tb-dropdown brand-dropdown" id="dd-brand-menu">
+        <button type="button" class="brand-mark" id="btn-brand-menu" data-dropdown-toggle="dd-brand-menu" title="AirOffice 菜单 · 检查更新 / 文件 / 关于" aria-label="AirOffice 主菜单">A</button>
+        <div class="tb-menu brand-menu-pop" style="min-width:238px;">
+          <div class="brand-menu-head">
+            <div class="brand-menu-title">AirOffice 轻氧办公</div>
+            <span class="brand-menu-ver" id="brand-menu-ver">v1.8.1</span>
+          </div>
+          <button type="button" class="tool-chip brand-update-item" id="btn-brand-update">
+            <span>检查版本更新…</span>
+            <span class="brand-update-pill" id="brand-update-pill">最新版本</span>
+          </button>
+          <div class="tb-menu-sep"></div>
+          <button type="button" class="tool-chip" id="btn-brand-home"><span>首页 · 最近打开</span><span class="tb-menu-kbd">⌘0</span></button>
+          <button type="button" class="tool-chip" id="btn-brand-open"><span>打开本地文件…</span><span class="tb-menu-kbd">⌘O</span></button>
+          <button type="button" class="tool-chip" id="btn-brand-save"><span>保存当前文档</span><span class="tb-menu-kbd">⌘S</span></button>
+          <button type="button" class="tool-chip" id="btn-brand-save-as"><span>另存为…</span><span class="tb-menu-kbd">⇧⌘S</span></button>
+          <div class="tb-menu-sep"></div>
+          <button type="button" class="tool-chip" id="btn-brand-cmd"><span>全局命令面板</span><span class="tb-menu-kbd">⌘K</span></button>
+          <button type="button" class="tool-chip" id="btn-brand-about"><span>关于 AirOffice 轻氧办公</span></button>
+          <div class="tb-menu-sep"></div>
+          <a class="tool-chip brand-ext-link" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener"><span>官方下载主页</span><span class="tb-menu-kbd">↗</span></a>
+          <a class="tool-chip brand-ext-link" href="https://github.com/ZhifuXue/airoffice" target="_blank" rel="noopener"><span>GitHub 开源仓库</span><span class="tb-menu-kbd">↗</span></a>
+        </div>
+      </div>
 
       <div class="rail-group">
         <button type="button" class="rail-btn active" id="nav-templates" data-module="templates" title="首页与最近打开">
@@ -5350,6 +5465,7 @@ mark.pdf-find-hit.active {
               <div class="tb-menu">
                 <button type="button" class="tool-chip active" id="excel-btn-freeze">冻结表头/首列</button>
                 <button type="button" class="tool-chip" id="excel-btn-autofit">自适应列宽</button>
+                <button type="button" class="tool-chip" id="excel-btn-unhide-all">取消隐藏行列</button>
                 <button type="button" class="tool-chip active" id="excel-btn-paste-values">纯值粘贴</button>
                 <button type="button" class="tool-chip" id="excel-btn-chart">图表侧栏</button>
               </div>
@@ -5710,7 +5826,7 @@ mark.pdf-find-hit.active {
           <button type="button" class="status-zoom-val" id="btn-zoom-reset" title="重置缩放">100%</button>
           <button type="button" class="status-zoom-btn" id="btn-zoom-in" title="放大">+</button>
         </div>
-        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.8.0</button>
+        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.8.1</button>
       </div>
     </footer>
   </div>
@@ -10047,10 +10163,22 @@ function parseXlsxStylesXml(stylesXml, themeColors = DEFAULT_OFFICE_THEME_COLORS
   const fontsEl = ooxmlGetChild(body, "fonts");
   if (fontsEl) {
     for (const f of ooxmlIterDirect(fontsEl.inner, new Set(["font"]))) {
-      const bold = /<b(?:\s+val="(?:1|true)"|\s*\/?>)/i.test(f.inner);
-      const italic = /<i(?:\s+val="(?:1|true)"|\s*\/?>)/i.test(f.inner);
-      const underline = /<u(?:\s+val="(?!none)[^"]+"|\s*\/?>)/i.test(f.inner);
-      const strike = /<strike(?:\s+val="(?:1|true)"|\s*\/?>)/i.test(f.inner);
+      const bEl = ooxmlGetChild(f.inner, "b");
+      const bVal = bEl ? ooxmlGetAttr(bEl.openTag, "val").toLowerCase() : "";
+      const bold = !!bEl && bVal !== "0" && bVal !== "false";
+
+      const iEl = ooxmlGetChild(f.inner, "i");
+      const iVal = iEl ? ooxmlGetAttr(iEl.openTag, "val").toLowerCase() : "";
+      const italic = !!iEl && iVal !== "0" && iVal !== "false";
+
+      const uEl = ooxmlGetChild(f.inner, "u");
+      const uVal = uEl ? ooxmlGetAttr(uEl.openTag, "val").toLowerCase() : "";
+      const underline = !!uEl && uVal !== "none" && uVal !== "0" && uVal !== "false";
+
+      const sEl = ooxmlGetChild(f.inner, "strike");
+      const sVal = sEl ? ooxmlGetAttr(sEl.openTag, "val").toLowerCase() : "";
+      const strike = !!sEl && sVal !== "0" && sVal !== "false";
+
       const szEl = ooxmlGetChild(f.inner, "sz");
       const fontSize = szEl ? parseFloat(ooxmlGetAttr(szEl.openTag, "val")) : 0;
       const nameEl = ooxmlGetChild(f.inner, "name");
@@ -10131,16 +10259,17 @@ function parseXlsxStylesXml(stylesXml, themeColors = DEFAULT_OFFICE_THEME_COLORS
       const xfIdAttr = ooxmlGetAttr(xf.openTag, "xfId");
       const base = xfIdAttr !== "" ? (styleXfs[parseInt(xfIdAttr, 10)] || null) : null;
 
+      // ECMA-376 / MS Excel rule: explicit non-zero id on <cellXfs><xf> ALWAYS wins
+      // (even when applyFont="0", which openpyxl/pandas/Excel-for-Mac frequently emit).
+      // Inherit from cellStyleXfs[xfId] only when id is 0/omitted and apply!="1".
       const pickId = (attrName, applyAttrName, baseVal) => {
         const rawVal = ooxmlGetAttr(xf.openTag, attrName);
-        const apply = ooxmlGetAttr(xf.openTag, applyAttrName);
+        const apply = ooxmlGetAttr(xf.openTag, applyAttrName).toLowerCase();
         const parsed = rawVal !== "" ? (parseInt(rawVal, 10) || 0) : -1;
-        if (apply === "0" || apply.toLowerCase() === "false") {
-          return base ? baseVal : Math.max(0, parsed);
-        }
         if (parsed > 0) return parsed;
-        if (apply === "1" || apply.toLowerCase() === "true") return Math.max(0, parsed);
-        return (base && baseVal > 0) ? baseVal : Math.max(0, parsed);
+        if (apply === "1" || apply === "true") return Math.max(0, parsed);
+        if (base && baseVal > 0) return baseVal;
+        return Math.max(0, parsed);
       };
 
       const numFmtId = pickId("numFmtId", "applyNumberFormat", base?.numFmtId || 0);
@@ -10181,7 +10310,7 @@ function parseXlsxStylesXml(stylesXml, themeColors = DEFAULT_OFFICE_THEME_COLORS
     }
   }
 
-  return { numFmts, cellXfs };
+  return { numFmts, cellXfs, defaultFont: fonts[0] || {} };
 }
 
 function parseSharedStringItemFast(siXml) {
@@ -10202,6 +10331,49 @@ function parseSharedStringItemFast(siXml) {
     pos = closeT + 4;
   }
   return out;
+}
+
+function parseSharedStringRichRuns(siXml, themeColors) {
+  if (!siXml || !siXml.includes("<rPr")) return null;
+  const cleaned = siXml.includes("<rPh") ? siXml.replace(/<rPh[\s>][\s\S]*?<\/rPh>/g, "") : siXml;
+  const inner = cleaned.replace(/^<(?:si|is)\b[^>]*>/i, "").replace(/<\/(?:si|is)>\s*$/i, "");
+  const rEls = ooxmlIterDirect(inner, new Set(["r"]));
+  if (rEls.length === 0) return null;
+  const runs = [];
+  let hasStyledRun = false;
+  for (const rEl of rEls) {
+    const tEl = ooxmlGetChild(rEl.inner, "t");
+    const text = tEl ? ooxmlUnescape(tEl.inner) : "";
+    const rPr = ooxmlGetChild(rEl.inner, "rPr");
+    const run = { text };
+    if (rPr && rPr.inner) {
+      const bEl = ooxmlGetChild(rPr.inner, "b");
+      if (bEl && !/^(0|false)$/i.test(ooxmlGetAttr(bEl.openTag, "val"))) { run.bold = true; hasStyledRun = true; }
+      const iEl = ooxmlGetChild(rPr.inner, "i");
+      if (iEl && !/^(0|false)$/i.test(ooxmlGetAttr(iEl.openTag, "val"))) { run.italic = true; hasStyledRun = true; }
+      const uEl = ooxmlGetChild(rPr.inner, "u");
+      if (uEl && !/^(none|0|false)$/i.test(ooxmlGetAttr(uEl.openTag, "val"))) { run.underline = true; hasStyledRun = true; }
+      const sEl = ooxmlGetChild(rPr.inner, "strike");
+      if (sEl && !/^(0|false)$/i.test(ooxmlGetAttr(sEl.openTag, "val"))) { run.strike = true; hasStyledRun = true; }
+      const szEl = ooxmlGetChild(rPr.inner, "sz");
+      if (szEl) {
+        const sz = parseFloat(ooxmlGetAttr(szEl.openTag, "val"));
+        if (Number.isFinite(sz) && sz > 0) { run.fontSize = sz; hasStyledRun = true; }
+      }
+      const fEl = ooxmlGetChild(rPr.inner, "rFont") || ooxmlGetChild(rPr.inner, "name");
+      if (fEl) {
+        const fam = ooxmlGetAttr(fEl.openTag, "val");
+        if (fam) { run.fontFamily = fam; hasStyledRun = true; }
+      }
+      const cEl = ooxmlGetChild(rPr.inner, "color");
+      if (cEl) {
+        const col = resolveExcelColorTag(cEl.openTag, themeColors);
+        if (col) { run.color = col; hasStyledRun = true; }
+      }
+    }
+    if (text !== "") runs.push(run);
+  }
+  return (hasStyledRun && runs.length > 0) ? runs : null;
 }
 
 function extractFastAttr(tagStr, attrName) {
@@ -10271,8 +10443,16 @@ function parseMergeCellsXml(tailXml) {
 function parseSheetHeaderMeta(headXml) {
   const colWidths = {};
   const colStyles = {};
+  const hiddenCols = {};
+  let defaultColWidthPx = 0;
+  let defaultRowHeightPx = 0;
   let freeze = null;
-  if (!headXml) return { colWidths, colStyles, freeze };
+  let hideGridLines = false;
+  if (!headXml) return { colWidths, colStyles, hiddenCols, defaultColWidthPx, defaultRowHeightPx, freeze, hideGridLines };
+
+  if (/<sheetView\b[^>]*showGridLines="(?:0|false)"/i.test(headXml)) {
+    hideGridLines = true;
+  }
 
   // <pane xSplit="1" ySplit="1" state="frozen"/>
   const paneM = headXml.match(/<pane\s+([^>]+?)\/?>/i);
@@ -10286,7 +10466,21 @@ function parseSheetHeaderMeta(headXml) {
     }
   }
 
-  // <cols><col min="1" max="3" width="18.5" customWidth="1" style="2"/></cols>
+  // <sheetFormatPr defaultColWidth="11.5" defaultRowHeight="15"/>
+  const fmtM = headXml.match(/<sheetFormatPr\s+([^>]+?)\/?>/i);
+  if (fmtM) {
+    const a = " " + fmtM[1];
+    const dcw = parseFloat(ooxmlGetAttr(a, "defaultColWidth") || "0");
+    if (Number.isFinite(dcw) && dcw > 0) {
+      defaultColWidthPx = Math.max(40, Math.min(360, Math.round(dcw * 8.0 + 10)));
+    }
+    const drh = parseFloat(ooxmlGetAttr(a, "defaultRowHeight") || "0");
+    if (Number.isFinite(drh) && drh > 0) {
+      defaultRowHeightPx = Math.max(18, Math.min(180, Math.round(drh * 1.28)));
+    }
+  }
+
+  // <cols><col min="1" max="3" width="18.5" customWidth="1" hidden="1" style="2"/></cols>
   const colsM = headXml.match(/<cols\b[^>]*>([\s\S]*?)<\/cols>/i);
   if (colsM) {
     const colRe = /<col\s+([^>]+?)\/?>/gi;
@@ -10295,12 +10489,20 @@ function parseSheetHeaderMeta(headXml) {
       const a = " " + cm[1];
       const min = parseInt(ooxmlGetAttr(a, "min") || "0", 10);
       const max = parseInt(ooxmlGetAttr(a, "max") || "0", 10);
-      const w = parseFloat(ooxmlGetAttr(a, "width") || "0");
+      const wRaw = ooxmlGetAttr(a, "width");
+      const w = wRaw !== "" ? parseFloat(wRaw) : NaN;
       const st = parseInt(ooxmlGetAttr(a, "style") || "0", 10);
+      const hiddenAttr = ooxmlGetAttr(a, "hidden").toLowerCase();
+      const customWAttr = ooxmlGetAttr(a, "customWidth").toLowerCase();
+      const isHidden = hiddenAttr === "1" || hiddenAttr === "true"
+        || ((customWAttr === "1" || customWAttr === "true") && Number.isFinite(w) && w === 0);
       if (min >= 1 && max >= min) {
-        const lim = Math.min(max, min + 120);
+        const lim = Math.min(max, Math.min(min + 256, 512));
+        if (isHidden) {
+          for (let c = min - 1; c < lim; c++) hiddenCols[c] = true;
+        }
         if (Number.isFinite(w) && w > 0) {
-          const px = Math.max(46, Math.min(480, Math.round(w * 7.5 + 10)));
+          const px = Math.max(36, Math.min(560, Math.round(w * 8.0 + 10)));
           for (let c = min - 1; c < lim; c++) colWidths[c] = px;
         }
         if (Number.isFinite(st) && st > 0) {
@@ -10309,7 +10511,7 @@ function parseSheetHeaderMeta(headXml) {
       }
     }
   }
-  return { colWidths, colStyles, freeze };
+  return { colWidths, colStyles, hiddenCols, defaultColWidthPx, defaultRowHeightPx, freeze, hideGridLines };
 }
 function parseOoxmlChartXml(chartXml) {
   if (!chartXml) return null;
@@ -10517,10 +10719,13 @@ async function importXlsxRich(zip, options = {}) {
   // 1. Parse Theme + Styles (small files, <200KB typically)
   const theme = parseOoxmlTheme(zip.has("xl/theme/theme1.xml") ? await zip.getTextAsync("xl/theme/theme1.xml") : "");
   const stylesXml = zip.has("xl/styles.xml") ? await zip.getTextAsync("xl/styles.xml") : "";
-  const { cellXfs } = parseXlsxStylesXml(stylesXml, theme.colors);
+  const { cellXfs, defaultFont } = parseXlsxStylesXml(stylesXml, theme.colors);
+  const baseFontSize = (defaultFont && defaultFont.fontSize > 0) ? defaultFont.fontSize : 11;
+  const baseFontFamily = (defaultFont && defaultFont.fontFamily) || "";
 
   // 2. Stream xl/sharedStrings.xml without giant contiguous string
   const sharedStrings = [];
+  const sharedRichMap = new Map();
   if (zip.has("xl/sharedStrings.xml")) {
     const ssStream = await getEntryStream("xl/sharedStrings.xml");
     if (ssStream) {
@@ -10538,7 +10743,15 @@ async function importXlsxRich(zip, options = {}) {
             if (endIdx === -1) break;
             const seg = buf.slice(pos, endIdx + 5);
             const start = seg.lastIndexOf("<si");
-            if (start !== -1) sharedStrings.push(parseSharedStringItemFast(seg.slice(start)));
+            if (start !== -1) {
+              const siChunk = seg.slice(start);
+              const ssIdx = sharedStrings.length;
+              sharedStrings.push(parseSharedStringItemFast(siChunk));
+              if (sharedRichMap.size < 5000 && siChunk.includes("<rPr")) {
+                const runs = parseSharedStringRichRuns(siChunk, theme.colors);
+                if (runs) sharedRichMap.set(ssIdx, runs);
+              }
+            }
             pos = endIdx + 5;
           }
           if (pos > 0) buf = buf.slice(pos);
@@ -10553,6 +10766,8 @@ async function importXlsxRich(zip, options = {}) {
   // 3. Workbook metadata + sheet paths
   const wbXml = await zip.getTextAsync("xl/workbook.xml");
   const date1904 = /<workbookPr[^>]*date1904="(?:1|true)"/i.test(wbXml || "");
+  const activeTabM = (wbXml || "").match(/<workbookView\b[^>]*activeTab="(\d+)"/i);
+  const workbookActiveTab = activeTabM ? parseInt(activeTabM[1], 10) : -1;
   const relsXml = await zip.getTextAsync("xl/_rels/workbook.xml.rels");
   const relMap = ooxmlParseRels(relsXml, "xl");
 
@@ -10564,9 +10779,11 @@ async function importXlsxRich(zip, options = {}) {
       const attrs = " " + sm[1];
       const name = ooxmlGetAttr(attrs, "name") || `Sheet${sheetSpecs.length + 1}`;
       const rId = ooxmlGetAttr(attrs, "r:id");
+      const stateAttr = ooxmlGetAttr(attrs, "state").toLowerCase();
+      const isHiddenSheet = stateAttr === "hidden" || stateAttr === "veryhidden";
       const rel = rId ? relMap.get(rId) : null;
       const targetPath = rel && zip.has(rel.fullPath) ? rel.fullPath : "";
-      sheetSpecs.push({ name, path: targetPath });
+      sheetSpecs.push({ name, path: targetPath, isHiddenSheet, isActiveTab: sheetSpecs.length === workbookActiveTab });
     }
   }
 
@@ -10574,7 +10791,7 @@ async function importXlsxRich(zip, options = {}) {
     .filter(n => /^xl\/worksheets\/sheet\d+\.xml$/i.test(n))
     .sort((a, b) => parseInt(a.match(/sheet(\d+)/i)?.[1] || "0", 10) - parseInt(b.match(/sheet(\d+)/i)?.[1] || "0", 10));
   if (sheetSpecs.length === 0) {
-    fallbackFiles.forEach((p, idx) => sheetSpecs.push({ name: `Sheet${idx + 1}`, path: p }));
+    fallbackFiles.forEach((p, idx) => sheetSpecs.push({ name: `Sheet${idx + 1}`, path: p, isHiddenSheet: false, isActiveTab: idx === 0 }));
   } else {
     sheetSpecs.forEach((sp, idx) => { if (!sp.path && fallbackFiles[idx]) sp.path = fallbackFiles[idx]; });
   }
@@ -10597,8 +10814,10 @@ async function importXlsxRich(zip, options = {}) {
     let lastRowIdx = -1;
     let parsedRowCounter = 0;
     const rowHeights = {};
+    const hiddenRows = {};
     let rowHeightCount = 0;
-    let headMeta = { colWidths: {}, colStyles: {}, freeze: null };
+    let hiddenRowCount = 0;
+    let headMeta = { colWidths: {}, colStyles: {}, hiddenCols: {}, defaultColWidthPx: 0, defaultRowHeightPx: 0, freeze: null, hideGridLines: false };
     let tailXmlCaptured = "";
 
     const encodeBigCell = (val) => String(val ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n/g, "\x1e");
@@ -10673,12 +10892,18 @@ async function importXlsxRich(zip, options = {}) {
         const rowStyleAttr = extractFastAttr(rowHeader, "s");
         const rowStyleId = rowStyleAttr ? (parseInt(rowStyleAttr, 10) || 0) : 0;
 
+        const rHiddenAttr = extractFastAttr(rowHeader, "hidden").toLowerCase();
+        if ((rHiddenAttr === "1" || rHiddenAttr === "true") && hiddenRowCount < 50_000) {
+          hiddenRows[rowIdx] = true;
+          hiddenRowCount++;
+        }
+
         if (!isBig || rowHeightCount < 5000) {
           const htAttr = extractFastAttr(rowHeader, "ht");
           if (htAttr) {
             const htPt = parseFloat(htAttr);
             if (Number.isFinite(htPt) && htPt > 0) {
-              rowHeights[rowIdx] = Math.max(22, Math.min(260, Math.round(htPt * 1.333)));
+              rowHeights[rowIdx] = Math.max(18, Math.min(360, Math.round(htPt * 1.28)));
               rowHeightCount++;
             }
           }
@@ -10744,6 +10969,7 @@ async function importXlsxRich(zip, options = {}) {
 
           let raw = "";
           let cachedValue = undefined;
+          let richRuns = null;
           if (fTxt !== null && fTxt !== "") {
             raw = "=" + ooxmlUnescape(fTxt);
             if (vTxt !== null && vTxt !== "") {
@@ -10756,9 +10982,12 @@ async function importXlsxRich(zip, options = {}) {
               }
             }
           } else if (type === "s" && vTxt !== null) {
-            raw = sharedStrings[parseInt(vTxt, 10)] ?? "";
+            const ssIdx = parseInt(vTxt, 10);
+            raw = sharedStrings[ssIdx] ?? "";
+            if (!isBig && sharedRichMap.has(ssIdx)) richRuns = sharedRichMap.get(ssIdx);
           } else if (type === "inlineStr") {
             raw = parseSharedStringItemFast(cInner);
+            if (!isBig && cInner.includes("<rPr")) richRuns = parseSharedStringRichRuns(cInner, theme.colors);
           } else if (type === "b" && vTxt !== null) {
             raw = vTxt === "1" ? "TRUE" : "FALSE";
           } else if (vTxt !== null) {
@@ -10778,7 +11007,7 @@ async function importXlsxRich(zip, options = {}) {
               if (xf.italic) cellObj.italic = true;
               if (xf.underline) cellObj.underline = true;
               if (xf.strike) cellObj.strike = true;
-              if (xf.fontSize && Math.abs(xf.fontSize - 11) > 0.5) cellObj.fontSize = xf.fontSize;
+              if (xf.fontSize && Math.abs(xf.fontSize - baseFontSize) > 0.4) cellObj.fontSize = xf.fontSize;
               if (xf.fontFamily) cellObj.fontFamily = xf.fontFamily;
               if (xf.color) cellObj.color = xf.color;
               if (xf.bg) cellObj.bg = xf.bg;
@@ -10792,6 +11021,12 @@ async function importXlsxRich(zip, options = {}) {
                 if (xf.numFmtCode) cellObj.numFmtCode = xf.numFmtCode;
                 if (date1904) cellObj.date1904 = true;
               }
+            }
+            if (richRuns && richRuns.length > 0) {
+              cellObj.richRuns = richRuns;
+              const nonWs = richRuns.filter(r => r.text && r.text.trim() !== "");
+              if (nonWs.length > 0 && nonWs.every(r => r.bold)) cellObj.bold = true;
+              if (nonWs.length > 0 && nonWs.every(r => r.italic)) cellObj.italic = true;
             }
             const ck = `${actualRow},${colIdx}`;
             cells[ck] = cellObj;
@@ -10872,8 +11107,18 @@ async function importXlsxRich(zip, options = {}) {
         name: spec.name,
         merges,
         colWidths: headMeta.colWidths,
+        hiddenCols: headMeta.hiddenCols,
+        hiddenRows,
+        defaultColWidthPx: headMeta.defaultColWidthPx,
+        defaultRowHeightPx: headMeta.defaultRowHeightPx,
+        defaultFontSize: baseFontSize,
+        defaultFontFamily: baseFontFamily,
         rowHeights,
         freeze: headMeta.freeze,
+        hideGridLines: !!headMeta.hideGridLines,
+        isHiddenSheet: !!spec.isHiddenSheet,
+        isActiveTab: !!spec.isActiveTab,
+        isImported: true,
         cellXfs,
         date1904,
         cells: {},
@@ -10889,8 +11134,18 @@ async function importXlsxRich(zip, options = {}) {
         name: spec.name,
         merges,
         colWidths: headMeta.colWidths,
+        hiddenCols: headMeta.hiddenCols,
+        hiddenRows,
+        defaultColWidthPx: headMeta.defaultColWidthPx,
+        defaultRowHeightPx: headMeta.defaultRowHeightPx,
+        defaultFontSize: baseFontSize,
+        defaultFontFamily: baseFontFamily,
         rowHeights,
         freeze: headMeta.freeze,
+        hideGridLines: !!headMeta.hideGridLines,
+        isHiddenSheet: !!spec.isHiddenSheet,
+        isActiveTab: !!spec.isActiveTab,
+        isImported: true,
         drawings,
         date1904,
         cells
@@ -11173,16 +11428,34 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn) {
     }
     const viewsXml = `<sheetViews><sheetView${idx === 0 ? ' tabSelected="1"' : ""} workbookViewId="0">${viewInner}</sheetView></sheetViews>`;
 
-    // <cols> column widths (strictly ascending min/max)
+    // <cols> column widths & hidden columns (strictly ascending min/max)
     let colsXml = "";
-    const cwEntries = Object.entries(sheet.colWidths || {}).filter(([cIdx, px]) => Number.isInteger(Number(cIdx)) && Number(cIdx) >= 0 && Number(px) > 0);
-    if (cwEntries.length > 0) {
-      const colTags = cwEntries.sort((a, b) => Number(a[0]) - Number(b[0])).map(([cIdx, px]) => {
-        const colNum = Number(cIdx) + 1;
-        const excelW = Math.max(4, Math.min(255, (Number(px) - 10) / 7.5)).toFixed(2);
-        return `<col min="${colNum}" max="${colNum}" width="${excelW}" customWidth="1"/>`;
+    const colMetaIdxSet = new Set();
+    for (const [cIdx, px] of Object.entries(sheet.colWidths || {})) {
+      const n = Number(cIdx);
+      if (Number.isInteger(n) && n >= 0 && Number(px) > 0) colMetaIdxSet.add(n);
+    }
+    for (const [cIdx, isHid] of Object.entries(sheet.hiddenCols || {})) {
+      const n = Number(cIdx);
+      if (isHid && Number.isInteger(n) && n >= 0) colMetaIdxSet.add(n);
+    }
+    if (colMetaIdxSet.size > 0) {
+      const colTags = Array.from(colMetaIdxSet).sort((a, b) => a - b).map((cIdx) => {
+        const colNum = cIdx + 1;
+        const px = Number(sheet.colWidths?.[cIdx] || 0);
+        const hid = !!sheet.hiddenCols?.[cIdx];
+        const excelW = px > 0 ? Math.max(4, Math.min(255, (px - 10) / 8.0)).toFixed(2) : "11.50";
+        return `<col min="${colNum}" max="${colNum}" width="${excelW}"${px > 0 ? ' customWidth="1"' : ""}${hid ? ' hidden="1"' : ""}/>`;
       }).join("");
       colsXml = `<cols>${colTags}</cols>`;
+    }
+
+    // Ensure any hidden empty rows within bounds are still represented in sheetData
+    for (const [rStr, isHid] of Object.entries(sheet.hiddenRows || {})) {
+      const r = Number(rStr);
+      if (isHid && Number.isInteger(r) && r >= 0 && r <= maxR && !rowMap.has(r)) {
+        rowMap.set(r, []);
+      }
     }
 
     const sortedRows = Array.from(rowMap.keys()).sort((a, b) => a - b);
@@ -11190,8 +11463,9 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn) {
     for (const r of sortedRows) {
       const items = rowMap.get(r).sort((a, b) => a.c - b.c);
       const rhPx = sheet.rowHeights?.[r];
-      const htAttr = rhPx && Number(rhPx) > 0 ? ` ht="${Math.max(8, Math.min(409, Number(rhPx) / 1.333)).toFixed(1)}" customHeight="1"` : "";
-      sheetData += `<row r="${r + 1}"${htAttr}>`;
+      const htAttr = rhPx && Number(rhPx) > 0 ? ` ht="${Math.max(8, Math.min(409, Number(rhPx) / 1.28)).toFixed(1)}" customHeight="1"` : "";
+      const hidRowAttr = sheet.hiddenRows?.[r] ? ' hidden="1"' : "";
+      sheetData += `<row r="${r + 1}"${htAttr}${hidRowAttr}>`;
       for (const { c, cell } of items) {
         const ref = `${colIndexToLetterFn(c)}${r + 1}`;
         const raw = String(cell.raw ?? "");
@@ -20311,25 +20585,25 @@ const WordStudio = {
     if (this.state.mode === "json") this.setMode("wysiwyg", { silent: true });
     this._largeDocState = null;
     this.state.autoNumbered = false;
+    this.state.headerLeft = "";
+    this.state.headerRight = "";
     document.getElementById("word-btn-auto-number")?.classList.remove("active");
+    const hlEl = document.getElementById("word-header-left");
+    const hrEl = document.getElementById("word-header-right");
+    if (hlEl) hlEl.textContent = "";
+    if (hrEl) hrEl.textContent = "";
+    const headerBandEl = hlEl?.closest(".word-paper-header");
+    if (headerBandEl) headerBandEl.style.display = "none";
+    const paperEl = document.getElementById("word-paper");
+    if (paperEl) paperEl.classList.remove("page-landscape", "margin-narrow", "margin-wide");
 
     if (kind === "docx" || name.endsWith(".docx")) {
       const docxRes = await importDocxWithMeta(detected?.buffer ?? await file.arrayBuffer());
       this.editor.innerHTML = docxRes.html;
-      this.state.headerLeft = docxRes.headerHtml ? "" : baseTitle;
-      this.state.headerRight = "";
-      const hl = document.getElementById("word-header-left");
-      const hr = document.getElementById("word-header-right");
-      if (hl) hl.textContent = this.state.headerLeft;
-      if (hr) hr.textContent = "";
-      const headerBand = hl?.closest(".word-paper-header");
-      if (headerBand) headerBand.style.display = docxRes.headerHtml ? "none" : "";
-      const paper = document.getElementById("word-paper");
-      if (paper && docxRes.pageSetup) {
-        paper.classList.toggle("page-landscape", docxRes.pageSetup.orientation === "landscape");
-        paper.classList.remove("margin-narrow", "margin-wide");
-        if (docxRes.pageSetup.margin === "narrow") paper.classList.add("margin-narrow");
-        else if (docxRes.pageSetup.margin === "wide") paper.classList.add("margin-wide");
+      if (paperEl && docxRes.pageSetup) {
+        paperEl.classList.toggle("page-landscape", docxRes.pageSetup.orientation === "landscape");
+        if (docxRes.pageSetup.margin === "narrow") paperEl.classList.add("margin-narrow");
+        else if (docxRes.pageSetup.margin === "wide") paperEl.classList.add("margin-wide");
       }
     } else if (kind === "odt" || name.endsWith(".odt")) {
       this.editor.innerHTML = await importOdtBuffer(detected?.buffer ?? await file.arrayBuffer());
@@ -20616,8 +20890,8 @@ function recalcSheetCells(cells) {
     visiting.add(key);
     try {
       const val = evalExpr(raw.slice(1).trim(), getVal, { r, c });
-      // Preserve Excel pre-computed cachedValue if formula uses an external/exotic function
-      if (typeof val === "string" && (val.startsWith("#NAME?") || val === "#ERR!") && cell.cachedValue !== undefined) {
+      // Preserve Excel pre-computed cachedValue if formula uses an external/cross-sheet/exotic construct
+      if (typeof val === "string" && val.startsWith("#") && cell.cachedValue !== undefined && !String(cell.cachedValue).startsWith("#")) {
         cell.value = cell.cachedValue;
         cell.isIdShield = false;
         cell.errorHint = "";
@@ -20990,6 +21264,53 @@ function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         const idx = list.indexOf(target);
         return idx === -1 ? "#N/A" : idx + 1;
       }
+      case "IFERROR": {
+        const v = args[0];
+        return (typeof v === "string" && v.startsWith("#")) ? (args[1] ?? "") : v;
+      }
+      case "IFNA": {
+        const v = args[0];
+        return v === "#N/A" ? (args[1] ?? "") : v;
+      }
+      case "SUMIFS": {
+        const sumVals = flattenArgs([args[0]]);
+        let total = 0;
+        const pairs = [];
+        for (let i = 1; i + 1 < args.length; i += 2) {
+          pairs.push([flattenArgs([args[i]]), args[i + 1]]);
+        }
+        for (let idx = 0; idx < sumVals.length; idx++) {
+          if (pairs.every(([rng, crit]) => matchesCriteria(rng[idx], crit))) {
+            const n = Number(sumVals[idx]);
+            if (Number.isFinite(n)) total += n;
+          }
+        }
+        return total;
+      }
+      case "COUNTIFS": {
+        const pairs = [];
+        for (let i = 0; i + 1 < args.length; i += 2) {
+          pairs.push([flattenArgs([args[i]]), args[i + 1]]);
+        }
+        if (pairs.length === 0) return 0;
+        const len = pairs[0][0].length;
+        let cnt = 0;
+        for (let idx = 0; idx < len; idx++) {
+          if (pairs.every(([rng, crit]) => matchesCriteria(rng[idx], crit))) cnt++;
+        }
+        return cnt;
+      }
+      case "SUBTOTAL": {
+        const code = toNum(args[0]) % 100;
+        const nums = numericValues(args.slice(1));
+        if (code === 1) return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
+        if (code === 2) return nums.length;
+        if (code === 3) return flattenArgs(args.slice(1)).filter(v => v !== "" && v != null).length;
+        if (code === 4) return nums.length ? Math.max(...nums) : 0;
+        if (code === 5) return nums.length ? Math.min(...nums) : 0;
+        if (code === 9) return nums.reduce((a, b) => a + b, 0);
+        return nums.reduce((a, b) => a + b, 0);
+      }
       default: return `#NAME?(${fn})`;
     }
   }
@@ -21258,6 +21579,22 @@ const ExcelStudio = {
     // NEW Pain-Point Killer: 1-Click Auto-Fit All Columns (No more ### truncation!)
     document.getElementById("excel-btn-autofit")?.addEventListener("click", () => this.autoFitAllColumns());
 
+    document.getElementById("excel-btn-unhide-all")?.addEventListener("click", () => {
+      const sheet = this.currentSheet();
+      if (!sheet) return;
+      const hidC = Object.keys(sheet.hiddenCols || {}).filter(k => sheet.hiddenCols[k]).length;
+      const hidR = Object.keys(sheet.hiddenRows || {}).filter(k => sheet.hiddenRows[k]).length;
+      if (hidC === 0 && hidR === 0) {
+        showToast("当前工作表没有隐藏的行或列");
+        return;
+      }
+      sheet.hiddenCols = {};
+      sheet.hiddenRows = {};
+      this.renderGrid();
+      this.notifyChanged();
+      showToast(`已展开全部隐藏行列（${hidC} 列，${hidR} 行）`);
+    });
+
     // NEW Pain-Point Killer: Pure-Values Paste Shield toggle
     const pasteBtn = document.getElementById("excel-btn-paste-values");
     if (pasteBtn) {
@@ -21413,16 +21750,22 @@ const ExcelStudio = {
 
     document.getElementById("excel-btn-databars")?.addEventListener("click", () => {
       const col = this.state.activeCell.c;
-      this.state.dataBarsCol = this.state.dataBarsCol === col ? -1 : col;
+      const next = this.state.dataBarsCol === col ? -1 : col;
+      this.state.dataBarsCol = next;
+      const sheet = this.currentSheet();
+      if (sheet) sheet.dataBarsCol = next;
       this.renderGrid();
-      showToast(this.state.dataBarsCol === col ? `已为 ${colIndexToLetter(col)} 列开启视觉数据条` : "已关闭数据条");
+      showToast(next === col ? `已为 ${colIndexToLetter(col)} 列开启视觉数据条` : "已关闭数据条");
     });
 
     document.getElementById("excel-btn-heatscale")?.addEventListener("click", () => {
       const col = this.state.activeCell.c;
-      this.state.heatScaleCol = this.state.heatScaleCol === col ? -1 : col;
+      const next = this.state.heatScaleCol === col ? -1 : col;
+      this.state.heatScaleCol = next;
+      const sheet = this.currentSheet();
+      if (sheet) sheet.heatScaleCol = next;
       this.renderGrid();
-      showToast(this.state.heatScaleCol === col ? `已为 ${colIndexToLetter(col)} 列开启热力色阶` : "已关闭热力色阶");
+      showToast(next === col ? `已为 ${colIndexToLetter(col)} 列开启热力色阶` : "已关闭热力色阶");
     });
 
     document.getElementById("excel-btn-chart")?.addEventListener("click", () => {
@@ -21624,8 +21967,23 @@ const ExcelStudio = {
   },
 
   moveActiveCell(dr, dc) {
-    const nr = Math.max(0, Math.min(this.ROWS - 1, this.state.activeCell.r + dr));
-    const nc = Math.max(0, Math.min(this.COLS - 1, this.state.activeCell.c + dc));
+    const sheet = this.currentSheet();
+    const hiddenRows = sheet?.hiddenRows || {};
+    const hiddenCols = sheet?.hiddenCols || {};
+    let nr = this.state.activeCell.r + dr;
+    let nc = this.state.activeCell.c + dc;
+    if (dr !== 0) {
+      const step = dr > 0 ? 1 : -1;
+      while (nr >= 0 && nr < this.ROWS && hiddenRows[nr]) nr += step;
+    }
+    if (dc !== 0) {
+      const step = dc > 0 ? 1 : -1;
+      while (nc >= 0 && nc < this.COLS && hiddenCols[nc]) nc += step;
+    }
+    nr = Math.max(0, Math.min(this.ROWS - 1, nr));
+    nc = Math.max(0, Math.min(this.COLS - 1, nc));
+    if (hiddenRows[nr]) nr = this.state.activeCell.r;
+    if (hiddenCols[nc]) nc = this.state.activeCell.c;
     if (this.ROWS > this.PAGE_ROWS) {
       const targetPageStart = Math.floor(nr / this.PAGE_ROWS) * this.PAGE_ROWS;
       if (targetPageStart !== this.pageStartRow) {
@@ -21677,6 +22035,7 @@ const ExcelStudio = {
     const key = `${r},${c}`;
     const existing = { ...(sheet.cells[key] || {}) };
     delete existing.cachedValue;
+    delete existing.richRuns;
     sheet.cells[key] = { ...existing, raw: valStr };
     this.recalcAndRender();
     if (isProtectedLongId(rawVal)) {
@@ -21695,7 +22054,11 @@ const ExcelStudio = {
     for (let r = r1; r <= r2; r++) {
       for (let c = c1; c <= c2; c++) {
         const k = `${r},${c}`;
-        sheet.cells[k] = { ...(sheet.cells[k] || { raw: "" }), [prop]: nextVal };
+        const nextCell = { ...(sheet.cells[k] || { raw: "" }), [prop]: nextVal };
+        if (prop === "bold" || prop === "italic" || prop === "underline" || prop === "strike") {
+          delete nextCell.richRuns;
+        }
+        sheet.cells[k] = nextCell;
       }
     }
     this.renderGrid();
@@ -22430,21 +22793,59 @@ const ExcelStudio = {
     return String(v);
   },
 
+  excelPtToPx(pt) {
+    const n = Number(pt);
+    if (!Number.isFinite(n) || n <= 0) return 13;
+    return Math.round(Math.max(7, Math.min(48, n)) * 1.18 * 10) / 10;
+  },
+
+  renderCellRichRunsHtml(runs, hasDarkBg = false) {
+    if (!Array.isArray(runs) || runs.length === 0) return "";
+    return runs.map((run) => {
+      let s = "";
+      if (run.bold) s += "font-weight:700;";
+      if (run.italic) s += "font-style:italic;";
+      if (run.underline && run.strike) s += "text-decoration:underline line-through;";
+      else if (run.underline) s += "text-decoration:underline;";
+      else if (run.strike) s += "text-decoration:line-through;";
+      if (run.fontSize) s += `font-size:${this.excelPtToPx(run.fontSize)}px;`;
+      if (run.fontFamily) s += `font-family:${resolveOfficeFontCss(run.fontFamily)};`;
+      if (run.color && !(hasDarkBg && run.color.toUpperCase() === "#000000")) s += `color:${run.color};`;
+      return s ? `<span style="${s}">${escapeXml(run.text || "")}</span>` : escapeXml(run.text || "");
+    }).join("");
+  },
+
   syncActiveSheetLayout() {
     const sheet = this.currentSheet();
     if (!sheet) return;
     this.state.colWidths = sheet.colWidths && Object.keys(sheet.colWidths).length > 0 ? { ...sheet.colWidths } : {};
+    this.state.dataBarsCol = Number.isInteger(sheet.dataBarsCol) ? sheet.dataBarsCol : -1;
+    this.state.heatScaleCol = Number.isInteger(sheet.heatScaleCol) ? sheet.heatScaleCol : -1;
+
     const row0HasVerticalMerge = Array.isArray(sheet.merges) && sheet.merges.some(m => m && m.r1 === 0 && m.r2 > 0);
     if (sheet.freeze) {
       const fRows = Number(sheet.freeze.row ?? sheet.freeze.rows ?? 0) || 0;
       const fCols = Number(sheet.freeze.col ?? sheet.freeze.cols ?? 0) || 0;
       this.state.freezeHeader = fRows === 1 && !row0HasVerticalMerge;
       this.state.freezeFirstCol = fCols > 0;
-    } else if (row0HasVerticalMerge || (Array.isArray(sheet.cellXfs) && sheet.cellXfs.length > 1)) {
+    } else if (sheet.isImported || row0HasVerticalMerge || (Array.isArray(sheet.cellXfs) && sheet.cellXfs.length > 1)) {
       this.state.freezeHeader = false;
       this.state.freezeFirstCol = false;
     }
     document.getElementById("excel-btn-freeze")?.classList.toggle("active", this.state.freezeHeader || this.state.freezeFirstCol);
+
+    const hiddenCols = sheet.hiddenCols || {};
+    const hiddenRows = sheet.hiddenRows || {};
+    let ar = this.state.activeCell?.r ?? 0;
+    let ac = this.state.activeCell?.c ?? 0;
+    if (hiddenRows[ar]) {
+      for (let r = 0; r < this.ROWS; r++) { if (!hiddenRows[r]) { ar = r; break; } }
+    }
+    if (hiddenCols[ac]) {
+      for (let c = 0; c < this.COLS; c++) { if (!hiddenCols[c]) { ac = c; break; } }
+    }
+    this.state.activeCell = { r: ar, c: ac };
+    this.state.selection = { r1: ar, c1: ac, r2: ar, c2: ac };
   },
 
   recalcAndRender() {
@@ -22765,14 +23166,24 @@ const ExcelStudio = {
       scrollHost.appendChild(layer);
     }
 
+    const hiddenColsDraw = sheet.hiddenCols || {};
+    const hiddenRowsDraw = sheet.hiddenRows || {};
+    const defColWDraw = sheet.defaultColWidthPx || 104;
+    const defRowHDraw = sheet.defaultRowHeightPx || 23;
     const colLeft = (colIdx) => {
       let x = 44;
-      for (let c = 0; c < colIdx; c++) x += this.state.colWidths[c] || 110;
+      for (let c = 0; c < colIdx; c++) {
+        if (hiddenColsDraw[c]) continue;
+        x += this.state.colWidths[c] || defColWDraw;
+      }
       return x;
     };
     const rowTop = (rowIdx) => {
-      let y = 28;
-      for (let r = 0; r < rowIdx; r++) y += sheet.rowHeights?.[r] || 28;
+      let y = 24;
+      for (let r = 0; r < rowIdx; r++) {
+        if (hiddenRowsDraw[r]) continue;
+        y += sheet.rowHeights?.[r] || defRowHDraw;
+      }
       return y;
     };
 
@@ -22798,7 +23209,7 @@ const ExcelStudio = {
                   <text x="${x + bw / 2}" y="158" text-anchor="middle" fill="#64748b" font-size="9.5">${escapeXml(String(labels[i] || "").slice(0, 7))}</text>`;
         }).join("");
         return `<div class="excel-drawing-card" style="left:${left}px;top:${top}px;width:${w}px;height:${h}px;">
-          <div style="font-size:12px;font-weight:650;margin-bottom:4px;color:var(--ink-primary);">${escapeXml(d.chartTitle || "嵌入图表")}</div>
+          <div style="font-size:12px;font-weight:700;margin-bottom:4px;color:var(--ink-primary);">${escapeXml(d.chartTitle || "嵌入图表")}</div>
           <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:calc(100% - 22px);"><line x1="14" y1="140" x2="${W - 10}" y2="140" stroke="#cbd5e1"/>${bars}</svg>
         </div>`;
       }
@@ -22811,6 +23222,36 @@ const ExcelStudio = {
     const sheet = this.currentSheet();
     this.tableEl.classList.toggle("freeze-row1", !!this.state.freezeHeader);
     this.tableEl.classList.toggle("freeze-col0", !!this.state.freezeFirstCol);
+    this.tableEl.classList.toggle("no-gridlines", !!sheet.hideGridLines);
+
+    const hiddenCols = sheet.hiddenCols || {};
+    const hiddenRows = sheet.hiddenRows || {};
+    const defaultColW = sheet.defaultColWidthPx || 104;
+    const defaultRowH = sheet.defaultRowHeightPx || 0;
+    const baseFontPt = sheet.defaultFontSize > 0 ? sheet.defaultFontSize : 11;
+    const baseFontPx = this.excelPtToPx(baseFontPt);
+    const baseFontCss = sheet.defaultFontFamily ? resolveOfficeFontCss(sheet.defaultFontFamily) : "";
+
+    const visibleCols = [];
+    for (let c = 0; c < this.COLS; c++) {
+      if (!hiddenCols[c]) visibleCols.push(c);
+    }
+    if (visibleCols.length === 0) visibleCols.push(0);
+
+    const colWidthAt = (c) => this.state.colWidths[c] || defaultColW;
+    const buildHeaderHtml = () => {
+      const hdr = [`<thead><tr><th class="corner-hdr"></th>`];
+      for (let i = 0; i < visibleCols.length; i++) {
+        const c = visibleCols[i];
+        const cw = colWidthAt(c);
+        const hasHidBefore = c > 0 && !!hiddenCols[c - 1];
+        const cls = hasHidBefore ? ' class="has-hidden-before"' : "";
+        const title = hasHidBefore ? ' title="左侧有隐藏列（视图 → 取消隐藏行列 可展开）"' : "";
+        hdr.push(`<th data-col-hdr="${c}"${cls}${title} style="width:${cw}px;min-width:${cw}px;max-width:${cw}px;">${colIndexToLetter(c)}</th>`);
+      }
+      hdr.push(`</tr></thead><tbody>`);
+      return hdr;
+    };
 
     if (this.isBigSheet(sheet)) {
       this.renderSheetDrawings(sheet);
@@ -22819,14 +23260,15 @@ const ExcelStudio = {
       const hasStyledXfs = !!(cellXfs && cellXfs.length > 1);
       const styleMap = cache.styleMap || new Map();
 
-      // Build page-scoped merge map + outer border aggregation for visible rows
+      const visibleBigRows = cache.rows.filter(ro => !hiddenRows[ro.r]);
       const rowPosMap = new Map();
-      for (let idx = 0; idx < cache.rows.length; idx++) rowPosMap.set(cache.rows[idx].r, idx);
+      for (let idx = 0; idx < visibleBigRows.length; idx++) rowPosMap.set(visibleBigRows[idx].r, idx);
 
       const bigMergeSkip = new Set();
       const bigMergeSpan = new Map();
       const bigMergeFmt = new Map();
-      if (Array.isArray(sheet.merges) && sheet.merges.length > 0 && cache.rows.length > 0) {
+      const bigMergeOrigin = new Map();
+      if (Array.isArray(sheet.merges) && sheet.merges.length > 0 && visibleBigRows.length > 0) {
         const xfAt = (rr, cc) => {
           if (!cellXfs) return null;
           const sid = styleMap.get(rr)?.[cc] || 0;
@@ -22834,21 +23276,36 @@ const ExcelStudio = {
         };
         for (const m of sheet.merges) {
           if (!m || m.c1 >= this.COLS) continue;
-          const startIdx = rowPosMap.get(m.r1);
-          if (startIdx === undefined) continue;
-          let endR = m.r1;
-          while (endR < m.r2 && rowPosMap.get(endR + 1) === startIdx + (endR + 1 - m.r1)) {
-            endR++;
+          const visMergeRows = [];
+          for (let rr = m.r1; rr <= m.r2; rr++) {
+            if (rowPosMap.has(rr)) visMergeRows.push(rr);
           }
+          if (visMergeRows.length === 0) continue;
+          const visMergeCols = [];
           const endC = Math.min(m.c2, this.COLS - 1);
-          const rs = endR - m.r1 + 1;
-          const cs = endC - m.c1 + 1;
-          if (rs <= 1 && cs <= 1) continue;
-          const anchorKey = `${m.r1},${m.c1}`;
-          bigMergeSpan.set(anchorKey, { rs, cs });
-          for (let rr = m.r1; rr <= endR; rr++) {
-            for (let cc = m.c1; cc <= endC; cc++) {
-              if (rr !== m.r1 || cc !== m.c1) bigMergeSkip.add(`${rr},${cc}`);
+          for (let cc = m.c1; cc <= endC; cc++) {
+            if (!hiddenCols[cc]) visMergeCols.push(cc);
+          }
+          if (visMergeCols.length === 0) continue;
+          // Ensure rows are contiguous in rendered page
+          let contRows = 1;
+          const firstIdx = rowPosMap.get(visMergeRows[0]);
+          while (contRows < visMergeRows.length && rowPosMap.get(visMergeRows[contRows]) === firstIdx + contRows) {
+            contRows++;
+          }
+          const usedRows = visMergeRows.slice(0, contRows);
+          const anchorR = usedRows[0];
+          const anchorC = visMergeCols[0];
+          const anchorKey = `${anchorR},${anchorC}`;
+          if (usedRows.length > 1 || visMergeCols.length > 1) {
+            bigMergeSpan.set(anchorKey, { rs: usedRows.length, cs: visMergeCols.length, cols: visMergeCols });
+          }
+          if (anchorR !== m.r1 || anchorC !== m.c1) {
+            bigMergeOrigin.set(anchorKey, { r: m.r1, c: m.c1 });
+          }
+          for (const rr of usedRows) {
+            for (const cc of visMergeCols) {
+              if (rr !== anchorR || cc !== anchorC) bigMergeSkip.add(`${rr},${cc}`);
             }
           }
           if (hasStyledXfs) {
@@ -22862,14 +23319,14 @@ const ExcelStudio = {
             };
             for (let cc = m.c1; cc <= endC; cc++) {
               pickSide("top", m.r1, cc);
-              pickSide("bottom", endR, cc);
+              pickSide("bottom", m.r2, cc);
             }
-            for (let rr = m.r1; rr <= endR; rr++) {
+            for (let rr = m.r1; rr <= m.r2; rr++) {
               pickSide("left", rr, m.c1);
               pickSide("right", rr, endC);
             }
             if (!foundBg) {
-              outerBigBg: for (let rr = m.r1; rr <= endR; rr++) {
+              outerBigBg: for (let rr = m.r1; rr <= m.r2; rr++) {
                 for (let cc = m.c1; cc <= endC; cc++) {
                   const bg = xfAt(rr, cc)?.bg;
                   if (bg) { foundBg = bg; break outerBigBg; }
@@ -22884,29 +23341,28 @@ const ExcelStudio = {
         }
       }
 
-      const parts = [`<thead><tr><th class="corner-hdr"></th>`];
-      for (let c = 0; c < this.COLS; c++) {
-        const w = this.state.colWidths[c] ? ` style="width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;"` : "";
-        parts.push(`<th data-col-hdr="${c}"${w}>${colIndexToLetter(c)}</th>`);
-      }
-      parts.push(`</tr></thead><tbody>`);
-
-      for (let idx = 0; idx < cache.rows.length; idx++) {
-        const rowObj = cache.rows[idx];
+      const parts = buildHeaderHtml();
+      for (let idx = 0; idx < visibleBigRows.length; idx++) {
+        const rowObj = visibleBigRows[idx];
         const r = rowObj.r;
         const vals = rowObj.values || [];
         const styles = rowObj.styles || null;
-        const rh = sheet.rowHeights?.[r];
+        const rh = sheet.rowHeights?.[r] || defaultRowH;
         const trStyle = rh ? ` style="height:${rh}px;"` : "";
-        parts.push(`<tr${trStyle}><th class="row-hdr" data-row-hdr="${r}">${r + 1}</th>`);
-        for (let c = 0; c < this.COLS; c++) {
+        const hasHidRowBefore = r > 0 && !!hiddenRows[r - 1];
+        const rowHdrCls = hasHidRowBefore ? "row-hdr has-hidden-before" : "row-hdr";
+        parts.push(`<tr${trStyle}><th class="${rowHdrCls}" data-row-hdr="${r}">${r + 1}</th>`);
+        for (let vi = 0; vi < visibleCols.length; vi++) {
+          const c = visibleCols[vi];
           const key = `${r},${c}`;
           if (bigMergeSkip.has(key)) continue;
           const span = bigMergeSpan.get(key);
           const spanAttrs = span ? ` rowspan="${span.rs}" colspan="${span.cs}"` : "";
+          const orig = bigMergeOrigin.get(key);
+          const srcC = orig ? orig.c : c;
 
-          const raw = vals[c] ?? "";
-          const styleId = styles ? (styles[c] || 0) : 0;
+          const raw = vals[srcC] ?? "";
+          const styleId = styles ? (styles[srcC] || 0) : 0;
           const xf = (cellXfs && styleId > 0) ? (cellXfs[styleId] || null) : null;
           const mFmt = bigMergeFmt.get(key) || null;
 
@@ -22923,19 +23379,31 @@ const ExcelStudio = {
           const isWrap = !!(xf?.wrap || disp.includes("\n"));
 
           let styleStr = `text-align:${align};`;
-          if (this.state.colWidths[c]) styleStr += `width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;`;
+          if (!span || span.cs === 1) {
+            const cw = colWidthAt(c);
+            styleStr += `width:${cw}px;min-width:${cw}px;max-width:${cw}px;`;
+          }
           if (xf) {
-            if (xf.bold) styleStr += "font-weight:650;";
+            if (xf.bold) styleStr += "font-weight:700;";
             if (xf.italic) styleStr += "font-style:italic;";
             if (xf.underline && xf.strike) styleStr += "text-decoration:underline line-through;";
             else if (xf.underline) styleStr += "text-decoration:underline;";
             else if (xf.strike) styleStr += "text-decoration:line-through;";
-            if (xf.fontSize && Math.abs(xf.fontSize - 11) > 0.5) styleStr += `font-size:${Math.max(8, Math.min(48, xf.fontSize))}pt;`;
+            if (xf.fontSize && Math.abs(xf.fontSize - baseFontPt) > 0.4) {
+              styleStr += `font-size:${this.excelPtToPx(xf.fontSize)}px;`;
+            } else if (Math.abs(baseFontPx - 13) > 0.3) {
+              styleStr += `font-size:${baseFontPx}px;`;
+            }
             if (xf.fontFamily) styleStr += `font-family:${resolveOfficeFontCss(xf.fontFamily)};`;
+            else if (baseFontCss) styleStr += `font-family:${baseFontCss};`;
             if (xf.vAlign) styleStr += `vertical-align:${xf.vAlign};`;
-            if (xf.indent > 0) styleStr += `padding-left:${Math.min(72, 8 + xf.indent * 12)}px;`;
-          } else if (r === 0 && !hasStyledXfs) {
-            styleStr += "font-weight:650;background:var(--bg-subtle);";
+            if (xf.indent > 0) styleStr += `padding-left:${Math.min(72, 6 + xf.indent * 12)}px;`;
+          } else {
+            if (Math.abs(baseFontPx - 13) > 0.3) styleStr += `font-size:${baseFontPx}px;`;
+            if (baseFontCss) styleStr += `font-family:${baseFontCss};`;
+            if (r === 0 && !hasStyledXfs) {
+              styleStr += "font-weight:700;background:var(--bg-subtle);";
+            }
           }
           if (effBg) {
             styleStr += `background:${effBg};`;
@@ -22968,6 +23436,7 @@ const ExcelStudio = {
       let max = 0;
       const scanLim = Math.min(this.ROWS, 5000);
       for (let r = 1; r < scanLim; r++) {
+        if (hiddenRows[r]) continue;
         const raw = String(sheet.cells[`${r},${col}`]?.raw || "");
         if (/^=SUM\(/i.test(raw)) continue;
         const v = Number(sheet.cells[`${r},${col}`]?.value);
@@ -22978,26 +23447,18 @@ const ExcelStudio = {
     const barMax = this.state.dataBarsCol >= 0 ? getColMax(this.state.dataBarsCol) : 1;
     const heatMax = this.state.heatScaleCol >= 0 ? getColMax(this.state.heatScaleCol) : 1;
 
-    const mergeSkip = new Set();
-    const mergeSpan = new Map();
-    for (const m of (sheet.merges || [])) {
-      mergeSpan.set(`${m.r1},${m.c1}`, { rs: m.r2 - m.r1 + 1, cs: m.c2 - m.c1 + 1 });
-      for (let r = m.r1; r <= m.r2; r++) {
-        for (let c = m.c1; c <= m.c2; c++) {
-          if (r !== m.r1 || c !== m.c1) mergeSkip.add(`${r},${c}`);
-        }
-      }
-    }
-
-    // Build windowed row indices (max PAGE_ROWS = 150 rows in DOM)
+    // Build windowed visible row indices (max PAGE_ROWS = 150 rows in DOM)
     let totalLogicalRows = this.ROWS;
     let renderRowIndices = [];
     if (this.state.filterQuery) {
       const q = this.state.filterQuery;
-      const matched = [0];
+      const matched = [];
+      if (!hiddenRows[0]) matched.push(0);
       for (let r = 1; r < this.ROWS; r++) {
+        if (hiddenRows[r]) continue;
         let rowHasContent = false, rowMatches = false;
-        for (let c = 0; c < this.COLS; c++) {
+        for (let vi = 0; vi < visibleCols.length; vi++) {
+          const c = visibleCols[vi];
           const cell = sheet.cells[`${r},${c}`];
           if (!cell) continue;
           const txt = String(cell.value ?? "").toLowerCase();
@@ -23009,57 +23470,110 @@ const ExcelStudio = {
       totalLogicalRows = matched.length;
       const start = Math.min(this.pageStartRow, Math.max(0, matched.length - 1));
       const end = Math.min(matched.length, start + this.PAGE_ROWS);
-      if (start > 0) renderRowIndices.push(0);
+      if (start > 0 && !hiddenRows[0]) renderRowIndices.push(0);
       for (let i = start; i < end; i++) {
         if (start > 0 && matched[i] === 0) continue;
         renderRowIndices.push(matched[i]);
       }
     } else if (this.ROWS <= this.PAGE_ROWS) {
-      for (let r = 0; r < this.ROWS; r++) renderRowIndices.push(r);
+      for (let r = 0; r < this.ROWS; r++) {
+        if (!hiddenRows[r]) renderRowIndices.push(r);
+      }
     } else {
       const start = this.pageStartRow;
       const end = Math.min(this.ROWS, start + this.PAGE_ROWS);
-      if (start > 0) renderRowIndices.push(0);
-      for (let r = start; r < end; r++) renderRowIndices.push(r);
+      if (start > 0 && !hiddenRows[0]) renderRowIndices.push(0);
+      for (let r = start; r < end; r++) {
+        if (!hiddenRows[r]) renderRowIndices.push(r);
+      }
     }
 
-    const parts = [`<thead><tr><th class="corner-hdr"></th>`];
-    for (let c = 0; c < this.COLS; c++) {
-      const w = this.state.colWidths[c] ? ` style="width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;"` : "";
-      parts.push(`<th data-col-hdr="${c}"${w}>${colIndexToLetter(c)}</th>`);
+    const rowPosSet = new Map();
+    for (let idx = 0; idx < renderRowIndices.length; idx++) rowPosSet.set(renderRowIndices[idx], idx);
+
+    const mergeSkip = new Set();
+    const mergeSpan = new Map();
+    const mergeOrigin = new Map();
+    for (const m of (sheet.merges || [])) {
+      if (!m) continue;
+      const visMergeRows = [];
+      for (let r = m.r1; r <= m.r2; r++) {
+        if (rowPosSet.has(r)) visMergeRows.push(r);
+      }
+      if (visMergeRows.length === 0) continue;
+      const visMergeCols = [];
+      const endC = Math.min(m.c2, this.COLS - 1);
+      for (let c = m.c1; c <= endC; c++) {
+        if (!hiddenCols[c]) visMergeCols.push(c);
+      }
+      if (visMergeCols.length === 0) continue;
+      let contRows = 1;
+      const firstIdx = rowPosSet.get(visMergeRows[0]);
+      while (contRows < visMergeRows.length && rowPosSet.get(visMergeRows[contRows]) === firstIdx + contRows) {
+        contRows++;
+      }
+      const usedRows = visMergeRows.slice(0, contRows);
+      const anchorR = usedRows[0];
+      const anchorC = visMergeCols[0];
+      const anchorKey = `${anchorR},${anchorC}`;
+      if (usedRows.length > 1 || visMergeCols.length > 1) {
+        mergeSpan.set(anchorKey, { rs: usedRows.length, cs: visMergeCols.length });
+      }
+      if (anchorR !== m.r1 || anchorC !== m.c1) {
+        mergeOrigin.set(anchorKey, `${m.r1},${m.c1}`);
+      }
+      for (const r of usedRows) {
+        for (const c of visMergeCols) {
+          if (r !== anchorR || c !== anchorC) mergeSkip.add(`${r},${c}`);
+        }
+      }
     }
-    parts.push(`</tr></thead><tbody>`);
+
+    const parts = buildHeaderHtml();
 
     for (let idx = 0; idx < renderRowIndices.length; idx++) {
       const r = renderRowIndices[idx];
-      const rh = sheet.rowHeights?.[r];
+      const rh = sheet.rowHeights?.[r] || defaultRowH;
       const trStyle = rh ? ` style="height:${rh}px;"` : "";
-      parts.push(`<tr${trStyle}><th class="row-hdr" data-row-hdr="${r}">${r + 1}</th>`);
-      for (let c = 0; c < this.COLS; c++) {
+      const hasHidRowBefore = r > 0 && !!hiddenRows[r - 1];
+      const rowHdrCls = hasHidRowBefore ? "row-hdr has-hidden-before" : "row-hdr";
+      parts.push(`<tr${trStyle}><th class="${rowHdrCls}" data-row-hdr="${r}">${r + 1}</th>`);
+      for (let vi = 0; vi < visibleCols.length; vi++) {
+        const c = visibleCols[vi];
         const key = `${r},${c}`;
         if (mergeSkip.has(key)) continue;
         const span = mergeSpan.get(key);
         const spanAttrs = span ? ` rowspan="${span.rs}" colspan="${span.cs}"` : "";
-        const cell = sheet.cells[key];
+        const cell = sheet.cells[mergeOrigin.get(key) || key];
         const disp = this.formatDisplayValue(cell);
         const isNum = cell && typeof cell.value === "number" && Number.isFinite(cell.value) && !cell.isIdShield;
         const align = cell?.align || (isNum ? "right" : "left");
 
         let styleStr = `text-align:${align};`;
-        if (this.state.colWidths[c]) styleStr += `width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;`;
-        if (cell?.bold) styleStr += "font-weight:650;";
+        if (!span || span.cs === 1) {
+          const cw = colWidthAt(c);
+          styleStr += `width:${cw}px;min-width:${cw}px;max-width:${cw}px;`;
+        }
+        if (cell?.bold) styleStr += "font-weight:700;";
         if (cell?.italic) styleStr += "font-style:italic;";
         if (cell?.underline && cell?.strike) styleStr += "text-decoration:underline line-through;";
         else if (cell?.underline) styleStr += "text-decoration:underline;";
         else if (cell?.strike) styleStr += "text-decoration:line-through;";
-        if (cell?.fontSize) styleStr += `font-size:${Math.max(8, Math.min(48, cell.fontSize))}pt;`;
+        if (cell?.fontSize) {
+          styleStr += `font-size:${this.excelPtToPx(cell.fontSize)}px;`;
+        } else if (Math.abs(baseFontPx - 13) > 0.3) {
+          styleStr += `font-size:${baseFontPx}px;`;
+        }
         if (cell?.fontFamily) styleStr += `font-family:${resolveOfficeFontCss(cell.fontFamily)};`;
+        else if (baseFontCss) styleStr += `font-family:${baseFontCss};`;
         if (cell?.vAlign) styleStr += `vertical-align:${cell.vAlign};`;
-        if (cell?.indent > 0) styleStr += `padding-left:${Math.min(72, 8 + cell.indent * 12)}px;`;
+        if (cell?.indent > 0) styleStr += `padding-left:${Math.min(72, 6 + cell.indent * 12)}px;`;
+        let isDarkBg = false;
         if (cell?.bg) {
           styleStr += `background:${cell.bg};`;
+          isDarkBg = ooxmlColorLuminance(cell.bg) < 135;
           if (cell?.color) styleStr += `color:${cell.color};`;
-          else styleStr += `color:${ooxmlColorLuminance(cell.bg) >= 135 ? "#111827" : "#ffffff"};`;
+          else styleStr += `color:${isDarkBg ? "#ffffff" : "#111827"};`;
         } else if (cell?.color) {
           styleStr += `color:${cell.color};`;
         }
@@ -23084,8 +23598,11 @@ const ExcelStudio = {
         const shieldHtml = cell?.isIdShield && disp ? `<span class="id-shield-tag" title="长数字/含E产品编码无损护盾已激活">ID</span>` : "";
         const extraCls = [isWrap ? "cell-wrap" : "", (cell?.border && !cell?.borders) ? "cell-border" : ""].filter(Boolean).join(" ");
         const clsAttr = extraCls ? ` class="${extraCls}"` : "";
+        const contentHtml = (Array.isArray(cell?.richRuns) && cell.richRuns.length > 0 && disp === String(cell.raw ?? ""))
+          ? this.renderCellRichRunsHtml(cell.richRuns, isDarkBg)
+          : escapeXml(disp);
 
-        parts.push(`<td data-r="${r}" data-c="${c}"${clsAttr}${spanAttrs} style="${styleStr}">${barHtml}<span class="cell-text-layer">${shieldHtml}${escapeXml(disp)}</span></td>`);
+        parts.push(`<td data-r="${r}" data-c="${c}"${clsAttr}${spanAttrs} style="${styleStr}">${barHtml}<span class="cell-text-layer">${shieldHtml}${contentHtml}</span></td>`);
       }
       parts.push(`</tr>`);
     }
@@ -23531,15 +24048,23 @@ const ExcelStudio = {
     this.state.chartType = payload.chartType || "bar";
     this.state.chartRange = payload.chartRange || "A2:B7";
     this.state.chartTitle = payload.chartTitle || "实时联动数据图";
-    this.state.dataBarsCol = payload.dataBarsCol ?? -1;
+    const tplDataBars = payload.dataBarsCol ?? -1;
+    this.state.dataBarsCol = tplDataBars;
     this.state.heatScaleCol = -1;
+    this.state.freezeHeader = true;
+    this.state.freezeFirstCol = false;
     this.state.filterQuery = "";
     this.state.activeSheetIdx = 0;
-    this.state.sheets = JSON.parse(JSON.stringify(payload.sheets)).map(s => ({
+    this.state.activeCell = { r: 0, c: 0 };
+    this.state.selection = { r1: 0, c1: 0, r2: 0, c2: 0 };
+    this.state.sheets = JSON.parse(JSON.stringify(payload.sheets)).map((s, idx) => ({
       name: s.name || "Sheet1",
       merges: s.merges || [],
+      dataBarsCol: idx === 0 ? tplDataBars : -1,
+      heatScaleCol: -1,
       cells: s.cells || {}
     }));
+    this.syncActiveSheetLayout();
     this.recalcAndRender();
   },
 
@@ -23714,12 +24239,18 @@ const ExcelStudio = {
     this.pageStartRow = 0;
     this.state.filterQuery = "";
     this.state.colWidths = {};
+    this.state.dataBarsCol = -1;
+    this.state.heatScaleCol = -1;
+    this.state.activeCell = { r: 0, c: 0 };
+    this.state.selection = { r1: 0, c1: 0, r2: 0, c2: 0 };
     this.state.showChart = false;
     const filterInp = document.getElementById("excel-filter-input");
     if (filterInp) filterInp.value = "";
 
     const theme = parseOoxmlTheme(meta.themeXml || "");
-    const { cellXfs } = meta.stylesXml ? parseXlsxStylesXml(meta.stylesXml, theme.colors) : { cellXfs: [] };
+    const { cellXfs, defaultFont } = meta.stylesXml
+      ? parseXlsxStylesXml(meta.stylesXml, theme.colors)
+      : { cellXfs: [], defaultFont: {} };
 
     const rawSheets = Array.isArray(meta.sheets) && meta.sheets.length > 0 ? meta.sheets : [{ idx: 0, name: "Sheet1", totalRows: 0, totalCols: 12, header: [] }];
     this.state.sheets = rawSheets.map(s => ({
@@ -23727,7 +24258,16 @@ const ExcelStudio = {
       merges: Array.isArray(s.merges) ? s.merges : [],
       colWidths: s.colWidths && typeof s.colWidths === "object" ? s.colWidths : {},
       rowHeights: s.rowHeights && typeof s.rowHeights === "object" ? s.rowHeights : {},
+      hiddenCols: s.hiddenCols && typeof s.hiddenCols === "object" ? s.hiddenCols : {},
+      hiddenRows: s.hiddenRows && typeof s.hiddenRows === "object" ? s.hiddenRows : {},
+      defaultColWidthPx: Number(s.defaultColWidthPx) || 0,
+      defaultRowHeightPx: Number(s.defaultRowHeightPx) || 0,
+      defaultFontSize: (defaultFont && defaultFont.fontSize > 0) ? defaultFont.fontSize : 11,
+      defaultFontFamily: (defaultFont && defaultFont.fontFamily) || "",
       freeze: s.freeze || null,
+      isImported: true,
+      dataBarsCol: -1,
+      heatScaleCol: -1,
       cellXfs,
       date1904: !!meta.date1904,
       cells: {},
@@ -23743,6 +24283,8 @@ const ExcelStudio = {
     this.state.title = (meta.filename || "大数据表格").replace(/\.[^.]+$/, "");
     this.syncActiveSheetLayout();
     this.recalcAndRender();
+    const scroller = this.tableEl?.closest(".excel-grid-scroll");
+    if (scroller) { scroller.scrollTop = 0; scroller.scrollLeft = 0; }
     const firstRows = this.state.sheets[0]?.totalRows || 0;
     showToast(`⚡ 流式引擎已就绪：${meta.filename}（${firstRows.toLocaleString()} 行 × ${this.COLS} 列）`);
   },
@@ -23756,6 +24298,11 @@ const ExcelStudio = {
     this._bigPageLRU.clear();
     this.pageStartRow = 0;
     this.state.filterQuery = "";
+    this.state.colWidths = {};
+    this.state.dataBarsCol = -1;
+    this.state.heatScaleCol = -1;
+    this.state.activeCell = { r: 0, c: 0 };
+    this.state.selection = { r1: 0, c1: 0, r2: 0, c2: 0 };
     this.state.showChart = false;
     const filterInp = document.getElementById("excel-filter-input");
     if (filterInp) filterInp.value = "";
@@ -23774,11 +24321,11 @@ const ExcelStudio = {
       const sheets = await importXlsxBuffer(source, {
         onProgress: ({ sheetName, rowsParsed }) => updateProgress(`⚡ 流式解析 ${sheetName}：${rowsParsed.toLocaleString()} 行...`)
       });
-      this.state.sheets = sheets.map(s => ({ ...s, merges: s.merges || [] }));
+      this.state.sheets = sheets.map(s => ({ ...s, merges: s.merges || [], dataBarsCol: -1, heatScaleCol: -1 }));
     } else if (kind === "ods" || name.endsWith(".ods")) {
-      this.state.sheets = (await importOdsBuffer(detected?.buffer ?? await file.arrayBuffer())).map(s => ({ ...s, merges: [] }));
+      this.state.sheets = (await importOdsBuffer(detected?.buffer ?? await file.arrayBuffer())).map(s => ({ ...s, merges: [], isImported: true, dataBarsCol: -1, heatScaleCol: -1 }));
     } else if (kind === "json" || name.endsWith(".json")) {
-      this.state.sheets = [{ name: "JSON数据表", merges: [], cells: jsonToSheetCells(detected?.text ?? await file.text()) }];
+      this.state.sheets = [{ name: "JSON数据表", merges: [], isImported: true, dataBarsCol: -1, heatScaleCol: -1, cells: jsonToSheetCells(detected?.text ?? await file.text()) }];
     } else {
       const isTsv = kind === "tsv" || name.endsWith(".tsv");
       const fileSize = typeof file?.size === "number" ? file.size : 0;
@@ -23790,6 +24337,9 @@ const ExcelStudio = {
         this.state.sheets = [{
           name: file.name,
           merges: [],
+          isImported: true,
+          dataBarsCol: -1,
+          heatScaleCol: -1,
           cells: {},
           isBig: true,
           blobFile: file,
@@ -23810,6 +24360,9 @@ const ExcelStudio = {
           this.state.sheets = [{
             name: "导入数据",
             merges: [],
+            isImported: true,
+            dataBarsCol: -1,
+            heatScaleCol: -1,
             cells: {},
             isBig: true,
             bigRows,
@@ -23827,14 +24380,18 @@ const ExcelStudio = {
               if (val !== "") cells[`${r},${c}`] = { raw: val, bold: r === 0 };
             }
           }
-          this.state.sheets = [{ name: "导入数据", merges: [], cells }];
+          this.state.sheets = [{ name: "导入数据", merges: [], isImported: true, dataBarsCol: -1, heatScaleCol: -1, cells }];
         }
       }
     }
-    this.state.activeSheetIdx = 0;
+    let initialSheetIdx = this.state.sheets.findIndex(s => s && s.isActiveTab && !s.isHiddenSheet);
+    if (initialSheetIdx < 0) initialSheetIdx = this.state.sheets.findIndex(s => s && !s.isHiddenSheet);
+    this.state.activeSheetIdx = initialSheetIdx >= 0 ? initialSheetIdx : 0;
     this.state.title = file.name.replace(/\.[^.]+$/, "") || "导入数据表";
     this.syncActiveSheetLayout();
     this.recalcAndRender();
+    const scroller = this.tableEl?.closest(".excel-grid-scroll");
+    if (scroller) { scroller.scrollTop = 0; scroller.scrollLeft = 0; }
     const rowNote = this.ROWS > this.PAGE_ROWS ? `（${this.ROWS.toLocaleString()} 行 · 流式分页）` : "";
     showToast(`已载入 ${file.name}${rowNote}`);
   },
@@ -25780,8 +26337,14 @@ const PdfStudio = {
   async importFile(file, detected = null) {
     const parsed = parsePdfBuffer(detected?.buffer ?? await file.arrayBuffer());
     this.state.title = file.name.replace(/\.pdf$/i, "") || parsed.title;
+    this.state.watermark = "";
+    this.state.inlineEditMode = false;
+    this.state.cleanMeetingView = false;
+    this.state.zoom = 1;
     this.state.activePageIdx = 0;
     this.state.pages = parsed.pages.map(p => ({ ...p, rotation: 0, annotations: p.annotations || [] }));
+    document.getElementById("pdf-btn-edit-text")?.classList.remove("active");
+    document.getElementById("pdf-btn-clean-view")?.classList.remove("active");
     this.renderAll();
     showToast(`已自适应识别并在本地安全打开 PDF：${file.name}（共 ${this.state.pages.length} 页）`);
   },
@@ -27408,9 +27971,9 @@ const AirOfficeApp = {
   async fetchStandaloneUpdateStatus() {
     const rawText = (document.getElementById("btn-cloud-update")?.dataset?.localVersion
       || document.getElementById("btn-cloud-update")?.textContent
-      || "1.8.0");
+      || "1.8.1");
     const verMatch = rawText.match(/(\d+\.\d+\.\d+)/);
-    const localVer = verMatch ? verMatch[1] : "1.8.0";
+    const localVer = verMatch ? verMatch[1] : "1.8.1";
     const mirrors = [
       "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json",
       "https://zhifuxue.github.io/airoffice/manifest.json",
@@ -27531,12 +28094,22 @@ const AirOfficeApp = {
         btn.style.color = "var(--status-ok)";
         btn.style.fontWeight = "600";
       } else {
-        btn.textContent = `v${st.localVersion || "1.8.0"}`;
+        btn.textContent = `v${st.localVersion || "1.8.1"}`;
         btn.style.background = "";
         btn.style.borderColor = "";
         btn.style.color = "";
         btn.style.fontWeight = "";
       }
+    }
+    const brandBtn = document.getElementById("btn-brand-menu");
+    const brandVer = document.getElementById("brand-menu-ver");
+    const brandUpdItem = document.getElementById("btn-brand-update");
+    const brandUpdPill = document.getElementById("brand-update-pill");
+    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.8.1"}`;
+    if (brandBtn) brandBtn.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
+    if (brandUpdItem) brandUpdItem.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
+    if (brandUpdPill) {
+      brandUpdPill.textContent = (st.hasUpdate && st.latestManifest) ? `✦ v${st.latestManifest.version}` : "已最新";
     }
 
     if (!proactive || !st.hasUpdate || !st.latestManifest) return;
@@ -27585,7 +28158,7 @@ const AirOfficeApp = {
       });
     }
 
-    const localVer = st?.localVersion || "1.8.0";
+    const localVer = st?.localVersion || "1.8.1";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;
@@ -27989,6 +28562,13 @@ const AirOfficeApp = {
     document.getElementById("btn-time-machine")?.addEventListener("click", () => this.openTimeMachineModal());
     document.getElementById("btn-cloud-update")?.addEventListener("click", () => this.openCloudUpdateModal());
     document.getElementById("btn-menu-update")?.addEventListener("click", () => this.openCloudUpdateModal());
+    document.getElementById("btn-brand-update")?.addEventListener("click", () => this.openCloudUpdateModal());
+    document.getElementById("btn-brand-about")?.addEventListener("click", () => this.openCloudUpdateModal());
+    document.getElementById("btn-brand-home")?.addEventListener("click", () => this.switchModule("templates"));
+    document.getElementById("btn-brand-open")?.addEventListener("click", () => this.triggerOpenFile());
+    document.getElementById("btn-brand-save")?.addEventListener("click", () => document.getElementById("btn-save-file")?.click());
+    document.getElementById("btn-brand-save-as")?.addEventListener("click", () => this.openSaveAsModal());
+    document.getElementById("btn-brand-cmd")?.addEventListener("click", () => this.openCommandPalette());
 
     document.getElementById("status-metric-primary")?.addEventListener("click", () => {
       if (this.activeModule === "word") WordStudio.openWordCountModal?.();
@@ -28027,6 +28607,9 @@ const AirOfficeApp = {
       if ((e.metaKey || e.ctrlKey) && key === "k") {
         e.preventDefault();
         this.openCommandPalette();
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && key === "0") {
+        e.preventDefault();
+        this.switchModule("templates");
       } else if ((e.metaKey || e.ctrlKey) && key === "o") {
         e.preventDefault();
         this.triggerOpenFile();

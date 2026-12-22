@@ -15,7 +15,30 @@
   <div class="app-shell" id="app-shell">
     <!-- Left Navigation Rail -->
     <nav class="nav-rail" aria-label="主工作台">
-      <div class="brand-mark" title="AirOffice 轻氧办公">A</div>
+      <div class="tb-dropdown brand-dropdown" id="dd-brand-menu">
+        <button type="button" class="brand-mark" id="btn-brand-menu" data-dropdown-toggle="dd-brand-menu" title="AirOffice 菜单 · 检查更新 / 文件 / 关于" aria-label="AirOffice 主菜单">A</button>
+        <div class="tb-menu brand-menu-pop" style="min-width:238px;">
+          <div class="brand-menu-head">
+            <div class="brand-menu-title">AirOffice 轻氧办公</div>
+            <span class="brand-menu-ver" id="brand-menu-ver">v1.8.1</span>
+          </div>
+          <button type="button" class="tool-chip brand-update-item" id="btn-brand-update">
+            <span>检查版本更新…</span>
+            <span class="brand-update-pill" id="brand-update-pill">最新版本</span>
+          </button>
+          <div class="tb-menu-sep"></div>
+          <button type="button" class="tool-chip" id="btn-brand-home"><span>首页 · 最近打开</span><span class="tb-menu-kbd">⌘0</span></button>
+          <button type="button" class="tool-chip" id="btn-brand-open"><span>打开本地文件…</span><span class="tb-menu-kbd">⌘O</span></button>
+          <button type="button" class="tool-chip" id="btn-brand-save"><span>保存当前文档</span><span class="tb-menu-kbd">⌘S</span></button>
+          <button type="button" class="tool-chip" id="btn-brand-save-as"><span>另存为…</span><span class="tb-menu-kbd">⇧⌘S</span></button>
+          <div class="tb-menu-sep"></div>
+          <button type="button" class="tool-chip" id="btn-brand-cmd"><span>全局命令面板</span><span class="tb-menu-kbd">⌘K</span></button>
+          <button type="button" class="tool-chip" id="btn-brand-about"><span>关于 AirOffice 轻氧办公</span></button>
+          <div class="tb-menu-sep"></div>
+          <a class="tool-chip brand-ext-link" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener"><span>官方下载主页</span><span class="tb-menu-kbd">↗</span></a>
+          <a class="tool-chip brand-ext-link" href="https://github.com/ZhifuXue/airoffice" target="_blank" rel="noopener"><span>GitHub 开源仓库</span><span class="tb-menu-kbd">↗</span></a>
+        </div>
+      </div>
 
       <div class="rail-group">
         <button type="button" class="rail-btn active" id="nav-templates" data-module="templates" title="首页与最近打开">
@@ -592,6 +615,7 @@
               <div class="tb-menu">
                 <button type="button" class="tool-chip active" id="excel-btn-freeze">冻结表头/首列</button>
                 <button type="button" class="tool-chip" id="excel-btn-autofit">自适应列宽</button>
+                <button type="button" class="tool-chip" id="excel-btn-unhide-all">取消隐藏行列</button>
                 <button type="button" class="tool-chip active" id="excel-btn-paste-values">纯值粘贴</button>
                 <button type="button" class="tool-chip" id="excel-btn-chart">图表侧栏</button>
               </div>
@@ -952,7 +976,7 @@
           <button type="button" class="status-zoom-val" id="btn-zoom-reset" title="重置缩放">100%</button>
           <button type="button" class="status-zoom-btn" id="btn-zoom-in" title="放大">+</button>
         </div>
-        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.8.0</button>
+        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.8.1</button>
       </div>
     </footer>
   </div>

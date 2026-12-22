@@ -662,8 +662,14 @@ export const PdfStudio = {
   async importFile(file, detected = null) {
     const parsed = parsePdfBuffer(detected?.buffer ?? await file.arrayBuffer());
     this.state.title = file.name.replace(/\.pdf$/i, "") || parsed.title;
+    this.state.watermark = "";
+    this.state.inlineEditMode = false;
+    this.state.cleanMeetingView = false;
+    this.state.zoom = 1;
     this.state.activePageIdx = 0;
     this.state.pages = parsed.pages.map(p => ({ ...p, rotation: 0, annotations: p.annotations || [] }));
+    document.getElementById("pdf-btn-edit-text")?.classList.remove("active");
+    document.getElementById("pdf-btn-clean-view")?.classList.remove("active");
     this.renderAll();
     showToast(`已自适应识别并在本地安全打开 PDF：${file.name}（共 ${this.state.pages.length} 页）`);
   },

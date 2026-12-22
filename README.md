@@ -1,6 +1,6 @@
-# AirOffice · 轻氧办公（本地离线桌面版 v1.8.0）
+# AirOffice · 轻氧办公（本地离线桌面版 v1.8.1）
 
-> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.9 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **3.2 MB**（M 芯片专版）/ **6.5 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，进程内原生调用系统本地磁盘「打开 / 另存为」零转圈秒开，**支持高颜值悬浮胶囊多文档页签栏与首页历史/返回导航**、**Excel/BigSheet/Word/PPT 全格式零损高保真兼容（导入零乱码、导出零修复弹窗）**、**字体与 Microsoft Office / WPS 全面对齐**、**本地 SQL 查询台与 `.sql` 工作台**、**百万行级 Excel/CSV/SQL/大文本磁盘流式丝滑翻页**、**JSON/YAML/XML/CONF 无损结构化预览** 与 **云端新版本主动弹窗无感升级**。
+> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.9 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **3.2 MB**（M 芯片专版）/ **6.5 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，**支持左上角原生应用菜单与品牌下拉菜单一键检查更新**，进程内原生调用系统本地磁盘「打开 / 另存为」零转圈秒开，**支持高颜值悬浮胶囊多文档页签栏与首页历史/返回导航**、**Excel/BigSheet/Word/PPT 像素级全格式零损保真（含隐藏行列、富文本共享串、零模板泄漏）**、**字体与 Microsoft Office / WPS 全面对齐**、**本地 SQL 查询台与 `.sql` 工作台**、**百万行级 Excel/CSV/SQL/大文本磁盘流式丝滑翻页**、**JSON/YAML/XML/CONF 无损结构化预览** 与 **云端新版本主动弹窗无感升级**。
 
 - **🌐 官方下载主页（含实时下载量/用户数统计 & macOS「已损坏」1 秒解禁命令一键复制）**：[https://zhifuxue.github.io/airoffice/](https://zhifuxue.github.io/airoffice/)
 - **🐙 GitHub 开源仓库主页（源码 / Releases / Issues）**：[https://github.com/ZhifuXue/airoffice](https://github.com/ZhifuXue/airoffice)
@@ -12,10 +12,22 @@
 
 | 操作系统 | 安装包文件（点击一键下载） | 体积 | 原生桌面架构与特性 |
 | :--- | :--- | :--- | :--- |
-| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.8.0-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.8.0-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.8.0-macOS-AppleSilicon-arm64.dmg) | **~3.2 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（原生 Cocoa `WKWebView` + 进程内秒开 Finder + 多文档页签 + 全格式保真） |
-| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.8.0-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.8.0-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.8.0-Windows-x64.exe) | **~2.9 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 4K HiDPI + 免管理员权限秒装向导 + 主动弹窗无感升级） |
-| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.8.0-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.8.0-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.8.0-macOS-Universal.dmg) | **~3.4 MB / ~6.5 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
-| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.8.0-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.8.0-Linux-amd64.deb) | **~2.8 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.8.1-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.8.1-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.8.1-macOS-AppleSilicon-arm64.dmg) | **~3.2 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（原生 Cocoa `WKWebView` + 左上角菜单检查更新 + 进程内秒开 Finder + 全格式像素级保真） |
+| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.8.1-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.8.1-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.8.1-Windows-x64.exe) | **~2.9 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 左上角品牌菜单检查更新 + 免管理员权限秒装向导） |
+| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.8.1-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.8.1-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.8.1-macOS-Universal.dmg) | **~3.4 MB / ~6.5 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
+| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.8.1-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.8.1-Linux-amd64.deb) | **~2.8 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+
+### ✨ v1.8.1 Excel 像素级排版保真 + 零模板泄漏 + 左上角桌面菜单检查更新
+- **左上角菜单直达「检查更新…」**：
+  - **macOS 原生桌面顶部菜单栏**：在左上角 **`AirOffice`** 与 **`帮助`** 菜单中直接内置「**检查更新…**」「**关于 AirOffice 轻氧办公**」「**首页 / 最近打开 (`⌘0`)**」「**打开 / 保存 / 另存为 / 关闭当前页签**」等标准原生桌面命令，点击即刻触发本地 WebView 更新检查与快捷操作。
+  - **跨平台应用左上角品牌下拉菜单**：点击窗口左上角 `A` 品牌徽标即可呼出与原生软件一致的下拉菜单（含当前版本徽章、有更新时红绿圆点提醒、「检查版本更新…」、「首页 · 最近打开」、「打开 / 保存 / 另存为」、「命令面板」及官网/GitHub 直达），macOS / Windows / Linux / 单文件版体验 100% 统一。
+- **彻底终结模板状态泄漏（Excel / Word / PDF 全套件大扫除）**：
+  - 修复打开任意外部 `.xlsx` / `.csv` 文件时残留默认模板 `dataBarsCol: 3` 导致 D 列凭空冒出绿色进度条的问题；导入新表格时自动清空数据条、热力图色阶、假冻结阴影、旧列宽与滚动位置，并按工作表独立隔离条件格式状态。
+  - 同步修复 Word 导入残留默认模板页眉/页边距、PDF 导入残留演示水印/原地编辑/纯净投屏与缩放状态的隐患。
+- **Excel / BigSheet 与 MS Excel 像素级表头与布局对齐**：
+  - **完整支持隐藏列 / 隐藏行**：OOXML 解析器与 Go 原生 `BigExcelEngine` 全面识别 `<col hidden="1"/>`（含 `width="0" customWidth="1"`）与 `<row hidden="1"/>`，渲染时精准隐藏（并在相邻表头显示经典 Excel 双线提示，方向键自动跳过，合并单元格自动裁剪跨度，导出 `.xlsx` 双向无损回写），同时在「视图」菜单提供「取消隐藏行列」一键开关。
+  - **表头加粗、富文本与行高列宽精确校准**：将加粗字重由 `650` 修正为标准 `700`（彻底修复 macOS WebKit 下 Calibri/Arial 不显粗体）；修复 `openpyxl`/`pandas`/Excel-for-Mac 输出 `applyFont="0"` 却显式指定 `fontId > 0` 时丢失加粗/字体的问题；新增 `<si><r><rPr>` 富文本共享串与内联串解析；精确读取 `<sheetFormatPr defaultColWidth/defaultRowHeight>` 并按 1:1 比例校准字体（`pt * 1.18`）、列宽（`w * 8.0 + 10`）与行高（`23px` 默认紧凑行高），彻底消除多行表头误折 3 行与行高虚胖。
+  - **工作簿细节全量补齐**：自动激活 `<workbookView activeTab="N"/>` 指定的默认工作表并自动跳过 `state="hidden"/"veryHidden"` 隐藏表；支持 `<sheetView showGridLines="0"/>` 隐藏网格线；公式引擎新增 `IFERROR` / `IFNA` / `SUMIFS` / `COUNTIFS` / `SUBTOTAL`，且任一公式遇 `#...` 错误时智能优先回退显示 Excel 原始缓存值 (`cachedValue`)，绝不误伤原表数据。
 
 ### ✨ v1.8.0 全新多文档页签 + 首页历史与返回导航 + Excel/Word/PPT 全格式零损保真 + macOS Finder 秒开
 - **全新悬浮胶囊多文档页签栏（Multi-Document Tabs）**：全面重构多文件并开体验，支持一次性批量选择或拖入多个不同格式文件同时独立挂载页签，自动路径去重、拖拽重新排序、右键/按钮固定与取消固定（Pin）、一键创建副本、关闭其他/右侧/全部已保存页签、未保存文档安全确认弹窗、`⌘⇧T / Ctrl+Shift+T` 恢复刚关闭页签、`Alt+1..9` / `Alt+[` / `Alt+]` / `Alt+W` 快捷切换，以及可检索的全页签总览面板。

@@ -156,8 +156,8 @@ export function recalcSheetCells(cells) {
     visiting.add(key);
     try {
       const val = evalExpr(raw.slice(1).trim(), getVal, { r, c });
-      // Preserve Excel pre-computed cachedValue if formula uses an external/exotic function
-      if (typeof val === "string" && (val.startsWith("#NAME?") || val === "#ERR!") && cell.cachedValue !== undefined) {
+      // Preserve Excel pre-computed cachedValue if formula uses an external/cross-sheet/exotic construct
+      if (typeof val === "string" && val.startsWith("#") && cell.cachedValue !== undefined && !String(cell.cachedValue).startsWith("#")) {
         cell.value = cell.cachedValue;
         cell.isIdShield = false;
         cell.errorHint = "";
@@ -531,6 +531,53 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         const idx = list.indexOf(target);
         return idx === -1 ? "#N/A" : idx + 1;
       }
+      case "IFERROR": {
+        const v = args[0];
+        return (typeof v === "string" && v.startsWith("#")) ? (args[1] ?? "") : v;
+      }
+      case "IFNA": {
+        const v = args[0];
+        return v === "#N/A" ? (args[1] ?? "") : v;
+      }
+      case "SUMIFS": {
+        const sumVals = flattenArgs([args[0]]);
+        let total = 0;
+        const pairs = [];
+        for (let i = 1; i + 1 < args.length; i += 2) {
+          pairs.push([flattenArgs([args[i]]), args[i + 1]]);
+        }
+        for (let idx = 0; idx < sumVals.length; idx++) {
+          if (pairs.every(([rng, crit]) => matchesCriteria(rng[idx], crit))) {
+            const n = Number(sumVals[idx]);
+            if (Number.isFinite(n)) total += n;
+          }
+        }
+        return total;
+      }
+      case "COUNTIFS": {
+        const pairs = [];
+        for (let i = 0; i + 1 < args.length; i += 2) {
+          pairs.push([flattenArgs([args[i]]), args[i + 1]]);
+        }
+        if (pairs.length === 0) return 0;
+        const len = pairs[0][0].length;
+        let cnt = 0;
+        for (let idx = 0; idx < len; idx++) {
+          if (pairs.every(([rng, crit]) => matchesCriteria(rng[idx], crit))) cnt++;
+        }
+        return cnt;
+      }
+      case "SUBTOTAL": {
+        const code = toNum(args[0]) % 100;
+        const nums = numericValues(args.slice(1));
+        if (code === 1) return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
+        if (code === 2) return nums.length;
+        if (code === 3) return flattenArgs(args.slice(1)).filter(v => v !== "" && v != null).length;
+        if (code === 4) return nums.length ? Math.max(...nums) : 0;
+        if (code === 5) return nums.length ? Math.min(...nums) : 0;
+        if (code === 9) return nums.reduce((a, b) => a + b, 0);
+        return nums.reduce((a, b) => a + b, 0);
+      }
       default: return `#NAME?(${fn})`;
     }
   }
@@ -799,6 +846,22 @@ export const ExcelStudio = {
     // NEW Pain-Point Killer: 1-Click Auto-Fit All Columns (No more ### truncation!)
     document.getElementById("excel-btn-autofit")?.addEventListener("click", () => this.autoFitAllColumns());
 
+    document.getElementById("excel-btn-unhide-all")?.addEventListener("click", () => {
+      const sheet = this.currentSheet();
+      if (!sheet) return;
+      const hidC = Object.keys(sheet.hiddenCols || {}).filter(k => sheet.hiddenCols[k]).length;
+      const hidR = Object.keys(sheet.hiddenRows || {}).filter(k => sheet.hiddenRows[k]).length;
+      if (hidC === 0 && hidR === 0) {
+        showToast("当前工作表没有隐藏的行或列");
+        return;
+      }
+      sheet.hiddenCols = {};
+      sheet.hiddenRows = {};
+      this.renderGrid();
+      this.notifyChanged();
+      showToast(`已展开全部隐藏行列（${hidC} 列，${hidR} 行）`);
+    });
+
     // NEW Pain-Point Killer: Pure-Values Paste Shield toggle
     const pasteBtn = document.getElementById("excel-btn-paste-values");
     if (pasteBtn) {
@@ -954,16 +1017,22 @@ export const ExcelStudio = {
 
     document.getElementById("excel-btn-databars")?.addEventListener("click", () => {
       const col = this.state.activeCell.c;
-      this.state.dataBarsCol = this.state.dataBarsCol === col ? -1 : col;
+      const next = this.state.dataBarsCol === col ? -1 : col;
+      this.state.dataBarsCol = next;
+      const sheet = this.currentSheet();
+      if (sheet) sheet.dataBarsCol = next;
       this.renderGrid();
-      showToast(this.state.dataBarsCol === col ? `已为 ${colIndexToLetter(col)} 列开启视觉数据条` : "已关闭数据条");
+      showToast(next === col ? `已为 ${colIndexToLetter(col)} 列开启视觉数据条` : "已关闭数据条");
     });
 
     document.getElementById("excel-btn-heatscale")?.addEventListener("click", () => {
       const col = this.state.activeCell.c;
-      this.state.heatScaleCol = this.state.heatScaleCol === col ? -1 : col;
+      const next = this.state.heatScaleCol === col ? -1 : col;
+      this.state.heatScaleCol = next;
+      const sheet = this.currentSheet();
+      if (sheet) sheet.heatScaleCol = next;
       this.renderGrid();
-      showToast(this.state.heatScaleCol === col ? `已为 ${colIndexToLetter(col)} 列开启热力色阶` : "已关闭热力色阶");
+      showToast(next === col ? `已为 ${colIndexToLetter(col)} 列开启热力色阶` : "已关闭热力色阶");
     });
 
     document.getElementById("excel-btn-chart")?.addEventListener("click", () => {
@@ -1165,8 +1234,23 @@ export const ExcelStudio = {
   },
 
   moveActiveCell(dr, dc) {
-    const nr = Math.max(0, Math.min(this.ROWS - 1, this.state.activeCell.r + dr));
-    const nc = Math.max(0, Math.min(this.COLS - 1, this.state.activeCell.c + dc));
+    const sheet = this.currentSheet();
+    const hiddenRows = sheet?.hiddenRows || {};
+    const hiddenCols = sheet?.hiddenCols || {};
+    let nr = this.state.activeCell.r + dr;
+    let nc = this.state.activeCell.c + dc;
+    if (dr !== 0) {
+      const step = dr > 0 ? 1 : -1;
+      while (nr >= 0 && nr < this.ROWS && hiddenRows[nr]) nr += step;
+    }
+    if (dc !== 0) {
+      const step = dc > 0 ? 1 : -1;
+      while (nc >= 0 && nc < this.COLS && hiddenCols[nc]) nc += step;
+    }
+    nr = Math.max(0, Math.min(this.ROWS - 1, nr));
+    nc = Math.max(0, Math.min(this.COLS - 1, nc));
+    if (hiddenRows[nr]) nr = this.state.activeCell.r;
+    if (hiddenCols[nc]) nc = this.state.activeCell.c;
     if (this.ROWS > this.PAGE_ROWS) {
       const targetPageStart = Math.floor(nr / this.PAGE_ROWS) * this.PAGE_ROWS;
       if (targetPageStart !== this.pageStartRow) {
@@ -1218,6 +1302,7 @@ export const ExcelStudio = {
     const key = `${r},${c}`;
     const existing = { ...(sheet.cells[key] || {}) };
     delete existing.cachedValue;
+    delete existing.richRuns;
     sheet.cells[key] = { ...existing, raw: valStr };
     this.recalcAndRender();
     if (isProtectedLongId(rawVal)) {
@@ -1236,7 +1321,11 @@ export const ExcelStudio = {
     for (let r = r1; r <= r2; r++) {
       for (let c = c1; c <= c2; c++) {
         const k = `${r},${c}`;
-        sheet.cells[k] = { ...(sheet.cells[k] || { raw: "" }), [prop]: nextVal };
+        const nextCell = { ...(sheet.cells[k] || { raw: "" }), [prop]: nextVal };
+        if (prop === "bold" || prop === "italic" || prop === "underline" || prop === "strike") {
+          delete nextCell.richRuns;
+        }
+        sheet.cells[k] = nextCell;
       }
     }
     this.renderGrid();
@@ -1971,21 +2060,59 @@ export const ExcelStudio = {
     return String(v);
   },
 
+  excelPtToPx(pt) {
+    const n = Number(pt);
+    if (!Number.isFinite(n) || n <= 0) return 13;
+    return Math.round(Math.max(7, Math.min(48, n)) * 1.18 * 10) / 10;
+  },
+
+  renderCellRichRunsHtml(runs, hasDarkBg = false) {
+    if (!Array.isArray(runs) || runs.length === 0) return "";
+    return runs.map((run) => {
+      let s = "";
+      if (run.bold) s += "font-weight:700;";
+      if (run.italic) s += "font-style:italic;";
+      if (run.underline && run.strike) s += "text-decoration:underline line-through;";
+      else if (run.underline) s += "text-decoration:underline;";
+      else if (run.strike) s += "text-decoration:line-through;";
+      if (run.fontSize) s += `font-size:${this.excelPtToPx(run.fontSize)}px;`;
+      if (run.fontFamily) s += `font-family:${resolveOfficeFontCss(run.fontFamily)};`;
+      if (run.color && !(hasDarkBg && run.color.toUpperCase() === "#000000")) s += `color:${run.color};`;
+      return s ? `<span style="${s}">${escapeXml(run.text || "")}</span>` : escapeXml(run.text || "");
+    }).join("");
+  },
+
   syncActiveSheetLayout() {
     const sheet = this.currentSheet();
     if (!sheet) return;
     this.state.colWidths = sheet.colWidths && Object.keys(sheet.colWidths).length > 0 ? { ...sheet.colWidths } : {};
+    this.state.dataBarsCol = Number.isInteger(sheet.dataBarsCol) ? sheet.dataBarsCol : -1;
+    this.state.heatScaleCol = Number.isInteger(sheet.heatScaleCol) ? sheet.heatScaleCol : -1;
+
     const row0HasVerticalMerge = Array.isArray(sheet.merges) && sheet.merges.some(m => m && m.r1 === 0 && m.r2 > 0);
     if (sheet.freeze) {
       const fRows = Number(sheet.freeze.row ?? sheet.freeze.rows ?? 0) || 0;
       const fCols = Number(sheet.freeze.col ?? sheet.freeze.cols ?? 0) || 0;
       this.state.freezeHeader = fRows === 1 && !row0HasVerticalMerge;
       this.state.freezeFirstCol = fCols > 0;
-    } else if (row0HasVerticalMerge || (Array.isArray(sheet.cellXfs) && sheet.cellXfs.length > 1)) {
+    } else if (sheet.isImported || row0HasVerticalMerge || (Array.isArray(sheet.cellXfs) && sheet.cellXfs.length > 1)) {
       this.state.freezeHeader = false;
       this.state.freezeFirstCol = false;
     }
     document.getElementById("excel-btn-freeze")?.classList.toggle("active", this.state.freezeHeader || this.state.freezeFirstCol);
+
+    const hiddenCols = sheet.hiddenCols || {};
+    const hiddenRows = sheet.hiddenRows || {};
+    let ar = this.state.activeCell?.r ?? 0;
+    let ac = this.state.activeCell?.c ?? 0;
+    if (hiddenRows[ar]) {
+      for (let r = 0; r < this.ROWS; r++) { if (!hiddenRows[r]) { ar = r; break; } }
+    }
+    if (hiddenCols[ac]) {
+      for (let c = 0; c < this.COLS; c++) { if (!hiddenCols[c]) { ac = c; break; } }
+    }
+    this.state.activeCell = { r: ar, c: ac };
+    this.state.selection = { r1: ar, c1: ac, r2: ar, c2: ac };
   },
 
   recalcAndRender() {
@@ -2306,14 +2433,24 @@ export const ExcelStudio = {
       scrollHost.appendChild(layer);
     }
 
+    const hiddenColsDraw = sheet.hiddenCols || {};
+    const hiddenRowsDraw = sheet.hiddenRows || {};
+    const defColWDraw = sheet.defaultColWidthPx || 104;
+    const defRowHDraw = sheet.defaultRowHeightPx || 23;
     const colLeft = (colIdx) => {
       let x = 44;
-      for (let c = 0; c < colIdx; c++) x += this.state.colWidths[c] || 110;
+      for (let c = 0; c < colIdx; c++) {
+        if (hiddenColsDraw[c]) continue;
+        x += this.state.colWidths[c] || defColWDraw;
+      }
       return x;
     };
     const rowTop = (rowIdx) => {
-      let y = 28;
-      for (let r = 0; r < rowIdx; r++) y += sheet.rowHeights?.[r] || 28;
+      let y = 24;
+      for (let r = 0; r < rowIdx; r++) {
+        if (hiddenRowsDraw[r]) continue;
+        y += sheet.rowHeights?.[r] || defRowHDraw;
+      }
       return y;
     };
 
@@ -2339,7 +2476,7 @@ export const ExcelStudio = {
                   <text x="${x + bw / 2}" y="158" text-anchor="middle" fill="#64748b" font-size="9.5">${escapeXml(String(labels[i] || "").slice(0, 7))}</text>`;
         }).join("");
         return `<div class="excel-drawing-card" style="left:${left}px;top:${top}px;width:${w}px;height:${h}px;">
-          <div style="font-size:12px;font-weight:650;margin-bottom:4px;color:var(--ink-primary);">${escapeXml(d.chartTitle || "嵌入图表")}</div>
+          <div style="font-size:12px;font-weight:700;margin-bottom:4px;color:var(--ink-primary);">${escapeXml(d.chartTitle || "嵌入图表")}</div>
           <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:calc(100% - 22px);"><line x1="14" y1="140" x2="${W - 10}" y2="140" stroke="#cbd5e1"/>${bars}</svg>
         </div>`;
       }
@@ -2352,6 +2489,36 @@ export const ExcelStudio = {
     const sheet = this.currentSheet();
     this.tableEl.classList.toggle("freeze-row1", !!this.state.freezeHeader);
     this.tableEl.classList.toggle("freeze-col0", !!this.state.freezeFirstCol);
+    this.tableEl.classList.toggle("no-gridlines", !!sheet.hideGridLines);
+
+    const hiddenCols = sheet.hiddenCols || {};
+    const hiddenRows = sheet.hiddenRows || {};
+    const defaultColW = sheet.defaultColWidthPx || 104;
+    const defaultRowH = sheet.defaultRowHeightPx || 0;
+    const baseFontPt = sheet.defaultFontSize > 0 ? sheet.defaultFontSize : 11;
+    const baseFontPx = this.excelPtToPx(baseFontPt);
+    const baseFontCss = sheet.defaultFontFamily ? resolveOfficeFontCss(sheet.defaultFontFamily) : "";
+
+    const visibleCols = [];
+    for (let c = 0; c < this.COLS; c++) {
+      if (!hiddenCols[c]) visibleCols.push(c);
+    }
+    if (visibleCols.length === 0) visibleCols.push(0);
+
+    const colWidthAt = (c) => this.state.colWidths[c] || defaultColW;
+    const buildHeaderHtml = () => {
+      const hdr = [`<thead><tr><th class="corner-hdr"></th>`];
+      for (let i = 0; i < visibleCols.length; i++) {
+        const c = visibleCols[i];
+        const cw = colWidthAt(c);
+        const hasHidBefore = c > 0 && !!hiddenCols[c - 1];
+        const cls = hasHidBefore ? ' class="has-hidden-before"' : "";
+        const title = hasHidBefore ? ' title="左侧有隐藏列（视图 → 取消隐藏行列 可展开）"' : "";
+        hdr.push(`<th data-col-hdr="${c}"${cls}${title} style="width:${cw}px;min-width:${cw}px;max-width:${cw}px;">${colIndexToLetter(c)}</th>`);
+      }
+      hdr.push(`</tr></thead><tbody>`);
+      return hdr;
+    };
 
     if (this.isBigSheet(sheet)) {
       this.renderSheetDrawings(sheet);
@@ -2360,14 +2527,15 @@ export const ExcelStudio = {
       const hasStyledXfs = !!(cellXfs && cellXfs.length > 1);
       const styleMap = cache.styleMap || new Map();
 
-      // Build page-scoped merge map + outer border aggregation for visible rows
+      const visibleBigRows = cache.rows.filter(ro => !hiddenRows[ro.r]);
       const rowPosMap = new Map();
-      for (let idx = 0; idx < cache.rows.length; idx++) rowPosMap.set(cache.rows[idx].r, idx);
+      for (let idx = 0; idx < visibleBigRows.length; idx++) rowPosMap.set(visibleBigRows[idx].r, idx);
 
       const bigMergeSkip = new Set();
       const bigMergeSpan = new Map();
       const bigMergeFmt = new Map();
-      if (Array.isArray(sheet.merges) && sheet.merges.length > 0 && cache.rows.length > 0) {
+      const bigMergeOrigin = new Map();
+      if (Array.isArray(sheet.merges) && sheet.merges.length > 0 && visibleBigRows.length > 0) {
         const xfAt = (rr, cc) => {
           if (!cellXfs) return null;
           const sid = styleMap.get(rr)?.[cc] || 0;
@@ -2375,21 +2543,36 @@ export const ExcelStudio = {
         };
         for (const m of sheet.merges) {
           if (!m || m.c1 >= this.COLS) continue;
-          const startIdx = rowPosMap.get(m.r1);
-          if (startIdx === undefined) continue;
-          let endR = m.r1;
-          while (endR < m.r2 && rowPosMap.get(endR + 1) === startIdx + (endR + 1 - m.r1)) {
-            endR++;
+          const visMergeRows = [];
+          for (let rr = m.r1; rr <= m.r2; rr++) {
+            if (rowPosMap.has(rr)) visMergeRows.push(rr);
           }
+          if (visMergeRows.length === 0) continue;
+          const visMergeCols = [];
           const endC = Math.min(m.c2, this.COLS - 1);
-          const rs = endR - m.r1 + 1;
-          const cs = endC - m.c1 + 1;
-          if (rs <= 1 && cs <= 1) continue;
-          const anchorKey = `${m.r1},${m.c1}`;
-          bigMergeSpan.set(anchorKey, { rs, cs });
-          for (let rr = m.r1; rr <= endR; rr++) {
-            for (let cc = m.c1; cc <= endC; cc++) {
-              if (rr !== m.r1 || cc !== m.c1) bigMergeSkip.add(`${rr},${cc}`);
+          for (let cc = m.c1; cc <= endC; cc++) {
+            if (!hiddenCols[cc]) visMergeCols.push(cc);
+          }
+          if (visMergeCols.length === 0) continue;
+          // Ensure rows are contiguous in rendered page
+          let contRows = 1;
+          const firstIdx = rowPosMap.get(visMergeRows[0]);
+          while (contRows < visMergeRows.length && rowPosMap.get(visMergeRows[contRows]) === firstIdx + contRows) {
+            contRows++;
+          }
+          const usedRows = visMergeRows.slice(0, contRows);
+          const anchorR = usedRows[0];
+          const anchorC = visMergeCols[0];
+          const anchorKey = `${anchorR},${anchorC}`;
+          if (usedRows.length > 1 || visMergeCols.length > 1) {
+            bigMergeSpan.set(anchorKey, { rs: usedRows.length, cs: visMergeCols.length, cols: visMergeCols });
+          }
+          if (anchorR !== m.r1 || anchorC !== m.c1) {
+            bigMergeOrigin.set(anchorKey, { r: m.r1, c: m.c1 });
+          }
+          for (const rr of usedRows) {
+            for (const cc of visMergeCols) {
+              if (rr !== anchorR || cc !== anchorC) bigMergeSkip.add(`${rr},${cc}`);
             }
           }
           if (hasStyledXfs) {
@@ -2403,14 +2586,14 @@ export const ExcelStudio = {
             };
             for (let cc = m.c1; cc <= endC; cc++) {
               pickSide("top", m.r1, cc);
-              pickSide("bottom", endR, cc);
+              pickSide("bottom", m.r2, cc);
             }
-            for (let rr = m.r1; rr <= endR; rr++) {
+            for (let rr = m.r1; rr <= m.r2; rr++) {
               pickSide("left", rr, m.c1);
               pickSide("right", rr, endC);
             }
             if (!foundBg) {
-              outerBigBg: for (let rr = m.r1; rr <= endR; rr++) {
+              outerBigBg: for (let rr = m.r1; rr <= m.r2; rr++) {
                 for (let cc = m.c1; cc <= endC; cc++) {
                   const bg = xfAt(rr, cc)?.bg;
                   if (bg) { foundBg = bg; break outerBigBg; }
@@ -2425,29 +2608,28 @@ export const ExcelStudio = {
         }
       }
 
-      const parts = [`<thead><tr><th class="corner-hdr"></th>`];
-      for (let c = 0; c < this.COLS; c++) {
-        const w = this.state.colWidths[c] ? ` style="width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;"` : "";
-        parts.push(`<th data-col-hdr="${c}"${w}>${colIndexToLetter(c)}</th>`);
-      }
-      parts.push(`</tr></thead><tbody>`);
-
-      for (let idx = 0; idx < cache.rows.length; idx++) {
-        const rowObj = cache.rows[idx];
+      const parts = buildHeaderHtml();
+      for (let idx = 0; idx < visibleBigRows.length; idx++) {
+        const rowObj = visibleBigRows[idx];
         const r = rowObj.r;
         const vals = rowObj.values || [];
         const styles = rowObj.styles || null;
-        const rh = sheet.rowHeights?.[r];
+        const rh = sheet.rowHeights?.[r] || defaultRowH;
         const trStyle = rh ? ` style="height:${rh}px;"` : "";
-        parts.push(`<tr${trStyle}><th class="row-hdr" data-row-hdr="${r}">${r + 1}</th>`);
-        for (let c = 0; c < this.COLS; c++) {
+        const hasHidRowBefore = r > 0 && !!hiddenRows[r - 1];
+        const rowHdrCls = hasHidRowBefore ? "row-hdr has-hidden-before" : "row-hdr";
+        parts.push(`<tr${trStyle}><th class="${rowHdrCls}" data-row-hdr="${r}">${r + 1}</th>`);
+        for (let vi = 0; vi < visibleCols.length; vi++) {
+          const c = visibleCols[vi];
           const key = `${r},${c}`;
           if (bigMergeSkip.has(key)) continue;
           const span = bigMergeSpan.get(key);
           const spanAttrs = span ? ` rowspan="${span.rs}" colspan="${span.cs}"` : "";
+          const orig = bigMergeOrigin.get(key);
+          const srcC = orig ? orig.c : c;
 
-          const raw = vals[c] ?? "";
-          const styleId = styles ? (styles[c] || 0) : 0;
+          const raw = vals[srcC] ?? "";
+          const styleId = styles ? (styles[srcC] || 0) : 0;
           const xf = (cellXfs && styleId > 0) ? (cellXfs[styleId] || null) : null;
           const mFmt = bigMergeFmt.get(key) || null;
 
@@ -2464,19 +2646,31 @@ export const ExcelStudio = {
           const isWrap = !!(xf?.wrap || disp.includes("\n"));
 
           let styleStr = `text-align:${align};`;
-          if (this.state.colWidths[c]) styleStr += `width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;`;
+          if (!span || span.cs === 1) {
+            const cw = colWidthAt(c);
+            styleStr += `width:${cw}px;min-width:${cw}px;max-width:${cw}px;`;
+          }
           if (xf) {
-            if (xf.bold) styleStr += "font-weight:650;";
+            if (xf.bold) styleStr += "font-weight:700;";
             if (xf.italic) styleStr += "font-style:italic;";
             if (xf.underline && xf.strike) styleStr += "text-decoration:underline line-through;";
             else if (xf.underline) styleStr += "text-decoration:underline;";
             else if (xf.strike) styleStr += "text-decoration:line-through;";
-            if (xf.fontSize && Math.abs(xf.fontSize - 11) > 0.5) styleStr += `font-size:${Math.max(8, Math.min(48, xf.fontSize))}pt;`;
+            if (xf.fontSize && Math.abs(xf.fontSize - baseFontPt) > 0.4) {
+              styleStr += `font-size:${this.excelPtToPx(xf.fontSize)}px;`;
+            } else if (Math.abs(baseFontPx - 13) > 0.3) {
+              styleStr += `font-size:${baseFontPx}px;`;
+            }
             if (xf.fontFamily) styleStr += `font-family:${resolveOfficeFontCss(xf.fontFamily)};`;
+            else if (baseFontCss) styleStr += `font-family:${baseFontCss};`;
             if (xf.vAlign) styleStr += `vertical-align:${xf.vAlign};`;
-            if (xf.indent > 0) styleStr += `padding-left:${Math.min(72, 8 + xf.indent * 12)}px;`;
-          } else if (r === 0 && !hasStyledXfs) {
-            styleStr += "font-weight:650;background:var(--bg-subtle);";
+            if (xf.indent > 0) styleStr += `padding-left:${Math.min(72, 6 + xf.indent * 12)}px;`;
+          } else {
+            if (Math.abs(baseFontPx - 13) > 0.3) styleStr += `font-size:${baseFontPx}px;`;
+            if (baseFontCss) styleStr += `font-family:${baseFontCss};`;
+            if (r === 0 && !hasStyledXfs) {
+              styleStr += "font-weight:700;background:var(--bg-subtle);";
+            }
           }
           if (effBg) {
             styleStr += `background:${effBg};`;
@@ -2509,6 +2703,7 @@ export const ExcelStudio = {
       let max = 0;
       const scanLim = Math.min(this.ROWS, 5000);
       for (let r = 1; r < scanLim; r++) {
+        if (hiddenRows[r]) continue;
         const raw = String(sheet.cells[`${r},${col}`]?.raw || "");
         if (/^=SUM\(/i.test(raw)) continue;
         const v = Number(sheet.cells[`${r},${col}`]?.value);
@@ -2519,26 +2714,18 @@ export const ExcelStudio = {
     const barMax = this.state.dataBarsCol >= 0 ? getColMax(this.state.dataBarsCol) : 1;
     const heatMax = this.state.heatScaleCol >= 0 ? getColMax(this.state.heatScaleCol) : 1;
 
-    const mergeSkip = new Set();
-    const mergeSpan = new Map();
-    for (const m of (sheet.merges || [])) {
-      mergeSpan.set(`${m.r1},${m.c1}`, { rs: m.r2 - m.r1 + 1, cs: m.c2 - m.c1 + 1 });
-      for (let r = m.r1; r <= m.r2; r++) {
-        for (let c = m.c1; c <= m.c2; c++) {
-          if (r !== m.r1 || c !== m.c1) mergeSkip.add(`${r},${c}`);
-        }
-      }
-    }
-
-    // Build windowed row indices (max PAGE_ROWS = 150 rows in DOM)
+    // Build windowed visible row indices (max PAGE_ROWS = 150 rows in DOM)
     let totalLogicalRows = this.ROWS;
     let renderRowIndices = [];
     if (this.state.filterQuery) {
       const q = this.state.filterQuery;
-      const matched = [0];
+      const matched = [];
+      if (!hiddenRows[0]) matched.push(0);
       for (let r = 1; r < this.ROWS; r++) {
+        if (hiddenRows[r]) continue;
         let rowHasContent = false, rowMatches = false;
-        for (let c = 0; c < this.COLS; c++) {
+        for (let vi = 0; vi < visibleCols.length; vi++) {
+          const c = visibleCols[vi];
           const cell = sheet.cells[`${r},${c}`];
           if (!cell) continue;
           const txt = String(cell.value ?? "").toLowerCase();
@@ -2550,57 +2737,110 @@ export const ExcelStudio = {
       totalLogicalRows = matched.length;
       const start = Math.min(this.pageStartRow, Math.max(0, matched.length - 1));
       const end = Math.min(matched.length, start + this.PAGE_ROWS);
-      if (start > 0) renderRowIndices.push(0);
+      if (start > 0 && !hiddenRows[0]) renderRowIndices.push(0);
       for (let i = start; i < end; i++) {
         if (start > 0 && matched[i] === 0) continue;
         renderRowIndices.push(matched[i]);
       }
     } else if (this.ROWS <= this.PAGE_ROWS) {
-      for (let r = 0; r < this.ROWS; r++) renderRowIndices.push(r);
+      for (let r = 0; r < this.ROWS; r++) {
+        if (!hiddenRows[r]) renderRowIndices.push(r);
+      }
     } else {
       const start = this.pageStartRow;
       const end = Math.min(this.ROWS, start + this.PAGE_ROWS);
-      if (start > 0) renderRowIndices.push(0);
-      for (let r = start; r < end; r++) renderRowIndices.push(r);
+      if (start > 0 && !hiddenRows[0]) renderRowIndices.push(0);
+      for (let r = start; r < end; r++) {
+        if (!hiddenRows[r]) renderRowIndices.push(r);
+      }
     }
 
-    const parts = [`<thead><tr><th class="corner-hdr"></th>`];
-    for (let c = 0; c < this.COLS; c++) {
-      const w = this.state.colWidths[c] ? ` style="width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;"` : "";
-      parts.push(`<th data-col-hdr="${c}"${w}>${colIndexToLetter(c)}</th>`);
+    const rowPosSet = new Map();
+    for (let idx = 0; idx < renderRowIndices.length; idx++) rowPosSet.set(renderRowIndices[idx], idx);
+
+    const mergeSkip = new Set();
+    const mergeSpan = new Map();
+    const mergeOrigin = new Map();
+    for (const m of (sheet.merges || [])) {
+      if (!m) continue;
+      const visMergeRows = [];
+      for (let r = m.r1; r <= m.r2; r++) {
+        if (rowPosSet.has(r)) visMergeRows.push(r);
+      }
+      if (visMergeRows.length === 0) continue;
+      const visMergeCols = [];
+      const endC = Math.min(m.c2, this.COLS - 1);
+      for (let c = m.c1; c <= endC; c++) {
+        if (!hiddenCols[c]) visMergeCols.push(c);
+      }
+      if (visMergeCols.length === 0) continue;
+      let contRows = 1;
+      const firstIdx = rowPosSet.get(visMergeRows[0]);
+      while (contRows < visMergeRows.length && rowPosSet.get(visMergeRows[contRows]) === firstIdx + contRows) {
+        contRows++;
+      }
+      const usedRows = visMergeRows.slice(0, contRows);
+      const anchorR = usedRows[0];
+      const anchorC = visMergeCols[0];
+      const anchorKey = `${anchorR},${anchorC}`;
+      if (usedRows.length > 1 || visMergeCols.length > 1) {
+        mergeSpan.set(anchorKey, { rs: usedRows.length, cs: visMergeCols.length });
+      }
+      if (anchorR !== m.r1 || anchorC !== m.c1) {
+        mergeOrigin.set(anchorKey, `${m.r1},${m.c1}`);
+      }
+      for (const r of usedRows) {
+        for (const c of visMergeCols) {
+          if (r !== anchorR || c !== anchorC) mergeSkip.add(`${r},${c}`);
+        }
+      }
     }
-    parts.push(`</tr></thead><tbody>`);
+
+    const parts = buildHeaderHtml();
 
     for (let idx = 0; idx < renderRowIndices.length; idx++) {
       const r = renderRowIndices[idx];
-      const rh = sheet.rowHeights?.[r];
+      const rh = sheet.rowHeights?.[r] || defaultRowH;
       const trStyle = rh ? ` style="height:${rh}px;"` : "";
-      parts.push(`<tr${trStyle}><th class="row-hdr" data-row-hdr="${r}">${r + 1}</th>`);
-      for (let c = 0; c < this.COLS; c++) {
+      const hasHidRowBefore = r > 0 && !!hiddenRows[r - 1];
+      const rowHdrCls = hasHidRowBefore ? "row-hdr has-hidden-before" : "row-hdr";
+      parts.push(`<tr${trStyle}><th class="${rowHdrCls}" data-row-hdr="${r}">${r + 1}</th>`);
+      for (let vi = 0; vi < visibleCols.length; vi++) {
+        const c = visibleCols[vi];
         const key = `${r},${c}`;
         if (mergeSkip.has(key)) continue;
         const span = mergeSpan.get(key);
         const spanAttrs = span ? ` rowspan="${span.rs}" colspan="${span.cs}"` : "";
-        const cell = sheet.cells[key];
+        const cell = sheet.cells[mergeOrigin.get(key) || key];
         const disp = this.formatDisplayValue(cell);
         const isNum = cell && typeof cell.value === "number" && Number.isFinite(cell.value) && !cell.isIdShield;
         const align = cell?.align || (isNum ? "right" : "left");
 
         let styleStr = `text-align:${align};`;
-        if (this.state.colWidths[c]) styleStr += `width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;`;
-        if (cell?.bold) styleStr += "font-weight:650;";
+        if (!span || span.cs === 1) {
+          const cw = colWidthAt(c);
+          styleStr += `width:${cw}px;min-width:${cw}px;max-width:${cw}px;`;
+        }
+        if (cell?.bold) styleStr += "font-weight:700;";
         if (cell?.italic) styleStr += "font-style:italic;";
         if (cell?.underline && cell?.strike) styleStr += "text-decoration:underline line-through;";
         else if (cell?.underline) styleStr += "text-decoration:underline;";
         else if (cell?.strike) styleStr += "text-decoration:line-through;";
-        if (cell?.fontSize) styleStr += `font-size:${Math.max(8, Math.min(48, cell.fontSize))}pt;`;
+        if (cell?.fontSize) {
+          styleStr += `font-size:${this.excelPtToPx(cell.fontSize)}px;`;
+        } else if (Math.abs(baseFontPx - 13) > 0.3) {
+          styleStr += `font-size:${baseFontPx}px;`;
+        }
         if (cell?.fontFamily) styleStr += `font-family:${resolveOfficeFontCss(cell.fontFamily)};`;
+        else if (baseFontCss) styleStr += `font-family:${baseFontCss};`;
         if (cell?.vAlign) styleStr += `vertical-align:${cell.vAlign};`;
-        if (cell?.indent > 0) styleStr += `padding-left:${Math.min(72, 8 + cell.indent * 12)}px;`;
+        if (cell?.indent > 0) styleStr += `padding-left:${Math.min(72, 6 + cell.indent * 12)}px;`;
+        let isDarkBg = false;
         if (cell?.bg) {
           styleStr += `background:${cell.bg};`;
+          isDarkBg = ooxmlColorLuminance(cell.bg) < 135;
           if (cell?.color) styleStr += `color:${cell.color};`;
-          else styleStr += `color:${ooxmlColorLuminance(cell.bg) >= 135 ? "#111827" : "#ffffff"};`;
+          else styleStr += `color:${isDarkBg ? "#ffffff" : "#111827"};`;
         } else if (cell?.color) {
           styleStr += `color:${cell.color};`;
         }
@@ -2625,8 +2865,11 @@ export const ExcelStudio = {
         const shieldHtml = cell?.isIdShield && disp ? `<span class="id-shield-tag" title="长数字/含E产品编码无损护盾已激活">ID</span>` : "";
         const extraCls = [isWrap ? "cell-wrap" : "", (cell?.border && !cell?.borders) ? "cell-border" : ""].filter(Boolean).join(" ");
         const clsAttr = extraCls ? ` class="${extraCls}"` : "";
+        const contentHtml = (Array.isArray(cell?.richRuns) && cell.richRuns.length > 0 && disp === String(cell.raw ?? ""))
+          ? this.renderCellRichRunsHtml(cell.richRuns, isDarkBg)
+          : escapeXml(disp);
 
-        parts.push(`<td data-r="${r}" data-c="${c}"${clsAttr}${spanAttrs} style="${styleStr}">${barHtml}<span class="cell-text-layer">${shieldHtml}${escapeXml(disp)}</span></td>`);
+        parts.push(`<td data-r="${r}" data-c="${c}"${clsAttr}${spanAttrs} style="${styleStr}">${barHtml}<span class="cell-text-layer">${shieldHtml}${contentHtml}</span></td>`);
       }
       parts.push(`</tr>`);
     }
@@ -3072,15 +3315,23 @@ export const ExcelStudio = {
     this.state.chartType = payload.chartType || "bar";
     this.state.chartRange = payload.chartRange || "A2:B7";
     this.state.chartTitle = payload.chartTitle || "实时联动数据图";
-    this.state.dataBarsCol = payload.dataBarsCol ?? -1;
+    const tplDataBars = payload.dataBarsCol ?? -1;
+    this.state.dataBarsCol = tplDataBars;
     this.state.heatScaleCol = -1;
+    this.state.freezeHeader = true;
+    this.state.freezeFirstCol = false;
     this.state.filterQuery = "";
     this.state.activeSheetIdx = 0;
-    this.state.sheets = JSON.parse(JSON.stringify(payload.sheets)).map(s => ({
+    this.state.activeCell = { r: 0, c: 0 };
+    this.state.selection = { r1: 0, c1: 0, r2: 0, c2: 0 };
+    this.state.sheets = JSON.parse(JSON.stringify(payload.sheets)).map((s, idx) => ({
       name: s.name || "Sheet1",
       merges: s.merges || [],
+      dataBarsCol: idx === 0 ? tplDataBars : -1,
+      heatScaleCol: -1,
       cells: s.cells || {}
     }));
+    this.syncActiveSheetLayout();
     this.recalcAndRender();
   },
 
@@ -3255,12 +3506,18 @@ export const ExcelStudio = {
     this.pageStartRow = 0;
     this.state.filterQuery = "";
     this.state.colWidths = {};
+    this.state.dataBarsCol = -1;
+    this.state.heatScaleCol = -1;
+    this.state.activeCell = { r: 0, c: 0 };
+    this.state.selection = { r1: 0, c1: 0, r2: 0, c2: 0 };
     this.state.showChart = false;
     const filterInp = document.getElementById("excel-filter-input");
     if (filterInp) filterInp.value = "";
 
     const theme = parseOoxmlTheme(meta.themeXml || "");
-    const { cellXfs } = meta.stylesXml ? parseXlsxStylesXml(meta.stylesXml, theme.colors) : { cellXfs: [] };
+    const { cellXfs, defaultFont } = meta.stylesXml
+      ? parseXlsxStylesXml(meta.stylesXml, theme.colors)
+      : { cellXfs: [], defaultFont: {} };
 
     const rawSheets = Array.isArray(meta.sheets) && meta.sheets.length > 0 ? meta.sheets : [{ idx: 0, name: "Sheet1", totalRows: 0, totalCols: 12, header: [] }];
     this.state.sheets = rawSheets.map(s => ({
@@ -3268,7 +3525,16 @@ export const ExcelStudio = {
       merges: Array.isArray(s.merges) ? s.merges : [],
       colWidths: s.colWidths && typeof s.colWidths === "object" ? s.colWidths : {},
       rowHeights: s.rowHeights && typeof s.rowHeights === "object" ? s.rowHeights : {},
+      hiddenCols: s.hiddenCols && typeof s.hiddenCols === "object" ? s.hiddenCols : {},
+      hiddenRows: s.hiddenRows && typeof s.hiddenRows === "object" ? s.hiddenRows : {},
+      defaultColWidthPx: Number(s.defaultColWidthPx) || 0,
+      defaultRowHeightPx: Number(s.defaultRowHeightPx) || 0,
+      defaultFontSize: (defaultFont && defaultFont.fontSize > 0) ? defaultFont.fontSize : 11,
+      defaultFontFamily: (defaultFont && defaultFont.fontFamily) || "",
       freeze: s.freeze || null,
+      isImported: true,
+      dataBarsCol: -1,
+      heatScaleCol: -1,
       cellXfs,
       date1904: !!meta.date1904,
       cells: {},
@@ -3284,6 +3550,8 @@ export const ExcelStudio = {
     this.state.title = (meta.filename || "大数据表格").replace(/\.[^.]+$/, "");
     this.syncActiveSheetLayout();
     this.recalcAndRender();
+    const scroller = this.tableEl?.closest(".excel-grid-scroll");
+    if (scroller) { scroller.scrollTop = 0; scroller.scrollLeft = 0; }
     const firstRows = this.state.sheets[0]?.totalRows || 0;
     showToast(`⚡ 流式引擎已就绪：${meta.filename}（${firstRows.toLocaleString()} 行 × ${this.COLS} 列）`);
   },
@@ -3297,6 +3565,11 @@ export const ExcelStudio = {
     this._bigPageLRU.clear();
     this.pageStartRow = 0;
     this.state.filterQuery = "";
+    this.state.colWidths = {};
+    this.state.dataBarsCol = -1;
+    this.state.heatScaleCol = -1;
+    this.state.activeCell = { r: 0, c: 0 };
+    this.state.selection = { r1: 0, c1: 0, r2: 0, c2: 0 };
     this.state.showChart = false;
     const filterInp = document.getElementById("excel-filter-input");
     if (filterInp) filterInp.value = "";
@@ -3315,11 +3588,11 @@ export const ExcelStudio = {
       const sheets = await importXlsxBuffer(source, {
         onProgress: ({ sheetName, rowsParsed }) => updateProgress(`⚡ 流式解析 ${sheetName}：${rowsParsed.toLocaleString()} 行...`)
       });
-      this.state.sheets = sheets.map(s => ({ ...s, merges: s.merges || [] }));
+      this.state.sheets = sheets.map(s => ({ ...s, merges: s.merges || [], dataBarsCol: -1, heatScaleCol: -1 }));
     } else if (kind === "ods" || name.endsWith(".ods")) {
-      this.state.sheets = (await importOdsBuffer(detected?.buffer ?? await file.arrayBuffer())).map(s => ({ ...s, merges: [] }));
+      this.state.sheets = (await importOdsBuffer(detected?.buffer ?? await file.arrayBuffer())).map(s => ({ ...s, merges: [], isImported: true, dataBarsCol: -1, heatScaleCol: -1 }));
     } else if (kind === "json" || name.endsWith(".json")) {
-      this.state.sheets = [{ name: "JSON数据表", merges: [], cells: jsonToSheetCells(detected?.text ?? await file.text()) }];
+      this.state.sheets = [{ name: "JSON数据表", merges: [], isImported: true, dataBarsCol: -1, heatScaleCol: -1, cells: jsonToSheetCells(detected?.text ?? await file.text()) }];
     } else {
       const isTsv = kind === "tsv" || name.endsWith(".tsv");
       const fileSize = typeof file?.size === "number" ? file.size : 0;
@@ -3331,6 +3604,9 @@ export const ExcelStudio = {
         this.state.sheets = [{
           name: file.name,
           merges: [],
+          isImported: true,
+          dataBarsCol: -1,
+          heatScaleCol: -1,
           cells: {},
           isBig: true,
           blobFile: file,
@@ -3351,6 +3627,9 @@ export const ExcelStudio = {
           this.state.sheets = [{
             name: "导入数据",
             merges: [],
+            isImported: true,
+            dataBarsCol: -1,
+            heatScaleCol: -1,
             cells: {},
             isBig: true,
             bigRows,
@@ -3368,14 +3647,18 @@ export const ExcelStudio = {
               if (val !== "") cells[`${r},${c}`] = { raw: val, bold: r === 0 };
             }
           }
-          this.state.sheets = [{ name: "导入数据", merges: [], cells }];
+          this.state.sheets = [{ name: "导入数据", merges: [], isImported: true, dataBarsCol: -1, heatScaleCol: -1, cells }];
         }
       }
     }
-    this.state.activeSheetIdx = 0;
+    let initialSheetIdx = this.state.sheets.findIndex(s => s && s.isActiveTab && !s.isHiddenSheet);
+    if (initialSheetIdx < 0) initialSheetIdx = this.state.sheets.findIndex(s => s && !s.isHiddenSheet);
+    this.state.activeSheetIdx = initialSheetIdx >= 0 ? initialSheetIdx : 0;
     this.state.title = file.name.replace(/\.[^.]+$/, "") || "导入数据表";
     this.syncActiveSheetLayout();
     this.recalcAndRender();
+    const scroller = this.tableEl?.closest(".excel-grid-scroll");
+    if (scroller) { scroller.scrollTop = 0; scroller.scrollLeft = 0; }
     const rowNote = this.ROWS > this.PAGE_ROWS ? `（${this.ROWS.toLocaleString()} 行 · 流式分页）` : "";
     showToast(`已载入 ${file.name}${rowNote}`);
   },

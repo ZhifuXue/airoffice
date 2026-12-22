@@ -2660,25 +2660,25 @@ export const WordStudio = {
     if (this.state.mode === "json") this.setMode("wysiwyg", { silent: true });
     this._largeDocState = null;
     this.state.autoNumbered = false;
+    this.state.headerLeft = "";
+    this.state.headerRight = "";
     document.getElementById("word-btn-auto-number")?.classList.remove("active");
+    const hlEl = document.getElementById("word-header-left");
+    const hrEl = document.getElementById("word-header-right");
+    if (hlEl) hlEl.textContent = "";
+    if (hrEl) hrEl.textContent = "";
+    const headerBandEl = hlEl?.closest(".word-paper-header");
+    if (headerBandEl) headerBandEl.style.display = "none";
+    const paperEl = document.getElementById("word-paper");
+    if (paperEl) paperEl.classList.remove("page-landscape", "margin-narrow", "margin-wide");
 
     if (kind === "docx" || name.endsWith(".docx")) {
       const docxRes = await importDocxWithMeta(detected?.buffer ?? await file.arrayBuffer());
       this.editor.innerHTML = docxRes.html;
-      this.state.headerLeft = docxRes.headerHtml ? "" : baseTitle;
-      this.state.headerRight = "";
-      const hl = document.getElementById("word-header-left");
-      const hr = document.getElementById("word-header-right");
-      if (hl) hl.textContent = this.state.headerLeft;
-      if (hr) hr.textContent = "";
-      const headerBand = hl?.closest(".word-paper-header");
-      if (headerBand) headerBand.style.display = docxRes.headerHtml ? "none" : "";
-      const paper = document.getElementById("word-paper");
-      if (paper && docxRes.pageSetup) {
-        paper.classList.toggle("page-landscape", docxRes.pageSetup.orientation === "landscape");
-        paper.classList.remove("margin-narrow", "margin-wide");
-        if (docxRes.pageSetup.margin === "narrow") paper.classList.add("margin-narrow");
-        else if (docxRes.pageSetup.margin === "wide") paper.classList.add("margin-wide");
+      if (paperEl && docxRes.pageSetup) {
+        paperEl.classList.toggle("page-landscape", docxRes.pageSetup.orientation === "landscape");
+        if (docxRes.pageSetup.margin === "narrow") paperEl.classList.add("margin-narrow");
+        else if (docxRes.pageSetup.margin === "wide") paperEl.classList.add("margin-wide");
       }
     } else if (kind === "odt" || name.endsWith(".odt")) {
       this.editor.innerHTML = await importOdtBuffer(detected?.buffer ?? await file.arrayBuffer());

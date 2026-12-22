@@ -251,7 +251,8 @@ func TestBigExcelPreservesStylesMergesFreezeAndMultiline(t *testing.T) {
 	</sst>`)
 	addEntry("xl/worksheets/sheet1.xml", `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 		<sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane xSplit="1" ySplit="2" state="frozen"/></sheetView></sheetViews>
-		<cols><col min="1" max="2" width="18" customWidth="1"/><col min="7" max="9" width="14" customWidth="1"/></cols>
+		<sheetFormatPr defaultColWidth="12" defaultRowHeight="15"/>
+		<cols><col min="1" max="2" width="18" customWidth="1"/><col min="7" max="9" width="14" customWidth="1"/><col min="8" max="9" width="10" hidden="1"/></cols>
 		<sheetData>
 			<row r="1" ht="24" customHeight="1">
 				<c r="A1" s="1" t="s"><v>0</v></c>
@@ -264,7 +265,7 @@ func TestBigExcelPreservesStylesMergesFreezeAndMultiline(t *testing.T) {
 				<c r="A2" s="1"/>
 				<c r="G2" s="1" t="s"><v>2</v></c>
 			</row>
-			<row r="3">
+			<row r="3" hidden="1">
 				<c r="A3" t="s"><v>3</v></c>
 				<c r="G3"><v>128</v></c>
 			</row>
@@ -305,6 +306,15 @@ func TestBigExcelPreservesStylesMergesFreezeAndMultiline(t *testing.T) {
 	}
 	if sh.RowHeights[0] <= 0 || sh.RowHeights[1] <= 0 {
 		t.Fatalf("expected rowHeights preserved, got %+v", sh.RowHeights)
+	}
+	if !sh.HiddenCols[7] || !sh.HiddenCols[8] || sh.HiddenCols[6] {
+		t.Fatalf("expected HiddenCols {7:true, 8:true}, got %+v", sh.HiddenCols)
+	}
+	if !sh.HiddenRows[2] || sh.HiddenRows[0] {
+		t.Fatalf("expected HiddenRows {2:true}, got %+v", sh.HiddenRows)
+	}
+	if sh.DefaultColWidthPx <= 0 || sh.DefaultRowHeightPx <= 0 {
+		t.Fatalf("expected sheetFormatPr defaults, got w=%d h=%d", sh.DefaultColWidthPx, sh.DefaultRowHeightPx)
 	}
 	if sh.Freeze == nil || sh.Freeze.Rows != 2 || sh.Freeze.Cols != 1 {
 		t.Fatalf("expected freeze {Rows:2, Cols:1}, got %+v", sh.Freeze)
