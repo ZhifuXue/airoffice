@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 type runningInstanceRecord struct {
@@ -30,11 +31,14 @@ func initInstanceTracking(appDataDir string) {
 		var prev runningInstanceRecord
 		if json.Unmarshal(data, &prev) == nil {
 			myPID := os.Getpid()
-			if prev.WindowPID > 0 && prev.WindowPID != myPID {
-				killProcessByPID(prev.WindowPID)
-			}
+			// Kill the old AirOffice Go host FIRST before any legacy child window (osascript),
+			// otherwise pre-v1.8.2 binaries treat child-window SIGTERM as a crash and spawn a dead Chrome --app=127.0.0.1 window!
 			if prev.PID > 0 && prev.PID != myPID {
 				killProcessByPID(prev.PID)
+				time.Sleep(50 * time.Millisecond)
+			}
+			if prev.WindowPID > 0 && prev.WindowPID != myPID && prev.WindowPID != prev.PID {
+				killProcessByPID(prev.WindowPID)
 			}
 		}
 	}

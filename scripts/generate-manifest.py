@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.8.3"
+VERSION = "1.8.4"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "真正无感升级且 100% 永久保留所有打开记录与当前页签！1) 桌面本地服务切换为固定首选端口 127.0.0.1:47318..47327，重启/升级不再漂移 WebView Origin，彻底保留 localStorage 与 IndexedDB 缓存；2) 新增 ~/.airoffice/workspace_state.json 磁盘原子级工作区持久化（自动保存全部最近打开记录、全部已开页签、固定状态、未保存草稿、当前激活页面与主题），升级前强制刷盘并在重启后自动静默恢复；3) 新增后台静默预下载与 SHA-256 复用（点击立即升级秒级重启零等待），并支持「退出时自动升级」免打扰静默替换，零残留清理旧包且绝不触碰用户历史记录。",
+        "notes": "彻底消除更新后弹出“127.0.0.1 拒绝了我们的连接请求”打不开的 Chrome 空白窗口！1) 修复更新脚本、安装脚本与实例交接的进程终止顺序（先结束旧 AirOffice 主进程再清理遗留 osascript，杜绝旧版退出竞态误拉 Chrome 兜底）；2) 为 macOS / Windows / Linux 全平台新增关闭防兜底原子锁与独立 --user-data-dir 兜底配置，防止已运行的 Chrome 抢先退出导致本地服务关闭；3) 完善 macOS Cocoa applicationWillTerminate 钩子，⌘Q 或关闭窗口时同样稳定触发静默退出升级，并完整保留 v1.8.3 全部打开记录与工作区永久零丢失能力。",
         "packages": packages,
     }
 

@@ -85,7 +85,7 @@ elif [ ! -d "$APP_SRC" ]; then
     APP_SRC="$APP_DST"
   else
     STAGE_DIR="$(mktemp -d /tmp/airoffice-macos-install.XXXXXX)"
-    PKG_NAME="$( [ "$ARCH" = "arm64" ] && echo "AirOffice-Mac-1.8.3-AppleSilicon-arm64.zip" || echo "AirOffice-Mac-1.8.3-Intel-x64.zip" )"
+    PKG_NAME="$( [ "$ARCH" = "arm64" ] && echo "AirOffice-Mac-1.8.4-AppleSilicon-arm64.zip" || echo "AirOffice-Mac-1.8.4-Intel-x64.zip" )"
     echo "0) 本地未找到安装包，正在自动下载 $PKG_NAME ..."
     curl -fL "https://github.com/ZhifuXue/airoffice/raw/main/releases/${PKG_NAME}" -o "$STAGE_DIR/pkg.zip"
     ditto -x -k "$STAGE_DIR/pkg.zip" "$STAGE_DIR"
@@ -102,11 +102,13 @@ fi
 if pgrep -x "AirOffice" >/dev/null 2>&1 || pgrep -f "[A]irOfficeAppDelegate" >/dev/null 2>&1; then
   echo "1) 正在自动关闭运行中的旧版 AirOffice 窗口..."
   osascript -e 'tell application "AirOffice" to quit' >/dev/null 2>&1 || true
-  pkill -f "[A]irOfficeAppDelegate" >/dev/null 2>&1 || true
   pkill -x "AirOffice" >/dev/null 2>&1 || true
-  sleep 0.5
-  pkill -9 -f "[A]irOfficeAppDelegate" >/dev/null 2>&1 || true
+  sleep 0.25
   pkill -9 -x "AirOffice" >/dev/null 2>&1 || true
+  sleep 0.1
+  pkill -f "[A]irOfficeAppDelegate" >/dev/null 2>&1 || true
+  sleep 0.15
+  pkill -9 -f "[A]irOfficeAppDelegate" >/dev/null 2>&1 || true
 fi
 
 if [ "$APP_SRC" != "$APP_DST" ]; then

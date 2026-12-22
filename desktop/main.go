@@ -800,17 +800,24 @@ func main() {
 		return
 	}
 
-	runPlatformNativeWindow(localURL)
-
-	// Truly seamless quit-time update: if a verified update was pre-downloaded in the background
-	// and the app bundle is directly writable (zero password prompt), silently swap it now!
-	if updMgr.ShouldApplyOnQuit() && updMgr.CanApplyWithoutElevation() {
-		st := updMgr.Status()
-		targetVer := ""
-		if st.LatestManifest != nil {
-			targetVer = st.LatestManifest.Version
-		}
-		_ = workspaceStore.StampPostUpdateNotice(AppVersion, targetVer)
-		_, _ = updMgr.ApplySilentlyOnQuit(false)
+	var quitUpdOnce sync.Once
+	runQuitSilentUpdate := func() {
+		quitUpdOnce.Do(func() {
+			// Truly seamless quit-time update: if a verified update was pre-downloaded in the background
+			// and the app bundle is directly writable (zero password prompt), silently swap it now!
+			if updMgr.ShouldApplyOnQuit() && updMgr.CanApplyWithoutElevation() {
+				st := updMgr.Status()
+				targetVer := ""
+				if st.LatestManifest != nil {
+					targetVer = st.LatestManifest.Version
+				}
+				_ = workspaceStore.StampPostUpdateNotice(AppVersion, targetVer)
+				_, _ = updMgr.ApplySilentlyOnQuit(false)
+			}
+		})
 	}
+	setPlatformWillTerminateHook(runQuitSilentUpdate)
+
+	runPlatformNativeWindow(localURL)
+	runQuitSilentUpdate()
 }

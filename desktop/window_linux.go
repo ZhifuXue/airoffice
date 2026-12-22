@@ -3,20 +3,26 @@
 package main
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
 
 var (
-	linuxWinMu  sync.Mutex
-	linuxWinCmd *exec.Cmd
+	linuxWinMu        sync.Mutex
+	linuxWinCmd       *exec.Cmd
+	linuxShuttingDown atomic.Bool
 )
 
+func setPlatformWillTerminateHook(fn func()) {}
+
 func closePlatformNativeWindow() {
+	linuxShuttingDown.Store(true)
 	linuxWinMu.Lock()
 	cmd := linuxWinCmd
 	linuxWinCmd = nil
@@ -31,11 +37,20 @@ func closePlatformNativeWindow() {
 func terminatePlatformStaleInstances() {}
 
 func runPlatformNativeWindow(localURL string) {
+	if linuxShuttingDown.Load() {
+		return
+	}
+	profileDir := filepath.Join(os.TempDir(), "airoffice-browser-profile")
+	if h, err := os.UserHomeDir(); err == nil && h != "" {
+		profileDir = filepath.Join(h, ".airoffice", "browser-app-profile")
+	}
+	_ = os.MkdirAll(profileDir, 0o755)
+
 	appArg := "--app=" + localURL
 	linuxBins := []string{"google-chrome", "chromium", "chromium-browser", "microsoft-edge"}
 	for _, name := range linuxBins {
 		if path, err := exec.LookPath(name); err == nil {
-			cmd := exec.Command(path, appArg, "--window-size=1420,900")
+			cmd := exec.Command(path, appArg, "--user-data-dir="+profileDir, "--no-first-run", "--no-default-browser-check", "--window-size=1420,900")
 			if err := cmd.Start(); err == nil {
 				linuxWinMu.Lock()
 				linuxWinCmd = cmd
@@ -49,7 +64,9 @@ func runPlatformNativeWindow(localURL string) {
 			}
 		}
 	}
-	_ = exec.Command("xdg-open", localURL).Run()
+	if !linuxShuttingDown.Load() {
+		_ = exec.Command("xdg-open", localURL).Run()
+	}
 }
 
 func platformSaveFileDialog(defaultFilename string, initialDir string) (string, bool, error) {

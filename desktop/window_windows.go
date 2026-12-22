@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -20,12 +21,16 @@ var (
 	winActiveMu       sync.Mutex
 	winActiveWebView  webview2.WebView
 	winFallbackCmd    *exec.Cmd
+	winShuttingDown   atomic.Bool
 	comdlg32          = syscall.NewLazyDLL("comdlg32.dll")
 	procGetSaveFileW  = comdlg32.NewProc("GetSaveFileNameW")
 	procGetOpenFileW  = comdlg32.NewProc("GetOpenFileNameW")
 )
 
+func setPlatformWillTerminateHook(fn func()) {}
+
 func closePlatformNativeWindow() {
+	winShuttingDown.Store(true)
 	winActiveMu.Lock()
 	w := winActiveWebView
 	cmd := winFallbackCmd
@@ -113,6 +118,9 @@ func makeWinFilter(pairs ...string) *uint16 {
 }
 
 func runPlatformNativeWindow(localURL string) {
+	if winShuttingDown.Load() {
+		return
+	}
 	// Native Win32 HWND + Embedded Microsoft WebView2 Desktop Window (Zero browser tabs!)
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:     false,
@@ -139,8 +147,17 @@ func runPlatformNativeWindow(localURL string) {
 		w.Run()
 		return
 	}
+	if winShuttingDown.Load() {
+		return
+	}
 
 	// Graceful fallback for stripped Windows 7/LTSC systems without WebView2 DLL
+	profileDir := filepath.Join(os.TempDir(), "airoffice-browser-profile")
+	if h, err := os.UserHomeDir(); err == nil && h != "" {
+		profileDir = filepath.Join(h, ".airoffice", "browser-app-profile")
+	}
+	_ = os.MkdirAll(profileDir, 0o755)
+
 	candidates := []string{
 		filepath.Join(os.Getenv("ProgramFiles(x86)"), "Microsoft", "Edge", "Application", "msedge.exe"),
 		filepath.Join(os.Getenv("ProgramFiles"), "Microsoft", "Edge", "Application", "msedge.exe"),
@@ -149,7 +166,7 @@ func runPlatformNativeWindow(localURL string) {
 	for _, bin := range candidates {
 		if bin != "" {
 			if _, err := os.Stat(bin); err == nil {
-				cmd := exec.Command(bin, "--app="+localURL, "--window-size=1420,900")
+				cmd := exec.Command(bin, "--app="+localURL, "--user-data-dir="+profileDir, "--no-first-run", "--no-default-browser-check", "--window-size=1420,900")
 				if err := cmd.Start(); err == nil {
 					winActiveMu.Lock()
 					winFallbackCmd = cmd

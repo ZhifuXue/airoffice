@@ -20,9 +20,9 @@ import (
 )
 
 // Compile-time injectable build identity:
-// -ldflags "-X main.AppVersion=1.8.3 -X main.BuildTimestampStr=... -X main.BuildCommit=..."
+// -ldflags "-X main.AppVersion=1.8.4 -X main.BuildTimestampStr=... -X main.BuildCommit=..."
 var (
-	AppVersion        = "1.8.3"
+	AppVersion        = "1.8.4"
 	BuildTimestampStr = "0"
 	BuildCommit       = ""
 	DefaultPortalURL  = "https://zhifuxue.github.io/airoffice/"
@@ -164,7 +164,7 @@ func NewUpdateManager(dataDir string, onExitApp func()) *UpdateManager {
 func resolveLocalBuildIdentity() (string, int64, string) {
 	ver := strings.TrimSpace(AppVersion)
 	if ver == "" {
-		ver = "1.8.3"
+		ver = "1.8.4"
 	}
 	ts, _ := strconv.ParseInt(strings.TrimSpace(BuildTimestampStr), 10, 64)
 	commit := strings.TrimSpace(BuildCommit)
@@ -357,7 +357,9 @@ func (m *UpdateManager) SetApplyOnQuit(enabled bool) UpdateStatus {
 	m.applyOnQuit.Store(enabled)
 	if enabled {
 		m.userDeclined.Store(false)
-		go m.PreDownloadInBackground()
+		if !m.ShouldApplyOnQuit() {
+			go m.PreDownloadInBackground()
+		}
 	} else {
 		m.userDeclined.Store(true)
 	}
@@ -864,19 +866,22 @@ cleanup_all() {
 }
 trap cleanup_all EXIT
 
-# 1. Wait cleanly for running AirOffice AND any legacy Cocoa window (AirOfficeAppDelegate) to exit
+# 1. Wait cleanly for running AirOffice AND any legacy Cocoa window (AirOfficeAppDelegate) to exit.
+#    ALWAYS kill AirOffice host FIRST before legacy osascript so pre-v1.8.2 builds never fall through to Chrome --app=127.0.0.1!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
   if ! pgrep -x "AirOffice" >/dev/null 2>&1 && ! pgrep -f "[A]irOfficeAppDelegate" >/dev/null 2>&1; then
     break
   fi
   sleep 0.4
 done
-pkill -f "[A]irOfficeAppDelegate" >/dev/null 2>&1 || true
 pkill -x "AirOffice" >/dev/null 2>&1 || true
-sleep 0.3
-pkill -9 -f "[A]irOfficeAppDelegate" >/dev/null 2>&1 || true
+sleep 0.25
 pkill -9 -x "AirOffice" >/dev/null 2>&1 || true
-sleep 0.2
+sleep 0.1
+pkill -f "[A]irOfficeAppDelegate" >/dev/null 2>&1 || true
+sleep 0.15
+pkill -9 -f "[A]irOfficeAppDelegate" >/dev/null 2>&1 || true
+sleep 0.15
 
 # 2. Extract new bundle, clear quarantine with system /usr/bin/xattr, and ad-hoc sign
 mkdir -p "$STAGE_DIR"

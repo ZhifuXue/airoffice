@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -77,16 +78,20 @@ var (
 	darwinMenuTargetClass  objc.Class
 	darwinUIDelegateClass  objc.Class
 
-	darwinTargetURL    string
-	darwinMainApp      objc.ID
-	darwinAppDelegate  objc.ID
-	darwinMenuTarget   objc.ID
-	darwinUIDelegate   objc.ID
-	darwinMainWindow   objc.ID
-	darwinMainWebView  objc.ID
+	darwinTargetURL   string
+	darwinMainApp     objc.ID
+	darwinAppDelegate objc.ID
+	darwinMenuTarget  objc.ID
+	darwinUIDelegate  objc.ID
+	darwinMainWindow  objc.ID
+	darwinMainWebView objc.ID
 
 	darwinNativeRunning atomic.Bool
+	darwinShuttingDown  atomic.Bool
 	darwinDialogMu      sync.Mutex
+
+	darwinTerminateMu       sync.Mutex
+	darwinWillTerminateHook func()
 
 	darwinMenuMu      sync.Mutex
 	darwinMenuActions = map[int]func(){}
@@ -95,6 +100,12 @@ var (
 	darwinFallbackMu  sync.Mutex
 	darwinFallbackCmd *exec.Cmd
 )
+
+func setPlatformWillTerminateHook(fn func()) {
+	darwinTerminateMu.Lock()
+	darwinWillTerminateHook = fn
+	darwinTerminateMu.Unlock()
+}
 
 func objcSel(name string) objc.SEL {
 	if v, ok := darwinSelCache.Load(name); ok {
@@ -221,6 +232,11 @@ func invokeObjCBlockWithObject(block objc.ID, obj objc.ID) {
 
 func ensureDarwinCocoaInit() error {
 	darwinCocoaOnce.Do(func() {
+		defer func() {
+			if r := recover(); r != nil {
+				darwinCocoaErr = fmt.Errorf("cocoa init panic: %v", r)
+			}
+		}()
 		for _, fw := range []string{
 			"/System/Library/Frameworks/Cocoa.framework/Cocoa",
 			"/System/Library/Frameworks/WebKit.framework/WebKit",
@@ -231,13 +247,29 @@ func ensureDarwinCocoaInit() error {
 			}
 		}
 
-		q, err := purego.Dlsym(purego.RTLD_DEFAULT, "_dispatch_main_q")
+		sysLib, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_GLOBAL|purego.RTLD_LAZY)
+		if err != nil {
+			sysLib = purego.RTLD_DEFAULT
+		}
+		q, err := purego.Dlsym(sysLib, "_dispatch_main_q")
+		if err != nil && sysLib != purego.RTLD_DEFAULT {
+			q, err = purego.Dlsym(purego.RTLD_DEFAULT, "_dispatch_main_q")
+		}
 		if err != nil {
 			darwinCocoaErr = fmt.Errorf("resolve _dispatch_main_q: %w", err)
 			return
 		}
 		darwinMainQueue = q
-		purego.RegisterLibFunc(&darwinDispatchAsyncF, purego.RTLD_DEFAULT, "dispatch_async_f")
+
+		dispatchSym, err := purego.Dlsym(sysLib, "dispatch_async_f")
+		if err != nil && sysLib != purego.RTLD_DEFAULT {
+			dispatchSym, err = purego.Dlsym(purego.RTLD_DEFAULT, "dispatch_async_f")
+		}
+		if err != nil {
+			darwinCocoaErr = fmt.Errorf("resolve dispatch_async_f: %w", err)
+			return
+		}
+		purego.RegisterFunc(&darwinDispatchAsyncF, dispatchSym)
 		darwinDispatchWork = purego.NewCallback(func(ctx uintptr) uintptr {
 			darwinDispatchMu.Lock()
 			fn := darwinDispatchMap[ctx]
@@ -341,6 +373,18 @@ func ensureDarwinCocoaInit() error {
 					Cmd: objcSel("applicationDidFinishLaunching:"),
 					Fn: func(self objc.ID, _cmd objc.SEL, notification objc.ID) {
 						onDarwinAppDidFinishLaunching()
+					},
+				},
+				{
+					Cmd: objcSel("applicationWillTerminate:"),
+					Fn: func(self objc.ID, _cmd objc.SEL, notification objc.ID) {
+						darwinShuttingDown.Store(true)
+						darwinTerminateMu.Lock()
+						hook := darwinWillTerminateHook
+						darwinTerminateMu.Unlock()
+						if hook != nil {
+							hook()
+						}
 					},
 				},
 				{
@@ -608,12 +652,15 @@ func runNativeCocoaWindow(localURL string) error {
 }
 
 func closePlatformNativeWindow() {
+	darwinShuttingDown.Store(true)
 	if darwinNativeRunning.Load() && darwinDispatchAsyncF != nil {
 		darwinDispatchMain(func() {
 			darwinAutorelease(func() {
+				if darwinMainWindow != 0 {
+					darwinMainWindow.Send(objcSel("orderOut:"), objc.ID(0))
+				}
 				if darwinMainApp != 0 {
 					darwinMainApp.Send(objcSel("stop:"), objc.ID(0))
-					postDarwinWakeEvent(darwinMainApp)
 				}
 			})
 		})
@@ -631,32 +678,53 @@ func closePlatformNativeWindow() {
 }
 
 func terminatePlatformStaleInstances() {
-	killedAny := false
-	// Close any orphaned legacy osascript Cocoa window left behind by pre-v1.8.2 versions
-	if err := exec.Command("/usr/bin/pkill", "-f", "[A]irOfficeAppDelegate").Run(); err == nil {
-		killedAny = true
-	}
-	// Close any other running AirOffice processes (excluding our own PID)
+	killedHost := false
+	// 1. ALWAYS terminate other running AirOffice host processes FIRST!
+	//    Legacy pre-v1.8.2 binaries treat child-window SIGTERM as a crash and spawn a dead
+	//    Chrome --app=http://127.0.0.1 window if osascript is killed while AirOffice is still alive.
 	if out, err := exec.Command("/usr/bin/pgrep", "-x", "AirOffice").Output(); err == nil {
 		myPID := os.Getpid()
 		for _, field := range strings.Fields(string(out)) {
 			if pid, perr := strconv.Atoi(field); perr == nil && pid > 1 && pid != myPID {
 				killProcessByPID(pid)
-				killedAny = true
+				killedHost = true
 			}
 		}
 	}
-	if killedAny {
-		time.Sleep(180 * time.Millisecond)
+	if killedHost {
+		time.Sleep(150 * time.Millisecond)
+	}
+	// 2. Only AFTER old AirOffice hosts are gone, clean up any orphaned legacy osascript Cocoa window
+	if err := exec.Command("/usr/bin/pkill", "-f", "[A]irOfficeAppDelegate").Run(); err == nil {
+		time.Sleep(80 * time.Millisecond)
 	}
 }
 
 func runPlatformNativeWindow(localURL string) {
-	if err := runNativeCocoaWindow(localURL); err == nil {
+	if darwinShuttingDown.Load() {
+		return
+	}
+	err := runNativeCocoaWindow(localURL)
+	if err == nil || darwinShuttingDown.Load() {
 		return
 	}
 
-	// Fallback to Chrome/Edge standalone app window only if native Cocoa/WebKit failed to initialize
+	// Record why native Cocoa failed so it is never silent
+	profileDir := filepath.Join(os.TempDir(), "airoffice-browser-profile")
+	if h, herr := os.UserHomeDir(); herr == nil && h != "" {
+		appDir := filepath.Join(h, ".airoffice")
+		_ = os.MkdirAll(appDir, 0o755)
+		profileDir = filepath.Join(appDir, "browser-app-profile")
+		_ = os.WriteFile(
+			filepath.Join(appDir, "desktop-cocoa.log"),
+			[]byte(fmt.Sprintf("%s native Cocoa/WKWebView fallback reason: %v\n", time.Now().Format(time.RFC3339), err)),
+			0o600,
+		)
+	}
+	_ = os.MkdirAll(profileDir, 0o755)
+
+	// Fallback to Chrome/Edge standalone app window with isolated --user-data-dir
+	// so launching never exits immediately into an existing Chrome instance (which would stop the local server).
 	macBrowsers := []string{
 		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 		"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
@@ -664,8 +732,8 @@ func runPlatformNativeWindow(localURL string) {
 	}
 	for _, bin := range macBrowsers {
 		if _, statErr := os.Stat(bin); statErr == nil {
-			bCmd := exec.Command(bin, "--app="+localURL, "--window-size=1400,880")
-			if err := bCmd.Start(); err == nil {
+			bCmd := exec.Command(bin, "--app="+localURL, "--user-data-dir="+profileDir, "--no-first-run", "--no-default-browser-check", "--window-size=1400,880")
+			if startErr := bCmd.Start(); startErr == nil {
 				darwinFallbackMu.Lock()
 				darwinFallbackCmd = bCmd
 				darwinFallbackMu.Unlock()
@@ -679,8 +747,10 @@ func runPlatformNativeWindow(localURL string) {
 			}
 		}
 	}
-	_ = exec.Command("open", localURL).Start()
-	select {}
+	if !darwinShuttingDown.Load() {
+		_ = exec.Command("open", localURL).Start()
+		select {}
+	}
 }
 
 func applyDarwinPanelDirectory(panel objc.ID, initialDir string) {

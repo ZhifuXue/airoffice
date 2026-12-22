@@ -183,6 +183,11 @@ func TestInstanceHandoffAndUpdaterCloseScripts(t *testing.T) {
 	if !strings.Contains(macStr, `[A]irOfficeAppDelegate`) {
 		t.Fatalf("macOS updater script must terminate Cocoa WKWebView child process ([A]irOfficeAppDelegate)")
 	}
+	idxHost := strings.Index(macStr, `pkill -x "AirOffice"`)
+	idxLegacy := strings.Index(macStr, `pkill -f "[A]irOfficeAppDelegate"`)
+	if idxHost < 0 || idxLegacy < 0 || idxHost > idxLegacy {
+		t.Fatalf("macOS updater script must kill AirOffice host BEFORE legacy osascript child (host=%d legacy=%d)", idxHost, idxLegacy)
+	}
 	if !strings.Contains(macStr, "/usr/bin/xattr") {
 		t.Fatalf("macOS updater script must use absolute /usr/bin/xattr")
 	}
