@@ -4870,7 +4870,7 @@ mark.pdf-find-hit.active {
         <div class="tb-menu brand-menu-pop" style="min-width:238px;">
           <div class="brand-menu-head">
             <div class="brand-menu-title">AirOffice 轻氧办公</div>
-            <span class="brand-menu-ver" id="brand-menu-ver">v1.8.2</span>
+            <span class="brand-menu-ver" id="brand-menu-ver">v1.8.3</span>
           </div>
           <button type="button" class="tool-chip brand-update-item" id="btn-brand-update">
             <span>检查版本更新…</span>
@@ -5826,7 +5826,7 @@ mark.pdf-find-hit.active {
           <button type="button" class="status-zoom-val" id="btn-zoom-reset" title="重置缩放">100%</button>
           <button type="button" class="status-zoom-btn" id="btn-zoom-in" title="放大">+</button>
         </div>
-        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.8.2</button>
+        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.8.3</button>
       </div>
     </footer>
   </div>
@@ -16720,7 +16720,8 @@ const RecentFileStore = {
 };
 
 /* ---------- Toast Notification Engine ---------- */
-function showToast(message, badge = "✓") {
+function showToast(message, badge = "✓", opts = {}) {
+  if (typeof window !== "undefined" && window.__airSilenceToasts && !opts.force) return;
   const stack = document.getElementById("toast-stack");
   if (!stack) return;
   while (stack.children.length >= 3) {
@@ -26402,6 +26403,7 @@ const MODULE_META = {
 };
 
 const RECENT_FILES_KEY = "airoffice_recent_files_v1";
+const WORKSPACE_STATE_KEY = "airoffice_workspace_state_v1";
 const SKIPPED_UPDATE_KEY = "airoffice_skipped_update_v1";
 
 const DEFAULT_SQL_STARTER = `-- AirOffice SQL 工作台 · 100% 本地离线解析
@@ -26555,6 +26557,10 @@ const AirOfficeApp = {
     this.applyStudioView("templates");
     this.renderTabBar();
     this.syncNavHistoryButtons();
+
+    const flushOnExit = () => this.flushWorkspaceState({ useBeacon: true });
+    window.addEventListener("pagehide", flushOnExit);
+    window.addEventListener("beforeunload", flushOnExit);
   },
 
   /* ---------- Multi-Document Tab Manager ---------- */
@@ -26711,7 +26717,7 @@ const AirOfficeApp = {
     }
   },
 
-  registerLoadedDocumentAsTab(mod, { bound = {}, title = "", format = "", activate = true, insertAfterId = null, recentId = "" } = {}) {
+  registerLoadedDocumentAsTab(mod, { bound = {}, title = "", format = "", activate = true, insertAfterId = null, recentId = "", templateId = "" } = {}) {
     const studio = this.getStudio(mod);
     if (!studio) return null;
     const resolvedFormat = this.inferTabFormat(mod, format || bound.format);
@@ -26732,6 +26738,7 @@ const AirOfficeApp = {
       userEdited: false,
       zoomPct: 100,
       recentId: recentId || "",
+      templateId: templateId || "",
       bound: boundCopy,
       snapshot: typeof studio.captureTabState === "function" ? studio.captureTabState() : null,
       lastActiveAt: Date.now()
@@ -26756,6 +26763,7 @@ const AirOfficeApp = {
     }
     this.renderTabBar({ scrollToActive: activate });
     this.renderHomeRecentHub();
+    this.scheduleWorkspaceSave();
     return tab;
   },
 
@@ -26791,6 +26799,7 @@ const AirOfficeApp = {
     this.setZoom(tab.zoomPct || 100);
     this.pushNavHistory({ kind: "tab", tabId: tab.id, title: tab.title });
     this.renderTabBar({ scrollToActive: true, pulseTabId: pulse ? tab.id : null });
+    this.scheduleWorkspaceSave();
   },
 
   closeTab(tabId, { force = false } = {}) {
@@ -26859,6 +26868,7 @@ const AirOfficeApp = {
     }
     this.renderHomeRecentHub();
     this.syncNavHistoryButtons();
+    this.scheduleWorkspaceSave();
   },
 
   reopenClosedTab() {
@@ -26929,6 +26939,7 @@ const AirOfficeApp = {
     const unpinnedList = this.tabs.filter(t => !t.pinned);
     this.tabs = [...pinnedList, ...unpinnedList];
     this.renderTabBar({ scrollToActive: true });
+    this.scheduleWorkspaceSave();
     showToast(tab.pinned ? `已固定页签：${tab.title}` : `已取消固定：${tab.title}`);
   },
 
@@ -26979,6 +26990,7 @@ const AirOfficeApp = {
     if (placeAfter) insertIdx += 1;
     this.tabs.splice(insertIdx, 0, dragged);
     this.renderTabBar();
+    this.scheduleWorkspaceSave();
   },
 
   syncActiveTabVisualInPlace() {
@@ -27469,6 +27481,7 @@ const AirOfficeApp = {
 
     this.renderRecentFilesMenu();
     this.renderHomeRecentHub();
+    this.scheduleWorkspaceSave();
     return record;
   },
 
@@ -27486,6 +27499,63 @@ const AirOfficeApp = {
     }).catch(() => {});
   },
 
+  mergeRecentEntries(primaryList = [], diskPaths = []) {
+    const local = this.getRecentFiles();
+    const combined = [];
+    const keyOf = (item) => {
+      if (!item) return "";
+      if (item.path) return `path:${item.path}`;
+      if (item.templateId) return `tpl:${item.templateId}`;
+      if (item.filename) return `file:${item.module || "word"}:${item.filename}`;
+      return item.id ? `id:${item.id}` : "";
+    };
+    const byKey = new Map();
+    const ingest = (item) => {
+      if (!item) return;
+      const k = keyOf(item);
+      if (!k) return;
+      const prev = byKey.get(k);
+      if (!prev) {
+        const copy = { ...item };
+        byKey.set(k, copy);
+        combined.push(copy);
+      } else {
+        prev.openedAt = Math.max(Number(prev.openedAt) || 0, Number(item.openedAt) || 0);
+        prev.hasCached = Boolean(prev.hasCached || item.hasCached);
+        if (!prev.path && item.path) prev.path = item.path;
+        if (!prev.format && item.format) prev.format = item.format;
+        if (!prev.templateId && item.templateId) prev.templateId = item.templateId;
+        if ((!prev.title || prev.title === "未命名文档") && item.title) prev.title = item.title;
+      }
+    };
+
+    for (const item of (Array.isArray(primaryList) ? primaryList : [])) ingest(item);
+    for (const item of local) ingest(item);
+    for (const d of (Array.isArray(diskPaths) ? diskPaths : [])) {
+      if (!d?.path) continue;
+      const fname = d.filename || d.path.split(/[\\/]/).pop() || "未命名文件";
+      const guessed = inferModuleAndFormatFromFilename(fname);
+      ingest({
+        id: `rec_disk_${Math.abs(Array.from(d.path).reduce((h, ch) => ((h << 5) - h + ch.charCodeAt(0)) | 0, 0))}`,
+        filename: fname,
+        title: fname.replace(/\.[^.]+$/, "") || fname,
+        path: d.path,
+        module: guessed.module,
+        format: guessed.format,
+        source: "disk",
+        hasCached: false,
+        openedAt: Number(d.openedAt) || Date.now()
+      });
+    }
+
+    combined.sort((a, b) => (Number(b.openedAt) || 0) - (Number(a.openedAt) || 0));
+    const trimmed = combined.slice(0, 30);
+    this._saveRecentFilesList(trimmed);
+    this.renderRecentFilesMenu();
+    this.renderHomeRecentHub();
+    return trimmed;
+  },
+
   async syncNativeRecentFiles() {
     if (!window.__airNativeDesktop) return;
     try {
@@ -27493,40 +27563,345 @@ const AirOfficeApp = {
       if (!resp.ok) return;
       const data = await resp.json();
       const diskItems = Array.isArray(data?.items) ? data.items : [];
-      if (diskItems.length === 0) return;
-
-      const local = this.getRecentFiles();
-      const byPath = new Map();
-      for (const item of local) {
-        if (item.path) byPath.set(item.path, item);
-      }
-
-      let changed = false;
-      for (const d of diskItems) {
-        if (!d?.path) continue;
-        if (!byPath.has(d.path)) {
-          const guessed = inferModuleAndFormatFromFilename(d.filename || d.path);
-          local.push({
-            id: `rec_disk_${Math.abs(Array.from(d.path).reduce((h, ch) => ((h << 5) - h + ch.charCodeAt(0)) | 0, 0))}`,
-            filename: d.filename || d.path.split(/[\\/]/).pop() || "未命名文件",
-            title: (d.filename || d.path.split(/[\\/]/).pop() || "未命名文件").replace(/\.[^.]+$/, ""),
-            path: d.path,
-            module: guessed.module,
-            format: guessed.format,
-            source: "disk",
-            hasCached: false,
-            openedAt: Number(d.openedAt) || Date.now()
-          });
-          changed = true;
-        }
-      }
-      if (changed) {
-        local.sort((a, b) => (b.openedAt || 0) - (a.openedAt || 0));
-        this._saveRecentFilesList(local.slice(0, 24));
-        this.renderRecentFilesMenu();
-        this.renderHomeRecentHub();
+      if (diskItems.length > 0) {
+        this.mergeRecentEntries([], diskItems);
       }
     } catch (_) {}
+  },
+
+  serializeWorkspaceState({ pendingUpdateTo = "" } = {}) {
+    if (!this._restoringWorkspace) {
+      this.captureActiveTabState();
+    }
+    const MAX_SINGLE_SNAP = 2.5 * 1024 * 1024;
+    const MAX_TOTAL_SNAP = 9.5 * 1024 * 1024;
+    let usedSnapBytes = 0;
+
+    const openTabs = [];
+    for (const t of (this.tabs || []).slice(0, 16)) {
+      if (!t || !t.module) continue;
+      const item = {
+        id: t.id,
+        module: t.module,
+        title: t.title || "未命名文档",
+        format: t.format || "",
+        pinned: !!t.pinned,
+        dirty: !!t.dirty,
+        userEdited: !!t.userEdited,
+        zoomPct: t.zoomPct || 100,
+        recentId: t.recentId || "",
+        templateId: t.templateId || "",
+        bound: {
+          path: t.bound?.path || "",
+          filename: t.bound?.filename || "",
+          format: t.bound?.format || t.format || "",
+          dirty: !!t.dirty
+        }
+      };
+
+      const isBig = !!(
+        t.snapshot?._bigText ||
+        t.snapshot?.bigText ||
+        t.snapshot?.state?.sheets?.some?.(s => s?.isBig)
+      );
+      const needsSnapshot = !isBig && t.snapshot && (!item.bound.path || item.dirty || item.userEdited);
+      if (needsSnapshot && usedSnapBytes < MAX_TOTAL_SNAP) {
+        try {
+          const snapStr = JSON.stringify(t.snapshot);
+          if (snapStr && snapStr.length <= MAX_SINGLE_SNAP && usedSnapBytes + snapStr.length <= MAX_TOTAL_SNAP) {
+            item.draftSnapshot = JSON.parse(snapStr);
+            usedSnapBytes += snapStr.length;
+          }
+        } catch (_) {}
+      }
+      openTabs.push(item);
+    }
+
+    const payload = {
+      schemaVersion: 1,
+      updatedAt: Date.now(),
+      activeModule: this.activeModule || "templates",
+      activeTabId: this.activeTabId || "",
+      theme: document.documentElement.getAttribute("data-theme") || "ivory",
+      recentFiles: this.getRecentFiles().slice(0, 30),
+      openTabs
+    };
+    if (pendingUpdateTo) {
+      const localVer = window.__airNativeDesktop?.version || this._lastUpdateStatus?.localVersion || "";
+      this._pendingUpdateNotice = {
+        fromVersion: localVer,
+        toVersion: pendingUpdateTo,
+        updatedAt: Date.now()
+      };
+    }
+    if (this._pendingUpdateNotice) {
+      payload.postUpdateNotice = this._pendingUpdateNotice;
+    }
+    return payload;
+  },
+
+  scheduleWorkspaceSave() {
+    if (this._restoringWorkspace) return;
+    clearTimeout(this._wsSaveTimer);
+    this._wsSaveTimer = setTimeout(() => {
+      this.flushWorkspaceState({ useBeacon: false });
+    }, 600);
+  },
+
+  async flushWorkspaceState({ pendingUpdateTo = "", useBeacon = false } = {}) {
+    if (this._restoringWorkspace && !pendingUpdateTo) return false;
+    clearTimeout(this._wsSaveTimer);
+    let payload;
+    let jsonStr;
+    try {
+      payload = this.serializeWorkspaceState({ pendingUpdateTo });
+      jsonStr = JSON.stringify(payload);
+    } catch (_) {
+      return false;
+    }
+
+    // Keep compact localStorage mirror (without large drafts if quota-tight)
+    try {
+      if (jsonStr.length <= 1.8 * 1024 * 1024) {
+        localStorage.setItem(WORKSPACE_STATE_KEY, jsonStr);
+      } else {
+        const lite = {
+          ...payload,
+          openTabs: payload.openTabs.map(({ draftSnapshot, ...rest }) => rest)
+        };
+        localStorage.setItem(WORKSPACE_STATE_KEY, JSON.stringify(lite));
+      }
+    } catch (_) {}
+
+    if (!window.__airNativeDesktop?.workspaceApi) return true;
+
+    if (useBeacon && typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+      try {
+        navigator.sendBeacon("/api/workspace-state", new Blob([jsonStr], { type: "application/json" }));
+        return true;
+      } catch (_) {}
+    }
+    try {
+      const resp = await fetch("/api/workspace-state", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: jsonStr,
+        keepalive: useBeacon
+      });
+      return resp.ok;
+    } catch (_) {
+      return false;
+    }
+  },
+
+  async restoreWorkspaceState() {
+    if (this._workspaceRestored) return;
+    this._workspaceRestored = true;
+    this._restoringWorkspace = true;
+
+    let savedState = null;
+    let diskRecentPaths = [];
+    try {
+      if (window.__airNativeDesktop?.workspaceApi) {
+        try {
+          const resp = await fetch("/api/workspace-state");
+          if (resp.ok) {
+            const data = await resp.json();
+            if (data?.state && typeof data.state === "object") {
+              savedState = data.state;
+            }
+            if (Array.isArray(data?.recentDiskPaths)) {
+              diskRecentPaths = data.recentDiskPaths;
+            }
+          }
+        } catch (_) {}
+      }
+      if (!savedState) {
+        try {
+          const raw = localStorage.getItem(WORKSPACE_STATE_KEY);
+          if (raw) savedState = JSON.parse(raw);
+        } catch (_) {}
+      }
+
+      // 1. Restore saved theme immediately
+      if (savedState?.theme && typeof savedState.theme === "string") {
+        document.documentElement.setAttribute("data-theme", savedState.theme);
+        const themeSel = document.getElementById("theme-switcher-select");
+        if (themeSel && Array.from(themeSel.options).some(o => o.value === savedState.theme)) {
+          themeSel.value = savedState.theme;
+        }
+      }
+
+      // 2. Merge & restore ALL recent opened file records (disk + workspace + localStorage — zero loss!)
+      const mergedRecent = this.mergeRecentEntries(savedState?.recentFiles || [], diskRecentPaths);
+
+      // 3. Restore previously open tabs in exact order (preserving dirty drafts, pinned status & active tab)
+      const savedTabs = Array.isArray(savedState?.openTabs) ? savedState.openTabs : [];
+      const idMap = new Map();
+      let restoredTabCount = 0;
+
+      if (savedTabs.length > 0 && this.tabs.length === 0) {
+        window.__airSilenceToasts = true;
+        try {
+        for (const st of savedTabs.slice(0, 12)) {
+          if (!st || !st.module) continue;
+          let restoredTab = null;
+
+          // 3a. Clean disk-backed tab -> reopen fresh from disk silently
+          if (window.__airNativeDesktop && st.bound?.path && !st.dirty && !st.draftSnapshot) {
+            try {
+              const resp = await fetch("/api/native-open-path", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ path: st.bound.path })
+              });
+              if (resp.ok) {
+                const opened = await this.handleNativeOpenResponse(resp, {
+                  silentToast: true,
+                  activate: false,
+                  skipRecentRecord: true
+                });
+                if (opened && typeof opened === "object") {
+                  restoredTab = opened;
+                } else {
+                  restoredTab = this.findTabByPath(st.bound.path);
+                }
+              }
+            } catch (_) {}
+          }
+
+          // 3b. Draft snapshot (unsaved edits, dragged files, blank docs, or modified disk files)
+          if (!restoredTab && st.draftSnapshot) {
+            const studio = this.getStudio(st.module);
+            if (studio && typeof studio.restoreTabState === "function") {
+              try {
+                this._restoringTab = true;
+                try {
+                  studio.restoreTabState(st.draftSnapshot);
+                } finally {
+                  this._restoringTab = false;
+                }
+                restoredTab = this.registerLoadedDocumentAsTab(st.module, {
+                  bound: {
+                    path: st.bound?.path || "",
+                    filename: st.bound?.filename || "",
+                    format: st.bound?.format || st.format || "",
+                    dirty: !!st.dirty
+                  },
+                  title: st.title || studio.state?.title || "未命名文档",
+                  format: st.format || "",
+                  activate: false,
+                  recentId: st.recentId || "",
+                  templateId: st.templateId || ""
+                });
+              } catch (_) {}
+            }
+          }
+
+          // 3c. Fallback to IndexedDB RecentFileStore cache
+          if (!restoredTab && st.recentId) {
+            try {
+              const cached = await RecentFileStore.get(st.recentId);
+              if (cached?.kind === "file" && cached.buffer) {
+                const f = new File([cached.buffer], st.bound?.filename || cached.filename || st.title || "document");
+                const opened = await this.routeImportedFile(f, {
+                  fullPath: st.bound?.path || "",
+                  recentId: st.recentId,
+                  skipCacheWrite: true,
+                  silentToast: true,
+                  activate: false,
+                  skipRecentRecord: true
+                });
+                if (opened && typeof opened === "object") restoredTab = opened;
+              } else if (cached?.kind === "snapshot" && cached.snapshot) {
+                const studio = this.getStudio(st.module);
+                if (studio && typeof studio.restoreTabState === "function") {
+                  this._restoringTab = true;
+                  try { studio.restoreTabState(cached.snapshot); } finally { this._restoringTab = false; }
+                  restoredTab = this.registerLoadedDocumentAsTab(st.module, {
+                    bound: st.bound || {},
+                    title: st.title || cached.title || "未命名文档",
+                    format: st.format || cached.format || "",
+                    activate: false,
+                    recentId: st.recentId,
+                    templateId: st.templateId || ""
+                  });
+                }
+              }
+            } catch (_) {}
+          }
+
+          // 3d. Fallback to template
+          if (!restoredTab && st.templateId) {
+            const tpl = DESIGNER_TEMPLATES.find(x => x.id === st.templateId);
+            const studio = tpl ? this.getStudio(tpl.module) : null;
+            if (tpl && studio && typeof studio.loadTemplatePayload === "function") {
+              this._restoringTab = true;
+              try { studio.loadTemplatePayload(tpl.payload); } finally { this._restoringTab = false; }
+              restoredTab = this.registerLoadedDocumentAsTab(tpl.module, {
+                bound: { format: st.format || "" },
+                title: st.title || tpl.title,
+                format: st.format || "",
+                activate: false,
+                recentId: st.recentId || "",
+                templateId: tpl.id
+              });
+            }
+          }
+
+          if (restoredTab) {
+            restoredTab.pinned = !!st.pinned;
+            restoredTab.dirty = !!st.dirty;
+            if (restoredTab.bound) restoredTab.bound.dirty = !!st.dirty;
+            restoredTab.userEdited = !!st.userEdited;
+            restoredTab.zoomPct = st.zoomPct || 100;
+            if (st.recentId) restoredTab.recentId = st.recentId;
+            if (st.templateId) restoredTab.templateId = st.templateId;
+            if (st.id) idMap.set(st.id, restoredTab.id);
+            restoredTabCount++;
+          }
+        }
+
+        const targetActiveId = (savedState?.activeTabId && idMap.get(savedState.activeTabId)) || "";
+        if (savedState?.activeModule && savedState.activeModule !== "templates" && targetActiveId) {
+          this.activateTab(targetActiveId);
+        } else if (savedState?.activeModule && savedState.activeModule !== "templates" && this.tabs.length > 0) {
+          this.activateTab(this.tabs[this.tabs.length - 1].id);
+        } else {
+          this.activeTabId = null;
+          this.applyStudioView("templates");
+          this.renderTabBar();
+          this.renderHomeRecentHub();
+        }
+        } finally {
+          window.__airSilenceToasts = false;
+        }
+      }
+
+      // 4. One-shot post-update confirmation toast
+      const notice = savedState?.postUpdateNotice;
+      if (notice && (notice.toVersion || notice.fromVersion)) {
+        const curVer = window.__airNativeDesktop?.version || notice.toVersion || "";
+        const msgParts = [];
+        if (restoredTabCount > 0) msgParts.push(`${restoredTabCount} 个打开页签`);
+        if (mergedRecent.length > 0) msgParts.push(`${mergedRecent.length} 条历史记录`);
+        const suffix = msgParts.length > 0 ? `，已完整恢复 ${msgParts.join("与 ")}` : "，历史记录完整保留";
+        showToast(`已无感升级至 v${curVer}${suffix}`);
+        if (window.__airNativeDesktop?.workspaceApi) {
+          fetch("/api/workspace-state/clear-notice", { method: "POST" }).catch(() => {});
+        }
+        try {
+          const cleanCopy = { ...savedState };
+          delete cleanCopy.postUpdateNotice;
+          localStorage.setItem(WORKSPACE_STATE_KEY, JSON.stringify(cleanCopy));
+        } catch (_) {}
+      }
+    } finally {
+      this._restoringWorkspace = false;
+      this.renderTabBar();
+      this.renderHomeRecentHub();
+      this.syncNavHistoryButtons();
+    }
   },
 
   async removeRecentFile(id, path = "") {
@@ -27542,6 +27917,7 @@ const AirOfficeApp = {
     }
     this.renderRecentFilesMenu();
     this.renderHomeRecentHub();
+    this.scheduleWorkspaceSave();
   },
 
   async clearRecentFiles() {
@@ -27556,6 +27932,7 @@ const AirOfficeApp = {
     }
     this.renderRecentFilesMenu();
     this.renderHomeRecentHub();
+    this.scheduleWorkspaceSave();
     showToast("已清空最近打开记录");
   },
 
@@ -27925,6 +28302,7 @@ const AirOfficeApp = {
     const hasNativeFlag = params.get("nativeDesktop") === "1" || document.cookie.includes("airoffice_native=1");
     if (!hasNativeFlag) {
       this.initStandaloneVersionChecker();
+      this.restoreWorkspaceState();
       return;
     }
 
@@ -27940,15 +28318,17 @@ const AirOfficeApp = {
             updBtn.textContent = `v${info.version}`;
           }
           this.initCloudUpdater();
-          this.syncNativeRecentFiles();
+          this.restoreWorkspaceState();
         } else {
           window.__airNativeDesktop = null;
           this.initStandaloneVersionChecker();
+          this.restoreWorkspaceState();
         }
       })
       .catch(() => {
         window.__airNativeDesktop = null;
         this.initStandaloneVersionChecker();
+        this.restoreWorkspaceState();
       });
 
     window.addEventListener("airoffice:native-saved", (e) => {
@@ -27971,9 +28351,9 @@ const AirOfficeApp = {
   async fetchStandaloneUpdateStatus() {
     const rawText = (document.getElementById("btn-cloud-update")?.dataset?.localVersion
       || document.getElementById("btn-cloud-update")?.textContent
-      || "1.8.2");
+      || "1.8.3");
     const verMatch = rawText.match(/(\d+\.\d+\.\d+)/);
-    const localVer = verMatch ? verMatch[1] : "1.8.2";
+    const localVer = verMatch ? verMatch[1] : "1.8.3";
     const mirrors = [
       "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json",
       "https://zhifuxue.github.io/airoffice/manifest.json",
@@ -28094,7 +28474,7 @@ const AirOfficeApp = {
         btn.style.color = "var(--status-ok)";
         btn.style.fontWeight = "600";
       } else {
-        btn.textContent = `v${st.localVersion || "1.8.2"}`;
+        btn.textContent = `v${st.localVersion || "1.8.3"}`;
         btn.style.background = "";
         btn.style.borderColor = "";
         btn.style.color = "";
@@ -28105,7 +28485,7 @@ const AirOfficeApp = {
     const brandVer = document.getElementById("brand-menu-ver");
     const brandUpdItem = document.getElementById("btn-brand-update");
     const brandUpdPill = document.getElementById("brand-update-pill");
-    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.8.2"}`;
+    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.8.3"}`;
     if (brandBtn) brandBtn.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdItem) brandUpdItem.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdPill) {
@@ -28143,6 +28523,8 @@ const AirOfficeApp = {
     if (!autoTriggered && !_skipBgRefresh) {
       const prevKey = this.getUpdateIdentityKey(st);
       const prevHas = Boolean(st?.hasUpdate);
+      const prevReady = st?.downloadState === "ready";
+      const prevQuit = Boolean(st?.applyOnQuit);
       const refreshTask = window.__airNativeDesktop
         ? fetch("/api/update/check", { method: "POST" }).then(r => (r.ok ? r.json() : null)).catch(() => null)
         : this.fetchStandaloneUpdateStatus().catch(() => null);
@@ -28152,13 +28534,17 @@ const AirOfficeApp = {
         this.handleUpdateStatus(fresh, { proactive: false });
         const modal = document.getElementById("universal-modal");
         const isUpdateModalOpen = modal?.classList.contains("open") && modal?.querySelector(".modal-update, .upd-hero");
-        if (isUpdateModalOpen && (Boolean(fresh.hasUpdate) !== prevHas || this.getUpdateIdentityKey(fresh) !== prevKey)) {
+        const changed = Boolean(fresh.hasUpdate) !== prevHas
+          || this.getUpdateIdentityKey(fresh) !== prevKey
+          || (fresh.downloadState === "ready") !== prevReady
+          || Boolean(fresh.applyOnQuit) !== prevQuit;
+        if (isUpdateModalOpen && changed) {
           this.openCloudUpdateModal({ autoTriggered: false, prefetchedStatus: fresh, _skipBgRefresh: true });
         }
       });
     }
 
-    const localVer = st?.localVersion || "1.8.2";
+    const localVer = st?.localVersion || "1.8.3";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;
@@ -28167,6 +28553,8 @@ const AirOfficeApp = {
     const pkg = (recKey && mf?.packages?.[recKey]) ? mf.packages[recKey] : null;
     const sizeText = pkg?.sizeBytes ? formatBytesHuman(pkg.sizeBytes) : "";
     const isReady = st?.downloadState === "ready";
+    const applyOnQuit = !!st?.applyOnQuit;
+    const canSilentSwap = st?.canSilentSwap !== false;
     const isDesktop = !!window.__airNativeDesktop;
 
     const rawNotes = String(mf?.notes || "").trim();
@@ -28175,12 +28563,18 @@ const AirOfficeApp = {
       : ["包含性能优化、功能增强与稳定性修复。"];
     const notesHtml = notesLines.map(line => `<div style="margin:2px 0;">• ${escapeXml(line.replace(/^[•\-*]\s*/, ""))}</div>`).join("");
 
+    const updSubtitle = isReady && applyOnQuit
+      ? "新版已后台预下载就绪 · 退出时自动无感替换，完整保留所有打开记录与当前页签"
+      : isReady
+        ? "新版已后台预下载就绪 · 立即重启秒级升级，完整保留所有打开记录与当前页签"
+        : "无感升级 · 完整保留所有打开记录、页签与草稿，旧包自动清理零残留";
+
     const heroHtml = hasUpdate
       ? `
         <div class="upd-hero has-update">
           <div>
-            <div style="font-size:13.5px;font-weight:600;color:var(--ink-primary);">发现新版本可用</div>
-            <div style="font-size:11.5px;color:var(--ink-tertiary);margin-top:2px;">无感增量替换 · 旧包自动清理零残留</div>
+            <div style="font-size:13.5px;font-weight:600;color:var(--ink-primary);">${isReady ? "新版本已就绪" : "发现新版本可用"}</div>
+            <div style="font-size:11.5px;color:var(--ink-tertiary);margin-top:2px;">${updSubtitle}</div>
           </div>
           <div class="upd-ver-flow">
             <span class="upd-ver-pill">v${escapeXml(localVer)}</span>
@@ -28192,7 +28586,7 @@ const AirOfficeApp = {
           <div style="font-size:11px;font-weight:600;color:var(--ink-tertiary);margin-bottom:5px;letter-spacing:0.02em;">更新内容</div>
           ${notesHtml}
         </div>
-        ${sizeText ? `<div class="upd-meta-row"><span>适配安装包：${escapeXml(pkg?.name || recKey)}</span><span>${escapeXml(sizeText)} · SHA-256 校验</span></div>` : ""}
+        ${sizeText ? `<div class="upd-meta-row"><span>适配安装包：${escapeXml(pkg?.name || recKey)}</span><span>${escapeXml(sizeText)} · ${isReady ? "已完成校验" : "SHA-256 校验"}</span></div>` : ""}
       `
       : `
         <div class="upd-hero">
@@ -28214,7 +28608,7 @@ const AirOfficeApp = {
           <div class="upd-prog-wrap" id="upd-prog-wrap">
             <div class="upd-prog-track"><div class="upd-prog-fill" id="upd-prog-fill"></div></div>
             <div class="upd-meta-row">
-              <span id="upd-progress-row">正在准备下载...</span>
+              <span id="upd-progress-row">正在保存当前记录并准备更新...</span>
               <span id="upd-progress-pct">0%</span>
             </div>
           </div>
@@ -28225,6 +28619,10 @@ const AirOfficeApp = {
                 : isDesktop
                   ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">重新检查并更新</button>`
                   : `<a class="btn btn-primary btn-sm" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener" style="text-decoration:none;">前往下载新版 ↗</a>`
+              }
+              ${isDesktop && hasUpdate && canSilentSwap
+                ? `<button type="button" class="btn btn-sm" id="btn-upd-on-quit">${applyOnQuit ? "✓ 退出时自动升级" : "退出时自动升级"}</button>`
+                : ""
               }
               <button type="button" class="btn btn-sm" id="btn-upd-later">${hasUpdate ? "稍后提醒" : "关闭"}</button>
             </div>
@@ -28237,22 +28635,53 @@ const AirOfficeApp = {
       `,
       onMount: (body, close) => {
         body.querySelector("#btn-upd-later")?.addEventListener("click", () => close());
+        body.querySelector("#btn-upd-on-quit")?.addEventListener("click", async () => {
+          try {
+            await this.flushWorkspaceState();
+            const r = await fetch("/api/update/defer-on-quit", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ enabled: true })
+            });
+            if (r.ok) {
+              const updated = await r.json().catch(() => null);
+              if (updated) this._lastUpdateStatus = updated;
+              showToast(`已设为退出时静默自动升级至 v${remoteVer}，打开记录与页签将完整保留`);
+            } else {
+              showToast("已开启退出时自动升级");
+            }
+          } catch (_) {
+            showToast("设置退出时自动升级失败，请稍后重试", "!");
+          }
+          close();
+        });
         body.querySelector("#btn-upd-skip")?.addEventListener("click", () => {
           if (updateKey) {
             try { localStorage.setItem(SKIPPED_UPDATE_KEY, updateKey); } catch (_) {}
           }
-          showToast(`已忽略 v${remoteVer} 弹窗提醒，随时可在右下角版本号手动更新`);
+          if (window.__airNativeDesktop?.workspaceApi) {
+            fetch("/api/update/defer-on-quit", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ enabled: false })
+            }).catch(() => {});
+          }
+          showToast(`已忽略 v${remoteVer} 弹窗提醒，随时可在左上角菜单手动更新`);
           close();
         });
         body.querySelector("#btn-run-seamless-upd")?.addEventListener("click", async (ev) => {
           const runBtn = ev.currentTarget;
           runBtn.disabled = true;
-          runBtn.textContent = "下载校验中...";
+          runBtn.textContent = isReady ? "正在无感重启..." : "下载校验中...";
           const progWrap = body.querySelector("#upd-prog-wrap");
           const progText = body.querySelector("#upd-progress-row");
           const progPct = body.querySelector("#upd-progress-pct");
           const progFill = body.querySelector("#upd-prog-fill");
           progWrap?.classList.add("visible");
+          if (progText) progText.textContent = "正在安全持久化所有打开记录与页签...";
+
+          // Always flush current workspace state & opened records to ~/.airoffice/workspace_state.json BEFORE swapping!
+          await this.flushWorkspaceState({ pendingUpdateTo: remoteVer });
 
           const poll = setInterval(async () => {
             try {
@@ -28262,7 +28691,7 @@ const AirOfficeApp = {
               if (progFill) progFill.style.width = `${pct}%`;
               if (progPct) progPct.textContent = `${pct}%`;
               if (progText) {
-                progText.textContent = pct >= 100 ? "SHA-256 校验通过，正在无感替换..." : "正在下载安装包并校验签名...";
+                progText.textContent = pct >= 100 ? "SHA-256 校验通过，正在无感替换并保留记录..." : "正在下载安装包并校验签名...";
               }
             } catch (_) {}
           }, 320);
@@ -28274,8 +28703,8 @@ const AirOfficeApp = {
             if (res && res.ok) {
               if (progFill) progFill.style.width = "100%";
               if (progPct) progPct.textContent = "100%";
-              if (progText) progText.textContent = res.message || "更新已就绪，正在自动重启...";
-              showToast(res.message || "更新已启动，即将重启");
+              if (progText) progText.textContent = res.message || "更新已就绪，正在自动重启并恢复页签...";
+              showToast(res.message || "更新已启动，重启后自动恢复所有记录");
               setTimeout(() => close(), 1200);
             } else {
               runBtn.disabled = false;
@@ -28294,12 +28723,12 @@ const AirOfficeApp = {
     });
   },
 
-  async handleNativeOpenResponse(resp, { silentToast = false } = {}) {
+  async handleNativeOpenResponse(resp, { silentToast = false, activate = true, skipRecentRecord = false } = {}) {
     const status = resp.headers.get("X-AirOffice-Status") || "";
     if (status === "canceled" || resp.status === 204) return false;
     if (!resp.ok || status === "error") {
       const errMsg = await resp.text().catch(() => `HTTP ${resp.status}`);
-      showToast(`打开本地文件失败：${errMsg || "未知读取错误"}`, "!");
+      if (!silentToast) showToast(`打开本地文件失败：${errMsg || "未知读取错误"}`, "!");
       return false;
     }
     const rawName = resp.headers.get("X-AirOffice-Filename") || "document.txt";
@@ -28311,9 +28740,9 @@ const AirOfficeApp = {
 
     const existing = this.findTabByPath(fullPath);
     if (existing) {
-      this.activateTab(existing.id, { pulse: true });
+      if (activate) this.activateTab(existing.id, { pulse: true });
       if (!silentToast) showToast(`已切换到已打开的页签：${existing.title}`);
-      return true;
+      return existing;
     }
 
     try {
@@ -28322,9 +28751,11 @@ const AirOfficeApp = {
         this.captureActiveTabState();
         await ExcelStudio.loadRemoteBigSheet(meta);
         const bound = { path: fullPath, filename: meta.filename || filename, format: meta.kind || "csv" };
-        this.registerLoadedDocumentAsTab("excel", { bound, title: ExcelStudio.state.title, format: bound.format });
-        this.recordRecentFile({ filename: bound.filename, path: fullPath, module: "excel", format: bound.format });
-        return true;
+        const tab = this.registerLoadedDocumentAsTab("excel", { bound, title: ExcelStudio.state.title, format: bound.format, activate });
+        if (!skipRecentRecord) {
+          this.recordRecentFile({ filename: bound.filename, path: fullPath, module: "excel", format: bound.format, tabId: tab?.id || "" });
+        }
+        return tab || true;
       }
       if (status === "bigtext") {
         const meta = await resp.json();
@@ -28332,15 +28763,17 @@ const AirOfficeApp = {
         await WordStudio.loadRemoteBigText(meta);
         const p = fullPath || meta.filePath || "";
         const bound = { path: p, filename: meta.filename || filename, format: meta.kind || "txt" };
-        this.registerLoadedDocumentAsTab("word", { bound, title: WordStudio.state.title, format: bound.format });
-        this.recordRecentFile({ filename: bound.filename, path: p, module: "word", format: bound.format });
-        return true;
+        const tab = this.registerLoadedDocumentAsTab("word", { bound, title: WordStudio.state.title, format: bound.format, activate });
+        if (!skipRecentRecord) {
+          this.recordRecentFile({ filename: bound.filename, path: p, module: "word", format: bound.format, tabId: tab?.id || "" });
+        }
+        return tab || true;
       }
       const buf = await resp.arrayBuffer();
       const file = new File([buf], filename);
-      return await this.routeImportedFile(file, { fullPath, silentToast });
+      return await this.routeImportedFile(file, { fullPath, silentToast, activate, skipRecentRecord });
     } catch (err) {
-      showToast(`读取或解析本地文件失败：${err.message}`, "!");
+      if (!silentToast) showToast(`读取或解析本地文件失败：${err.message}`, "!");
       return false;
     }
   },
@@ -28494,6 +28927,7 @@ const AirOfficeApp = {
     if (themeSel) {
       themeSel.onchange = () => {
         document.documentElement.setAttribute("data-theme", themeSel.value);
+        this.scheduleWorkspaceSave();
         showToast(`已切换主题：${themeSel.options[themeSel.selectedIndex].text}`);
       };
     }
@@ -28771,6 +29205,7 @@ const AirOfficeApp = {
       this.pushNavHistory({ kind: "home" });
       this.renderTabBar();
       this.renderHomeRecentHub();
+      this.scheduleWorkspaceSave();
       return;
     }
 
@@ -28868,7 +29303,7 @@ const AirOfficeApp = {
     else if (tpl.module === "ppt") PptStudio.loadTemplatePayload(tpl.payload);
     else if (tpl.module === "pdf") PdfStudio.loadTemplatePayload(tpl.payload);
     const title = tpl.payload?.title || tpl.title;
-    const tab = this.registerLoadedDocumentAsTab(tpl.module, { title });
+    const tab = this.registerLoadedDocumentAsTab(tpl.module, { title, templateId: tpl.id });
     if (tab) {
       this.recordRecentFile({
         filename: title,
@@ -28915,12 +29350,13 @@ const AirOfficeApp = {
 
   async routeImportedFile(file, opts = {}) {
     try {
+      const shouldActivate = opts.activate !== false;
       const fullPath = opts.fullPath || "";
       const existing = this.findTabByPath(fullPath);
       if (existing) {
-        this.activateTab(existing.id, { pulse: true });
+        if (shouldActivate) this.activateTab(existing.id, { pulse: true });
         if (!opts.silentToast) showToast(`已切换到已打开的页签：${existing.title}`);
-        return true;
+        return existing;
       }
 
       const detected = await detectAdaptiveFileType(file);
@@ -28943,51 +29379,54 @@ const AirOfficeApp = {
         bound,
         title: studio?.state?.title || file.name,
         format: detected.kind,
+        activate: shouldActivate,
         recentId: opts.recentId || ""
       });
-      const rec = this.recordRecentFile({
-        filename: file.name,
-        title: tab?.title || file.name,
-        path: fullPath,
-        module: targetMod,
-        format: detected.kind,
-        source: fullPath ? "disk" : "file",
-        tabId: tab?.id || "",
-        fileBuffer: (!opts.skipCacheWrite && detected?.buffer && detected.buffer.byteLength <= 12 * 1024 * 1024) ? detected.buffer : null
-      });
-      // Background-cache text/other <=12MB files into IndexedDB without adding latency to render path
-      if (!opts.skipCacheWrite && rec && !(detected?.buffer) && typeof file?.size === "number" && file.size > 0 && file.size <= 12 * 1024 * 1024 && typeof file.arrayBuffer === "function") {
-        file.arrayBuffer().then(buf => {
-          if (buf && buf.byteLength > 0) {
-            RecentFileStore.save(rec.id, {
-              kind: "file",
-              filename: file.name,
-              title: tab?.title || file.name,
-              module: targetMod,
-              format: detected.kind,
-              buffer: buf
-            }).then(ok => {
-              if (ok) {
-                const list = this.getRecentFiles();
-                const hit = list.find(x => x.id === rec.id);
-                if (hit && !hit.hasCached) {
-                  hit.hasCached = true;
-                  this._saveRecentFilesList(list);
+      if (!opts.skipRecentRecord) {
+        const rec = this.recordRecentFile({
+          filename: file.name,
+          title: tab?.title || file.name,
+          path: fullPath,
+          module: targetMod,
+          format: detected.kind,
+          source: fullPath ? "disk" : "file",
+          tabId: tab?.id || "",
+          fileBuffer: (!opts.skipCacheWrite && detected?.buffer && detected.buffer.byteLength <= 12 * 1024 * 1024) ? detected.buffer : null
+        });
+        // Background-cache text/other <=12MB files into IndexedDB without adding latency to render path
+        if (!opts.skipCacheWrite && rec && !(detected?.buffer) && typeof file?.size === "number" && file.size > 0 && file.size <= 12 * 1024 * 1024 && typeof file.arrayBuffer === "function") {
+          file.arrayBuffer().then(buf => {
+            if (buf && buf.byteLength > 0) {
+              RecentFileStore.save(rec.id, {
+                kind: "file",
+                filename: file.name,
+                title: tab?.title || file.name,
+                module: targetMod,
+                format: detected.kind,
+                buffer: buf
+              }).then(ok => {
+                if (ok) {
+                  const list = this.getRecentFiles();
+                  const hit = list.find(x => x.id === rec.id);
+                  if (hit && !hit.hasCached) {
+                    hit.hasCached = true;
+                    this._saveRecentFilesList(list);
+                  }
                 }
-              }
-            }).catch(() => {});
-          }
-        }).catch(() => {});
+              }).catch(() => {});
+            }
+          }).catch(() => {});
+        }
       }
-      return true;
+      return tab || true;
     } catch (err) {
-      showToast(`导入解析提示：${err.message}`, "!");
+      if (!opts.silentToast) showToast(`导入解析提示：${err.message}`, "!");
       return false;
     }
   },
 
   handleAutosave(mod, title, statePayload) {
-    if (this._restoringTab) return;
+    if (this._restoringTab || this._restoringWorkspace) return;
     this.setDirty(mod, true);
     const statusEl = document.getElementById("vault-status-text");
     if (statusEl) statusEl.textContent = "暂存中...";
@@ -28999,6 +29438,7 @@ const AirOfficeApp = {
         else statusEl.textContent = "已暂存";
       }
       this.updateStorageTelemetry();
+      this.scheduleWorkspaceSave();
     });
   },
 

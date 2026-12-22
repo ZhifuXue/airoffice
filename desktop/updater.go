@@ -15,13 +15,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // Compile-time injectable build identity:
-// -ldflags "-X main.AppVersion=1.8.2 -X main.BuildTimestampStr=... -X main.BuildCommit=..."
+// -ldflags "-X main.AppVersion=1.8.3 -X main.BuildTimestampStr=... -X main.BuildCommit=..."
 var (
-	AppVersion        = "1.8.2"
+	AppVersion        = "1.8.3"
 	BuildTimestampStr = "0"
 	BuildCommit       = ""
 	DefaultPortalURL  = "https://zhifuxue.github.io/airoffice/"
@@ -83,6 +84,8 @@ type UpdateStatus struct {
 	UpdateCacheBytes  int64  `json:"updateCacheBytes"`
 	CleanedItemsTotal int    `json:"cleanedItemsTotal"`
 	CleanedBytesTotal int64  `json:"cleanedBytesTotal"`
+	ApplyOnQuit       bool   `json:"applyOnQuit"`
+	CanSilentSwap     bool   `json:"canSilentSwap"`
 }
 
 type ApplyResult struct {
@@ -98,19 +101,22 @@ type ApplyResult struct {
 }
 
 type UpdateManager struct {
-	mu           sync.RWMutex
-	dataDir      string
-	updatesDir   string
-	localVer     string
-	localCommit  string
-	localTS      int64
-	status       UpdateStatus
-	httpClient   *http.Client
-	dlClient     *http.Client
-	manifestURLs []string
-	stopCh       chan struct{}
-	stopOnce     sync.Once
-	onExitApp    func()
+	mu            sync.RWMutex
+	dataDir       string
+	updatesDir    string
+	localVer      string
+	localCommit   string
+	localTS       int64
+	status        UpdateStatus
+	httpClient    *http.Client
+	dlClient      *http.Client
+	manifestURLs  []string
+	stopCh        chan struct{}
+	stopOnce      sync.Once
+	onExitApp     func()
+	bgDownloading atomic.Bool
+	applyOnQuit   atomic.Bool
+	userDeclined  atomic.Bool
 }
 
 func NewUpdateManager(dataDir string, onExitApp func()) *UpdateManager {
@@ -148,6 +154,7 @@ func NewUpdateManager(dataDir string, onExitApp func()) *UpdateManager {
 		},
 	}
 
+	m.status.CanSilentSwap = m.CanApplyWithoutElevation()
 	// Zero-residue guarantee: immediately purge any leftover installers, .part files,
 	// staging folders, .old/.new bundles, and scripts from previous updates at boot!
 	m.CleanupStaleArtifacts()
@@ -157,7 +164,7 @@ func NewUpdateManager(dataDir string, onExitApp func()) *UpdateManager {
 func resolveLocalBuildIdentity() (string, int64, string) {
 	ver := strings.TrimSpace(AppVersion)
 	if ver == "" {
-		ver = "1.8.2"
+		ver = "1.8.3"
 	}
 	ts, _ := strconv.ParseInt(strings.TrimSpace(BuildTimestampStr), 10, 64)
 	commit := strings.TrimSpace(BuildCommit)
@@ -302,14 +309,116 @@ func (m *UpdateManager) CleanupStaleArtifacts() (int, int64) {
 	return removed, freed
 }
 
+func isDirWritable(dir string) bool {
+	if strings.TrimSpace(dir) == "" {
+		return false
+	}
+	f, err := os.CreateTemp(dir, ".airoffice-write-check-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return true
+}
+
+func (m *UpdateManager) CanApplyWithoutElevation() bool {
+	switch runtime.GOOS {
+	case "darwin":
+		appDst := "/Applications/AirOffice.app"
+		if exe, err := os.Executable(); err == nil {
+			if idx := strings.Index(exe, ".app/"); idx > 0 {
+				appDst = exe[:idx+4]
+			}
+		}
+		parent := filepath.Dir(appDst)
+		if !isDirWritable(parent) {
+			return false
+		}
+		if st, err := os.Stat(appDst); err == nil && st.IsDir() {
+			return isDirWritable(appDst)
+		}
+		return true
+	case "windows":
+		if exe, err := os.Executable(); err == nil && exe != "" {
+			return isDirWritable(filepath.Dir(exe))
+		}
+		return isDirWritable(filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "AirOffice"))
+	default:
+		if exe, err := os.Executable(); err == nil && exe != "" {
+			return isDirWritable(filepath.Dir(exe))
+		}
+		return false
+	}
+}
+
+func (m *UpdateManager) SetApplyOnQuit(enabled bool) UpdateStatus {
+	m.applyOnQuit.Store(enabled)
+	if enabled {
+		m.userDeclined.Store(false)
+		go m.PreDownloadInBackground()
+	} else {
+		m.userDeclined.Store(true)
+	}
+	return m.Status()
+}
+
+func (m *UpdateManager) ShouldApplyOnQuit() bool {
+	if !m.applyOnQuit.Load() || m.userDeclined.Load() {
+		return false
+	}
+	m.mu.RLock()
+	ready := m.status.HasUpdate && m.status.DownloadState == "ready" && m.status.VerifiedSHA256 && m.status.DownloadedPath != ""
+	dlPath := m.status.DownloadedPath
+	m.mu.RUnlock()
+	if !ready {
+		return false
+	}
+	st, err := os.Stat(dlPath)
+	return err == nil && !st.IsDir()
+}
+
+// PreDownloadInBackground silently downloads and SHA-256 verifies a detected update
+// so the user can upgrade instantaneously without waiting (or silently on quit).
+func (m *UpdateManager) PreDownloadInBackground() {
+	if !m.bgDownloading.CompareAndSwap(false, true) {
+		return
+	}
+	defer m.bgDownloading.Store(false)
+
+	m.mu.RLock()
+	need := m.status.HasUpdate && m.status.DownloadState != "ready" && m.status.DownloadState != "downloading" && m.status.LatestManifest != nil
+	m.mu.RUnlock()
+	if !need {
+		return
+	}
+	if _, err := m.DownloadPackage(""); err == nil {
+		if !m.userDeclined.Load() && m.CanApplyWithoutElevation() {
+			m.applyOnQuit.Store(true)
+		}
+	}
+}
+
 func (m *UpdateManager) StartHourlyAutoCheck(interval time.Duration) {
 	if interval <= 0 {
 		interval = time.Hour
 	}
+	runCheckAndPreStage := func() {
+		if st, err := m.CheckNow(""); err == nil && st.HasUpdate && st.DownloadState != "ready" {
+			go func() {
+				select {
+				case <-time.After(2 * time.Second):
+					m.PreDownloadInBackground()
+				case <-m.stopCh:
+				}
+			}()
+		}
+	}
 	go func() {
 		select {
 		case <-time.After(1 * time.Second):
-			_, _ = m.CheckNow("")
+			runCheckAndPreStage()
 		case <-m.stopCh:
 			return
 		}
@@ -318,7 +427,7 @@ func (m *UpdateManager) StartHourlyAutoCheck(interval time.Duration) {
 		for {
 			select {
 			case <-ticker.C:
-				_, _ = m.CheckNow("")
+				runCheckAndPreStage()
 			case <-m.stopCh:
 				return
 			}
@@ -336,6 +445,8 @@ func (m *UpdateManager) Status() UpdateStatus {
 	remaining := dirSizeBytes(m.updatesDir)
 	m.mu.Lock()
 	m.status.UpdateCacheBytes = remaining
+	m.status.ApplyOnQuit = m.applyOnQuit.Load()
+	m.status.CanSilentSwap = m.CanApplyWithoutElevation()
 	st := m.status
 	m.mu.Unlock()
 	return st
@@ -377,6 +488,8 @@ func (m *UpdateManager) CheckNow(overrideURL string) (UpdateStatus, error) {
 	defer m.mu.Unlock()
 	m.status.LastCheckedAt = nowISO
 	m.status.UpdateCacheBytes = dirSizeBytes(m.updatesDir)
+	m.status.ApplyOnQuit = m.applyOnQuit.Load()
+	m.status.CanSilentSwap = m.CanApplyWithoutElevation()
 
 	if best == nil {
 		if lastErr == nil {
@@ -443,6 +556,8 @@ func (m *UpdateManager) DownloadPackage(pkgKey string) (UpdateStatus, error) {
 	if pkgKey == "" {
 		pkgKey = m.status.RecommendedKey
 	}
+	alreadyReady := m.status.DownloadState == "ready" && m.status.VerifiedSHA256 && m.status.DownloadKey == pkgKey && m.status.DownloadedPath != ""
+	existingPath := m.status.DownloadedPath
 	m.mu.Unlock()
 
 	if manifest == nil {
@@ -462,15 +577,22 @@ func (m *UpdateManager) DownloadPackage(pkgKey string) (UpdateStatus, error) {
 		return m.Status(), fmt.Errorf("未找到适配当前系统的安装包：%s", pkgKey)
 	}
 
-	// Purge ANY older downloaded installers first so disk usage NEVER stacks across multiple updates!
-	m.CleanupStaleArtifacts()
-	_ = os.MkdirAll(m.updatesDir, 0o755)
-
 	safeName := filepath.Base(strings.TrimSpace(asset.Name))
 	if safeName == "" || safeName == "." || safeName == "/" {
 		safeName = fmt.Sprintf("AirOffice-%s-%s.pkg", manifest.Version, pkgKey)
 	}
 	destPath := filepath.Join(m.updatesDir, safeName)
+
+	// Fast path: reuse already background-downloaded & SHA-256 verified package in 0ms!
+	if alreadyReady && existingPath == destPath {
+		if st, err := os.Stat(destPath); err == nil && !st.IsDir() && (asset.SizeBytes <= 0 || st.Size() == asset.SizeBytes) {
+			return m.Status(), nil
+		}
+	}
+
+	// Purge ANY older downloaded installers first so disk usage NEVER stacks across multiple updates!
+	m.CleanupStaleArtifacts()
+	_ = os.MkdirAll(m.updatesDir, 0o755)
 	partPath := destPath + ".part"
 
 	m.mu.Lock()
@@ -597,6 +719,23 @@ func (m *UpdateManager) failDownload(err error) {
 // Apply performs atomic replacement of the installed app, deletes the old binary/bundle,
 // deletes the downloaded new installer and all staging/temp files, and relaunches cleanly.
 func (m *UpdateManager) Apply(dryRun bool) (*ApplyResult, error) {
+	return m.applyInternal(dryRun, true)
+}
+
+// ApplySilentlyOnQuit performs a completely silent, non-relaunching background swap
+// when the user closes AirOffice, ONLY if the app bundle/binary is directly writable
+// without any elevation/password prompt. User data in ~/.airoffice/ is never touched.
+func (m *UpdateManager) ApplySilentlyOnQuit(dryRun bool) (*ApplyResult, error) {
+	if !m.ShouldApplyOnQuit() {
+		return nil, errors.New("未启用退出时自动升级或更新包尚未就绪")
+	}
+	if !dryRun && !m.CanApplyWithoutElevation() {
+		return nil, errors.New("目标应用目录需要管理员权限，跳过退出静默替换")
+	}
+	return m.applyInternal(dryRun, false)
+}
+
+func (m *UpdateManager) applyInternal(dryRun bool, relaunch bool) (*ApplyResult, error) {
 	m.mu.RLock()
 	dlPath := m.status.DownloadedPath
 	m.mu.RUnlock()
@@ -614,15 +753,19 @@ func (m *UpdateManager) Apply(dryRun bool) (*ApplyResult, error) {
 
 	switch runtime.GOOS {
 	case "windows":
-		return m.applyWindows(dlPath, dryRun)
+		return m.applyWindowsWithRelaunch(dlPath, dryRun, relaunch)
 	case "darwin":
-		return m.applyDarwin(dlPath, dryRun)
+		return m.applyDarwinWithRelaunch(dlPath, dryRun, relaunch)
 	default:
-		return m.applyLinux(dlPath, dryRun)
+		return m.applyLinuxWithRelaunch(dlPath, dryRun, relaunch)
 	}
 }
 
 func (m *UpdateManager) applyWindows(dlPath string, dryRun bool) (*ApplyResult, error) {
+	return m.applyWindowsWithRelaunch(dlPath, dryRun, true)
+}
+
+func (m *UpdateManager) applyWindowsWithRelaunch(dlPath string, dryRun bool, relaunch bool) (*ApplyResult, error) {
 	exePath, _ := os.Executable()
 	installDir := filepath.Dir(exePath)
 	relaunchExe := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "AirOffice", "AirOffice.exe")
@@ -631,18 +774,27 @@ func (m *UpdateManager) applyWindows(dlPath string, dryRun bool) (*ApplyResult, 
 	}
 
 	scriptPath := filepath.Join(m.updatesDir, "apply-seamless-update.cmd")
+	var relaunchLine string
+	if relaunch {
+		if strings.Contains(strings.ToLower(filepath.Base(dlPath)), "setup") {
+			relaunchLine = fmt.Sprintf("if exist \"%s\" start \"\" \"%s\"\r\n", relaunchExe, relaunchExe)
+		} else {
+			relaunchLine = fmt.Sprintf("start \"\" \"%s\"\r\n", exePath)
+		}
+	}
+
 	var script string
 	if strings.Contains(strings.ToLower(filepath.Base(dlPath)), "setup") {
-		// Force-close any lingering old AirOffice.exe -> silent NSIS overwrite -> delete downloaded installer -> relaunch -> self-delete
+		// Force-close any lingering old AirOffice.exe -> silent NSIS overwrite -> delete downloaded installer -> optional relaunch -> self-delete
 		script = fmt.Sprintf(
-			"@echo off\r\nping 127.0.0.1 -n 2 > nul\r\ntaskkill /F /IM AirOffice.exe > nul 2>&1\r\nping 127.0.0.1 -n 2 > nul\r\nstart /wait \"\" \"%s\" /S\r\ndel /f /q \"%s\" > nul 2>&1\r\ndel /f /q \"%s\\*.old\" \"%s\\*.part\" \"%s\\*.exe\" \"%s\\*.zip\" > nul 2>&1\r\nif exist \"%s\" start \"\" \"%s\"\r\n(goto) 2>nul & del /f /q \"%%~f0\"\r\n",
-			dlPath, dlPath, installDir, m.updatesDir, m.updatesDir, m.updatesDir, relaunchExe, relaunchExe,
+			"@echo off\r\nping 127.0.0.1 -n 2 > nul\r\ntaskkill /F /IM AirOffice.exe > nul 2>&1\r\nping 127.0.0.1 -n 2 > nul\r\nstart /wait \"\" \"%s\" /S\r\ndel /f /q \"%s\" > nul 2>&1\r\ndel /f /q \"%s\\*.old\" \"%s\\*.part\" \"%s\\*.exe\" \"%s\\*.zip\" > nul 2>&1\r\n%s(goto) 2>nul & del /f /q \"%%~f0\"\r\n",
+			dlPath, dlPath, installDir, m.updatesDir, m.updatesDir, m.updatesDir, relaunchLine,
 		)
 	} else {
-		// Force-close lingering old exe -> Portable single-exe atomic swap -> delete old exe & installer -> relaunch -> self-delete
+		// Force-close lingering old exe -> Portable single-exe atomic swap -> delete old exe & installer -> optional relaunch -> self-delete
 		script = fmt.Sprintf(
-			"@echo off\r\nping 127.0.0.1 -n 2 > nul\r\ntaskkill /F /IM AirOffice.exe > nul 2>&1\r\nping 127.0.0.1 -n 2 > nul\r\nmove /y \"%s\" \"%s.old\" > nul 2>&1\r\nmove /y \"%s\" \"%s\" > nul 2>&1\r\ndel /f /q \"%s.old\" \"%s\\*.part\" \"%s\\*.exe\" > nul 2>&1\r\nstart \"\" \"%s\"\r\n(goto) 2>nul & del /f /q \"%%~f0\"\r\n",
-			exePath, exePath, dlPath, exePath, exePath, m.updatesDir, m.updatesDir, exePath,
+			"@echo off\r\nping 127.0.0.1 -n 2 > nul\r\ntaskkill /F /IM AirOffice.exe > nul 2>&1\r\nping 127.0.0.1 -n 2 > nul\r\nmove /y \"%s\" \"%s.old\" > nul 2>&1\r\nmove /y \"%s\" \"%s\" > nul 2>&1\r\ndel /f /q \"%s.old\" \"%s\\*.part\" \"%s\\*.exe\" > nul 2>&1\r\n%s(goto) 2>nul & del /f /q \"%%~f0\"\r\n",
+			exePath, exePath, dlPath, exePath, exePath, m.updatesDir, m.updatesDir, relaunchLine,
 		)
 	}
 
@@ -654,7 +806,7 @@ func (m *UpdateManager) applyWindows(dlPath string, dryRun bool) (*ApplyResult, 
 		if err := cmd.Start(); err != nil {
 			return nil, err
 		}
-		if m.onExitApp != nil {
+		if relaunch && m.onExitApp != nil {
 			go func() {
 				time.Sleep(350 * time.Millisecond)
 				m.onExitApp()
@@ -665,17 +817,21 @@ func (m *UpdateManager) applyWindows(dlPath string, dryRun bool) (*ApplyResult, 
 	return &ApplyResult{
 		OK:               true,
 		DryRun:           dryRun,
-		Relaunching:      !dryRun,
+		Relaunching:      !dryRun && relaunch,
 		Strategy:         "windows-silent-swap-zero-residue",
 		Installer:        dlPath,
 		ScriptPath:       scriptPath,
 		OldBundleRemoved: true,
 		InstallerCleaned: true,
-		Message:          "Windows 无感升级已启动：自动关闭旧版窗口、静默覆盖新版、立即删除旧包与安装包并重启（零磁盘残留）。",
+		Message:          "Windows 无感升级已启动：完整保留打开记录与工作区，自动覆盖新版并清理安装包。",
 	}, nil
 }
 
 func (m *UpdateManager) applyDarwin(dlPath string, dryRun bool) (*ApplyResult, error) {
+	return m.applyDarwinWithRelaunch(dlPath, dryRun, true)
+}
+
+func (m *UpdateManager) applyDarwinWithRelaunch(dlPath string, dryRun bool, relaunch bool) (*ApplyResult, error) {
 	appDst := "/Applications/AirOffice.app"
 	if exe, err := os.Executable(); err == nil {
 		if idx := strings.Index(exe, ".app/"); idx > 0 {
@@ -683,6 +839,14 @@ func (m *UpdateManager) applyDarwin(dlPath string, dryRun bool) (*ApplyResult, e
 		}
 	}
 	scriptPath := filepath.Join(m.updatesDir, "apply-seamless-update.sh")
+	elevationBranch := `  /usr/bin/osascript -e "do shell script \"rm -rf '${APP_DST}.new' '${APP_DST}.old' && ditto '${NEW_APP}' '${APP_DST}.new' && ([ ! -e '${APP_DST}' ] || mv '${APP_DST}' '${APP_DST}.old') && mv '${APP_DST}.new' '${APP_DST}' && rm -rf '${APP_DST}.old' && chown -R '${ME_USER}:staff' '${APP_DST}' && /usr/bin/xattr -cr '${APP_DST}'\" with administrator privileges"`
+	relaunchCmd := `/usr/bin/open "$APP_DST"`
+	if !relaunch {
+		// Truly silent quit-time update: NEVER pop up an unexpected password prompt or reopen a window!
+		elevationBranch = `  echo "Skipping quit-time silent update (requires write permission on $APP_DST)"; exit 0`
+		relaunchCmd = `# silent quit-time update: do not reopen window`
+	}
+
 	// Uses absolute /usr/bin/xattr & /usr/bin/codesign to avoid Python pip xattr PATH shadowing!
 	script := fmt.Sprintf(`#!/bin/bash
 set -euo pipefail
@@ -700,7 +864,7 @@ cleanup_all() {
 }
 trap cleanup_all EXIT
 
-# 1. Wait cleanly for running AirOffice AND its Cocoa WKWebView window (AirOfficeAppDelegate) to exit
+# 1. Wait cleanly for running AirOffice AND any legacy Cocoa window (AirOfficeAppDelegate) to exit
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
   if ! pgrep -x "AirOffice" >/dev/null 2>&1 && ! pgrep -f "[A]irOfficeAppDelegate" >/dev/null 2>&1; then
     break
@@ -730,7 +894,7 @@ fi
 chmod +x "$NEW_APP/Contents/MacOS/AirOffice" 2>/dev/null || true
 /usr/bin/codesign --force --deep --sign - "$NEW_APP" >/dev/null 2>&1 || true
 
-# 3. Atomic swap & IMMEDIATE deletion of old bundle (fixes ownership so future upgrades are 100%% passwordless!)
+# 3. Atomic swap & IMMEDIATE deletion of old bundle (NEVER touches ~/.airoffice/ user records!)
 APP_PARENT="$(dirname "$APP_DST")"
 if [ -w "$APP_PARENT" ] && ( [ ! -e "$APP_DST" ] || [ -w "$APP_DST" ] ); then
   rm -rf "${APP_DST}.new" "${APP_DST}.old"
@@ -739,7 +903,7 @@ if [ -w "$APP_PARENT" ] && ( [ ! -e "$APP_DST" ] || [ -w "$APP_DST" ] ); then
   mv "${APP_DST}.new" "$APP_DST"
   rm -rf "${APP_DST}.old"
 else
-  /usr/bin/osascript -e "do shell script \"rm -rf '${APP_DST}.new' '${APP_DST}.old' && ditto '${NEW_APP}' '${APP_DST}.new' && ([ ! -e '${APP_DST}' ] || mv '${APP_DST}' '${APP_DST}.old') && mv '${APP_DST}.new' '${APP_DST}' && rm -rf '${APP_DST}.old' && chown -R '${ME_USER}:staff' '${APP_DST}' && /usr/bin/xattr -cr '${APP_DST}'\" with administrator privileges"
+%s
 fi
 
 # 4. Zero-residue cleanup: delete downloaded zip, staging dir, duplicate user copy, log & self script
@@ -750,9 +914,9 @@ if [ "$APP_DST" = "/Applications/AirOffice.app" ] && [ -d "$HOME/Applications/Ai
   rm -rf "$HOME/Applications/AirOffice.app" 2>/dev/null || true
 fi
 
-/usr/bin/open "$APP_DST"
+%s
 rm -f "$LOG" "$0" 2>/dev/null || true
-`, appDst, dlPath, m.updatesDir)
+`, appDst, dlPath, m.updatesDir, elevationBranch, relaunchCmd)
 
 	if err := os.WriteFile(scriptPath, []byte(script), 0o755); err != nil {
 		return nil, err
@@ -762,7 +926,7 @@ rm -f "$LOG" "$0" 2>/dev/null || true
 		if err := cmd.Start(); err != nil {
 			return nil, err
 		}
-		if m.onExitApp != nil {
+		if relaunch && m.onExitApp != nil {
 			go func() {
 				time.Sleep(350 * time.Millisecond)
 				m.onExitApp()
@@ -773,17 +937,21 @@ rm -f "$LOG" "$0" 2>/dev/null || true
 	return &ApplyResult{
 		OK:               true,
 		DryRun:           dryRun,
-		Relaunching:      !dryRun,
+		Relaunching:      !dryRun && relaunch,
 		Strategy:         "macos-atomic-bundle-swap-zero-residue",
 		Installer:        dlPath,
 		ScriptPath:       scriptPath,
 		OldBundleRemoved: true,
 		InstallerCleaned: true,
-		Message:          "macOS 原子替换无感升级已启动：自动替换新版、删除旧包与下载安装包并重启（使用 /usr/bin/xattr 自动解禁，零空间残留）。",
+		Message:          "macOS 原子替换无感升级已启动：完整保留打开记录与工作区，自动替换新版并清理安装包。",
 	}, nil
 }
 
 func (m *UpdateManager) applyLinux(dlPath string, dryRun bool) (*ApplyResult, error) {
+	return m.applyLinuxWithRelaunch(dlPath, dryRun, true)
+}
+
+func (m *UpdateManager) applyLinuxWithRelaunch(dlPath string, dryRun bool, relaunch bool) (*ApplyResult, error) {
 	stageDir := filepath.Join(m.updatesDir, fmt.Sprintf("linux-stage-%d", time.Now().UnixNano()))
 	_ = os.MkdirAll(stageDir, 0o755)
 	defer func() {
@@ -842,26 +1010,28 @@ func (m *UpdateManager) applyLinux(dlPath string, dryRun bool) (*ApplyResult, er
 		_ = os.Remove(dlPath)
 		m.CleanupStaleArtifacts()
 
-		// Relaunch upgraded binary cleanly
-		relaunch := exec.Command(exePath)
-		_ = relaunch.Start()
-		if m.onExitApp != nil {
-			go func() {
-				time.Sleep(350 * time.Millisecond)
-				m.onExitApp()
-			}()
+		if relaunch {
+			// Relaunch upgraded binary cleanly
+			relaunchCmd := exec.Command(exePath)
+			_ = relaunchCmd.Start()
+			if m.onExitApp != nil {
+				go func() {
+					time.Sleep(350 * time.Millisecond)
+					m.onExitApp()
+				}()
+			}
 		}
 	}
 
 	return &ApplyResult{
 		OK:               true,
 		DryRun:           dryRun,
-		Relaunching:      !dryRun,
+		Relaunching:      !dryRun && relaunch,
 		Strategy:         "linux-atomic-binary-swap-zero-residue",
 		Installer:        dlPath,
 		ScriptPath:       stageDir,
 		OldBundleRemoved: true,
 		InstallerCleaned: true,
-		Message:          "Linux 原子热替换无感升级完成：已覆盖旧程序并彻底清理下载安装包与临时目录（零空间残留）。",
+		Message:          "Linux 原子热替换无感升级完成：已完整保留打开记录与工作区并清理临时文件。",
 	}, nil
 }

@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.8.2"
+VERSION = "1.8.3"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "彻底告别 macOS 左上角菜单栏显示 osascript！全新升级纯 Go 零 CGO 进程内原生 Cocoa/WKWebView 桌面内核：顶部菜单栏原生显示加粗「AirOffice | 文件 | 编辑 | 窗口 | 帮助」、程序坞 Dock 与 ⌘Tab 统一显示单一 AirOffice 图标、Finder 打开/保存框进程内 ~1ms 直出、内置 WKUIDelegate 原生支持外部链接与文件选择，并完整保留 v1.8.1 全部 Excel 像素级排版保真、零模板泄漏与左上角检查更新体验。",
+        "notes": "真正无感升级且 100% 永久保留所有打开记录与当前页签！1) 桌面本地服务切换为固定首选端口 127.0.0.1:47318..47327，重启/升级不再漂移 WebView Origin，彻底保留 localStorage 与 IndexedDB 缓存；2) 新增 ~/.airoffice/workspace_state.json 磁盘原子级工作区持久化（自动保存全部最近打开记录、全部已开页签、固定状态、未保存草稿、当前激活页面与主题），升级前强制刷盘并在重启后自动静默恢复；3) 新增后台静默预下载与 SHA-256 复用（点击立即升级秒级重启零等待），并支持「退出时自动升级」免打扰静默替换，零残留清理旧包且绝不触碰用户历史记录。",
         "packages": packages,
     }
 

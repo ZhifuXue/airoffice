@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -35,6 +34,7 @@ type saveRequest struct {
 func main() {
 	showVersion := flag.Bool("version", false, "Print AirOffice Desktop version")
 	headlessCheck := flag.Bool("headless-check", false, "Verify embedded offline engine and exit 0")
+	serveOnly := flag.Bool("serve-only", false, "Serve local desktop API without opening native GUI (for automated testing)")
 	flag.Parse()
 
 	if *showVersion {
@@ -62,8 +62,10 @@ func main() {
 	}
 
 	// Persistent registry of paths explicitly chosen by the user via OS Open/Save dialogs.
-	// Reloaded from ~/.airoffice/recent_paths.json on startup so Recent Files open in 1 click across restarts!
+	// Reloaded from ~/.airoffice/recent_paths.json and ~/.airoffice/workspace_state.json on startup
+	// so Recent Files and open tabs restore in 1 click across restarts and updates!
 	recentStorePath := filepath.Join(appDataDir, "recent_paths.json")
+	workspaceStore := NewWorkspaceStore(appDataDir)
 	var allowedMu sync.RWMutex
 	allowedPaths := make(map[string]bool)
 	var recentEntries []recentPathEntry
@@ -98,6 +100,19 @@ func main() {
 						break
 					}
 				}
+			}
+		}
+	}
+
+	for _, wsPath := range workspaceStore.Load() {
+		if !allowedPaths[wsPath] {
+			allowedPaths[wsPath] = true
+			if len(recentEntries) < 30 {
+				recentEntries = append(recentEntries, recentPathEntry{
+					Path:     wsPath,
+					Filename: filepath.Base(wsPath),
+					OpenedAt: time.Now().UnixMilli(),
+				})
 			}
 		}
 	}
@@ -212,7 +227,7 @@ func main() {
 	}
 
 	updMgr := NewUpdateManager(appDataDir, shutdownApp)
-	if !*headlessCheck {
+	if !*headlessCheck && !*serveOnly {
 		initInstanceTracking(appDataDir)
 		defer func() {
 			bigExcel.CloseAll()
@@ -247,6 +262,7 @@ func main() {
 		st := updMgr.Status()
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"isNativeDesktop":   true,
+			"workspaceApi":      true,
 			"os":                runtime.GOOS,
 			"arch":              runtime.GOARCH,
 			"version":           AppVersion,
@@ -266,6 +282,25 @@ func main() {
 	mux.HandleFunc("/api/update/check", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		st, _ := updMgr.CheckNow("")
+		if st.HasUpdate && st.DownloadState != "ready" {
+			go updMgr.PreDownloadInBackground()
+		}
+		_ = json.NewEncoder(w).Encode(st)
+	})
+
+	mux.HandleFunc("/api/update/defer-on-quit", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			req.Enabled = true
+		}
+		st := updMgr.SetApplyOnQuit(req.Enabled)
 		_ = json.NewEncoder(w).Encode(st)
 	})
 
@@ -275,10 +310,16 @@ func main() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if _, err := updMgr.DownloadPackage(""); err != nil {
+		stBefore, err := updMgr.DownloadPackage("")
+		if err != nil {
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error(), "status": updMgr.Status()})
 			return
 		}
+		targetVer := ""
+		if stBefore.LatestManifest != nil {
+			targetVer = stBefore.LatestManifest.Version
+		}
+		_ = workspaceStore.StampPostUpdateNotice(AppVersion, targetVer)
 		res, err := updMgr.Apply(false)
 		if err != nil {
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error(), "status": updMgr.Status()})
@@ -296,6 +337,79 @@ func main() {
 			"freedBytes":       freed,
 			"updateCacheBytes": updMgr.Status().UpdateCacheBytes,
 		})
+	})
+
+	// Disk-persisted full workspace state (~/.airoffice/workspace_state.json) — survives restarts & updates 100%!
+	mux.HandleFunc("/api/workspace-state", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method == http.MethodGet {
+			allowedMu.RLock()
+			snapshot := make([]recentPathEntry, len(recentEntries))
+			copy(snapshot, recentEntries)
+			allowedMu.RUnlock()
+			validDisk := make([]recentPathEntry, 0, len(snapshot))
+			for _, item := range snapshot {
+				if st, serr := os.Stat(item.Path); serr == nil && !st.IsDir() {
+					validDisk = append(validDisk, item)
+				}
+			}
+			var stateVal any = nil
+			if raw := workspaceStore.GetRaw(); len(raw) > 0 {
+				stateVal = raw
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok":              true,
+				"state":           stateVal,
+				"recentDiskPaths": validDisk,
+			})
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxWorkspaceStateBytes+1))
+		if err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		paths, saveErr := workspaceStore.Save(body)
+		if saveErr != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": saveErr.Error()})
+			return
+		}
+		if len(paths) > 0 {
+			allowedMu.Lock()
+			added := false
+			for _, p := range paths {
+				if !allowedPaths[p] {
+					allowedPaths[p] = true
+					if len(recentEntries) < 30 {
+						recentEntries = append(recentEntries, recentPathEntry{
+							Path:     p,
+							Filename: filepath.Base(p),
+							OpenedAt: time.Now().UnixMilli(),
+						})
+						added = true
+					}
+				}
+			}
+			if added {
+				saveRecentLocked()
+			}
+			allowedMu.Unlock()
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	})
+
+	mux.HandleFunc("/api/workspace-state/clear-notice", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		_ = workspaceStore.ClearPostUpdateNotice()
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 	})
 
 	mux.HandleFunc("/api/native-save", func(w http.ResponseWriter, r *http.Request) {
@@ -651,7 +765,7 @@ func main() {
 		fileServer.ServeHTTP(w, r)
 	})
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := listenPreferredLocalPort(*headlessCheck)
 	if err != nil {
 		log.Fatalf("failed to start local memory engine: %v", err)
 	}
@@ -676,5 +790,27 @@ func main() {
 		return
 	}
 
+	if *serveOnly {
+		fmt.Printf("AIROFFICE_SERVE_URL=%s\n", localURL)
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+		<-sigCh
+		bigExcel.CloseAll()
+		bigText.CloseAll()
+		return
+	}
+
 	runPlatformNativeWindow(localURL)
+
+	// Truly seamless quit-time update: if a verified update was pre-downloaded in the background
+	// and the app bundle is directly writable (zero password prompt), silently swap it now!
+	if updMgr.ShouldApplyOnQuit() && updMgr.CanApplyWithoutElevation() {
+		st := updMgr.Status()
+		targetVer := ""
+		if st.LatestManifest != nil {
+			targetVer = st.LatestManifest.Version
+		}
+		_ = workspaceStore.StampPostUpdateNotice(AppVersion, targetVer)
+		_, _ = updMgr.ApplySilentlyOnQuit(false)
+	}
 }

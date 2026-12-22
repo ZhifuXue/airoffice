@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -197,3 +199,192 @@ func TestInstanceHandoffAndUpdaterCloseScripts(t *testing.T) {
 		t.Fatalf("Windows updater script must force-close old AirOffice.exe before silent Setup overwrite")
 	}
 }
+
+func TestWorkspaceStatePersistenceAndSilentQuitUpdater(t *testing.T) {
+	// 1. Deterministic local port preserves WebView origin (localStorage & IndexedDB) across restarts/updates
+	ln1, err := listenPreferredLocalPort(false)
+	if err != nil {
+		t.Fatalf("listenPreferredLocalPort(false) #1 failed: %v", err)
+	}
+	defer ln1.Close()
+	port1 := ln1.Addr().(*net.TCPAddr).Port
+	if port1 < preferredLocalPorts[0] || port1 > preferredLocalPorts[len(preferredLocalPorts)-1] {
+		t.Fatalf("expected port in preferred range %d..%d, got %d", preferredLocalPorts[0], preferredLocalPorts[len(preferredLocalPorts)-1], port1)
+	}
+	ln2, err := listenPreferredLocalPort(false)
+	if err != nil {
+		t.Fatalf("listenPreferredLocalPort(false) #2 failed: %v", err)
+	}
+	defer ln2.Close()
+	port2 := ln2.Addr().(*net.TCPAddr).Port
+	if port2 == port1 {
+		t.Fatalf("second listener should fall back to next free port, both got %d", port2)
+	}
+
+	// 2. WorkspaceStore atomic persistence, path extraction & postUpdateNotice lifecycle
+	tmpDir := t.TempDir()
+	realDoc := filepath.Join(tmpDir, "quarterly.xlsx")
+	if err := os.WriteFile(realDoc, []byte("xlsx-bytes"), 0o644); err != nil {
+		t.Fatalf("failed to create real fixture file: %v", err)
+	}
+	missingDoc := filepath.Join(tmpDir, "deleted.docx")
+
+	ws := NewWorkspaceStore(tmpDir)
+	rawState, _ := json.Marshal(map[string]any{
+		"schemaVersion": 1,
+		"activeModule":  "excel",
+		"activeTabId":   "tab_1",
+		"theme":         "obsidian",
+		"recentFiles": []map[string]any{
+			{"id": "rec_1", "filename": "quarterly.xlsx", "path": realDoc, "module": "excel", "openedAt": 1700000000000},
+			{"id": "rec_2", "filename": "deleted.docx", "path": missingDoc, "module": "word", "openedAt": 1699999999000},
+		},
+		"openTabs": []map[string]any{
+			{"id": "tab_1", "module": "excel", "title": "quarterly", "bound": map[string]any{"path": realDoc, "filename": "quarterly.xlsx"}},
+		},
+	})
+	paths, err := ws.Save(rawState)
+	if err != nil {
+		t.Fatalf("WorkspaceStore.Save failed: %v", err)
+	}
+	if len(paths) != 1 || paths[0] != realDoc {
+		t.Fatalf("expected only existing path [%s], got %v", realDoc, paths)
+	}
+
+	// Simulate brand-new process restart loading from disk
+	wsReloaded := NewWorkspaceStore(tmpDir)
+	reloadedPaths := wsReloaded.Load()
+	if len(reloadedPaths) != 1 || reloadedPaths[0] != realDoc {
+		t.Fatalf("WorkspaceStore.Load expected [%s], got %v", realDoc, reloadedPaths)
+	}
+	if err := wsReloaded.StampPostUpdateNotice("1.8.2", "1.8.3"); err != nil {
+		t.Fatalf("StampPostUpdateNotice failed: %v", err)
+	}
+	var stamped map[string]any
+	if err := json.Unmarshal(wsReloaded.GetRaw(), &stamped); err != nil {
+		t.Fatalf("unmarshal stamped workspace failed: %v", err)
+	}
+	if stamped["theme"] != "obsidian" || stamped["postUpdateNotice"] == nil {
+		t.Fatalf("expected theme=obsidian and postUpdateNotice present, got %+v", stamped)
+	}
+	// A subsequent Save() beacon without postUpdateNotice (e.g. window pagehide) MUST NOT wipe postUpdateNotice!
+	if _, err := wsReloaded.Save(rawState); err != nil {
+		t.Fatalf("Save after StampPostUpdateNotice failed: %v", err)
+	}
+	var afterBeacon map[string]any
+	_ = json.Unmarshal(wsReloaded.GetRaw(), &afterBeacon)
+	if afterBeacon["postUpdateNotice"] == nil {
+		t.Fatalf("Save() beacon wiped stamped postUpdateNotice: %+v", afterBeacon)
+	}
+	if err := wsReloaded.ClearPostUpdateNotice(); err != nil {
+		t.Fatalf("ClearPostUpdateNotice failed: %v", err)
+	}
+	var cleared map[string]any
+	_ = json.Unmarshal(wsReloaded.GetRaw(), &cleared)
+	if cleared["postUpdateNotice"] != nil || cleared["theme"] != "obsidian" {
+		t.Fatalf("expected postUpdateNotice cleared while keeping theme/records, got %+v", cleared)
+	}
+
+	// 3. Pre-download fast-path reuse (2nd DownloadPackage hits HTTP 0 extra times) & zero data loss during cleanup/apply
+	recentPathFile := filepath.Join(tmpDir, "recent_paths.json")
+	_ = os.WriteFile(recentPathFile, []byte(`[{"path":"`+filepath.ToSlash(realDoc)+`"}]`), 0o600)
+
+	payload := []byte("FAKE-AIROFFICE-V1.8.3-PRE-DOWNLOADED-PKG")
+	sum := sha256.Sum256(payload)
+	sumHex := hex.EncodeToString(sum[:])
+	var pkgHits atomic.Int32
+
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/manifest.json":
+			key := RecommendedPackageKey(runtime.GOOS, runtime.GOARCH)
+			mf := ReleaseManifest{
+				App:            "AirOffice",
+				Version:        "9.9.9",
+				BuildTimestamp: 9999999999,
+				Packages: map[string]PackageAsset{
+					key: {
+						Name:      "AirOffice-9.9.9-test.bin",
+						URL:       srv.URL + "/pkg.bin",
+						SizeBytes: int64(len(payload)),
+						SHA256:    sumHex,
+					},
+				},
+			}
+			_ = json.NewEncoder(w).Encode(mf)
+		case "/pkg.bin":
+			pkgHits.Add(1)
+			_, _ = w.Write(payload)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	mgr := NewUpdateManager(tmpDir, nil)
+	mgr.localVer = "1.8.2"
+	mgr.localTS = 1000
+	if _, err := mgr.CheckNow(srv.URL + "/manifest.json"); err != nil {
+		t.Fatalf("CheckNow failed: %v", err)
+	}
+	if _, err := mgr.DownloadPackage(""); err != nil {
+		t.Fatalf("DownloadPackage #1 failed: %v", err)
+	}
+	if _, err := mgr.DownloadPackage(""); err != nil {
+		t.Fatalf("DownloadPackage #2 (fast-path reuse) failed: %v", err)
+	}
+	if hits := pkgHits.Load(); hits != 1 {
+		t.Fatalf("expected 1 HTTP fetch due to pre-downloaded SHA-256 reuse, got %d", hits)
+	}
+
+	// Enable silent apply-on-quit & run dryRun
+	mgr.SetApplyOnQuit(true)
+	if !mgr.ShouldApplyOnQuit() {
+		t.Fatalf("expected ShouldApplyOnQuit() == true when ready and enabled")
+	}
+	if res, err := mgr.ApplySilentlyOnQuit(true); err != nil || !res.OK {
+		t.Fatalf("ApplySilentlyOnQuit(dryRun=true) failed: res=%+v err=%v", res, err)
+	}
+	mgr.CleanupStaleArtifacts()
+
+	// Both recent_paths.json and workspace_state.json MUST remain untouched after updates & cleanup!
+	if _, err := os.Stat(recentPathFile); err != nil {
+		t.Fatalf("recent_paths.json was lost during update cleanup: %v", err)
+	}
+	if _, err := os.Stat(ws.Path()); err != nil {
+		t.Fatalf("workspace_state.json was lost during update cleanup: %v", err)
+	}
+
+	// 4. Verify silent quit-time scripts omit relaunch AND macOS admin prompt
+	macZip := filepath.Join(mgr.updatesDir, "AirOffice-Mac-1.8.3-AppleSilicon-arm64.zip")
+	winExe := filepath.Join(mgr.updatesDir, "AirOffice-Setup-1.8.3-Windows-x64.exe")
+	_ = os.WriteFile(macZip, []byte("zip"), 0o644)
+	_ = os.WriteFile(winExe, []byte("exe"), 0o644)
+
+	macSilentRes, err := mgr.applyDarwinWithRelaunch(macZip, true, false)
+	if err != nil {
+		t.Fatalf("applyDarwinWithRelaunch(relaunch=false) failed: %v", err)
+	}
+	macSilentBytes, _ := os.ReadFile(macSilentRes.ScriptPath)
+	macSilent := string(macSilentBytes)
+	if strings.Contains(macSilent, "/usr/bin/open ") {
+		t.Fatalf("silent quit macOS script must NOT relaunch AirOffice on quit")
+	}
+	if strings.Contains(macSilent, "administrator privileges") {
+		t.Fatalf("silent quit macOS script must NOT trigger an admin password prompt on quit")
+	}
+	if !strings.Contains(macSilent, "/usr/bin/xattr") {
+		t.Fatalf("silent quit macOS script must still strip quarantine via /usr/bin/xattr")
+	}
+
+	winSilentRes, err := mgr.applyWindowsWithRelaunch(winExe, true, false)
+	if err != nil {
+		t.Fatalf("applyWindowsWithRelaunch(relaunch=false) failed: %v", err)
+	}
+	winSilentBytes, _ := os.ReadFile(winSilentRes.ScriptPath)
+	if strings.Contains(string(winSilentBytes), `start ""`) {
+		t.Fatalf("silent quit Windows script must NOT relaunch AirOffice on quit")
+	}
+}
+

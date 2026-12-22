@@ -220,7 +220,8 @@ export const RecentFileStore = {
 };
 
 /* ---------- Toast Notification Engine ---------- */
-export function showToast(message, badge = "✓") {
+export function showToast(message, badge = "✓", opts = {}) {
+  if (typeof window !== "undefined" && window.__airSilenceToasts && !opts.force) return;
   const stack = document.getElementById("toast-stack");
   if (!stack) return;
   while (stack.children.length >= 3) {

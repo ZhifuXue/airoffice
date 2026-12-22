@@ -1,6 +1,6 @@
-# AirOffice · 轻氧办公（本地离线桌面版 v1.8.2）
+# AirOffice · 轻氧办公（本地离线桌面版 v1.8.3）
 
-> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.9 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **3.2 MB**（M 芯片专版）/ **6.5 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，**macOS 采用纯 Go 进程内原生 Cocoa / `WKWebView` 内核（彻底告别 `osascript` 壳进程，左上角原生菜单栏显示「AirOffice」且 Dock / ⌘Tab 单图标一体运行）**，进程内原生调用系统本地磁盘「打开 / 另存为」零转圈秒开，**支持高颜值悬浮胶囊多文档页签栏与首页历史/返回导航**、**Excel/BigSheet/Word/PPT 像素级全格式零损保真（含隐藏行列、富文本共享串、零模板泄漏）**、**字体与 Microsoft Office / WPS 全面对齐**、**本地 SQL 查询台与 `.sql` 工作台**、**百万行级 Excel/CSV/SQL/大文本磁盘流式丝滑翻页**、**JSON/YAML/XML/CONF 无损结构化预览** 与 **云端新版本主动弹窗无感升级**。
+> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.9 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **3.2 MB**（M 芯片专版）/ **6.5 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，**macOS 采用纯 Go 进程内原生 Cocoa / `WKWebView` 内核（彻底告别 `osascript` 壳进程，左上角原生菜单栏显示「AirOffice」且 Dock / ⌘Tab 单图标一体运行）**，进程内原生调用系统本地磁盘「打开 / 另存为」零转圈秒开，**支持高颜值悬浮胶囊多文档页签栏与首页历史/返回导航**、**Excel/BigSheet/Word/PPT 像素级全格式零损保真（含隐藏行列、富文本共享串、零模板泄漏）**、**字体与 Microsoft Office / WPS 全面对齐**、**本地 SQL 查询台与 `.sql` 工作台**、**百万行级 Excel/CSV/SQL/大文本磁盘流式丝滑翻页**、**JSON/YAML/XML/CONF 无损结构化预览** 与 **后台静默预下载 + 退出时自动无感升级（100% 永久保留所有打开记录、当前页签与未保存草稿）**。
 
 - **🌐 官方下载主页（含实时下载量/用户数统计 & macOS「已损坏」1 秒解禁命令一键复制）**：[https://zhifuxue.github.io/airoffice/](https://zhifuxue.github.io/airoffice/)
 - **🐙 GitHub 开源仓库主页（源码 / Releases / Issues）**：[https://github.com/ZhifuXue/airoffice](https://github.com/ZhifuXue/airoffice)
@@ -12,10 +12,15 @@
 
 | 操作系统 | 安装包文件（点击一键下载） | 体积 | 原生桌面架构与特性 |
 | :--- | :--- | :--- | :--- |
-| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.8.2-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.8.2-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.8.2-macOS-AppleSilicon-arm64.dmg) | **~3.3 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（进程内原生 Cocoa `WKWebView`，零 `osascript`，顶部原生 `AirOffice` 菜单栏 + 1ms 秒开 Finder） |
-| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.8.2-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.8.2-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.8.2-Windows-x64.exe) | **~2.9 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 左上角品牌菜单检查更新 + 免管理员权限秒装向导） |
-| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.8.2-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.8.2-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.8.2-macOS-Universal.dmg) | **~3.4 MB / ~6.6 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
-| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.8.2-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.8.2-Linux-amd64.deb) | **~2.8 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.8.3-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.8.3-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.8.3-macOS-AppleSilicon-arm64.dmg) | **~3.3 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（进程内原生 Cocoa `WKWebView`，零 `osascript`，顶部原生 `AirOffice` 菜单栏 + 无感升级全量保留打开记录） |
+| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.8.3-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.8.3-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.8.3-Windows-x64.exe) | **~2.9 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 左上角品牌菜单检查更新 + 后台预下载退出自动无感升级） |
+| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.8.3-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.8.3-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.8.3-macOS-Universal.dmg) | **~3.4 MB / ~6.6 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
+| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.8.3-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.8.3-Linux-amd64.deb) | **~2.8 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+
+### ✨ v1.8.3 真正无感升级 + 永久保留打开记录与工作区页签
+- **固定本地端口彻底根治“更新/重启清空记录”**：本地内置服务由随机端口升级为固定首选端口池 `127.0.0.1:47318..47327`（仅全占用时自动回退），确保 `WKWebView` / `WebView2` 的 Origin 跨重启与跨版本升级完全稳定，不再丢失 `localStorage` 与 `IndexedDB` 缓存。
+- **独立磁盘原子级工作区持久化（`~/.airoffice/workspace_state.json`）**：全部最近打开记录（本地磁盘文件 / 拖入文件 / 模板 / 新建文档）、全部已打开页签与排序、固定（Pin）状态、未保存编辑草稿、当前激活页面与外观主题均通过临时文件 + 原子重命名实时落盘至独立数据目录（位于应用安装包及 `updates/` 之外）；升级与旧包清理绝不触碰用户历史数据，重启后自动静默恢复全部页签与草稿并弹出“已无感升级”确认提示。
+- **后台静默预下载 + 退出时免打扰自动升级**：检测到新版本后自动在后台低优先级预下载并校验 SHA-256；用户点击「立即重启升级」时先强制刷盘当前记录再 0ms 复用已校验安装包实现秒级无感切换，也可选择「**退出时自动升级**」，完全不打断当前写作/制表工作，关闭应用时在后台静默完成替换与旧包清理，下次打开直接运行最新版本。
 
 ### ✨ v1.8.2 macOS 进程内原生 Cocoa/WKWebView 架构升级（彻底告别 `osascript`）
 - **顶部菜单栏原生显示 `AirOffice`**：全面淘汰外部 `/usr/bin/osascript` 子进程托管方案，升级为纯 Go 零 CGO（`purego` + Objective-C Runtime）直接在 `AirOffice.app/Contents/MacOS/AirOffice` 进程内托管 `NSApplication` + `NSWindow` + `WKWebView`。macOS 左上角菜单栏直接原生读取 `Info.plist` 显示加粗 **`AirOffice | 文件 | 编辑 | 窗口 | 帮助`**，彻底消除 `osascript` 名称。
