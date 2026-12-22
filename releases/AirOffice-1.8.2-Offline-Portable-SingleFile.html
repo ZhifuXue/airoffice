@@ -4870,7 +4870,7 @@ mark.pdf-find-hit.active {
         <div class="tb-menu brand-menu-pop" style="min-width:238px;">
           <div class="brand-menu-head">
             <div class="brand-menu-title">AirOffice 轻氧办公</div>
-            <span class="brand-menu-ver" id="brand-menu-ver">v1.8.1</span>
+            <span class="brand-menu-ver" id="brand-menu-ver">v1.8.2</span>
           </div>
           <button type="button" class="tool-chip brand-update-item" id="btn-brand-update">
             <span>检查版本更新…</span>
@@ -5826,7 +5826,7 @@ mark.pdf-find-hit.active {
           <button type="button" class="status-zoom-val" id="btn-zoom-reset" title="重置缩放">100%</button>
           <button type="button" class="status-zoom-btn" id="btn-zoom-in" title="放大">+</button>
         </div>
-        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.8.1</button>
+        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.8.2</button>
       </div>
     </footer>
   </div>
@@ -27971,9 +27971,9 @@ const AirOfficeApp = {
   async fetchStandaloneUpdateStatus() {
     const rawText = (document.getElementById("btn-cloud-update")?.dataset?.localVersion
       || document.getElementById("btn-cloud-update")?.textContent
-      || "1.8.1");
+      || "1.8.2");
     const verMatch = rawText.match(/(\d+\.\d+\.\d+)/);
-    const localVer = verMatch ? verMatch[1] : "1.8.1";
+    const localVer = verMatch ? verMatch[1] : "1.8.2";
     const mirrors = [
       "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json",
       "https://zhifuxue.github.io/airoffice/manifest.json",
@@ -28094,7 +28094,7 @@ const AirOfficeApp = {
         btn.style.color = "var(--status-ok)";
         btn.style.fontWeight = "600";
       } else {
-        btn.textContent = `v${st.localVersion || "1.8.1"}`;
+        btn.textContent = `v${st.localVersion || "1.8.2"}`;
         btn.style.background = "";
         btn.style.borderColor = "";
         btn.style.color = "";
@@ -28105,7 +28105,7 @@ const AirOfficeApp = {
     const brandVer = document.getElementById("brand-menu-ver");
     const brandUpdItem = document.getElementById("btn-brand-update");
     const brandUpdPill = document.getElementById("brand-update-pill");
-    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.8.1"}`;
+    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.8.2"}`;
     if (brandBtn) brandBtn.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdItem) brandUpdItem.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdPill) {
@@ -28158,7 +28158,7 @@ const AirOfficeApp = {
       });
     }
 
-    const localVer = st?.localVersion || "1.8.1";
+    const localVer = st?.localVersion || "1.8.2";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;

@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.8.1"
+VERSION = "1.8.2"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "彻底根治 Excel 导入视觉与格式偏差（清除模板遗留的幽灵绿色进度条 dataBarsCol；完整支持隐藏列/隐藏行导入渲染、双线提示、一键取消隐藏与导出保留；修复表头不加粗与 3 行折行问题——升级标准 700 粗体、修复 applyFont=0 丢字体、支持富文本共享字符串、精确校准 Excel 字号/列宽/行高与默认表头冻结，新增工作簿 activeTab、隐藏工作表、showGridLines=0 及 IFERROR/SUMIFS/COUNTIFS/SUBTOTAL 公式与缓存值保护）；新增桌面左上角与窗口左上角「检查更新…」标准下拉菜单（macOS 原生顶部菜单栏 AirOffice/文件/编辑/帮助 + 全平台应用左上角 A 品牌菜单）；同步修复 Word 与 PDF 导入时模板页眉/水印残留问题。",
+        "notes": "彻底告别 macOS 左上角菜单栏显示 osascript！全新升级纯 Go 零 CGO 进程内原生 Cocoa/WKWebView 桌面内核：顶部菜单栏原生显示加粗「AirOffice | 文件 | 编辑 | 窗口 | 帮助」、程序坞 Dock 与 ⌘Tab 统一显示单一 AirOffice 图标、Finder 打开/保存框进程内 ~1ms 直出、内置 WKUIDelegate 原生支持外部链接与文件选择，并完整保留 v1.8.1 全部 Excel 像素级排版保真、零模板泄漏与左上角检查更新体验。",
         "packages": packages,
     }
 

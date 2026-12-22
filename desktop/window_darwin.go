@@ -3,136 +3,626 @@
 package main
 
 import (
-	"bufio"
-	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unsafe"
+
+	"github.com/ebitengine/purego"
+	"github.com/ebitengine/purego/objc"
 )
 
-type darwinDialogReq struct {
-	ID          int64  `json:"id"`
-	Kind        string `json:"kind"` // "open", "open-multi", "save"
-	Title       string `json:"title,omitempty"`
-	DefaultName string `json:"defaultName,omitempty"`
-	InitialDir  string `json:"initialDir,omitempty"`
+// Lock the initial OS main thread (thread 0) so main() and AppKit/WKWebView run
+// directly on macOS's process main thread without spawning /usr/bin/osascript.
+// Because AirOffice.app/Contents/MacOS/AirOffice hosts NSApplication in-process,
+// macOS natively shows "AirOffice" (from Info.plist CFBundleName) in the bold
+// top-left menu bar, displays AppIcon.icns in the Dock and Cmd+Tab, and opens
+// NSOpenPanel/NSSavePanel in ~1ms with zero child-process IPC overhead.
+func init() {
+	runtime.LockOSThread()
 }
 
-type darwinDialogResp struct {
-	ID       int64    `json:"id"`
-	Canceled bool     `json:"canceled"`
-	Path     string   `json:"path,omitempty"`
-	Paths    []string `json:"paths,omitempty"`
-	Error    string   `json:"error,omitempty"`
-}
+// Cocoa / AppKit / WebKit constants (64-bit macOS).
+const (
+	nsWindowStyleMaskTitled         uint = 1 << 0
+	nsWindowStyleMaskClosable       uint = 1 << 1
+	nsWindowStyleMaskMiniaturizable uint = 1 << 2
+	nsWindowStyleMaskResizable      uint = 1 << 3
 
-type darwinCocoaBridge struct {
-	stdin   io.WriteCloser
-	writeMu sync.Mutex
-	pendMu  sync.Mutex
-	pending map[int64]chan darwinDialogResp
-	readyCh chan struct{}
-	doneCh  chan struct{}
-	ready   atomic.Bool
-	seq     atomic.Int64
+	nsBackingStoreBuffered uint = 2
+
+	nsApplicationActivationPolicyRegular int = 0
+
+	nsViewWidthSizable  uint = 1 << 1
+	nsViewHeightSizable uint = 1 << 4
+
+	nsEventTypeApplicationDefined int = 15
+
+	nsModalResponseOK int = 1
+
+	nsEventModifierFlagShift   uint = 1 << 17
+	nsEventModifierFlagControl uint = 1 << 18
+	nsEventModifierFlagOption  uint = 1 << 19
+	nsEventModifierFlagCommand uint = 1 << 20
+)
+
+type cgPoint struct{ X, Y float64 }
+type cgSize struct{ Width, Height float64 }
+type cgRect struct {
+	Origin cgPoint
+	Size   cgSize
 }
 
 var (
-	darwinWinMu    sync.Mutex
-	darwinWinCmd   *exec.Cmd
-	darwinBridge   *darwinCocoaBridge
-	darwinDialogMu sync.Mutex // serialize modal Finder panels
+	darwinCocoaOnce sync.Once
+	darwinCocoaErr  error
+
+	darwinSelCache sync.Map // string -> objc.SEL
+
+	darwinDispatchAsyncF func(queue, context, work uintptr)
+	darwinMainQueue      uintptr
+	darwinDispatchWork   uintptr
+	darwinDispatchMu     sync.Mutex
+	darwinDispatchMap    = map[uintptr]func(){}
+	darwinDispatchSeq    uintptr
+
+	darwinAppDelegateClass objc.Class
+	darwinMenuTargetClass  objc.Class
+	darwinUIDelegateClass  objc.Class
+
+	darwinTargetURL    string
+	darwinMainApp      objc.ID
+	darwinAppDelegate  objc.ID
+	darwinMenuTarget   objc.ID
+	darwinUIDelegate   objc.ID
+	darwinMainWindow   objc.ID
+	darwinMainWebView  objc.ID
+
+	darwinNativeRunning atomic.Bool
+	darwinDialogMu      sync.Mutex
+
+	darwinMenuMu      sync.Mutex
+	darwinMenuActions = map[int]func(){}
+	darwinMenuSeq     int
+
+	darwinFallbackMu  sync.Mutex
+	darwinFallbackCmd *exec.Cmd
 )
 
-func setDarwinActiveWindow(cmd *exec.Cmd, bridge *darwinCocoaBridge) {
-	darwinWinMu.Lock()
-	darwinWinCmd = cmd
-	darwinBridge = bridge
-	darwinWinMu.Unlock()
-	if cmd != nil && cmd.Process != nil {
-		updateRunningWindowPID(cmd.Process.Pid)
-	} else {
-		updateRunningWindowPID(0)
+func objcSel(name string) objc.SEL {
+	if v, ok := darwinSelCache.Load(name); ok {
+		return v.(objc.SEL)
+	}
+	s := objc.RegisterName(name)
+	darwinSelCache.Store(name, s)
+	return s
+}
+
+func objcCls(name string) objc.ID {
+	return objc.ID(objc.GetClass(name))
+}
+
+func nsStr(s string) objc.ID {
+	return objcCls("NSString").Send(objcSel("stringWithUTF8String:"), s)
+}
+
+func cStr(id objc.ID) string {
+	if id == 0 {
+		return ""
+	}
+	ptr := *(*unsafe.Pointer)(unsafe.Pointer(&id))
+	var n int
+	for *(*byte)(unsafe.Add(ptr, n)) != 0 {
+		n++
+	}
+	return string(unsafe.Slice((*byte)(ptr), n))
+}
+
+func darwinAutorelease(f func()) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	pool := objcCls("NSAutoreleasePool").Send(objcSel("alloc")).Send(objcSel("init"))
+	defer pool.Send(objcSel("drain"))
+	f()
+}
+
+func darwinDispatchMain(f func()) {
+	darwinDispatchMu.Lock()
+	darwinDispatchSeq++
+	id := darwinDispatchSeq
+	darwinDispatchMap[id] = f
+	darwinDispatchMu.Unlock()
+	darwinDispatchAsyncF(darwinMainQueue, id, darwinDispatchWork)
+}
+
+func isDarwinMainThread() bool {
+	return objcCls("NSThread").Send(objcSel("isMainThread")) != 0
+}
+
+func darwinPerformOnMain(f func()) {
+	if isDarwinMainThread() {
+		f()
+		return
+	}
+	done := make(chan struct{})
+	darwinDispatchMain(func() {
+		defer close(done)
+		f()
+	})
+	<-done
+}
+
+func postDarwinWakeEvent(app objc.ID) {
+	if app == 0 {
+		return
+	}
+	ev := objcCls("NSEvent").Send(
+		objcSel("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"),
+		nsEventTypeApplicationDefined, cgPoint{0, 0}, uint(0), float64(0), 0, objc.ID(0), int16(0), 0, 0,
+	)
+	if ev != 0 {
+		app.Send(objcSel("postEvent:atStart:"), ev, true)
 	}
 }
 
-func getDarwinBridge() *darwinCocoaBridge {
-	darwinWinMu.Lock()
-	b := darwinBridge
-	darwinWinMu.Unlock()
-	return b
-}
-
-func (b *darwinCocoaBridge) call(req darwinDialogReq) (darwinDialogResp, bool) {
-	if b == nil {
-		return darwinDialogResp{}, false
-	}
-	// Wait briefly if window just started
-	if !b.ready.Load() {
-		select {
-		case <-b.readyCh:
-		case <-b.doneCh:
-			return darwinDialogResp{}, false
-		case <-time.After(1500 * time.Millisecond):
-			return darwinDialogResp{}, false
+func darwinEvalWebJS(js string) {
+	darwinAutorelease(func() {
+		if darwinMainApp != 0 {
+			darwinMainApp.Send(objcSel("activateIgnoringOtherApps:"), true)
 		}
+		if darwinMainWindow != 0 {
+			if darwinMainWindow.Send(objcSel("isMiniaturized")) != 0 {
+				darwinMainWindow.Send(objcSel("deminiaturize:"), objc.ID(0))
+			}
+			darwinMainWindow.Send(objcSel("makeKeyAndOrderFront:"), objc.ID(0))
+		}
+		if darwinMainWebView != 0 {
+			darwinMainWebView.Send(objcSel("evaluateJavaScript:completionHandler:"), nsStr(js), objc.ID(0))
+		}
+	})
+}
+
+func darwinOpenExternalURL(rawURL string) {
+	if strings.TrimSpace(rawURL) == "" {
+		return
 	}
+	darwinAutorelease(func() {
+		u := objcCls("NSURL").Send(objcSel("URLWithString:"), nsStr(rawURL))
+		if u != 0 {
+			objcCls("NSWorkspace").Send(objcSel("sharedWorkspace")).Send(objcSel("openURL:"), u)
+		}
+	})
+}
 
-	req.ID = b.seq.Add(1)
-	ch := make(chan darwinDialogResp, 1)
-
-	b.pendMu.Lock()
-	b.pending[req.ID] = ch
-	b.pendMu.Unlock()
-
-	cleanup := func() {
-		b.pendMu.Lock()
-		delete(b.pending, req.ID)
-		b.pendMu.Unlock()
+func invokeObjCBlockWithObject(block objc.ID, obj objc.ID) {
+	if block == 0 {
+		return
 	}
-
-	raw, err := json.Marshal(req)
-	if err != nil {
-		cleanup()
-		return darwinDialogResp{}, false
+	sig := objcCls("NSMethodSignature").Send(objcSel("signatureWithObjCTypes:"), "v@?@")
+	if sig == 0 {
+		return
 	}
-	raw = append(raw, '\n')
-
-	b.writeMu.Lock()
-	_, wErr := b.stdin.Write(raw)
-	b.writeMu.Unlock()
-	if wErr != nil {
-		cleanup()
-		return darwinDialogResp{}, false
+	inv := objcCls("NSInvocation").Send(objcSel("invocationWithMethodSignature:"), sig)
+	if inv == 0 {
+		return
 	}
+	inv.Send(objcSel("setTarget:"), block)
+	arg := obj
+	inv.Send(objcSel("setArgument:atIndex:"), unsafe.Pointer(&arg), 1)
+	inv.Send(objcSel("invoke"))
+}
 
-	select {
-	case resp := <-ch:
-		return resp, true
-	case <-b.doneCh:
-		cleanup()
-		return darwinDialogResp{}, false
+func ensureDarwinCocoaInit() error {
+	darwinCocoaOnce.Do(func() {
+		for _, fw := range []string{
+			"/System/Library/Frameworks/Cocoa.framework/Cocoa",
+			"/System/Library/Frameworks/WebKit.framework/WebKit",
+		} {
+			if _, err := purego.Dlopen(fw, purego.RTLD_GLOBAL|purego.RTLD_LAZY); err != nil {
+				darwinCocoaErr = fmt.Errorf("dlopen %s: %w", fw, err)
+				return
+			}
+		}
+
+		q, err := purego.Dlsym(purego.RTLD_DEFAULT, "_dispatch_main_q")
+		if err != nil {
+			darwinCocoaErr = fmt.Errorf("resolve _dispatch_main_q: %w", err)
+			return
+		}
+		darwinMainQueue = q
+		purego.RegisterLibFunc(&darwinDispatchAsyncF, purego.RTLD_DEFAULT, "dispatch_async_f")
+		darwinDispatchWork = purego.NewCallback(func(ctx uintptr) uintptr {
+			darwinDispatchMu.Lock()
+			fn := darwinDispatchMap[ctx]
+			delete(darwinDispatchMap, ctx)
+			darwinDispatchMu.Unlock()
+			if fn != nil {
+				fn()
+			}
+			return 0
+		})
+
+		darwinMenuTargetClass, err = objc.RegisterClass(
+			"AirOfficeMenuTarget",
+			objc.GetClass("NSObject"),
+			nil,
+			nil,
+			[]objc.MethodDef{
+				{
+					Cmd: objcSel("aoMenuAction:"),
+					Fn: func(self objc.ID, _cmd objc.SEL, sender objc.ID) {
+						tag := int(sender.Send(objcSel("tag")))
+						darwinMenuMu.Lock()
+						fn := darwinMenuActions[tag]
+						darwinMenuMu.Unlock()
+						if fn != nil {
+							fn()
+						}
+					},
+				},
+			},
+		)
+		if err != nil {
+			darwinCocoaErr = fmt.Errorf("register AirOfficeMenuTarget: %w", err)
+			return
+		}
+
+		var uiProtocols []*objc.Protocol
+		if p := objc.GetProtocol("WKUIDelegate"); p != nil {
+			uiProtocols = append(uiProtocols, p)
+		}
+		darwinUIDelegateClass, err = objc.RegisterClass(
+			"AirOfficeUIDelegate",
+			objc.GetClass("NSObject"),
+			uiProtocols,
+			nil,
+			[]objc.MethodDef{
+				{
+					Cmd: objcSel("webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:"),
+					Fn: func(self objc.ID, _cmd objc.SEL, wv, cfg, action, features objc.ID) objc.ID {
+						darwinAutorelease(func() {
+							req := action.Send(objcSel("request"))
+							if req == 0 {
+								return
+							}
+							u := req.Send(objcSel("URL"))
+							if u == 0 {
+								return
+							}
+							urlStr := cStr(u.Send(objcSel("absoluteString")).Send(objcSel("UTF8String")))
+							if (strings.HasPrefix(urlStr, "http://") || strings.HasPrefix(urlStr, "https://")) &&
+								!strings.HasPrefix(urlStr, "http://127.0.0.1:") {
+								objcCls("NSWorkspace").Send(objcSel("sharedWorkspace")).Send(objcSel("openURL:"), u)
+							}
+						})
+						return 0
+					},
+				},
+				{
+					Cmd: objcSel("webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:"),
+					Fn: func(self objc.ID, _cmd objc.SEL, wv, params, frame, completionHandler objc.ID) {
+						darwinAutorelease(func() {
+							allowsMultiple := params.Send(objcSel("allowsMultipleSelection")) != 0
+							allowsDirs := params.Send(objcSel("allowsDirectories")) != 0
+							panel := objcCls("NSOpenPanel").Send(objcSel("openPanel"))
+							panel.Send(objcSel("setCanChooseFiles:"), true)
+							panel.Send(objcSel("setCanChooseDirectories:"), allowsDirs)
+							panel.Send(objcSel("setAllowsMultipleSelection:"), allowsMultiple)
+							panel.Send(objcSel("setResolvesAliases:"), true)
+							var urls objc.ID
+							if int(panel.Send(objcSel("runModal"))) == nsModalResponseOK {
+								urls = panel.Send(objcSel("URLs"))
+							}
+							invokeObjCBlockWithObject(completionHandler, urls)
+						})
+					},
+				},
+			},
+		)
+		if err != nil {
+			darwinCocoaErr = fmt.Errorf("register AirOfficeUIDelegate: %w", err)
+			return
+		}
+
+		darwinAppDelegateClass, err = objc.RegisterClass(
+			"AirOfficeNativeAppDelegate",
+			objc.GetClass("NSObject"),
+			nil,
+			nil,
+			[]objc.MethodDef{
+				{
+					Cmd: objcSel("applicationDidFinishLaunching:"),
+					Fn: func(self objc.ID, _cmd objc.SEL, notification objc.ID) {
+						onDarwinAppDidFinishLaunching()
+					},
+				},
+				{
+					Cmd: objcSel("applicationShouldTerminateAfterLastWindowClosed:"),
+					Fn: func(self objc.ID, _cmd objc.SEL, sender objc.ID) bool {
+						return true
+					},
+				},
+				{
+					Cmd: objcSel("applicationShouldHandleReopen:hasVisibleWindows:"),
+					Fn: func(self objc.ID, _cmd objc.SEL, sender objc.ID, hasVisible bool) bool {
+						darwinAutorelease(func() {
+							if darwinMainWindow != 0 {
+								if darwinMainWindow.Send(objcSel("isMiniaturized")) != 0 {
+									darwinMainWindow.Send(objcSel("deminiaturize:"), objc.ID(0))
+								}
+								darwinMainWindow.Send(objcSel("makeKeyAndOrderFront:"), objc.ID(0))
+							}
+							if darwinMainApp != 0 {
+								darwinMainApp.Send(objcSel("activateIgnoringOtherApps:"), true)
+							}
+						})
+						return true
+					},
+				},
+			},
+		)
+		if err != nil {
+			darwinCocoaErr = fmt.Errorf("register AirOfficeNativeAppDelegate: %w", err)
+			return
+		}
+	})
+	return darwinCocoaErr
+}
+
+func registerDarwinMenuAction(fn func()) int {
+	darwinMenuMu.Lock()
+	darwinMenuSeq++
+	tag := darwinMenuSeq
+	darwinMenuActions[tag] = fn
+	darwinMenuMu.Unlock()
+	return tag
+}
+
+func addDarwinCustomMenuItem(menu objc.ID, title, keyEq string, mask uint, fn func()) {
+	mi := objcCls("NSMenuItem").Send(objcSel("alloc")).
+		Send(objcSel("initWithTitle:action:keyEquivalent:"), nsStr(title), objcSel("aoMenuAction:"), nsStr(keyEq))
+	mi.Send(objcSel("autorelease"))
+	mi.Send(objcSel("setTarget:"), darwinMenuTarget)
+	mi.Send(objcSel("setTag:"), registerDarwinMenuAction(fn))
+	if mask != 0 {
+		mi.Send(objcSel("setKeyEquivalentModifierMask:"), mask)
 	}
+	menu.Send(objcSel("addItem:"), mi)
+}
+
+func addDarwinSelectorMenuItem(menu objc.ID, title, selector, keyEq string, mask uint) {
+	mi := objcCls("NSMenuItem").Send(objcSel("alloc")).
+		Send(objcSel("initWithTitle:action:keyEquivalent:"), nsStr(title), objcSel(selector), nsStr(keyEq))
+	mi.Send(objcSel("autorelease"))
+	if mask != 0 {
+		mi.Send(objcSel("setKeyEquivalentModifierMask:"), mask)
+	}
+	menu.Send(objcSel("addItem:"), mi)
+}
+
+func addDarwinSeparator(menu objc.ID) {
+	menu.Send(objcSel("addItem:"), objcCls("NSMenuItem").Send(objcSel("separatorItem")))
+}
+
+func addDarwinSubmenu(menubar objc.ID, title string) objc.ID {
+	item := objcCls("NSMenuItem").Send(objcSel("alloc")).
+		Send(objcSel("initWithTitle:action:keyEquivalent:"), nsStr(title), objc.SEL(0), nsStr(""))
+	item.Send(objcSel("autorelease"))
+	sub := objcCls("NSMenu").Send(objcSel("alloc")).Send(objcSel("initWithTitle:"), nsStr(title))
+	sub.Send(objcSel("autorelease"))
+	item.Send(objcSel("setSubmenu:"), sub)
+	menubar.Send(objcSel("addItem:"), item)
+	return sub
+}
+
+func buildDarwinMainMenu(app objc.ID) {
+	darwinMenuMu.Lock()
+	darwinMenuActions = map[int]func(){}
+	darwinMenuSeq = 0
+	darwinMenuMu.Unlock()
+
+	menubar := objcCls("NSMenu").Send(objcSel("alloc")).Send(objcSel("init"))
+	menubar.Send(objcSel("autorelease"))
+
+	// 1. AirOffice Application Menu (top-left bold "AirOffice" from Info.plist CFBundleName)
+	appMenu := addDarwinSubmenu(menubar, "AirOffice")
+	addDarwinCustomMenuItem(appMenu, "关于 AirOffice 轻氧办公", "", 0, func() {
+		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.openCloudUpdateModal({ autoTriggered: false })`)
+	})
+	addDarwinCustomMenuItem(appMenu, "检查更新…", "", 0, func() {
+		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.openCloudUpdateModal({ autoTriggered: false })`)
+	})
+	addDarwinSeparator(appMenu)
+	addDarwinCustomMenuItem(appMenu, "命令面板…", "k", nsEventModifierFlagCommand, func() {
+		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.openCommandPalette && window.AirOfficeApp.openCommandPalette()`)
+	})
+	addDarwinSeparator(appMenu)
+	addDarwinSelectorMenuItem(appMenu, "隐藏 AirOffice", "hide:", "h", nsEventModifierFlagCommand)
+	addDarwinSelectorMenuItem(appMenu, "隐藏其他", "hideOtherApplications:", "h", nsEventModifierFlagCommand|nsEventModifierFlagOption)
+	addDarwinSelectorMenuItem(appMenu, "全部显示", "unhideAllApplications:", "", 0)
+	addDarwinSeparator(appMenu)
+	addDarwinSelectorMenuItem(appMenu, "退出 AirOffice", "terminate:", "q", nsEventModifierFlagCommand)
+
+	// 2. File Menu
+	fileMenu := addDarwinSubmenu(menubar, "文件")
+	addDarwinCustomMenuItem(fileMenu, "首页 / 最近打开", "0", nsEventModifierFlagCommand, func() {
+		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.switchModule && window.AirOfficeApp.switchModule("templates")`)
+	})
+	addDarwinSeparator(fileMenu)
+	addDarwinCustomMenuItem(fileMenu, "新建文字文档", "", 0, func() {
+		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.createBlankDocument && window.AirOfficeApp.createBlankDocument("word")`)
+	})
+	addDarwinCustomMenuItem(fileMenu, "新建数据表格", "", 0, func() {
+		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.createBlankDocument && window.AirOfficeApp.createBlankDocument("excel")`)
+	})
+	addDarwinCustomMenuItem(fileMenu, "新建演示文稿", "", 0, func() {
+		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.createBlankDocument && window.AirOfficeApp.createBlankDocument("ppt")`)
+	})
+	addDarwinCustomMenuItem(fileMenu, "新建 PDF 文档", "", 0, func() {
+		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.createBlankDocument && window.AirOfficeApp.createBlankDocument("pdf")`)
+	})
+	addDarwinSeparator(fileMenu)
+	addDarwinCustomMenuItem(fileMenu, "打开文件…", "o", nsEventModifierFlagCommand, func() {
+		darwinEvalWebJS(`document.getElementById("btn-open-file") && document.getElementById("btn-open-file").click()`)
+	})
+	addDarwinCustomMenuItem(fileMenu, "保存", "s", nsEventModifierFlagCommand, func() {
+		darwinEvalWebJS(`document.getElementById("btn-save-file") && document.getElementById("btn-save-file").click()`)
+	})
+	addDarwinCustomMenuItem(fileMenu, "另存为…", "s", nsEventModifierFlagCommand|nsEventModifierFlagShift, func() {
+		darwinEvalWebJS(`document.getElementById("btn-save-as") && document.getElementById("btn-save-as").click()`)
+	})
+	addDarwinSeparator(fileMenu)
+	addDarwinCustomMenuItem(fileMenu, "关闭当前页签", "w", nsEventModifierFlagCommand, func() {
+		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.activeTabId && window.AirOfficeApp.closeTab(window.AirOfficeApp.activeTabId)`)
+	})
+
+	// 3. Edit Menu (responder chain selectors for native copy/paste/undo inside WKWebView)
+	editMenu := addDarwinSubmenu(menubar, "编辑")
+	addDarwinSelectorMenuItem(editMenu, "撤销", "undo:", "z", nsEventModifierFlagCommand)
+	addDarwinSelectorMenuItem(editMenu, "重做", "redo:", "z", nsEventModifierFlagCommand|nsEventModifierFlagShift)
+	addDarwinSeparator(editMenu)
+	addDarwinSelectorMenuItem(editMenu, "剪切", "cut:", "x", nsEventModifierFlagCommand)
+	addDarwinSelectorMenuItem(editMenu, "复制", "copy:", "c", nsEventModifierFlagCommand)
+	addDarwinSelectorMenuItem(editMenu, "粘贴", "paste:", "v", nsEventModifierFlagCommand)
+	addDarwinSelectorMenuItem(editMenu, "全选", "selectAll:", "a", nsEventModifierFlagCommand)
+
+	// 4. Window Menu
+	winMenu := addDarwinSubmenu(menubar, "窗口")
+	addDarwinSelectorMenuItem(winMenu, "最小化", "performMiniaturize:", "m", nsEventModifierFlagCommand)
+	addDarwinSelectorMenuItem(winMenu, "缩放", "performZoom:", "", 0)
+	addDarwinSeparator(winMenu)
+	addDarwinSelectorMenuItem(winMenu, "前置全部窗口", "arrangeInFront:", "", 0)
+
+	// 5. Help Menu
+	helpMenu := addDarwinSubmenu(menubar, "帮助")
+	addDarwinCustomMenuItem(helpMenu, "检查更新…", "", 0, func() {
+		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.openCloudUpdateModal({ autoTriggered: false })`)
+	})
+	addDarwinSeparator(helpMenu)
+	addDarwinCustomMenuItem(helpMenu, "访问官方下载主页", "", 0, func() {
+		darwinOpenExternalURL("https://zhifuxue.github.io/airoffice/")
+	})
+	addDarwinCustomMenuItem(helpMenu, "访问 GitHub 开源仓库", "", 0, func() {
+		darwinOpenExternalURL("https://github.com/ZhifuXue/airoffice")
+	})
+
+	app.Send(objcSel("setMainMenu:"), menubar)
+	app.Send(objcSel("setWindowsMenu:"), winMenu)
+	app.Send(objcSel("setHelpMenu:"), helpMenu)
+}
+
+func onDarwinAppDidFinishLaunching() {
+	darwinAutorelease(func() {
+		app := objcCls("NSApplication").Send(objcSel("sharedApplication"))
+		darwinMainApp = app
+		app.Send(objcSel("setActivationPolicy:"), nsApplicationActivationPolicyRegular)
+
+		if darwinMenuTarget == 0 {
+			darwinMenuTarget = objc.ID(darwinMenuTargetClass).Send(objcSel("alloc")).Send(objcSel("init"))
+		}
+		buildDarwinMainMenu(app)
+
+		styleMask := nsWindowStyleMaskTitled |
+			nsWindowStyleMaskClosable |
+			nsWindowStyleMaskMiniaturizable |
+			nsWindowStyleMaskResizable
+		rect := cgRect{Origin: cgPoint{0, 0}, Size: cgSize{1400, 880}}
+
+		win := objcCls("NSWindow").Send(objcSel("alloc")).Send(
+			objcSel("initWithContentRect:styleMask:backing:defer:"),
+			rect,
+			styleMask,
+			nsBackingStoreBuffered,
+			false,
+		)
+		win.Send(objcSel("setReleasedWhenClosed:"), false)
+		win.Send(objcSel("setTitle:"), nsStr("AirOffice 轻氧办公 — 本地离线桌面版"))
+		win.Send(objcSel("setContentMinSize:"), cgSize{900, 620})
+		win.Send(objcSel("center"))
+
+		cfg := objcCls("WKWebViewConfiguration").Send(objcSel("new"))
+		cfg.Send(objcSel("autorelease"))
+		prefs := cfg.Send(objcSel("preferences"))
+		if prefs != 0 {
+			yes := objcCls("NSNumber").Send(objcSel("numberWithBool:"), true)
+			prefs.Send(objcSel("setValue:forKey:"), yes, nsStr("fullScreenEnabled"))
+		}
+
+		wv := objcCls("WKWebView").Send(objcSel("alloc")).Send(
+			objcSel("initWithFrame:configuration:"),
+			rect,
+			cfg,
+		)
+		wv.Send(objcSel("setAutoresizingMask:"), nsViewWidthSizable|nsViewHeightSizable)
+
+		if darwinUIDelegate == 0 {
+			darwinUIDelegate = objc.ID(darwinUIDelegateClass).Send(objcSel("alloc")).Send(objcSel("init"))
+		}
+		wv.Send(objcSel("setUIDelegate:"), darwinUIDelegate)
+
+		nsURL := objcCls("NSURL").Send(objcSel("URLWithString:"), nsStr(darwinTargetURL))
+		req := objcCls("NSURLRequest").Send(objcSel("requestWithURL:"), nsURL)
+		wv.Send(objcSel("loadRequest:"), req)
+
+		win.Send(objcSel("setContentView:"), wv)
+
+		darwinMainWindow = win
+		darwinMainWebView = wv
+
+		win.Send(objcSel("makeKeyAndOrderFront:"), objc.ID(0))
+		win.Send(objcSel("makeFirstResponder:"), wv)
+		app.Send(objcSel("activateIgnoringOtherApps:"), true)
+	})
+}
+
+func runNativeCocoaWindow(localURL string) error {
+	if err := ensureDarwinCocoaInit(); err != nil {
+		return err
+	}
+	darwinTargetURL = localURL
+
+	var app objc.ID
+	darwinAutorelease(func() {
+		app = objcCls("NSApplication").Send(objcSel("sharedApplication"))
+		darwinMainApp = app
+		darwinAppDelegate = objc.ID(darwinAppDelegateClass).Send(objcSel("alloc")).Send(objcSel("init"))
+		app.Send(objcSel("setDelegate:"), darwinAppDelegate)
+	})
+
+	darwinNativeRunning.Store(true)
+	updateRunningWindowPID(os.Getpid())
+	defer func() {
+		darwinNativeRunning.Store(false)
+		updateRunningWindowPID(0)
+	}()
+
+	app.Send(objcSel("run"))
+	return nil
 }
 
 func closePlatformNativeWindow() {
-	darwinWinMu.Lock()
-	cmd := darwinWinCmd
-	bridge := darwinBridge
-	darwinWinCmd = nil
-	darwinBridge = nil
-	darwinWinMu.Unlock()
-
-	if bridge != nil && bridge.stdin != nil {
-		_ = bridge.stdin.Close()
+	if darwinNativeRunning.Load() && darwinDispatchAsyncF != nil {
+		darwinDispatchMain(func() {
+			darwinAutorelease(func() {
+				if darwinMainApp != 0 {
+					darwinMainApp.Send(objcSel("stop:"), objc.ID(0))
+					postDarwinWakeEvent(darwinMainApp)
+				}
+			})
+		})
 	}
+
+	darwinFallbackMu.Lock()
+	cmd := darwinFallbackCmd
+	darwinFallbackCmd = nil
+	darwinFallbackMu.Unlock()
 	if cmd != nil && cmd.Process != nil {
 		_ = cmd.Process.Signal(syscall.SIGTERM)
 		time.Sleep(120 * time.Millisecond)
@@ -142,11 +632,11 @@ func closePlatformNativeWindow() {
 
 func terminatePlatformStaleInstances() {
 	killedAny := false
-	// Close any orphaned macOS Cocoa JXA window left behind by earlier versions (e.g. v1.3.3 / v1.3.4)
+	// Close any orphaned legacy osascript Cocoa window left behind by pre-v1.8.2 versions
 	if err := exec.Command("/usr/bin/pkill", "-f", "[A]irOfficeAppDelegate").Run(); err == nil {
 		killedAny = true
 	}
-	// Close any other running AirOffice backend processes (excluding our own PID)
+	// Close any other running AirOffice processes (excluding our own PID)
 	if out, err := exec.Command("/usr/bin/pgrep", "-x", "AirOffice").Output(); err == nil {
 		myPID := os.Getpid()
 		for _, field := range strings.Fields(string(out)) {
@@ -161,428 +651,12 @@ func terminatePlatformStaleInstances() {
 	}
 }
 
-// Native macOS Cocoa NSWindow + WKWebView Application via built-in /usr/bin/osascript JXA Objective-C Bridge.
-// Runs 100% natively on every Mac (macOS 11..15+, Apple Silicon & Intel) without opening Safari/Chrome
-// and hosts in-process NSOpenPanel/NSSavePanel over stdin/stdout IPC so Finder opens instantaneously (~20ms).
-const macCocoaWebKitScript = `
-ObjC.import('Cocoa');
-ObjC.import('WebKit');
-ObjC.import('Foundation');
-
-var gTargetURL = '';
-var gMainWindow = null;
-var gMainWebView = null;
-var gStdinHandle = null;
-var gStdoutHandle = null;
-var gStdinBuf = '';
-
-function aoEvalWebJS(js) {
-  try {
-    var app = $.NSApplication.sharedApplication;
-    app.activateIgnoringOtherApps(true);
-    if (gMainWindow) gMainWindow.makeKeyAndOrderFront($());
-    if (gMainWebView) {
-      gMainWebView.evaluateJavaScriptCompletionHandler($(js), $());
-    }
-  } catch (e) {}
-}
-
-function aoOpenExternalURL(urlStr) {
-  try {
-    var nsUrl = $.NSURL.URLWithString($(urlStr));
-    if (nsUrl) $.NSWorkspace.sharedWorkspace.openURL(nsUrl);
-  } catch (e) {}
-}
-
-function aoSendRawLine(line) {
-  try {
-    if (!gStdoutHandle) gStdoutHandle = $.NSFileHandle.fileHandleWithStandardOutput;
-    var ns = $(line + '\n');
-    var data = ns.dataUsingEncoding($.NSUTF8StringEncoding);
-    if (data) gStdoutHandle.writeData(data);
-  } catch (e) {}
-}
-
-function aoSendIpc(obj) {
-  aoSendRawLine('AO_IPC:' + JSON.stringify(obj));
-}
-
-function aoHandleDialogRequest(req) {
-  var id = req.id || 0;
-  try {
-    var app = $.NSApplication.sharedApplication;
-    app.activateIgnoringOtherApps(true);
-    if (gMainWindow) gMainWindow.makeKeyAndOrderFront($());
-
-    if (req.kind === 'save') {
-      var sp = $.NSSavePanel.savePanel;
-      sp.canCreateDirectories = true;
-      sp.showsTagField = false;
-      sp.title = $(req.title || 'AirOffice 另存到本地磁盘');
-      sp.prompt = $('存储');
-      if (req.defaultName) sp.nameFieldStringValue = $(String(req.defaultName));
-      if (req.initialDir) {
-        var sUrl = $.NSURL.fileURLWithPath($(String(req.initialDir)));
-        if (sUrl) sp.directoryURL = sUrl;
-      }
-      var sRes = sp.runModal;
-      if (sRes === 1 || sRes === $.NSModalResponseOK) {
-        var chosen = sp.URL;
-        var outPath = (chosen && chosen.path) ? ObjC.unwrap(chosen.path) : '';
-        aoSendIpc({ id: id, canceled: !outPath, path: outPath });
-      } else {
-        aoSendIpc({ id: id, canceled: true });
-      }
-      return;
-    }
-
-    var op = $.NSOpenPanel.openPanel;
-    op.canChooseFiles = true;
-    op.canChooseDirectories = false;
-    op.allowsMultipleSelection = (req.kind === 'open-multi');
-    op.resolvesAliases = true;
-    op.canCreateDirectories = false;
-    op.title = $(req.title || '选择要打开的本地办公文档');
-    op.prompt = $('打开');
-    if (req.initialDir) {
-      var oUrl = $.NSURL.fileURLWithPath($(String(req.initialDir)));
-      if (oUrl) op.directoryURL = oUrl;
-    }
-    var oRes = op.runModal;
-    if (oRes === 1 || oRes === $.NSModalResponseOK) {
-      var urls = op.URLs;
-      var paths = [];
-      var cnt = urls ? urls.count : 0;
-      for (var i = 0; i < cnt; i++) {
-        var u = urls.objectAtIndex(i);
-        if (u && u.path) {
-          var p = ObjC.unwrap(u.path);
-          if (p) paths.push(p);
-        }
-      }
-      if (paths.length === 0) {
-        aoSendIpc({ id: id, canceled: true });
-      } else {
-        aoSendIpc({ id: id, canceled: false, path: paths[0], paths: paths });
-      }
-    } else {
-      aoSendIpc({ id: id, canceled: true });
-    }
-  } catch (err) {
-    aoSendIpc({ id: id, canceled: false, error: String(err) });
-  }
-}
-
-ObjC.registerSubclass({
-  name: 'AirOfficeAppDelegate',
-  superclass: 'NSObject',
-  methods: {
-    'applicationDidFinishLaunching:': {
-      types: ['void', ['id']],
-      implementation: function(notification) {
-        var app = $.NSApplication.sharedApplication;
-        app.setActivationPolicy($.NSApplicationActivationPolicyRegular);
-
-        var delegate = this;
-        function addActionItem(menu, title, action, keyEq, mask) {
-          var mi = $.NSMenuItem.alloc.initWithTitleActionKeyEquivalent($(title), action, $(keyEq || ''));
-          mi.target = delegate;
-          if (mask) mi.keyEquivalentModifierMask = mask;
-          menu.addItem(mi);
-          return mi;
-        }
-
-        // Standard macOS Top-Left Menu Bar: AirOffice (with Check for Updates!), File, Edit, Help
-        var menubar = $.NSMenu.alloc.init;
-
-        // 1. AirOffice Application Menu (top-left dropdown)
-        var appMenuItem = $.NSMenuItem.alloc.init;
-        menubar.addItem(appMenuItem);
-        var appMenu = $.NSMenu.alloc.initWithTitle($('AirOffice'));
-        addActionItem(appMenu, '关于 AirOffice 轻氧办公', 'menuShowAbout:', '');
-        addActionItem(appMenu, '检查更新…', 'menuCheckUpdates:', '');
-        appMenu.addItem($.NSMenuItem.separatorItem);
-        addActionItem(appMenu, '命令面板…', 'menuOpenCommandPalette:', 'k');
-        appMenu.addItem($.NSMenuItem.separatorItem);
-        appMenu.addItemWithTitleActionKeyEquivalent($('隐藏 AirOffice'), 'hide:', $('h'));
-        appMenu.addItemWithTitleActionKeyEquivalent($('退出 AirOffice'), 'terminate:', $('q'));
-        appMenuItem.setSubmenu(appMenu);
-
-        // 2. File Menu
-        var fileMenuItem = $.NSMenuItem.alloc.init;
-        menubar.addItem(fileMenuItem);
-        var fileMenu = $.NSMenu.alloc.initWithTitle($('文件'));
-        addActionItem(fileMenu, '首页 / 最近打开', 'menuGoHome:', '0');
-        fileMenu.addItem($.NSMenuItem.separatorItem);
-        addActionItem(fileMenu, '新建文字文档', 'menuNewWord:', '');
-        addActionItem(fileMenu, '新建数据表格', 'menuNewExcel:', '');
-        addActionItem(fileMenu, '新建演示文稿', 'menuNewPpt:', '');
-        addActionItem(fileMenu, '新建 PDF 文档', 'menuNewPdf:', '');
-        fileMenu.addItem($.NSMenuItem.separatorItem);
-        addActionItem(fileMenu, '打开文件…', 'menuOpenFile:', 'o');
-        addActionItem(fileMenu, '保存', 'menuSaveFile:', 's');
-        addActionItem(fileMenu, '另存为…', 'menuSaveAs:', 's', $.NSEventModifierFlagCommand | $.NSEventModifierFlagShift);
-        fileMenu.addItem($.NSMenuItem.separatorItem);
-        addActionItem(fileMenu, '关闭当前页签', 'menuCloseTab:', 'w');
-        fileMenuItem.setSubmenu(fileMenu);
-
-        // 3. Edit Menu
-        var editMenuItem = $.NSMenuItem.alloc.init;
-        menubar.addItem(editMenuItem);
-        var editMenu = $.NSMenu.alloc.initWithTitle($('编辑'));
-        editMenu.addItemWithTitleActionKeyEquivalent($('撤销'), 'undo:', $('z'));
-        editMenu.addItemWithTitleActionKeyEquivalent($('重做'), 'redo:', $('Z'));
-        editMenu.addItem($.NSMenuItem.separatorItem);
-        editMenu.addItemWithTitleActionKeyEquivalent($('剪切'), 'cut:', $('x'));
-        editMenu.addItemWithTitleActionKeyEquivalent($('复制'), 'copy:', $('c'));
-        editMenu.addItemWithTitleActionKeyEquivalent($('粘贴'), 'paste:', $('v'));
-        editMenu.addItemWithTitleActionKeyEquivalent($('全选'), 'selectAll:', $('a'));
-        editMenuItem.setSubmenu(editMenu);
-
-        // 4. Help Menu
-        var helpMenuItem = $.NSMenuItem.alloc.init;
-        menubar.addItem(helpMenuItem);
-        var helpMenu = $.NSMenu.alloc.initWithTitle($('帮助'));
-        addActionItem(helpMenu, '检查更新…', 'menuCheckUpdates:', '');
-        helpMenu.addItem($.NSMenuItem.separatorItem);
-        addActionItem(helpMenu, '访问官方下载主页', 'menuOpenPortal:', '');
-        addActionItem(helpMenu, '访问 GitHub 开源仓库', 'menuOpenGithub:', '');
-        helpMenuItem.setSubmenu(helpMenu);
-
-        app.mainMenu = menubar;
-
-        var styleMask =
-          $.NSWindowStyleMaskTitled |
-          $.NSWindowStyleMaskClosable |
-          $.NSWindowStyleMaskMiniaturizable |
-          $.NSWindowStyleMaskResizable;
-        var rect = $.NSMakeRect(0, 0, 1400, 880);
-        var win = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(
-          rect,
-          styleMask,
-          $.NSBackingStoreBuffered,
-          false
-        );
-        win.center;
-        win.title = $('AirOffice 轻氧办公 — 本地离线桌面版');
-        win.minSize = $.NSMakeSize(900, 620);
-
-        var cfg = $.WKWebViewConfiguration.alloc.init;
-        var webview = $.WKWebView.alloc.initWithFrameConfiguration(rect, cfg);
-        webview.autoresizingMask = $.NSViewWidthSizable | $.NSViewHeightSizable;
-        var nsUrl = $.NSURL.URLWithString($(gTargetURL));
-        webview.loadRequest($.NSURLRequest.requestWithURL(nsUrl));
-        win.contentView = webview;
-
-        gMainWindow = win;
-        gMainWebView = webview;
-        win.makeKeyAndOrderFront($());
-        app.activateIgnoringOtherApps(true);
-
-        // Attach zero-polling Foundation stdin observer on main RunLoop for instant in-process Finder panels
-        try {
-          gStdoutHandle = $.NSFileHandle.fileHandleWithStandardOutput;
-          gStdinHandle = $.NSFileHandle.fileHandleWithStandardInput;
-          $.NSNotificationCenter.defaultCenter.addObserverSelectorNameObject(
-            this,
-            'handleStdinRead:',
-            $.NSFileHandleReadCompletionNotification,
-            gStdinHandle
-          );
-          gStdinHandle.readInBackgroundAndNotify;
-          aoSendRawLine('AO_IPC_READY');
-        } catch (e) {}
-      }
-    },
-    'menuShowAbout:': {
-      types: ['void', ['id']],
-      implementation: function(sender) {
-        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.openCloudUpdateModal({ autoTriggered: false })');
-      }
-    },
-    'menuCheckUpdates:': {
-      types: ['void', ['id']],
-      implementation: function(sender) {
-        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.openCloudUpdateModal({ autoTriggered: false })');
-      }
-    },
-    'menuOpenCommandPalette:': {
-      types: ['void', ['id']],
-      implementation: function(sender) {
-        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.openCommandPalette && window.AirOfficeApp.openCommandPalette()');
-      }
-    },
-    'menuGoHome:': {
-      types: ['void', ['id']],
-      implementation: function(sender) {
-        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.switchModule && window.AirOfficeApp.switchModule("templates")');
-      }
-    },
-    'menuNewWord:': {
-      types: ['void', ['id']],
-      implementation: function(sender) {
-        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.createBlankDocument && window.AirOfficeApp.createBlankDocument("word")');
-      }
-    },
-    'menuNewExcel:': {
-      types: ['void', ['id']],
-      implementation: function(sender) {
-        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.createBlankDocument && window.AirOfficeApp.createBlankDocument("excel")');
-      }
-    },
-    'menuNewPpt:': {
-      types: ['void', ['id']],
-      implementation: function(sender) {
-        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.createBlankDocument && window.AirOfficeApp.createBlankDocument("ppt")');
-      }
-    },
-    'menuNewPdf:': {
-      types: ['void', ['id']],
-      implementation: function(sender) {
-        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.createBlankDocument && window.AirOfficeApp.createBlankDocument("pdf")');
-      }
-    },
-    'menuOpenFile:': {
-      types: ['void', ['id']],
-      implementation: function(sender) {
-        aoEvalWebJS('document.getElementById("btn-open-file") && document.getElementById("btn-open-file").click()');
-      }
-    },
-    'menuSaveFile:': {
-      types: ['void', ['id']],
-      implementation: function(sender) {
-        aoEvalWebJS('document.getElementById("btn-save-file") && document.getElementById("btn-save-file").click()');
-      }
-    },
-    'menuSaveAs:': {
-      types: ['void', ['id']],
-      implementation: function(sender) {
-        aoEvalWebJS('document.getElementById("btn-save-as") && document.getElementById("btn-save-as").click()');
-      }
-    },
-    'menuCloseTab:': {
-      types: ['void', ['id']],
-      implementation: function(sender) {
-        aoEvalWebJS('window.AirOfficeApp && window.AirOfficeApp.activeTabId && window.AirOfficeApp.closeTab(window.AirOfficeApp.activeTabId)');
-      }
-    },
-    'menuOpenPortal:': {
-      types: ['void', ['id']],
-      implementation: function(sender) {
-        aoOpenExternalURL('https://zhifuxue.github.io/airoffice/');
-      }
-    },
-    'menuOpenGithub:': {
-      types: ['void', ['id']],
-      implementation: function(sender) {
-        aoOpenExternalURL('https://github.com/ZhifuXue/airoffice');
-      }
-    },
-    'handleStdinRead:': {
-      types: ['void', ['id']],
-      implementation: function(notification) {
-        try {
-          var userInfo = notification.userInfo;
-          var data = userInfo ? userInfo.objectForKey($.NSFileHandleNotificationDataItem) : null;
-          if (!data || data.length === 0) {
-            return; // EOF when Go parent exits
-          }
-          var nsStr = $.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding);
-          if (nsStr) gStdinBuf += ObjC.unwrap(nsStr);
-
-          var idx = gStdinBuf.indexOf('\n');
-          while (idx !== -1) {
-            var line = gStdinBuf.slice(0, idx).trim();
-            gStdinBuf = gStdinBuf.slice(idx + 1);
-            if (line) {
-              try {
-                var req = JSON.parse(line);
-                aoHandleDialogRequest(req);
-              } catch (pe) {}
-            }
-            idx = gStdinBuf.indexOf('\n');
-          }
-          if (gStdinHandle) gStdinHandle.readInBackgroundAndNotify;
-        } catch (e) {
-          try { if (gStdinHandle) gStdinHandle.readInBackgroundAndNotify; } catch (_) {}
-        }
-      }
-    },
-    'applicationShouldTerminateAfterLastWindowClosed:': {
-      types: ['bool', ['id']],
-      implementation: function(sender) {
-        return true;
-      }
-    }
-  }
-});
-
-function run(argv) {
-  gTargetURL = argv[0];
-  var app = $.NSApplication.sharedApplication;
-  var delegate = $.AirOfficeAppDelegate.alloc.init;
-  app.delegate = delegate;
-  app.run;
-}
-`
-
 func runPlatformNativeWindow(localURL string) {
-	cmd := exec.Command("/usr/bin/osascript", "-l", "JavaScript", "-e", macCocoaWebKitScript, localURL)
-	stdinPipe, errIn := cmd.StdinPipe()
-	stdoutPipe, errOut := cmd.StdoutPipe()
-	if errIn == nil && errOut == nil {
-		if err := cmd.Start(); err == nil {
-			bridge := &darwinCocoaBridge{
-				stdin:   stdinPipe,
-				pending: make(map[int64]chan darwinDialogResp),
-				readyCh: make(chan struct{}),
-				doneCh:  make(chan struct{}),
-			}
-			setDarwinActiveWindow(cmd, bridge)
-
-			// Read AO_IPC_READY and AO_IPC:{...} responses from the running Cocoa process
-			go func() {
-				defer close(bridge.doneCh)
-				scanner := bufio.NewScanner(stdoutPipe)
-				scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
-				for scanner.Scan() {
-					line := strings.TrimSpace(scanner.Text())
-					if line == "AO_IPC_READY" {
-						if bridge.ready.CompareAndSwap(false, true) {
-							close(bridge.readyCh)
-						}
-						continue
-					}
-					if strings.HasPrefix(line, "AO_IPC:") {
-						var resp darwinDialogResp
-						if jerr := json.Unmarshal([]byte(strings.TrimPrefix(line, "AO_IPC:")), &resp); jerr == nil {
-							bridge.pendMu.Lock()
-							ch, ok := bridge.pending[resp.ID]
-							if ok {
-								delete(bridge.pending, resp.ID)
-							}
-							bridge.pendMu.Unlock()
-							if ok {
-								ch <- resp
-							}
-						}
-					}
-				}
-			}()
-
-			waitErr := cmd.Wait()
-			_ = stdinPipe.Close()
-			setDarwinActiveWindow(nil, nil)
-			if waitErr == nil {
-				return
-			}
-		} else {
-			_ = stdinPipe.Close()
-			_ = stdoutPipe.Close()
-		}
+	if err := runNativeCocoaWindow(localURL); err == nil {
+		return
 	}
 
-	// Fallback to Chrome/Edge standalone app window if JXA/WebKit is restricted
+	// Fallback to Chrome/Edge standalone app window only if native Cocoa/WebKit failed to initialize
 	macBrowsers := []string{
 		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 		"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
@@ -592,9 +666,15 @@ func runPlatformNativeWindow(localURL string) {
 		if _, statErr := os.Stat(bin); statErr == nil {
 			bCmd := exec.Command(bin, "--app="+localURL, "--window-size=1400,880")
 			if err := bCmd.Start(); err == nil {
-				setDarwinActiveWindow(bCmd, nil)
+				darwinFallbackMu.Lock()
+				darwinFallbackCmd = bCmd
+				darwinFallbackMu.Unlock()
+				updateRunningWindowPID(bCmd.Process.Pid)
 				_ = bCmd.Wait()
-				setDarwinActiveWindow(nil, nil)
+				darwinFallbackMu.Lock()
+				darwinFallbackCmd = nil
+				darwinFallbackMu.Unlock()
+				updateRunningWindowPID(0)
 				return
 			}
 		}
@@ -603,24 +683,62 @@ func runPlatformNativeWindow(localURL string) {
 	select {}
 }
 
+func applyDarwinPanelDirectory(panel objc.ID, initialDir string) {
+	if strings.TrimSpace(initialDir) == "" {
+		return
+	}
+	if st, err := os.Stat(initialDir); err == nil && st.IsDir() {
+		if dirURL := objcCls("NSURL").Send(objcSel("fileURLWithPath:"), nsStr(initialDir)); dirURL != 0 {
+			panel.Send(objcSel("setDirectoryURL:"), dirURL)
+		}
+	}
+}
+
+func bringDarwinWindowFront() {
+	if darwinMainApp != 0 {
+		darwinMainApp.Send(objcSel("activateIgnoringOtherApps:"), true)
+	}
+	if darwinMainWindow != 0 {
+		if darwinMainWindow.Send(objcSel("isMiniaturized")) != 0 {
+			darwinMainWindow.Send(objcSel("deminiaturize:"), objc.ID(0))
+		}
+		darwinMainWindow.Send(objcSel("makeKeyAndOrderFront:"), objc.ID(0))
+	}
+}
+
 func platformSaveFileDialog(defaultFilename string, initialDir string) (string, bool, error) {
 	darwinDialogMu.Lock()
 	defer darwinDialogMu.Unlock()
 
-	// Fast path: in-process Cocoa NSSavePanel (~20ms, zero beachball)
-	if resp, ok := getDarwinBridge().call(darwinDialogReq{
-		Kind:        "save",
-		Title:       "AirOffice 另存到本地磁盘",
-		DefaultName: defaultFilename,
-		InitialDir:  initialDir,
-	}); ok {
-		if resp.Error != "" {
-			return "", false, fmt.Errorf("macOS 保存框调用失败: %s", resp.Error)
-		}
-		if resp.Canceled || strings.TrimSpace(resp.Path) == "" {
-			return "", true, nil
-		}
-		return strings.TrimSpace(resp.Path), false, nil
+	// Fast path: in-process Cocoa NSSavePanel (~1ms, zero beachball)
+	if darwinNativeRunning.Load() {
+		var chosenPath string
+		var canceled = true
+		darwinPerformOnMain(func() {
+			darwinAutorelease(func() {
+				bringDarwinWindowFront()
+				sp := objcCls("NSSavePanel").Send(objcSel("savePanel"))
+				sp.Send(objcSel("setCanCreateDirectories:"), true)
+				sp.Send(objcSel("setShowsTagField:"), false)
+				sp.Send(objcSel("setTitle:"), nsStr("AirOffice 另存到本地磁盘"))
+				sp.Send(objcSel("setMessage:"), nsStr("AirOffice 另存到本地磁盘"))
+				sp.Send(objcSel("setPrompt:"), nsStr("存储"))
+				if strings.TrimSpace(defaultFilename) != "" {
+					sp.Send(objcSel("setNameFieldStringValue:"), nsStr(defaultFilename))
+				}
+				applyDarwinPanelDirectory(sp, initialDir)
+				if int(sp.Send(objcSel("runModal"))) == nsModalResponseOK {
+					if u := sp.Send(objcSel("URL")); u != 0 {
+						p := strings.TrimSpace(cStr(u.Send(objcSel("path")).Send(objcSel("UTF8String"))))
+						if p != "" {
+							chosenPath = p
+							canceled = false
+						}
+					}
+				}
+			})
+		})
+		return chosenPath, canceled, nil
 	}
 
 	// Fallback if Chrome/Edge standalone window is active
@@ -637,26 +755,58 @@ func platformSaveFileDialog(defaultFilename string, initialDir string) (string, 
 	return strings.TrimSpace(string(out)), false, nil
 }
 
+func presentDarwinOpenPanel(title, initialDir string, multiple bool) ([]string, bool) {
+	var paths []string
+	var canceled = true
+	darwinPerformOnMain(func() {
+		darwinAutorelease(func() {
+			bringDarwinWindowFront()
+			op := objcCls("NSOpenPanel").Send(objcSel("openPanel"))
+			op.Send(objcSel("setCanChooseFiles:"), true)
+			op.Send(objcSel("setCanChooseDirectories:"), false)
+			op.Send(objcSel("setAllowsMultipleSelection:"), multiple)
+			op.Send(objcSel("setResolvesAliases:"), true)
+			op.Send(objcSel("setCanCreateDirectories:"), false)
+			op.Send(objcSel("setTitle:"), nsStr(title))
+			op.Send(objcSel("setMessage:"), nsStr(title))
+			op.Send(objcSel("setPrompt:"), nsStr("打开"))
+			applyDarwinPanelDirectory(op, initialDir)
+
+			if int(op.Send(objcSel("runModal"))) == nsModalResponseOK {
+				urls := op.Send(objcSel("URLs"))
+				if urls != 0 {
+					cnt := int(urls.Send(objcSel("count")))
+					for i := 0; i < cnt; i++ {
+						u := urls.Send(objcSel("objectAtIndex:"), uint(i))
+						if u != 0 {
+							p := strings.TrimSpace(cStr(u.Send(objcSel("path")).Send(objcSel("UTF8String"))))
+							if p != "" {
+								paths = append(paths, p)
+							}
+						}
+					}
+				}
+				if len(paths) > 0 {
+					canceled = false
+				}
+			}
+		})
+	})
+	return paths, canceled
+}
+
 func platformOpenFileDialog(initialDir string) (string, bool, error) {
 	darwinDialogMu.Lock()
 	defer darwinDialogMu.Unlock()
 
-	// Fast path: in-process Cocoa NSOpenPanel (~20ms, zero beachball)
-	if resp, ok := getDarwinBridge().call(darwinDialogReq{
-		Kind:       "open",
-		Title:      "选择要打开的本地办公文档 (AirOffice)",
-		InitialDir: initialDir,
-	}); ok {
-		if resp.Error != "" {
-			return "", false, fmt.Errorf("macOS 打开框调用失败: %s", resp.Error)
-		}
-		if resp.Canceled || strings.TrimSpace(resp.Path) == "" {
+	if darwinNativeRunning.Load() {
+		paths, canceled := presentDarwinOpenPanel("选择要打开的本地办公文档 (AirOffice)", initialDir, false)
+		if canceled || len(paths) == 0 {
 			return "", true, nil
 		}
-		return strings.TrimSpace(resp.Path), false, nil
+		return paths[0], false, nil
 	}
 
-	// Fallback if Chrome/Edge standalone window is active
 	appleScript := `POSIX path of (choose file with prompt "选择要打开的本地办公文档 (AirOffice):")`
 	out, err := exec.Command("/usr/bin/osascript", "-e", appleScript).CombinedOutput()
 	if err != nil {
@@ -673,22 +823,14 @@ func platformOpenFilesDialog(initialDir string) ([]string, bool, error) {
 	darwinDialogMu.Lock()
 	defer darwinDialogMu.Unlock()
 
-	// Fast path: in-process Cocoa NSOpenPanel with multi-select (~20ms, zero beachball)
-	if resp, ok := getDarwinBridge().call(darwinDialogReq{
-		Kind:       "open-multi",
-		Title:      "选择要打开的本地办公文档，可按 ⌘ 多选 (AirOffice)",
-		InitialDir: initialDir,
-	}); ok {
-		if resp.Error != "" {
-			return nil, false, fmt.Errorf("macOS 多选打开框调用失败: %s", resp.Error)
-		}
-		if resp.Canceled || len(resp.Paths) == 0 {
+	if darwinNativeRunning.Load() {
+		paths, canceled := presentDarwinOpenPanel("选择要打开的本地办公文档，可按 ⌘ 多选 (AirOffice)", initialDir, true)
+		if canceled || len(paths) == 0 {
 			return nil, true, nil
 		}
-		return resp.Paths, false, nil
+		return paths, false, nil
 	}
 
-	// Fallback if Chrome/Edge standalone window is active
 	appleScript := `set chosenFiles to choose file with prompt "选择要打开的本地办公文档，可按 ⌘ 多选 (AirOffice):" with multiple selections allowed
 set outPaths to {}
 repeat with f in chosenFiles
