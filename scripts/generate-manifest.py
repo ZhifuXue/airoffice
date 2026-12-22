@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.7.2"
+VERSION = "1.8.0"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "字体全面对齐 Microsoft Office / WPS（内置 31 款 Office 标准中英文字体与 16 档 Word 中文号字初号～八号；Word/Excel/PPT 默认排版、选区字体、格式刷与双向 OOXML fontTable/rFonts/charset=134/theme1.xml 全链对齐，跨 Windows/macOS/Linux 自动等价回退不跑版）；新版本检测主动弹窗升级全面加固（原生桌面端多阶段慢网重试 + 窗口切回自动复查，单文件离线/网页端同步接入云端版本检测与瞬开弹窗提示）；官方主页新增实时全网下载量（含分平台明细）与累计独立用户数/访问量统计面板，以及专属 GitHub 开源仓库直达专区。",
+        "notes": "全新悬浮胶囊多文档页签栏（批量打开/拖拽多文件、拖拽排序、固定、副本、关闭其他/右侧、未保存提醒、⌘⇧T 恢复、Alt+1..9 快捷切换与全页签检索）；全新「首页」与前进/后退返回导航（←/→ 及 Alt+←/→），持久记录跨会话打开历史支持一键直达重开；Excel/BigSheet、Word 与 PPT 全面格式零损保真（修复纯色填充底色覆盖、cellStyleXfs 继承、合并外框边框、多行换行、百万行流式保留样式/合并/行高/列宽/冻结、Word 表格样式/主题底纹与 PPT lstStyle/tableStyles 单元格边框）；macOS Finder 打开/另存为重构为进程内原生 Cocoa NSOpenPanel/NSSavePanel 零转圈秒开。",
         "packages": packages,
     }
 

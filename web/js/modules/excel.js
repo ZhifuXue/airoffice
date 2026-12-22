@@ -24,10 +24,13 @@ import { importOdsBuffer, jsonToSheetCells } from "../core/formats.js";
 import { executeSqlOnSheets, formatSqlText } from "../core/sql.js";
 import {
   formatExcelNumber,
+  parseOoxmlTheme,
+  ooxmlColorLuminance,
   resolveOfficeFontCss,
   buildOfficeFontOptionsHtml,
   buildOfficeFontSizeOptionsHtml
 } from "../core/ooxml_common.js";
+import { parseXlsxStylesXml } from "../core/ooxml_excel.js";
 import { showToast, openModal } from "../core/vault.js";
 
 /* ---------- 1. Smart Long-Number, 18-Digit ID & '123E45' SKU Shield ---------- */
@@ -675,7 +678,7 @@ export const ExcelStudio = {
     }
     if (Array.isArray(sheet.bigRows) && r >= 0 && r < sheet.bigRows.length) {
       const line = sheet.bigRows[r];
-      return line ? (line.split("\x1f")[c] ?? "") : "";
+      return line ? (line.split("\x1f")[c] ?? "").replace(/\x1e/g, "\n") : "";
     }
     return "";
   },
@@ -1972,11 +1975,17 @@ export const ExcelStudio = {
     const sheet = this.currentSheet();
     if (!sheet) return;
     this.state.colWidths = sheet.colWidths && Object.keys(sheet.colWidths).length > 0 ? { ...sheet.colWidths } : {};
+    const row0HasVerticalMerge = Array.isArray(sheet.merges) && sheet.merges.some(m => m && m.r1 === 0 && m.r2 > 0);
     if (sheet.freeze) {
-      this.state.freezeHeader = (sheet.freeze.row || 0) > 0;
-      this.state.freezeFirstCol = (sheet.freeze.col || 0) > 0;
-      document.getElementById("excel-btn-freeze")?.classList.toggle("active", this.state.freezeHeader || this.state.freezeFirstCol);
+      const fRows = Number(sheet.freeze.row ?? sheet.freeze.rows ?? 0) || 0;
+      const fCols = Number(sheet.freeze.col ?? sheet.freeze.cols ?? 0) || 0;
+      this.state.freezeHeader = fRows === 1 && !row0HasVerticalMerge;
+      this.state.freezeFirstCol = fCols > 0;
+    } else if (row0HasVerticalMerge || (Array.isArray(sheet.cellXfs) && sheet.cellXfs.length > 1)) {
+      this.state.freezeHeader = false;
+      this.state.freezeFirstCol = false;
     }
+    document.getElementById("excel-btn-freeze")?.classList.toggle("active", this.state.freezeHeader || this.state.freezeFirstCol);
   },
 
   recalcAndRender() {
@@ -2021,6 +2030,23 @@ export const ExcelStudio = {
     return `${id}|${start}|${limit}|${q}`;
   },
 
+  decodeBigRowValues(line) {
+    if (!line) return [];
+    const parts = line.split("\x1f");
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i].includes("\x1e")) parts[i] = parts[i].replace(/\x1e/g, "\n");
+    }
+    return parts;
+  },
+
+  decodeBigRowStyles(styleLine) {
+    if (!styleLine) return null;
+    const parts = styleLine.split(",");
+    const out = new Array(parts.length);
+    for (let i = 0; i < parts.length; i++) out[i] = parts[i] ? (parseInt(parts[i], 10) || 0) : 0;
+    return out;
+  },
+
   async fetchBigPageRaw(sheet, start, limit, q, isStale = () => false) {
     const key = this.makeBigPageKey(sheet, start, limit, q);
     if (this._bigPageLRU.has(key)) {
@@ -2033,6 +2059,7 @@ export const ExcelStudio = {
     let rows = [];
     let totalLogicalRows = sheet.totalRows || 0;
     let headerValues = sheet.headerValues || [];
+    let headerStyles = sheet.headerStyles || null;
     let truncated = false;
 
     if (sheet.remoteSessionId) {
@@ -2050,6 +2077,10 @@ export const ExcelStudio = {
       rows = data.rows || [];
       totalLogicalRows = q ? (data.matchedTotal ?? rows.length) : (data.totalRows ?? totalLogicalRows);
       headerValues = data.header || headerValues;
+      if (start === 0 && rows.length > 0 && rows[0].r === 0 && Array.isArray(rows[0].styles)) {
+        sheet.headerStyles = rows[0].styles;
+        headerStyles = rows[0].styles;
+      }
       truncated = !!data.truncated;
       if (data.totalCols && data.totalCols > sheet.totalCols) {
         sheet.totalCols = data.totalCols;
@@ -2085,12 +2116,19 @@ export const ExcelStudio = {
       }
     } else if (Array.isArray(sheet.bigRows)) {
       const total = sheet.bigRows.length;
-      headerValues = sheet.bigRows[0] ? sheet.bigRows[0].split("\x1f") : headerValues;
+      const bigStyles = Array.isArray(sheet.bigStyles) ? sheet.bigStyles : null;
+      headerValues = sheet.bigRows[0] ? this.decodeBigRowValues(sheet.bigRows[0]) : headerValues;
+      headerStyles = bigStyles && bigStyles[0] ? this.decodeBigRowStyles(bigStyles[0]) : headerStyles;
       if (!q) {
         const end = Math.min(total, start + limit);
         for (let r = start; r < end; r++) {
           const line = sheet.bigRows[r] || "";
-          rows.push({ r, values: line ? line.split("\x1f") : [] });
+          const sLine = bigStyles ? (bigStyles[r] || "") : "";
+          rows.push({
+            r,
+            values: this.decodeBigRowValues(line),
+            styles: sLine ? this.decodeBigRowStyles(sLine) : null
+          });
         }
         totalLogicalRows = total;
       } else {
@@ -2100,7 +2138,12 @@ export const ExcelStudio = {
           const hit = r === 0 || line.toLowerCase().includes(q);
           if (hit) {
             if (matchedTotal >= start && rows.length < limit) {
-              rows.push({ r, values: line ? line.split("\x1f") : [] });
+              const sLine = bigStyles ? (bigStyles[r] || "") : "";
+              rows.push({
+                r,
+                values: this.decodeBigRowValues(line),
+                styles: sLine ? this.decodeBigRowStyles(sLine) : null
+              });
             }
             matchedTotal++;
             if (matchedTotal >= 50000) { truncated = true; break; }
@@ -2110,7 +2153,7 @@ export const ExcelStudio = {
       }
     }
 
-    const payload = { rows, totalLogicalRows, headerValues, truncated };
+    const payload = { rows, totalLogicalRows, headerValues, headerStyles, truncated };
     this._bigPageLRU.set(key, payload);
     if (this._bigPageLRU.size > 12) {
       const oldest = this._bigPageLRU.keys().next().value;
@@ -2141,10 +2184,11 @@ export const ExcelStudio = {
     try {
       const data = await this.fetchBigPageRaw(sheet, start, limit, q, () => reqId !== this._bigPageReqSeq);
       if (!data || reqId !== this._bigPageReqSeq) return;
-      const { rows, totalLogicalRows, headerValues, truncated } = data;
+      const { rows, totalLogicalRows, headerValues, headerStyles, truncated } = data;
 
       const edits = sheet.edits || {};
       const rowMap = new Map();
+      const styleMap = new Map();
       const applyEdits = (rIdx, rawVals) => {
         const vals = Array.isArray(rawVals) ? rawVals.slice() : [];
         for (let c = 0; c < this.COLS; c++) {
@@ -2158,16 +2202,19 @@ export const ExcelStudio = {
       const hasRow0 = rows.some(x => x.r === 0);
       if (start > 0 && !hasRow0 && headerValues && headerValues.length > 0) {
         const hVals = applyEdits(0, headerValues);
-        finalRows.push({ r: 0, values: hVals });
+        finalRows.push({ r: 0, values: hVals, styles: headerStyles || null });
         rowMap.set(0, hVals);
+        if (headerStyles) styleMap.set(0, headerStyles);
       }
       for (const item of rows) {
         const vals = applyEdits(item.r, item.values);
-        finalRows.push({ r: item.r, values: vals });
+        const st = Array.isArray(item.styles) ? item.styles : null;
+        finalRows.push({ r: item.r, values: vals, styles: st });
         rowMap.set(item.r, vals);
+        if (st) styleMap.set(item.r, st);
       }
 
-      this._bigPageCache = { rows: finalRows, rowMap, totalLogicalRows, headerValues, truncated };
+      this._bigPageCache = { rows: finalRows, rowMap, styleMap, totalLogicalRows, headerValues, truncated };
       this.renderGrid();
       this.updateFormulaBarAndStats();
       this.prefetchBigSheetNeighbors(sheet, start, limit, totalLogicalRows);
@@ -2308,7 +2355,76 @@ export const ExcelStudio = {
 
     if (this.isBigSheet(sheet)) {
       this.renderSheetDrawings(sheet);
-      const cache = this._bigPageCache || { rows: [], totalLogicalRows: sheet.totalRows || 0, truncated: false };
+      const cache = this._bigPageCache || { rows: [], styleMap: new Map(), totalLogicalRows: sheet.totalRows || 0, truncated: false };
+      const cellXfs = Array.isArray(sheet.cellXfs) ? sheet.cellXfs : null;
+      const hasStyledXfs = !!(cellXfs && cellXfs.length > 1);
+      const styleMap = cache.styleMap || new Map();
+
+      // Build page-scoped merge map + outer border aggregation for visible rows
+      const rowPosMap = new Map();
+      for (let idx = 0; idx < cache.rows.length; idx++) rowPosMap.set(cache.rows[idx].r, idx);
+
+      const bigMergeSkip = new Set();
+      const bigMergeSpan = new Map();
+      const bigMergeFmt = new Map();
+      if (Array.isArray(sheet.merges) && sheet.merges.length > 0 && cache.rows.length > 0) {
+        const xfAt = (rr, cc) => {
+          if (!cellXfs) return null;
+          const sid = styleMap.get(rr)?.[cc] || 0;
+          return sid > 0 ? (cellXfs[sid] || null) : null;
+        };
+        for (const m of sheet.merges) {
+          if (!m || m.c1 >= this.COLS) continue;
+          const startIdx = rowPosMap.get(m.r1);
+          if (startIdx === undefined) continue;
+          let endR = m.r1;
+          while (endR < m.r2 && rowPosMap.get(endR + 1) === startIdx + (endR + 1 - m.r1)) {
+            endR++;
+          }
+          const endC = Math.min(m.c2, this.COLS - 1);
+          const rs = endR - m.r1 + 1;
+          const cs = endC - m.c1 + 1;
+          if (rs <= 1 && cs <= 1) continue;
+          const anchorKey = `${m.r1},${m.c1}`;
+          bigMergeSpan.set(anchorKey, { rs, cs });
+          for (let rr = m.r1; rr <= endR; rr++) {
+            for (let cc = m.c1; cc <= endC; cc++) {
+              if (rr !== m.r1 || cc !== m.c1) bigMergeSkip.add(`${rr},${cc}`);
+            }
+          }
+          if (hasStyledXfs) {
+            const anchorXf = xfAt(m.r1, m.c1);
+            const mergedBorders = anchorXf?.borders ? { ...anchorXf.borders } : {};
+            let foundBg = anchorXf?.bg || "";
+            const pickSide = (side, rr, cc) => {
+              if (mergedBorders[side]) return;
+              const b = xfAt(rr, cc)?.borders?.[side];
+              if (b) mergedBorders[side] = b;
+            };
+            for (let cc = m.c1; cc <= endC; cc++) {
+              pickSide("top", m.r1, cc);
+              pickSide("bottom", endR, cc);
+            }
+            for (let rr = m.r1; rr <= endR; rr++) {
+              pickSide("left", rr, m.c1);
+              pickSide("right", rr, endC);
+            }
+            if (!foundBg) {
+              outerBigBg: for (let rr = m.r1; rr <= endR; rr++) {
+                for (let cc = m.c1; cc <= endC; cc++) {
+                  const bg = xfAt(rr, cc)?.bg;
+                  if (bg) { foundBg = bg; break outerBigBg; }
+                }
+              }
+            }
+            bigMergeFmt.set(anchorKey, {
+              borders: Object.keys(mergedBorders).length > 0 ? mergedBorders : null,
+              bg: foundBg
+            });
+          }
+        }
+      }
+
       const parts = [`<thead><tr><th class="corner-hdr"></th>`];
       for (let c = 0; c < this.COLS; c++) {
         const w = this.state.colWidths[c] ? ` style="width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;"` : "";
@@ -2320,17 +2436,65 @@ export const ExcelStudio = {
         const rowObj = cache.rows[idx];
         const r = rowObj.r;
         const vals = rowObj.values || [];
-        parts.push(`<tr><th class="row-hdr" data-row-hdr="${r}">${r + 1}</th>`);
+        const styles = rowObj.styles || null;
+        const rh = sheet.rowHeights?.[r];
+        const trStyle = rh ? ` style="height:${rh}px;"` : "";
+        parts.push(`<tr${trStyle}><th class="row-hdr" data-row-hdr="${r}">${r + 1}</th>`);
         for (let c = 0; c < this.COLS; c++) {
+          const key = `${r},${c}`;
+          if (bigMergeSkip.has(key)) continue;
+          const span = bigMergeSpan.get(key);
+          const spanAttrs = span ? ` rowspan="${span.rs}" colspan="${span.cs}"` : "";
+
           const raw = vals[c] ?? "";
+          const styleId = styles ? (styles[c] || 0) : 0;
+          const xf = (cellXfs && styleId > 0) ? (cellXfs[styleId] || null) : null;
+          const mFmt = bigMergeFmt.get(key) || null;
+
           const isShield = raw !== "" && isProtectedLongId(raw);
-          const isNum = !isShield && raw !== "" && /^[+-]?\d+(\.\d+)?$/.test(raw.trim());
-          const align = isNum ? "right" : "left";
+          const isNum = !isShield && raw !== "" && /^[+-]?\d+(\.\d+)?$/.test(String(raw).trim());
+          let disp = String(raw);
+          if (isNum && xf && (xf.numFmtCode || xf.numFmtId > 0)) {
+            disp = formatExcelNumber(Number(raw), xf.numFmtCode, xf.numFmtId, !!sheet.date1904);
+          }
+
+          const align = xf?.align || (isNum ? "right" : "left");
+          const effBg = xf?.bg || mFmt?.bg || "";
+          const effBorders = mFmt?.borders || xf?.borders || null;
+          const isWrap = !!(xf?.wrap || disp.includes("\n"));
+
           let styleStr = `text-align:${align};`;
           if (this.state.colWidths[c]) styleStr += `width:${this.state.colWidths[c]}px;min-width:${this.state.colWidths[c]}px;`;
-          if (r === 0) styleStr += "font-weight:650;background:var(--bg-subtle);";
+          if (xf) {
+            if (xf.bold) styleStr += "font-weight:650;";
+            if (xf.italic) styleStr += "font-style:italic;";
+            if (xf.underline && xf.strike) styleStr += "text-decoration:underline line-through;";
+            else if (xf.underline) styleStr += "text-decoration:underline;";
+            else if (xf.strike) styleStr += "text-decoration:line-through;";
+            if (xf.fontSize && Math.abs(xf.fontSize - 11) > 0.5) styleStr += `font-size:${Math.max(8, Math.min(48, xf.fontSize))}pt;`;
+            if (xf.fontFamily) styleStr += `font-family:${resolveOfficeFontCss(xf.fontFamily)};`;
+            if (xf.vAlign) styleStr += `vertical-align:${xf.vAlign};`;
+            if (xf.indent > 0) styleStr += `padding-left:${Math.min(72, 8 + xf.indent * 12)}px;`;
+          } else if (r === 0 && !hasStyledXfs) {
+            styleStr += "font-weight:650;background:var(--bg-subtle);";
+          }
+          if (effBg) {
+            styleStr += `background:${effBg};`;
+            if (xf?.color) styleStr += `color:${xf.color};`;
+            else styleStr += `color:${ooxmlColorLuminance(effBg) >= 135 ? "#111827" : "#ffffff"};`;
+          } else if (xf?.color) {
+            styleStr += `color:${xf.color};`;
+          }
+          if (effBorders) {
+            for (const side of ["top", "right", "bottom", "left"]) {
+              if (effBorders[side]) styleStr += `border-${side}:${effBorders[side]};`;
+            }
+          }
+
+          const extraCls = [isWrap ? "cell-wrap" : "", (xf?.border && !effBorders) ? "cell-border" : ""].filter(Boolean).join(" ");
+          const clsAttr = extraCls ? ` class="${extraCls}"` : "";
           const shieldHtml = isShield ? `<span class="id-shield-tag" title="长数字/含E编码无损护盾">ID</span>` : "";
-          parts.push(`<td data-r="${r}" data-c="${c}" style="${styleStr}"><span class="cell-text-layer">${shieldHtml}${escapeXml(raw)}</span></td>`);
+          parts.push(`<td data-r="${r}" data-c="${c}"${clsAttr}${spanAttrs} style="${styleStr}"><span class="cell-text-layer">${shieldHtml}${escapeXml(disp)}</span></td>`);
         }
         parts.push(`</tr>`);
       }
@@ -2433,8 +2597,13 @@ export const ExcelStudio = {
         if (cell?.fontFamily) styleStr += `font-family:${resolveOfficeFontCss(cell.fontFamily)};`;
         if (cell?.vAlign) styleStr += `vertical-align:${cell.vAlign};`;
         if (cell?.indent > 0) styleStr += `padding-left:${Math.min(72, 8 + cell.indent * 12)}px;`;
-        if (cell?.color) styleStr += `color:${cell.color};`;
-        if (cell?.bg) styleStr += `background:${cell.bg};`;
+        if (cell?.bg) {
+          styleStr += `background:${cell.bg};`;
+          if (cell?.color) styleStr += `color:${cell.color};`;
+          else styleStr += `color:${ooxmlColorLuminance(cell.bg) >= 135 ? "#111827" : "#ffffff"};`;
+        } else if (cell?.color) {
+          styleStr += `color:${cell.color};`;
+        }
         if (cell?.borders) {
           for (const side of ["top", "right", "bottom", "left"]) {
             if (cell.borders[side]) styleStr += `border-${side}:${cell.borders[side]};`;
@@ -2452,8 +2621,9 @@ export const ExcelStudio = {
           barHtml = `<span class="cell-databar" style="width:${pct}%;"></span>`;
         }
 
+        const isWrap = !!(cell?.wrap || String(disp).includes("\n"));
         const shieldHtml = cell?.isIdShield && disp ? `<span class="id-shield-tag" title="长数字/含E产品编码无损护盾已激活">ID</span>` : "";
-        const extraCls = [cell?.wrap ? "cell-wrap" : "", (cell?.border && !cell?.borders) ? "cell-border" : ""].filter(Boolean).join(" ");
+        const extraCls = [isWrap ? "cell-wrap" : "", (cell?.border && !cell?.borders) ? "cell-border" : ""].filter(Boolean).join(" ");
         const clsAttr = extraCls ? ` class="${extraCls}"` : "";
 
         parts.push(`<td data-r="${r}" data-c="${c}"${clsAttr}${spanAttrs} style="${styleStr}">${barHtml}<span class="cell-text-layer">${shieldHtml}${escapeXml(disp)}</span></td>`);
@@ -3033,7 +3203,7 @@ export const ExcelStudio = {
         const parts = ["\uFEFF"];
         const edits = sheet.edits || {};
         for (let r = 0; r < sheet.bigRows.length; r++) {
-          const cols = (sheet.bigRows[r] || "").split("\x1f");
+          const cols = this.decodeBigRowValues(sheet.bigRows[r] || "");
           for (let c = 0; c < this.COLS; c++) {
             const ek = `${r},${c}`;
             if (Object.prototype.hasOwnProperty.call(edits, ek)) cols[c] = edits[ek];
@@ -3089,10 +3259,18 @@ export const ExcelStudio = {
     const filterInp = document.getElementById("excel-filter-input");
     if (filterInp) filterInp.value = "";
 
+    const theme = parseOoxmlTheme(meta.themeXml || "");
+    const { cellXfs } = meta.stylesXml ? parseXlsxStylesXml(meta.stylesXml, theme.colors) : { cellXfs: [] };
+
     const rawSheets = Array.isArray(meta.sheets) && meta.sheets.length > 0 ? meta.sheets : [{ idx: 0, name: "Sheet1", totalRows: 0, totalCols: 12, header: [] }];
     this.state.sheets = rawSheets.map(s => ({
       name: s.name || `Sheet${s.idx + 1}`,
-      merges: [],
+      merges: Array.isArray(s.merges) ? s.merges : [],
+      colWidths: s.colWidths && typeof s.colWidths === "object" ? s.colWidths : {},
+      rowHeights: s.rowHeights && typeof s.rowHeights === "object" ? s.rowHeights : {},
+      freeze: s.freeze || null,
+      cellXfs,
+      date1904: !!meta.date1904,
       cells: {},
       isBig: true,
       remoteSessionId: meta.sessionId,
@@ -3104,6 +3282,7 @@ export const ExcelStudio = {
     }));
     this.state.activeSheetIdx = 0;
     this.state.title = (meta.filename || "大数据表格").replace(/\.[^.]+$/, "");
+    this.syncActiveSheetLayout();
     this.recalcAndRender();
     const firstRows = this.state.sheets[0]?.totalRows || 0;
     showToast(`⚡ 流式引擎已就绪：${meta.filename}（${firstRows.toLocaleString()} 行 × ${this.COLS} 列）`);
@@ -3210,6 +3389,73 @@ export const ExcelStudio = {
       return { title: this.state.title, sheets: [] };
     }
     return this.state;
+  },
+
+  captureTabState() {
+    const scroller = this.tableEl?.closest(".excel-grid-scroll");
+    const clonedSheets = (this.state.sheets || []).map(s => (
+      s && s.isBig ? s : JSON.parse(JSON.stringify(s))
+    ));
+    return {
+      state: {
+        ...this.state,
+        activeCell: { ...(this.state.activeCell || { r: 0, c: 0 }) },
+        selection: { ...(this.state.selection || { r1: 0, c1: 0, r2: 0, c2: 0 }) },
+        colWidths: { ...(this.state.colWidths || {}) },
+        sheets: clonedSheets
+      },
+      ROWS: this.ROWS,
+      COLS: this.COLS,
+      pageStartRow: this.pageStartRow || 0,
+      undoStack: [...(this.undoStack || [])],
+      redoStack: [...(this.redoStack || [])],
+      _bigPageCache: this._bigPageCache || null,
+      _bigPageLRU: new Map(this._bigPageLRU || []),
+      _lastSqlResult: this._lastSqlResult || null,
+      sqlOpen: this.sqlPanelEl?.classList?.contains("open") || false,
+      sqlQuery: document.getElementById("excel-sql-input")?.value || "",
+      scrollTop: scroller?.scrollTop || 0,
+      scrollLeft: scroller?.scrollLeft || 0
+    };
+  },
+
+  restoreTabState(snap) {
+    if (!snap || !snap.state) return;
+    this.closeFindBar?.();
+    this.editingCoord = null;
+    const restoredSheets = (snap.state.sheets || []).map(s => (
+      s && s.isBig ? s : JSON.parse(JSON.stringify(s))
+    ));
+    this.state = {
+      ...this.state,
+      ...snap.state,
+      activeCell: { ...(snap.state.activeCell || { r: 0, c: 0 }) },
+      selection: { ...(snap.state.selection || { r1: 0, c1: 0, r2: 0, c2: 0 }) },
+      colWidths: { ...(snap.state.colWidths || {}) },
+      sheets: restoredSheets.length ? restoredSheets : [{ name: "Sheet1", merges: [], cells: {} }]
+    };
+    this.ROWS = snap.ROWS || this.MIN_ROWS;
+    this.COLS = snap.COLS || this.MIN_COLS;
+    this.pageStartRow = snap.pageStartRow || 0;
+    this.undoStack = [...(snap.undoStack || [])];
+    this.redoStack = [...(snap.redoStack || [])];
+    this._bigPageCache = snap._bigPageCache || null;
+    this._bigPageLRU = new Map(snap._bigPageLRU || []);
+    this._lastSqlResult = snap._lastSqlResult || null;
+
+    const sqlInp = document.getElementById("excel-sql-input");
+    if (sqlInp && typeof snap.sqlQuery === "string") sqlInp.value = snap.sqlQuery;
+    if (typeof this.toggleSqlPanel === "function") this.toggleSqlPanel(!!snap.sqlOpen);
+
+    this.syncActiveSheetLayout();
+    this.recalcAndRender();
+    requestAnimationFrame(() => {
+      const scroller = this.tableEl?.closest(".excel-grid-scroll");
+      if (scroller) {
+        scroller.scrollTop = snap.scrollTop || 0;
+        scroller.scrollLeft = snap.scrollLeft || 0;
+      }
+    });
   },
 
   notifyChanged() {

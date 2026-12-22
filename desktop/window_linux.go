@@ -73,3 +73,24 @@ func platformOpenFileDialog(initialDir string) (string, bool, error) {
 	}
 	return "", true, nil
 }
+
+func platformOpenFilesDialog(initialDir string) ([]string, bool, error) {
+	if zenity, err := exec.LookPath("zenity"); err == nil {
+		out, zErr := exec.Command(zenity, "--file-selection", "--multiple", "--separator=\n", "--filename="+initialDir+"/").Output()
+		if zErr != nil {
+			return nil, true, nil
+		}
+		var paths []string
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			p := strings.TrimSpace(line)
+			if p != "" {
+				paths = append(paths, p)
+			}
+		}
+		if len(paths) == 0 {
+			return nil, true, nil
+		}
+		return paths, false, nil
+	}
+	return nil, true, nil
+}

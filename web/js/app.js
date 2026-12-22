@@ -9,12 +9,12 @@ import { WordStudio } from "./modules/word.js";
 import { ExcelStudio } from "./modules/excel.js";
 import { PptStudio } from "./modules/ppt.js";
 import { PdfStudio } from "./modules/pdf.js";
-import { Vault, showToast, openModal } from "./core/vault.js";
+import { Vault, RecentFileStore, showToast, openModal } from "./core/vault.js";
 import { escapeXml } from "./core/codecs.js";
 import { detectAdaptiveFileType } from "./core/formats.js";
 
 const MODULE_META = {
-  templates: { label: "模板馆", cls: "templates" },
+  templates: { label: "首页", cls: "templates" },
   word:      { label: "文字", cls: "word" },
   excel:     { label: "表格", cls: "excel" },
   ppt:       { label: "演示", cls: "ppt" },
@@ -54,12 +54,56 @@ function formatBytesHuman(bytes) {
   return `${b} B`;
 }
 
+function formatRelativeTimeZh(ts) {
+  const n = Number(ts) || 0;
+  if (!n) return "";
+  const diff = Math.max(0, Date.now() - n);
+  if (diff < 60_000) return "刚刚";
+  if (diff < 3600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
+  if (diff < 86400_000) return `${Math.floor(diff / 3600_000)} 小时前`;
+  const d = new Date(n);
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${mm}-${dd}`;
+}
+
+function inferModuleAndFormatFromFilename(filename) {
+  const clean = String(filename || "").trim();
+  const ext = clean.includes(".") ? clean.slice(clean.lastIndexOf(".") + 1).toLowerCase() : "";
+  if (["xlsx", "xls", "csv", "tsv", "ods"].includes(ext)) return { module: "excel", format: ext || "xlsx" };
+  if (["pptx", "ppt", "odp"].includes(ext)) return { module: "ppt", format: ext || "pptx" };
+  if (ext === "pdf") return { module: "pdf", format: "pdf" };
+  return { module: "word", format: ext || "docx" };
+}
+
+const TAB_ICON_SVGS = {
+  word:  `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M3 4h10M3 8h10M3 12h6.5"/></svg>`,
+  md:    `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 11.5V4.5l3 3.5 3-3.5v7"/><path d="M12.5 5v6.5m0 0-2-2m2 2 2-2"/></svg>`,
+  code:  `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 3.5C4.2 3.5 4 4.3 4 5.2v1.3c0 .8-.5 1.3-1.2 1.5.7.2 1.2.7 1.2 1.5v1.3c0 .9.2 1.7 1.5 1.7"/><path d="M10.5 3.5c1.3 0 1.5.8 1.5 1.7v1.3c0 .8.5 1.3 1.2 1.5-.7.2-1.2.7-1.2 1.5v1.3c0 .9-.2 1.7-1.5 1.7"/></svg>`,
+  sql:   `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round"><ellipse cx="8" cy="4.2" rx="4.8" ry="1.9"/><path d="M3.2 4.2v7.6c0 1.05 2.15 1.9 4.8 1.9s4.8-.85 4.8-1.9V4.2"/><path d="M3.2 8c0 1.05 2.15 1.9 4.8 1.9s4.8-.85 4.8-1.9"/></svg>`,
+  excel: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round"><rect x="2.2" y="2.8" width="11.6" height="10.4" rx="1.6"/><path d="M2.2 6.6h11.6M2.2 9.9h11.6M6.4 2.8v10.4"/></svg>`,
+  ppt:   `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round"><rect x="2.2" y="2.8" width="11.6" height="8.2" rx="1.5"/><path d="M8 11v2.6M5.4 13.6h5.2"/></svg>`,
+  pdf:   `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.2h5.2L12.6 5.6v8.2a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3.2a1 1 0 0 1 1-1z"/><path d="M9 2.4v3.4h3.4M5.4 9.2h5.2M5.4 11.6h3.4"/></svg>`
+};
+
 export const AirOfficeApp = {
   activeModule: "templates",
   galleryFilter: "all",
   galleryQuery: "",
+  recentFilter: "all",
+  _navHistory: [{ kind: "home" }],
+  _navIdx: 0,
+  _navWalking: false,
   _lastUpdateStatus: null,
   _promptedUpdateKey: null,
+  tabs: [],
+  activeTabId: null,
+  closedTabs: [],
+  _tabSeq: 0,
+  _loadedTabByModule: { word: null, excel: null, ppt: null, pdf: null },
+  _dragTabId: null,
+  _contextTabId: null,
+  _restoringTab: false,
   _boundFiles: {
     word:  { path: "", filename: "", format: "", dirty: false },
     excel: { path: "", filename: "", format: "", dirty: false },
@@ -71,9 +115,24 @@ export const AirOfficeApp = {
     WordStudio.init(
       () => this.handleAutosave("word", () => WordStudio.state.title, () => WordStudio.getSerializableState()),
       (excelPayload) => {
+        this.captureActiveTabState();
         ExcelStudio.loadTemplatePayload(excelPayload);
-        this.resetBoundFile("excel");
-        this.switchModule("excel");
+        const tab = this.registerLoadedDocumentAsTab("excel", {
+          bound: { format: "xlsx" },
+          title: excelPayload?.title || ExcelStudio.state.title,
+          format: "xlsx"
+        });
+        if (tab) {
+          this.recordRecentFile({
+            filename: `${tab.title}.xlsx`,
+            title: tab.title,
+            module: "excel",
+            format: "xlsx",
+            source: "blank",
+            tabId: tab.id,
+            snapshot: tab.snapshot
+          });
+        }
       }
     );
     ExcelStudio.init(() => this.handleAutosave("excel", () => ExcelStudio.state.title, () => ExcelStudio.getSerializableState()));
@@ -81,9 +140,24 @@ export const AirOfficeApp = {
     PdfStudio.init({
       onChange: () => this.handleAutosave("pdf", () => PdfStudio.state.title, () => PdfStudio.getSerializableState()),
       onSendToProse: (prosePayload) => {
+        this.captureActiveTabState();
         WordStudio.loadTemplatePayload(prosePayload);
-        this.resetBoundFile("word");
-        this.switchModule("word");
+        const tab = this.registerLoadedDocumentAsTab("word", {
+          bound: { format: "docx" },
+          title: prosePayload?.title || WordStudio.state.title,
+          format: "docx"
+        });
+        if (tab) {
+          this.recordRecentFile({
+            filename: `${tab.title}.docx`,
+            title: tab.title,
+            module: "word",
+            format: "docx",
+            source: "blank",
+            tabId: tab.id,
+            snapshot: tab.snapshot
+          });
+        }
       }
     });
 
@@ -94,10 +168,763 @@ export const AirOfficeApp = {
 
     this.initNativeDesktopBridge();
     this.bindShellControls();
+    this.bindTabBarControls();
     this.renderRecentFilesMenu();
+    this.renderHomeRecentHub();
     this.renderGallery();
     this.updateStorageTelemetry();
-    this.switchModule("templates");
+    this.applyStudioView("templates");
+    this.renderTabBar();
+    this.syncNavHistoryButtons();
+  },
+
+  /* ---------- Multi-Document Tab Manager ---------- */
+  getStudio(mod) {
+    if (mod === "word") return WordStudio;
+    if (mod === "excel") return ExcelStudio;
+    if (mod === "ppt") return PptStudio;
+    if (mod === "pdf") return PdfStudio;
+    return null;
+  },
+
+  getActiveTab() {
+    if (!this.activeTabId) return null;
+    return this.tabs.find(t => t.id === this.activeTabId) || null;
+  },
+
+  findTabByPath(fullPath) {
+    const target = String(fullPath || "").trim();
+    if (!target) return null;
+    return this.tabs.find(t => t.bound?.path && t.bound.path === target) || null;
+  },
+
+  inferTabFormat(mod, hint = "") {
+    const cleanHint = String(hint || "").toLowerCase().replace(/^\./, "");
+    if (mod === "word") {
+      if (WordStudio._bigText?.kind) return String(WordStudio._bigText.kind).toLowerCase();
+      if (WordStudio.state?.mode === "json") return String(WordStudio.state.structuredKind || cleanHint || "json").toLowerCase();
+      if (WordStudio.state?.mode === "split-md" || WordStudio.state?.mode === "raw-md") return "md";
+      return cleanHint || "docx";
+    }
+    if (mod === "excel") return cleanHint || "xlsx";
+    if (mod === "ppt") return cleanHint || "pptx";
+    if (mod === "pdf") return cleanHint || "pdf";
+    return cleanHint || mod;
+  },
+
+  getTabVisualMeta(tab) {
+    const fmt = String(tab.format || "").toLowerCase();
+    if (tab.module === "excel") return { kind: "excel", icon: TAB_ICON_SVGS.excel, badge: (fmt || "xlsx").toUpperCase() };
+    if (tab.module === "ppt")   return { kind: "ppt",   icon: TAB_ICON_SVGS.ppt,   badge: (fmt || "pptx").toUpperCase() };
+    if (tab.module === "pdf")   return { kind: "pdf",   icon: TAB_ICON_SVGS.pdf,   badge: "PDF" };
+    if (fmt === "sql" || fmt === "ddl" || fmt === "dml") return { kind: "sql", icon: TAB_ICON_SVGS.sql, badge: "SQL" };
+    if (["json", "jsonc", "jsonl", "yaml", "yml", "xml", "conf", "ini", "toml", "env"].includes(fmt)) {
+      return { kind: "code", icon: TAB_ICON_SVGS.code, badge: fmt.toUpperCase() };
+    }
+    if (fmt === "md" || fmt === "markdown") return { kind: "md", icon: TAB_ICON_SVGS.md, badge: "MD" };
+    return { kind: "word", icon: TAB_ICON_SVGS.word, badge: (fmt || "docx").toUpperCase() };
+  },
+
+  captureActiveTabState() {
+    const tab = this.getActiveTab();
+    if (!tab || this.activeModule === "templates") return;
+    const studio = this.getStudio(tab.module);
+    if (!studio) return;
+    if (typeof studio.captureTabState === "function") {
+      tab.snapshot = studio.captureTabState();
+    }
+    tab.title = studio.state?.title || tab.title || "未命名文档";
+    tab.format = this.inferTabFormat(tab.module, tab.bound?.format || tab.format);
+    tab.zoomPct = this.zoomPct || 100;
+    const b = this._boundFiles[tab.module] || {};
+    tab.bound = {
+      path: b.path || "",
+      filename: b.filename || "",
+      format: b.format || tab.format,
+      dirty: !!b.dirty
+    };
+    tab.dirty = !!tab.bound.dirty;
+  },
+
+  /* ---------- Browser-Grade Back / Forward Page Navigation History ---------- */
+  pushNavHistory(entry) {
+    if (this._navWalking || !entry) return;
+    const cur = this._navHistory[this._navIdx];
+    if (cur && cur.kind === entry.kind && (entry.kind === "home" || cur.tabId === entry.tabId)) {
+      return;
+    }
+    this._navHistory = this._navHistory.slice(0, this._navIdx + 1);
+    this._navHistory.push(entry);
+    if (this._navHistory.length > 50) {
+      this._navHistory.shift();
+    }
+    this._navIdx = this._navHistory.length - 1;
+    this.syncNavHistoryButtons();
+  },
+
+  _describeNavEntry(entry) {
+    if (!entry) return "";
+    if (entry.kind === "home") return "首页";
+    const t = this.tabs.find(x => x.id === entry.tabId);
+    return t ? t.title : (entry.title || "已关闭页面");
+  },
+
+  _findReachableNavIndex(step) {
+    let i = this._navIdx + step;
+    while (i >= 0 && i < this._navHistory.length) {
+      const e = this._navHistory[i];
+      if (e.kind === "home") return i;
+      if (this.tabs.some(t => t.id === e.tabId)) return i;
+      i += step;
+    }
+    return -1;
+  },
+
+  syncNavHistoryButtons() {
+    const backBtn = document.getElementById("btn-nav-back");
+    const fwdBtn = document.getElementById("btn-nav-forward");
+    const backIdx = this._findReachableNavIndex(-1);
+    const fwdIdx = this._findReachableNavIndex(1);
+    if (backBtn) {
+      backBtn.disabled = backIdx === -1;
+      backBtn.title = backIdx !== -1
+        ? `返回：${this._describeNavEntry(this._navHistory[backIdx])} (Alt+←)`
+        : "返回上一页 (Alt+←)";
+    }
+    if (fwdBtn) {
+      fwdBtn.disabled = fwdIdx === -1;
+      fwdBtn.title = fwdIdx !== -1
+        ? `前进：${this._describeNavEntry(this._navHistory[fwdIdx])} (Alt+→)`
+        : "前进下一页 (Alt+→)";
+    }
+  },
+
+  navigateBack() {
+    const targetIdx = this._findReachableNavIndex(-1);
+    if (targetIdx === -1) return;
+    this._applyNavIndex(targetIdx);
+  },
+
+  navigateForward() {
+    const targetIdx = this._findReachableNavIndex(1);
+    if (targetIdx === -1) return;
+    this._applyNavIndex(targetIdx);
+  },
+
+  _applyNavIndex(idx) {
+    const entry = this._navHistory[idx];
+    if (!entry) return;
+    this._navIdx = idx;
+    this._navWalking = true;
+    try {
+      if (entry.kind === "home") {
+        this.captureActiveTabState();
+        this.activeTabId = null;
+        this.applyStudioView("templates");
+        this.renderTabBar();
+        this.renderHomeRecentHub();
+      } else if (entry.tabId) {
+        this.activateTab(entry.tabId);
+      }
+    } finally {
+      this._navWalking = false;
+      this.syncNavHistoryButtons();
+    }
+  },
+
+  registerLoadedDocumentAsTab(mod, { bound = {}, title = "", format = "", activate = true, insertAfterId = null, recentId = "" } = {}) {
+    const studio = this.getStudio(mod);
+    if (!studio) return null;
+    const resolvedFormat = this.inferTabFormat(mod, format || bound.format);
+    const resolvedTitle = String(title || studio.state?.title || bound.filename || "未命名文档").trim() || "未命名文档";
+    const boundCopy = {
+      path: bound.path || "",
+      filename: bound.filename || "",
+      format: bound.format || resolvedFormat,
+      dirty: !!bound.dirty
+    };
+    const tab = {
+      id: `tab_${++this._tabSeq}`,
+      module: mod,
+      title: resolvedTitle,
+      format: resolvedFormat,
+      pinned: false,
+      dirty: !!boundCopy.dirty,
+      userEdited: false,
+      zoomPct: 100,
+      recentId: recentId || "",
+      bound: boundCopy,
+      snapshot: typeof studio.captureTabState === "function" ? studio.captureTabState() : null,
+      lastActiveAt: Date.now()
+    };
+
+    if (insertAfterId) {
+      const idx = this.tabs.findIndex(t => t.id === insertAfterId);
+      if (idx >= 0) this.tabs.splice(idx + 1, 0, tab);
+      else this.tabs.push(tab);
+    } else {
+      this.tabs.push(tab);
+    }
+
+    this._loadedTabByModule[mod] = tab.id;
+    this._boundFiles[mod] = { ...boundCopy };
+
+    if (activate) {
+      this.activeTabId = tab.id;
+      this.applyStudioView(mod);
+      this.setZoom(100);
+      this.pushNavHistory({ kind: "tab", tabId: tab.id, title: tab.title });
+    }
+    this.renderTabBar({ scrollToActive: activate });
+    this.renderHomeRecentHub();
+    return tab;
+  },
+
+  activateTab(tabId, { pulse = false } = {}) {
+    const tab = this.tabs.find(t => t.id === tabId);
+    if (!tab) return;
+    if (this.activeTabId === tab.id && this.activeModule === tab.module) {
+      this.renderTabBar({ scrollToActive: true, pulseTabId: pulse ? tab.id : null });
+      return;
+    }
+
+    this.captureActiveTabState();
+    const studio = this.getStudio(tab.module);
+    this._restoringTab = true;
+    try {
+      if (this._loadedTabByModule[tab.module] !== tab.id && tab.snapshot && studio?.restoreTabState) {
+        studio.restoreTabState(tab.snapshot);
+        this._loadedTabByModule[tab.module] = tab.id;
+      }
+      this._boundFiles[tab.module] = {
+        path: tab.bound?.path || "",
+        filename: tab.bound?.filename || "",
+        format: tab.bound?.format || tab.format || "",
+        dirty: !!tab.dirty
+      };
+    } finally {
+      this._restoringTab = false;
+    }
+
+    this.activeTabId = tab.id;
+    tab.lastActiveAt = Date.now();
+    this.applyStudioView(tab.module);
+    this.setZoom(tab.zoomPct || 100);
+    this.pushNavHistory({ kind: "tab", tabId: tab.id, title: tab.title });
+    this.renderTabBar({ scrollToActive: true, pulseTabId: pulse ? tab.id : null });
+  },
+
+  closeTab(tabId, { force = false } = {}) {
+    const idx = this.tabs.findIndex(t => t.id === tabId);
+    if (idx === -1) return;
+    const tab = this.tabs[idx];
+
+    if (!force && tab.dirty && tab.userEdited) {
+      openModal({
+        title: "关闭未保存的页签",
+        hideFooter: true,
+        bodyHtml: `
+          <p style="margin:0 0 14px;font-size:13px;color:var(--ink-secondary);line-height:1.6;">
+            「<strong style="color:var(--ink-primary);">${escapeXml(tab.title)}</strong>」包含尚未保存到磁盘的修改，是否先保存再关闭？
+          </p>
+          <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" id="tab-close-cancel">取消</button>
+            <button type="button" class="btn btn-sm" id="tab-close-discard" style="color:var(--status-danger);border-color:var(--status-danger-bg);">不保存直接关闭</button>
+            <button type="button" class="btn btn-sm btn-primary" id="tab-close-save">保存并关闭</button>
+          </div>
+        `,
+        onMount: (body, close) => {
+          body.querySelector("#tab-close-cancel")?.addEventListener("click", () => close());
+          body.querySelector("#tab-close-discard")?.addEventListener("click", () => {
+            close();
+            this.closeTab(tabId, { force: true });
+          });
+          body.querySelector("#tab-close-save")?.addEventListener("click", async () => {
+            close();
+            if (this.activeTabId !== tabId) this.activateTab(tabId);
+            await this.saveCurrentDocument({ saveAs: false });
+            this.closeTab(tabId, { force: true });
+          });
+        }
+      });
+      return;
+    }
+
+    if (tabId === this.activeTabId) {
+      this.captureActiveTabState();
+    }
+    if (tab.recentId && tab.snapshot && !tab.bound?.path) {
+      this.persistTabSnapshotToRecent(tab);
+    }
+    this.closedTabs.push({ ...tab, pinned: false, closedAt: Date.now() });
+    if (this.closedTabs.length > 12) this.closedTabs.shift();
+
+    this.tabs.splice(idx, 1);
+    if (this._loadedTabByModule[tab.module] === tabId) {
+      this._loadedTabByModule[tab.module] = null;
+    }
+
+    if (this.activeTabId === tabId) {
+      if (this.tabs.length > 0) {
+        const nextTab = this.tabs[Math.min(idx, this.tabs.length - 1)];
+        this.activeTabId = null;
+        this.activateTab(nextTab.id);
+      } else {
+        this.activeTabId = null;
+        this.applyStudioView("templates");
+        this.pushNavHistory({ kind: "home" });
+        this.renderTabBar();
+      }
+    } else {
+      this.renderTabBar();
+    }
+    this.renderHomeRecentHub();
+    this.syncNavHistoryButtons();
+  },
+
+  reopenClosedTab() {
+    const last = this.closedTabs.pop();
+    if (!last) {
+      showToast("没有可恢复的已关闭页签", "i");
+      return;
+    }
+    this.captureActiveTabState();
+    const restored = {
+      ...last,
+      id: `tab_${++this._tabSeq}`,
+      lastActiveAt: Date.now()
+    };
+    this.tabs.push(restored);
+    this.activateTab(restored.id, { pulse: true });
+    showToast(`已恢复页签：${restored.title}`);
+  },
+
+  duplicateTab(tabId) {
+    const src = this.tabs.find(t => t.id === tabId);
+    if (!src) return;
+    if (src.id === this.activeTabId) this.captureActiveTabState();
+    const studio = this.getStudio(src.module);
+    if (!studio) return;
+
+    const copyTitle = src.title.endsWith("副本") ? src.title : `${src.title} 副本`;
+    let clonedSnap = src.snapshot;
+    if (src.snapshot) {
+      const hasBig = !!(src.snapshot._bigText || (src.snapshot.state?.sheets || []).some(s => s?.isBig));
+      if (!hasBig) {
+        try {
+          clonedSnap = JSON.parse(JSON.stringify(src.snapshot));
+          if (clonedSnap.state) clonedSnap.state.title = copyTitle;
+        } catch (_) {
+          clonedSnap = { ...src.snapshot, state: { ...src.snapshot.state, title: copyTitle } };
+        }
+      } else {
+        clonedSnap = { ...src.snapshot, state: { ...src.snapshot.state, title: copyTitle } };
+      }
+    }
+
+    const dup = {
+      id: `tab_${++this._tabSeq}`,
+      module: src.module,
+      title: copyTitle,
+      format: src.format,
+      pinned: false,
+      dirty: false,
+      userEdited: false,
+      zoomPct: src.zoomPct || 100,
+      bound: { path: "", filename: "", format: src.format, dirty: false },
+      snapshot: clonedSnap,
+      lastActiveAt: Date.now()
+    };
+    const idx = this.tabs.findIndex(t => t.id === src.id);
+    this.tabs.splice(idx + 1, 0, dup);
+    this.activateTab(dup.id, { pulse: true });
+    showToast(`已复制页签：${copyTitle}`);
+  },
+
+  togglePinTab(tabId) {
+    const tab = this.tabs.find(t => t.id === tabId);
+    if (!tab) return;
+    tab.pinned = !tab.pinned;
+    // Keep pinned tabs neatly clustered at the left
+    const pinnedList = this.tabs.filter(t => t.pinned);
+    const unpinnedList = this.tabs.filter(t => !t.pinned);
+    this.tabs = [...pinnedList, ...unpinnedList];
+    this.renderTabBar({ scrollToActive: true });
+    showToast(tab.pinned ? `已固定页签：${tab.title}` : `已取消固定：${tab.title}`);
+  },
+
+  closeOtherTabs(keepTabId) {
+    const keepId = keepTabId || this.activeTabId;
+    const toClose = this.tabs.filter(t => t.id !== keepId && !t.pinned).map(t => t.id);
+    if (toClose.length === 0) {
+      showToast("没有其他可关闭的未固定页签", "i");
+      return;
+    }
+    for (const id of toClose) this.closeTab(id, { force: true });
+    if (keepId && this.tabs.some(t => t.id === keepId)) this.activateTab(keepId);
+    showToast(`已关闭 ${toClose.length} 个其他页签（可通过 ⌘⇧T 恢复）`);
+  },
+
+  closeTabsToRight(tabId) {
+    const idx = this.tabs.findIndex(t => t.id === tabId);
+    if (idx === -1) return;
+    const toClose = this.tabs.slice(idx + 1).filter(t => !t.pinned).map(t => t.id);
+    if (toClose.length === 0) {
+      showToast("右侧没有可关闭的未固定页签", "i");
+      return;
+    }
+    for (const id of toClose) this.closeTab(id, { force: true });
+    showToast(`已关闭右侧 ${toClose.length} 个页签`);
+  },
+
+  closeSavedTabs() {
+    const toClose = this.tabs.filter(t => !t.pinned && !t.dirty).map(t => t.id);
+    if (toClose.length === 0) {
+      showToast("没有可关闭的已保存页签", "i");
+      return;
+    }
+    for (const id of toClose) this.closeTab(id, { force: true });
+    showToast(`已清理 ${toClose.length} 个已保存页签`);
+  },
+
+  reorderTab(dragId, targetId, placeAfter = false) {
+    if (!dragId || !targetId || dragId === targetId) return;
+    const fromIdx = this.tabs.findIndex(t => t.id === dragId);
+    const targetIdx = this.tabs.findIndex(t => t.id === targetId);
+    if (fromIdx === -1 || targetIdx === -1) return;
+    const dragged = this.tabs[fromIdx];
+    const target = this.tabs[targetIdx];
+    if (dragged.pinned !== target.pinned) return; // keep pinned zone separated
+    this.tabs.splice(fromIdx, 1);
+    let insertIdx = this.tabs.findIndex(t => t.id === targetId);
+    if (placeAfter) insertIdx += 1;
+    this.tabs.splice(insertIdx, 0, dragged);
+    this.renderTabBar();
+  },
+
+  syncActiveTabVisualInPlace() {
+    const tab = this.getActiveTab();
+    if (!tab) return;
+    const el = document.querySelector(`.doc-tab[data-tab-id="${tab.id}"]`);
+    if (!el) return;
+    const titleEl = el.querySelector(".doc-tab-title");
+    if (titleEl) titleEl.textContent = tab.title;
+    el.classList.toggle("is-dirty", !!tab.dirty);
+    el.title = tab.bound?.path ? `${tab.title}\n${tab.bound.path}` : tab.title;
+  },
+
+  updateTabOverflowMasks() {
+    const wrap = document.getElementById("doc-tab-scroll-wrap");
+    const list = document.getElementById("doc-tab-list");
+    if (!wrap || !list) return;
+    const hasLeft = list.scrollLeft > 4;
+    const hasRight = list.scrollWidth - list.clientWidth - list.scrollLeft > 4;
+    wrap.classList.toggle("fade-left", hasLeft);
+    wrap.classList.toggle("fade-right", hasRight);
+  },
+
+  renderTabBar({ scrollToActive = false, pulseTabId = null } = {}) {
+    const bar = document.getElementById("doc-tab-bar");
+    const listEl = document.getElementById("doc-tab-list");
+    const countEl = document.getElementById("doc-tab-count");
+    if (!bar || !listEl) return;
+
+    const hasTabs = this.tabs.length > 0;
+    bar.classList.toggle("has-tabs", hasTabs);
+    if (countEl) countEl.textContent = String(this.tabs.length);
+    const homeTabBtn = document.getElementById("tab-btn-home");
+    if (homeTabBtn) {
+      homeTabBtn.classList.toggle("active", this.activeModule === "templates");
+    }
+
+    if (!hasTabs) {
+      listEl.innerHTML = "";
+      this.renderTabOverview();
+      return;
+    }
+
+    listEl.innerHTML = this.tabs.map(tab => {
+      const vis = this.getTabVisualMeta(tab);
+      const isActive = tab.id === this.activeTabId && this.activeModule !== "templates";
+      const cls = [
+        "doc-tab",
+        isActive ? "active" : "",
+        tab.dirty ? "is-dirty" : "",
+        tab.pinned ? "pinned" : "",
+        pulseTabId === tab.id ? "pulse-locate" : ""
+      ].filter(Boolean).join(" ");
+      const tooltip = tab.bound?.path ? `${tab.title} — ${tab.bound.path}` : `${tab.title} (${vis.badge})`;
+      return `
+        <div class="${cls}" role="tab" tabindex="${isActive ? "0" : "-1"}" aria-selected="${isActive ? "true" : "false"}" draggable="true" data-tab-id="${tab.id}" data-tab-kind="${vis.kind}" title="${escapeXml(tooltip)}">
+          <span class="doc-tab-icon" aria-hidden="true">${vis.icon}</span>
+          <span class="doc-tab-title">${escapeXml(tab.title)}</span>
+          ${tab.pinned ? `<span class="doc-tab-pin-glyph" title="已固定页签">📌</span>` : ""}
+          <span class="doc-tab-close-slot">
+            <span class="doc-tab-dirty-dot" title="有未保存更改"></span>
+            <button type="button" class="doc-tab-close" data-tab-close="${tab.id}" aria-label="关闭页签 ${escapeXml(tab.title)}" title="关闭页签 (中键 / Alt+W)">
+              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>
+            </button>
+          </span>
+        </div>
+      `;
+    }).join("");
+
+    if (scrollToActive && this.activeTabId) {
+      const activeEl = listEl.querySelector(`.doc-tab[data-tab-id="${this.activeTabId}"]`);
+      activeEl?.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+    }
+    requestAnimationFrame(() => this.updateTabOverflowMasks());
+    this.renderTabOverview();
+  },
+
+  renderTabOverview(query = "") {
+    const host = document.getElementById("tab-overview-list");
+    if (!host) return;
+    const q = String(query || document.getElementById("tab-overview-search")?.value || "").trim().toLowerCase();
+    const filtered = this.tabs.filter(t => !q || `${t.title} ${t.format} ${t.bound?.path || ""}`.toLowerCase().includes(q));
+    if (filtered.length === 0) {
+      host.innerHTML = `<div style="padding:10px 8px;text-align:center;font-size:11.5px;color:var(--ink-tertiary);">${this.tabs.length ? "未找到匹配页签" : "暂无已打开的页签"}</div>`;
+    } else {
+      host.innerHTML = filtered.map(tab => {
+        const vis = this.getTabVisualMeta(tab);
+        const isActive = tab.id === this.activeTabId && this.activeModule !== "templates";
+        return `
+          <div class="tab-overview-item ${isActive ? "active" : ""}" data-overview-tab="${tab.id}" role="button" tabindex="0">
+            <span class="tab-menu-dot ${vis.kind === "code" ? "word" : (vis.kind === "md" ? "word" : vis.kind)}"></span>
+            <span class="tab-overview-title">${tab.pinned ? "📌 " : ""}${escapeXml(tab.title)}${tab.dirty ? " •" : ""}</span>
+            <span class="tab-overview-badge">${escapeXml(vis.badge)}</span>
+            ${tab.pinned ? "" : `<button type="button" class="tab-overview-close" data-overview-close="${tab.id}" title="关闭">✕</button>`}
+          </div>
+        `;
+      }).join("");
+    }
+    const reopenBtn = document.getElementById("tab-action-reopen");
+    if (reopenBtn) reopenBtn.disabled = this.closedTabs.length === 0;
+  },
+
+  openTabContextMenu(tabId, x, y) {
+    const menu = document.getElementById("tab-context-menu");
+    const tab = this.tabs.find(t => t.id === tabId);
+    if (!menu || !tab) return;
+    this._contextTabId = tabId;
+    const idx = this.tabs.findIndex(t => t.id === tabId);
+    const hasRightUnpinned = this.tabs.slice(idx + 1).some(t => !t.pinned);
+    const hasOtherUnpinned = this.tabs.some(t => t.id !== tabId && !t.pinned);
+
+    menu.innerHTML = `
+      <button type="button" data-ctx-act="rename"><span>重命名标题</span></button>
+      <button type="button" data-ctx-act="pin"><span>${tab.pinned ? "取消固定页签" : "固定页签"}</span></button>
+      <button type="button" data-ctx-act="duplicate"><span>复制当前页签</span></button>
+      <button type="button" data-ctx-act="save"><span>保存此页签</span><span class="tb-menu-kbd">⌘S</span></button>
+      <div class="tb-menu-sep"></div>
+      <button type="button" data-ctx-act="close" class="danger"><span>关闭页签</span><span class="tb-menu-kbd">Alt+W</span></button>
+      <button type="button" data-ctx-act="close-others" ${hasOtherUnpinned ? "" : "disabled"}><span>关闭其他页签</span></button>
+      <button type="button" data-ctx-act="close-right" ${hasRightUnpinned ? "" : "disabled"}><span>关闭右侧页签</span></button>
+      <div class="tb-menu-sep"></div>
+      <button type="button" data-ctx-act="reopen" ${this.closedTabs.length ? "" : "disabled"}><span>恢复刚关闭的页签</span><span class="tb-menu-kbd">⌘⇧T</span></button>
+    `;
+
+    menu.classList.add("open");
+    const mw = menu.offsetWidth || 200;
+    const mh = menu.offsetHeight || 240;
+    const left = Math.min(window.innerWidth - mw - 10, Math.max(8, x));
+    const top = Math.min(window.innerHeight - mh - 10, Math.max(8, y));
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+  },
+
+  closeTabContextMenu() {
+    const menu = document.getElementById("tab-context-menu");
+    if (menu) menu.classList.remove("open");
+    this._contextTabId = null;
+  },
+
+  bindTabBarControls() {
+    const listEl = document.getElementById("doc-tab-list");
+    const ctxMenu = document.getElementById("tab-context-menu");
+    const overviewList = document.getElementById("tab-overview-list");
+    const overviewSearch = document.getElementById("tab-overview-search");
+
+    if (listEl) {
+      // Smooth horizontal scroll via mouse wheel
+      listEl.addEventListener("wheel", (e) => {
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && listEl.scrollWidth > listEl.clientWidth) {
+          e.preventDefault();
+          listEl.scrollLeft += e.deltaY;
+        }
+      }, { passive: false });
+
+      listEl.addEventListener("scroll", () => this.updateTabOverflowMasks(), { passive: true });
+      if (typeof ResizeObserver !== "undefined") {
+        new ResizeObserver(() => this.updateTabOverflowMasks()).observe(listEl);
+      }
+
+      // Click to activate or close
+      listEl.addEventListener("click", (e) => {
+        const closeBtn = e.target.closest?.("[data-tab-close]");
+        if (closeBtn) {
+          e.stopPropagation();
+          this.closeTab(closeBtn.getAttribute("data-tab-close"));
+          return;
+        }
+        const tabEl = e.target.closest?.(".doc-tab[data-tab-id]");
+        if (tabEl) {
+          this.activateTab(tabEl.getAttribute("data-tab-id"));
+        }
+      });
+
+      // Middle-click closes hovered tab immediately
+      listEl.addEventListener("auxclick", (e) => {
+        if (e.button !== 1) return;
+        const tabEl = e.target.closest?.(".doc-tab[data-tab-id]");
+        if (tabEl) {
+          e.preventDefault();
+          this.closeTab(tabEl.getAttribute("data-tab-id"));
+        }
+      });
+
+      // Double-click empty area of tab strip opens new blank doc of active module (or Word)
+      listEl.addEventListener("dblclick", (e) => {
+        if (e.target === listEl) {
+          const mod = this.activeModule === "templates" ? "word" : this.activeModule;
+          this.createBlankDocument(mod);
+        }
+      });
+
+      // Right-click context menu on tab
+      listEl.addEventListener("contextmenu", (e) => {
+        const tabEl = e.target.closest?.(".doc-tab[data-tab-id]");
+        if (!tabEl) return;
+        e.preventDefault();
+        this.closeAllDropdowns();
+        this.openTabContextMenu(tabEl.getAttribute("data-tab-id"), e.clientX, e.clientY);
+      });
+
+      // Drag-and-drop tab reordering
+      listEl.addEventListener("dragstart", (e) => {
+        const tabEl = e.target.closest?.(".doc-tab[data-tab-id]");
+        if (!tabEl) return;
+        this._dragTabId = tabEl.getAttribute("data-tab-id");
+        tabEl.classList.add("dragging");
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", this._dragTabId);
+        }
+      });
+
+      listEl.addEventListener("dragover", (e) => {
+        if (!this._dragTabId) return;
+        const tabEl = e.target.closest?.(".doc-tab[data-tab-id]");
+        if (!tabEl) return;
+        const targetId = tabEl.getAttribute("data-tab-id");
+        if (targetId === this._dragTabId) return;
+        e.preventDefault();
+        listEl.querySelectorAll(".drop-before, .drop-after").forEach(el => el.classList.remove("drop-before", "drop-after"));
+        const rect = tabEl.getBoundingClientRect();
+        const after = (e.clientX - rect.left) > rect.width / 2;
+        tabEl.classList.add(after ? "drop-after" : "drop-before");
+      });
+
+      listEl.addEventListener("dragleave", (e) => {
+        const tabEl = e.target.closest?.(".doc-tab[data-tab-id]");
+        tabEl?.classList.remove("drop-before", "drop-after");
+      });
+
+      listEl.addEventListener("drop", (e) => {
+        if (!this._dragTabId) return;
+        const tabEl = e.target.closest?.(".doc-tab[data-tab-id]");
+        if (!tabEl) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const targetId = tabEl.getAttribute("data-tab-id");
+        const rect = tabEl.getBoundingClientRect();
+        const after = (e.clientX - rect.left) > rect.width / 2;
+        const dragId = this._dragTabId;
+        this._dragTabId = null;
+        listEl.querySelectorAll(".dragging, .drop-before, .drop-after").forEach(el => el.classList.remove("dragging", "drop-before", "drop-after"));
+        this.reorderTab(dragId, targetId, after);
+      });
+
+      listEl.addEventListener("dragend", () => {
+        this._dragTabId = null;
+        listEl.querySelectorAll(".dragging, .drop-before, .drop-after").forEach(el => el.classList.remove("dragging", "drop-before", "drop-after"));
+      });
+    }
+
+    if (ctxMenu) {
+      ctxMenu.addEventListener("click", async (e) => {
+        const btn = e.target.closest?.("[data-ctx-act]");
+        if (!btn || btn.disabled) return;
+        const act = btn.getAttribute("data-ctx-act");
+        const tabId = this._contextTabId;
+        this.closeTabContextMenu();
+        if (!tabId) return;
+        if (act === "rename") {
+          this.activateTab(tabId);
+          const inp = document.getElementById("doc-title-input");
+          inp?.focus();
+          inp?.select();
+        } else if (act === "pin") {
+          this.togglePinTab(tabId);
+        } else if (act === "duplicate") {
+          this.duplicateTab(tabId);
+        } else if (act === "save") {
+          this.activateTab(tabId);
+          await this.saveCurrentDocument({ saveAs: false });
+        } else if (act === "close") {
+          this.closeTab(tabId);
+        } else if (act === "close-others") {
+          this.closeOtherTabs(tabId);
+        } else if (act === "close-right") {
+          this.closeTabsToRight(tabId);
+        } else if (act === "reopen") {
+          this.reopenClosedTab();
+        }
+      });
+    }
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest?.("#tab-context-menu")) this.closeTabContextMenu();
+    });
+
+    if (overviewSearch) {
+      overviewSearch.addEventListener("input", () => this.renderTabOverview(overviewSearch.value));
+    }
+    if (overviewList) {
+      overviewList.addEventListener("click", (e) => {
+        const closeBtn = e.target.closest?.("[data-overview-close]");
+        if (closeBtn) {
+          e.stopPropagation();
+          this.closeTab(closeBtn.getAttribute("data-overview-close"));
+          return;
+        }
+        const item = e.target.closest?.("[data-overview-tab]");
+        if (item) {
+          const id = item.getAttribute("data-overview-tab");
+          this.closeAllDropdowns();
+          this.activateTab(id, { pulse: true });
+        }
+      });
+    }
+
+    document.getElementById("tab-menu-open-files")?.addEventListener("click", () => this.triggerOpenFile());
+    document.getElementById("tab-menu-gallery")?.addEventListener("click", () => this.switchModule("templates"));
+    document.getElementById("tab-action-reopen")?.addEventListener("click", () => this.reopenClosedTab());
+    document.getElementById("tab-action-close-others")?.addEventListener("click", () => this.closeOtherTabs(this.activeTabId));
+    document.getElementById("tab-action-close-saved")?.addEventListener("click", () => this.closeSavedTabs());
+  },
+
+  async openFilesBatch(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (files.length === 0) return;
+    let opened = 0;
+    for (const f of files) {
+      const ok = await this.routeImportedFile(f, { silentToast: files.length > 1 });
+      if (ok) opened++;
+    }
+    if (files.length > 1 && opened > 0) {
+      showToast(`已同时在 ${opened} 个独立页签中打开文件`);
+    }
   },
 
   /* ---------- Bound File State, Dirty Indicator & Recent Files ---------- */
@@ -109,12 +936,27 @@ export const AirOfficeApp = {
       format: info.format || "",
       dirty: false
     };
+    const activeTab = this.getActiveTab();
+    if (activeTab && activeTab.module === mod) {
+      activeTab.bound = { ...this._boundFiles[mod] };
+      activeTab.dirty = false;
+      activeTab.userEdited = false;
+      this.syncActiveTabVisualInPlace();
+    }
     if (this.activeModule === mod) this.syncSaveIndicator();
   },
 
   setDirty(mod, dirty) {
+    if (this._restoringTab) return;
     if (!this._boundFiles[mod]) return;
     this._boundFiles[mod].dirty = !!dirty;
+    const activeTab = this.getActiveTab();
+    if (activeTab && activeTab.module === mod) {
+      activeTab.dirty = !!dirty;
+      activeTab.bound.dirty = !!dirty;
+      if (dirty) activeTab.userEdited = true;
+      this.syncActiveTabVisualInPlace();
+    }
     if (this.activeModule === mod) this.syncSaveIndicator();
   },
 
@@ -152,34 +994,285 @@ export const AirOfficeApp = {
     }
   },
 
-  recordRecentFile({ filename, path = "", module = "word", format = "" }) {
-    const cleanName = String(filename || "").trim();
-    if (!cleanName) return;
-    const list = this.getRecentFiles().filter(x => (path ? x.path !== path : x.filename !== cleanName));
-    list.unshift({
-      filename: cleanName,
-      path,
-      module,
-      format,
-      openedAt: Date.now()
-    });
+  _saveRecentFilesList(list) {
     try {
-      localStorage.setItem(RECENT_FILES_KEY, JSON.stringify(list.slice(0, 8)));
+      localStorage.setItem(RECENT_FILES_KEY, JSON.stringify((list || []).slice(0, 24)));
     } catch (_) {}
+  },
+
+  findOpenTabForRecent(entry) {
+    if (!entry) return null;
+    if (entry.path) {
+      const byPath = this.tabs.find(t => t.bound?.path && t.bound.path === entry.path);
+      if (byPath) return byPath;
+    }
+    if (entry.id) {
+      const byId = this.tabs.find(t => t.recentId && t.recentId === entry.id);
+      if (byId) return byId;
+    }
+    if (entry.filename) {
+      const byFile = this.tabs.find(t =>
+        t.module === entry.module &&
+        ((t.bound?.filename && t.bound.filename === entry.filename) || t.title === (entry.title || entry.filename))
+      );
+      if (byFile) return byFile;
+    }
+    return null;
+  },
+
+  recordRecentFile({
+    filename,
+    title = "",
+    path = "",
+    module = "word",
+    format = "",
+    source = "",
+    templateId = "",
+    tabId = "",
+    fileBuffer = null,
+    snapshot = null
+  }) {
+    const cleanName = String(filename || title || "").trim();
+    if (!cleanName) return null;
+    const cleanTitle = String(title || cleanName.replace(/\.[^.]+$/, "") || cleanName).trim();
+    const effSource = source || (path ? "disk" : (templateId ? "template" : "file"));
+
+    const existing = this.getRecentFiles();
+    const matchEntry = (x) => {
+      if (path && x.path) return x.path === path;
+      if (templateId && x.templateId) return x.templateId === templateId;
+      return x.filename === cleanName && x.module === module && !x.path && !path;
+    };
+    const prev = existing.find(matchEntry);
+    const id = prev?.id || `rec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const hasCached = Boolean(prev?.hasCached || fileBuffer || snapshot);
+
+    const record = {
+      id,
+      filename: cleanName,
+      title: cleanTitle,
+      path: path || prev?.path || "",
+      module,
+      format: format || prev?.format || "",
+      source: effSource,
+      templateId: templateId || prev?.templateId || "",
+      hasCached,
+      openedAt: Date.now()
+    };
+
+    const nextList = [record, ...existing.filter(x => !matchEntry(x) && x.id !== id)].slice(0, 24);
+    this._saveRecentFilesList(nextList);
+
+    if (tabId) {
+      const t = this.tabs.find(x => x.id === tabId);
+      if (t) t.recentId = id;
+    }
+
+    if (fileBuffer && fileBuffer.byteLength > 0) {
+      RecentFileStore.save(id, {
+        kind: "file",
+        filename: cleanName,
+        title: cleanTitle,
+        module,
+        format: record.format,
+        buffer: fileBuffer
+      }).catch(() => {});
+    } else if (snapshot && !snapshot.state?.sheets?.some?.(s => s?.isBig)) {
+      RecentFileStore.save(id, {
+        kind: "snapshot",
+        filename: cleanName,
+        title: cleanTitle,
+        module,
+        format: record.format,
+        snapshot
+      }).catch(() => {});
+    }
+
     this.renderRecentFilesMenu();
+    this.renderHomeRecentHub();
+    return record;
+  },
+
+  persistTabSnapshotToRecent(tab) {
+    if (!tab || !tab.recentId || !tab.snapshot) return;
+    if (tab.module === "excel" && tab.snapshot?.state?.sheets?.some?.(s => s?.isBig)) return;
+    if (tab.module === "word" && tab.snapshot?.bigText) return;
+    RecentFileStore.save(tab.recentId, {
+      kind: "snapshot",
+      filename: tab.bound?.filename || tab.title,
+      title: tab.title,
+      module: tab.module,
+      format: tab.format,
+      snapshot: tab.snapshot
+    }).catch(() => {});
+  },
+
+  async syncNativeRecentFiles() {
+    if (!window.__airNativeDesktop) return;
+    try {
+      const resp = await fetch("/api/native-recent");
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const diskItems = Array.isArray(data?.items) ? data.items : [];
+      if (diskItems.length === 0) return;
+
+      const local = this.getRecentFiles();
+      const byPath = new Map();
+      for (const item of local) {
+        if (item.path) byPath.set(item.path, item);
+      }
+
+      let changed = false;
+      for (const d of diskItems) {
+        if (!d?.path) continue;
+        if (!byPath.has(d.path)) {
+          const guessed = inferModuleAndFormatFromFilename(d.filename || d.path);
+          local.push({
+            id: `rec_disk_${Math.abs(Array.from(d.path).reduce((h, ch) => ((h << 5) - h + ch.charCodeAt(0)) | 0, 0))}`,
+            filename: d.filename || d.path.split(/[\\/]/).pop() || "未命名文件",
+            title: (d.filename || d.path.split(/[\\/]/).pop() || "未命名文件").replace(/\.[^.]+$/, ""),
+            path: d.path,
+            module: guessed.module,
+            format: guessed.format,
+            source: "disk",
+            hasCached: false,
+            openedAt: Number(d.openedAt) || Date.now()
+          });
+          changed = true;
+        }
+      }
+      if (changed) {
+        local.sort((a, b) => (b.openedAt || 0) - (a.openedAt || 0));
+        this._saveRecentFilesList(local.slice(0, 24));
+        this.renderRecentFilesMenu();
+        this.renderHomeRecentHub();
+      }
+    } catch (_) {}
+  },
+
+  async removeRecentFile(id, path = "") {
+    const list = this.getRecentFiles().filter(x => x.id !== id && (!path || x.path !== path));
+    this._saveRecentFilesList(list);
+    if (id) RecentFileStore.remove(id).catch(() => {});
+    if (window.__airNativeDesktop && path) {
+      fetch("/api/native-recent/remove", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path })
+      }).catch(() => {});
+    }
+    this.renderRecentFilesMenu();
+    this.renderHomeRecentHub();
+  },
+
+  async clearRecentFiles() {
+    this._saveRecentFilesList([]);
+    RecentFileStore.clear().catch(() => {});
+    if (window.__airNativeDesktop) {
+      fetch("/api/native-recent/remove", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clearAll: true })
+      }).catch(() => {});
+    }
+    this.renderRecentFilesMenu();
+    this.renderHomeRecentHub();
+    showToast("已清空最近打开记录");
+  },
+
+  renderHomeRecentHub() {
+    const grid = document.getElementById("home-recent-grid");
+    const countEl = document.getElementById("home-recent-count");
+    const clearBtn = document.getElementById("btn-clear-recent");
+    if (!grid) return;
+
+    const all = this.getRecentFiles();
+    if (countEl) countEl.textContent = String(all.length);
+    if (clearBtn) clearBtn.style.display = all.length > 0 ? "inline-flex" : "none";
+
+    const filtered = all.filter(item => {
+      if (this.recentFilter === "open") return Boolean(this.findOpenTabForRecent(item));
+      if (this.recentFilter === "file") return Boolean(item.path || item.source === "disk" || item.source === "file");
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      const msg = all.length === 0
+        ? "暂无最近打开记录 — 打开本地文件或从下方模板新建后，会自动收录在这里以便一键直达"
+        : (this.recentFilter === "open" ? "当前没有正在打开的文档页签" : "暂无本地文件打开记录");
+      grid.innerHTML = `
+        <div class="home-recent-empty">
+          <span>${escapeXml(msg)}</span>
+          <button type="button" class="btn btn-sm" id="home-empty-open-btn">打开本地文件</button>
+        </div>
+      `;
+      grid.querySelector("#home-empty-open-btn")?.addEventListener("click", () => this.triggerOpenFile());
+      return;
+    }
+
+    grid.innerHTML = filtered.slice(0, 12).map(item => {
+      const vis = this.getTabVisualMeta({ module: item.module, format: item.format });
+      const openTab = this.findOpenTabForRecent(item);
+      const displayTitle = item.filename || item.title || "未命名文档";
+      const subLabel = item.path
+        ? item.path
+        : (openTab ? "当前页签打开中 · 点击直达" : (item.hasCached ? "本地已缓存 · 点击一键打开" : (item.templateId ? "精选模板页面 · 点击重新打开" : "最近访问记录")));
+      const relTime = formatRelativeTimeZh(item.openedAt);
+      return `
+        <div class="home-recent-card ${openTab ? "is-open" : ""}" role="button" tabindex="0" data-home-recent-id="${escapeXml(item.id)}" title="${escapeXml(item.path || displayTitle)}">
+          <span class="home-recent-icon ${vis.kind}" aria-hidden="true">${vis.icon}</span>
+          <div class="home-recent-body">
+            <div class="home-recent-top">
+              <span class="home-recent-title">${escapeXml(displayTitle)}</span>
+              ${openTab ? `<span class="home-recent-live">打开中</span>` : `<span class="home-recent-badge">${escapeXml(vis.badge)}</span>`}
+            </div>
+            <div class="home-recent-meta">
+              <span class="home-recent-path">${escapeXml(subLabel)}</span>
+              ${relTime ? `<span class="home-recent-time">${escapeXml(relTime)}</span>` : ""}
+            </div>
+          </div>
+          <button type="button" class="home-recent-remove" data-remove-recent="${escapeXml(item.id)}" title="从最近记录中移除" aria-label="移除">×</button>
+        </div>
+      `;
+    }).join("");
+
+    grid.querySelectorAll("[data-home-recent-id]").forEach(card => {
+      const openEntry = () => {
+        const id = card.getAttribute("data-home-recent-id");
+        const entry = all.find(x => x.id === id);
+        if (entry) this.openRecentFile(entry);
+      };
+      card.addEventListener("click", (e) => {
+        const rem = e.target.closest?.("[data-remove-recent]");
+        if (rem) {
+          e.stopPropagation();
+          const rid = rem.getAttribute("data-remove-recent");
+          const entry = all.find(x => x.id === rid);
+          this.removeRecentFile(rid, entry?.path || "");
+          return;
+        }
+        openEntry();
+      });
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openEntry();
+        }
+      });
+    });
   },
 
   renderRecentFilesMenu() {
     const host = document.getElementById("recent-files-list");
     if (!host) return;
-    const list = this.getRecentFiles();
+    const list = this.getRecentFiles().slice(0, 8);
     if (list.length === 0) {
       host.innerHTML = `<div style="padding:5px 8px;font-size:11.5px;color:var(--ink-tertiary);">暂无最近打开记录</div>`;
       return;
     }
     host.innerHTML = list.map((item, idx) => `
       <button type="button" class="recent-file-item" data-recent-idx="${idx}" title="${escapeXml(item.path || item.filename)}">
-        <span class="recent-file-name">${escapeXml(item.filename)}</span>
+        <span class="recent-file-name">${escapeXml(item.filename || item.title)}</span>
         <span class="recent-file-tag">${escapeXml((item.format || MODULE_META[item.module]?.label || "FILE").toUpperCase())}</span>
       </button>
     `).join("");
@@ -194,6 +1287,16 @@ export const AirOfficeApp = {
   },
 
   async openRecentFile(entry) {
+    if (!entry) return;
+
+    // 1. If already open in a live tab, jump straight to it immediately!
+    const liveTab = this.findOpenTabForRecent(entry);
+    if (liveTab) {
+      this.activateTab(liveTab.id, { pulse: true });
+      return;
+    }
+
+    // 2. Native desktop disk path (persisted across restarts in ~/.airoffice/recent_paths.json!)
     if (window.__airNativeDesktop && entry.path) {
       try {
         const resp = await fetch("/api/native-open-path", {
@@ -207,6 +1310,58 @@ export const AirOfficeApp = {
         }
       } catch (_) {}
     }
+
+    // 3. Cached binary file or document snapshot in IndexedDB (1-click direct reopen without picker!)
+    if (entry.id) {
+      const cached = await RecentFileStore.get(entry.id);
+      if (cached?.kind === "file" && cached.buffer) {
+        const file = new File([cached.buffer], entry.filename || cached.filename || "document");
+        await this.routeImportedFile(file, { fullPath: entry.path || "", recentId: entry.id, skipCacheWrite: true });
+        return;
+      }
+      if (cached?.kind === "snapshot" && cached.snapshot) {
+        const studio = this.getStudio(entry.module);
+        if (studio && typeof studio.restoreTabState === "function") {
+          this.captureActiveTabState();
+          this._restoringTab = true;
+          try {
+            studio.restoreTabState(cached.snapshot);
+          } finally {
+            this._restoringTab = false;
+          }
+          const tab = this.registerLoadedDocumentAsTab(entry.module, {
+            bound: { filename: entry.filename || "", format: entry.format || "" },
+            title: entry.title || entry.filename || studio.state?.title || "未命名文档",
+            format: entry.format || "",
+            recentId: entry.id
+          });
+          if (tab) {
+            this.recordRecentFile({
+              filename: entry.filename || tab.title,
+              title: tab.title,
+              module: entry.module,
+              format: tab.format,
+              source: entry.source || "blank",
+              templateId: entry.templateId || "",
+              tabId: tab.id
+            });
+            showToast(`已直接恢复「${tab.title}」`);
+          }
+          return;
+        }
+      }
+    }
+
+    // 4. Template fallback
+    if (entry.templateId) {
+      const tpl = DESIGNER_TEMPLATES.find(x => x.id === entry.templateId);
+      if (tpl) {
+        this.openTemplateById(tpl.id);
+        return;
+      }
+    }
+
+    // 5. Fallback when file was moved/deleted or exceeded cache size
     if (window.__airNativeDesktop) {
       showToast(`请重新选择「${entry.filename}」以授权访问`, "↗");
       await this.openViaNativeDialog();
@@ -313,6 +1468,15 @@ export const AirOfficeApp = {
         const titleInp = document.getElementById("doc-title-input");
         if (titleInp) titleInp.value = customBaseName;
       }
+      const activeTab = this.getActiveTab();
+      if (activeTab && activeTab.module === mod) {
+        activeTab.bound = { ...this._boundFiles[mod] };
+        activeTab.dirty = false;
+        activeTab.userEdited = false;
+        if (customBaseName) activeTab.title = customBaseName;
+        if (chosenFmt) activeTab.format = chosenFmt;
+        this.renderTabBar();
+      }
       if (filename) {
         this.recordRecentFile({ filename, path: savedPath, module: mod, format: chosenFmt });
       }
@@ -397,6 +1561,7 @@ export const AirOfficeApp = {
             updBtn.textContent = `v${info.version}`;
           }
           this.initCloudUpdater();
+          this.syncNativeRecentFiles();
         } else {
           window.__airNativeDesktop = null;
           this.initStandaloneVersionChecker();
@@ -427,9 +1592,9 @@ export const AirOfficeApp = {
   async fetchStandaloneUpdateStatus() {
     const rawText = (document.getElementById("btn-cloud-update")?.dataset?.localVersion
       || document.getElementById("btn-cloud-update")?.textContent
-      || "1.7.2");
+      || "1.8.0");
     const verMatch = rawText.match(/(\d+\.\d+\.\d+)/);
-    const localVer = verMatch ? verMatch[1] : "1.7.2";
+    const localVer = verMatch ? verMatch[1] : "1.8.0";
     const mirrors = [
       "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json",
       "https://zhifuxue.github.io/airoffice/manifest.json",
@@ -550,7 +1715,7 @@ export const AirOfficeApp = {
         btn.style.color = "var(--status-ok)";
         btn.style.fontWeight = "600";
       } else {
-        btn.textContent = `v${st.localVersion || "1.7.2"}`;
+        btn.textContent = `v${st.localVersion || "1.8.0"}`;
         btn.style.background = "";
         btn.style.borderColor = "";
         btn.style.color = "";
@@ -604,7 +1769,7 @@ export const AirOfficeApp = {
       });
     }
 
-    const localVer = st?.localVersion || "1.7.2";
+    const localVer = st?.localVersion || "1.8.0";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;
@@ -740,13 +1905,13 @@ export const AirOfficeApp = {
     });
   },
 
-  async handleNativeOpenResponse(resp) {
+  async handleNativeOpenResponse(resp, { silentToast = false } = {}) {
     const status = resp.headers.get("X-AirOffice-Status") || "";
-    if (status === "canceled" || resp.status === 204) return;
+    if (status === "canceled" || resp.status === 204) return false;
     if (!resp.ok || status === "error") {
       const errMsg = await resp.text().catch(() => `HTTP ${resp.status}`);
       showToast(`打开本地文件失败：${errMsg || "未知读取错误"}`, "!");
-      return;
+      return false;
     }
     const rawName = resp.headers.get("X-AirOffice-Filename") || "document.txt";
     const rawPath = resp.headers.get("X-AirOffice-Path") || "";
@@ -755,32 +1920,75 @@ export const AirOfficeApp = {
     try { filename = decodeURIComponent(rawName); } catch (_) {}
     try { fullPath = decodeURIComponent(rawPath); } catch (_) {}
 
+    const existing = this.findTabByPath(fullPath);
+    if (existing) {
+      this.activateTab(existing.id, { pulse: true });
+      if (!silentToast) showToast(`已切换到已打开的页签：${existing.title}`);
+      return true;
+    }
+
     try {
       if (status === "bigsheet") {
         const meta = await resp.json();
+        this.captureActiveTabState();
         await ExcelStudio.loadRemoteBigSheet(meta);
-        this.resetBoundFile("excel", { path: fullPath, filename: meta.filename || filename, format: meta.kind || "csv" });
-        this.recordRecentFile({ filename: meta.filename || filename, path: fullPath, module: "excel", format: meta.kind || "csv" });
-        this.switchModule("excel");
-        return;
+        const bound = { path: fullPath, filename: meta.filename || filename, format: meta.kind || "csv" };
+        this.registerLoadedDocumentAsTab("excel", { bound, title: ExcelStudio.state.title, format: bound.format });
+        this.recordRecentFile({ filename: bound.filename, path: fullPath, module: "excel", format: bound.format });
+        return true;
       }
       if (status === "bigtext") {
         const meta = await resp.json();
+        this.captureActiveTabState();
         await WordStudio.loadRemoteBigText(meta);
-        this.resetBoundFile("word", { path: fullPath || meta.filePath || "", filename: meta.filename || filename, format: meta.kind || "txt" });
-        this.recordRecentFile({ filename: meta.filename || filename, path: fullPath || meta.filePath || "", module: "word", format: meta.kind || "txt" });
-        this.switchModule("word");
-        return;
+        const p = fullPath || meta.filePath || "";
+        const bound = { path: p, filename: meta.filename || filename, format: meta.kind || "txt" };
+        this.registerLoadedDocumentAsTab("word", { bound, title: WordStudio.state.title, format: bound.format });
+        this.recordRecentFile({ filename: bound.filename, path: p, module: "word", format: bound.format });
+        return true;
       }
       const buf = await resp.arrayBuffer();
       const file = new File([buf], filename);
-      await this.routeImportedFile(file, { fullPath });
+      return await this.routeImportedFile(file, { fullPath, silentToast });
     } catch (err) {
       showToast(`读取或解析本地文件失败：${err.message}`, "!");
+      return false;
     }
   },
 
   async openViaNativeDialog() {
+    // Prefer multi-file native dialog (/api/native-open-multi) so users can open multiple files into tabs at once!
+    try {
+      const multiResp = await fetch("/api/native-open-multi", { method: "POST" });
+      if (multiResp.ok) {
+        const data = await multiResp.json();
+        if (data?.canceled) return;
+        const paths = Array.isArray(data?.paths) ? data.paths.filter(Boolean) : [];
+        if (paths.length > 0) {
+          let opened = 0;
+          for (const p of paths) {
+            const existing = this.findTabByPath(p);
+            if (existing) {
+              this.activateTab(existing.id, { pulse: true });
+              opened++;
+              continue;
+            }
+            const r = await fetch("/api/native-open-path", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ path: p })
+            });
+            const ok = await this.handleNativeOpenResponse(r, { silentToast: paths.length > 1 });
+            if (ok) opened++;
+          }
+          if (paths.length > 1 && opened > 0) {
+            showToast(`已同时在 ${opened} 个独立页签中打开文件`);
+          }
+          return;
+        }
+      }
+    } catch (_) {}
+
     let resp;
     try {
       resp = await fetch("/api/native-open-raw", { method: "POST" });
@@ -819,8 +2027,15 @@ export const AirOfficeApp = {
         if (!dd) return;
         const willOpen = !dd.classList.contains("open");
         this.closeAllDropdowns(ddId);
+        this.closeTabContextMenu();
         dd.classList.toggle("open", willOpen);
         if (willOpen) {
+          if (ddId === "dd-tab-list") {
+            const search = document.getElementById("tab-overview-search");
+            if (search) search.value = "";
+            this.renderTabOverview("");
+            setTimeout(() => search?.focus(), 20);
+          }
           const menu = dd.querySelector(":scope > .tb-menu");
           if (menu) {
             const rect = menu.getBoundingClientRect();
@@ -835,7 +2050,7 @@ export const AirOfficeApp = {
     document.addEventListener("click", (e) => {
       const insideMenu = e.target.closest?.(".tb-menu");
       if (insideMenu) {
-        if (e.target.closest("button") && !e.target.closest("select, input")) {
+        if (e.target.closest("button") && !e.target.closest("select, input") && !e.target.closest("[data-overview-close]")) {
           this.closeAllDropdowns();
         }
         return;
@@ -877,6 +2092,11 @@ export const AirOfficeApp = {
         else if (this.activeModule === "excel") ExcelStudio.state.title = val;
         else if (this.activeModule === "ppt") PptStudio.state.title = val;
         else if (this.activeModule === "pdf") PdfStudio.state.title = val;
+        const activeTab = this.getActiveTab();
+        if (activeTab && activeTab.module === this.activeModule) {
+          activeTab.title = val;
+          this.syncActiveTabVisualInPlace();
+        }
         if (this.activeModule !== "templates") this.setDirty(this.activeModule, true);
       };
     }
@@ -895,7 +2115,7 @@ export const AirOfficeApp = {
       showToast(isZen ? "专注模式已开启 (Esc 退出)" : "已退出专注模式");
     });
 
-    // Intuitive Open / Save / Save As header bindings
+    // Intuitive Open / Save / Save As header bindings (multi-file enabled)
     const fileInput = document.getElementById("global-file-input");
     document.getElementById("btn-open-file")?.addEventListener("click", () => this.triggerOpenFile());
     document.getElementById("btn-menu-open")?.addEventListener("click", () => this.triggerOpenFile());
@@ -905,23 +2125,23 @@ export const AirOfficeApp = {
 
     if (fileInput) {
       fileInput.onchange = async (e) => {
-        const f = e.target.files?.[0];
-        if (f) await this.routeImportedFile(f);
+        const files = e.target.files ? Array.from(e.target.files) : [];
         fileInput.value = "";
+        if (files.length > 0) await this.openFilesBatch(files);
       };
     }
 
-    // Full-window drag & drop visual feedback overlay
+    // Full-window multi-file drag & drop visual feedback overlay
     const dropOverlay = document.getElementById("global-drop-overlay");
     let dragDepth = 0;
     document.addEventListener("dragenter", (e) => {
-      if (!e.dataTransfer?.types?.includes("Files")) return;
+      if (this._dragTabId || !e.dataTransfer?.types?.includes("Files")) return;
       e.preventDefault();
       dragDepth++;
       dropOverlay?.classList.add("open");
     });
     document.addEventListener("dragover", (e) => {
-      if (e.dataTransfer?.types?.includes("Files")) e.preventDefault();
+      if (!this._dragTabId && e.dataTransfer?.types?.includes("Files")) e.preventDefault();
     });
     document.addEventListener("dragleave", () => {
       if (dragDepth > 0) dragDepth--;
@@ -930,10 +2150,23 @@ export const AirOfficeApp = {
     document.addEventListener("drop", async (e) => {
       dragDepth = 0;
       dropOverlay?.classList.remove("open");
-      if (e.dataTransfer?.files?.length) {
+      if (!this._dragTabId && e.dataTransfer?.files?.length) {
         e.preventDefault();
-        await this.routeImportedFile(e.dataTransfer.files[0]);
+        await this.openFilesBatch(e.dataTransfer.files);
       }
+    });
+
+    document.getElementById("btn-nav-back")?.addEventListener("click", () => this.navigateBack());
+    document.getElementById("btn-nav-forward")?.addEventListener("click", () => this.navigateForward());
+    document.getElementById("tab-btn-home")?.addEventListener("click", () => this.switchModule("templates"));
+    document.getElementById("home-btn-open-file")?.addEventListener("click", () => this.triggerOpenFile());
+    document.getElementById("btn-clear-recent")?.addEventListener("click", () => this.clearRecentFiles());
+    document.querySelectorAll("[data-recent-filter]").forEach(chip => {
+      chip.addEventListener("click", () => {
+        this.recentFilter = chip.getAttribute("data-recent-filter") || "all";
+        document.querySelectorAll("[data-recent-filter]").forEach(c => c.classList.toggle("active", c === chip));
+        this.renderHomeRecentHub();
+      });
     });
 
     document.getElementById("btn-painpoints-hub")?.addEventListener("click", () => this.openPainPointsHub());
@@ -988,6 +2221,35 @@ export const AirOfficeApp = {
         } else {
           this.saveCurrentDocument({ saveAs: false });
         }
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && key === "t") {
+        e.preventDefault();
+        this.reopenClosedTab();
+      } else if (e.altKey && !e.metaKey && !e.ctrlKey && e.key === "ArrowLeft") {
+        e.preventDefault();
+        this.navigateBack();
+      } else if (e.altKey && !e.metaKey && !e.ctrlKey && e.key === "ArrowRight") {
+        e.preventDefault();
+        this.navigateForward();
+      } else if (e.altKey && !e.metaKey && !e.ctrlKey && key === "w") {
+        if (this.activeTabId) {
+          e.preventDefault();
+          this.closeTab(this.activeTabId);
+        }
+      } else if (e.altKey && !e.metaKey && !e.ctrlKey && (key === "[" || key === "]")) {
+        if (this.tabs.length > 1) {
+          e.preventDefault();
+          const curIdx = this.tabs.findIndex(t => t.id === this.activeTabId);
+          const delta = key === "]" ? 1 : -1;
+          const nextIdx = curIdx === -1 ? 0 : (curIdx + delta + this.tabs.length) % this.tabs.length;
+          this.activateTab(this.tabs[nextIdx].id);
+        }
+      } else if (e.altKey && !e.metaKey && !e.ctrlKey && key >= "1" && key <= "9") {
+        if (this.tabs.length > 0) {
+          e.preventDefault();
+          const n = Number(key);
+          const idx = n === 9 ? this.tabs.length - 1 : Math.min(this.tabs.length - 1, n - 1);
+          if (this.tabs[idx]) this.activateTab(this.tabs[idx].id);
+        }
       } else if ((e.metaKey || e.ctrlKey) && key === "f") {
         if (this.activeModule === "word") {
           e.preventDefault();
@@ -1012,6 +2274,7 @@ export const AirOfficeApp = {
         }
       } else if (e.key === "Escape") {
         this.closeAllDropdowns();
+        this.closeTabContextMenu();
         this.closeCommandPalette();
         document.getElementById("universal-modal")?.classList.remove("open");
         document.getElementById("app-shell")?.classList.remove("zen-mode");
@@ -1029,6 +2292,8 @@ export const AirOfficeApp = {
   setZoom(pct) {
     const next = Math.max(60, Math.min(180, Math.round(pct / 10) * 10));
     this.zoomPct = next;
+    const activeTab = this.getActiveTab();
+    if (activeTab) activeTab.zoomPct = next;
     const lbl = document.getElementById("btn-zoom-reset");
     if (lbl) lbl.textContent = `${next}%`;
     const scale = next / 100;
@@ -1047,9 +2312,10 @@ export const AirOfficeApp = {
     }
   },
 
-  switchModule(mod) {
+  applyStudioView(mod) {
     if (!MODULE_META[mod]) return;
     this.closeAllDropdowns();
+    this.closeTabContextMenu();
     if (mod !== "word" && WordStudio.state?.structuredFullscreen) {
       WordStudio.toggleStructuredFullscreen(false);
     }
@@ -1075,7 +2341,10 @@ export const AirOfficeApp = {
     if (titleInp) {
       if (mod === "templates") {
         titleInp.value = "AirOffice";
-        document.getElementById("status-metric-primary").textContent = `${DESIGNER_TEMPLATES.length} 套模板`;
+        const recCnt = this.getRecentFiles().length;
+        document.getElementById("status-metric-primary").textContent = recCnt > 0
+          ? `${recCnt} 条最近记录 · ${DESIGNER_TEMPLATES.length} 套模板`
+          : `${DESIGNER_TEMPLATES.length} 套模板`;
       } else if (mod === "word") {
         titleInp.value = WordStudio.state.title;
         WordStudio.refreshOutlineAndStats();
@@ -1094,41 +2363,78 @@ export const AirOfficeApp = {
     this.syncSaveIndicator();
   },
 
+  switchModule(mod) {
+    if (!MODULE_META[mod]) return;
+    if (mod === "templates") {
+      this.captureActiveTabState();
+      this.activeTabId = null;
+      this.applyStudioView("templates");
+      this.pushNavHistory({ kind: "home" });
+      this.renderTabBar();
+      this.renderHomeRecentHub();
+      return;
+    }
+
+    // Activate most recently used open tab of this studio, or wrap starter doc as a new tab
+    const candidates = this.tabs
+      .filter(t => t.module === mod)
+      .sort((a, b) => (b.lastActiveAt || 0) - (a.lastActiveAt || 0));
+    if (candidates.length > 0) {
+      this.activateTab(candidates[0].id);
+      return;
+    }
+
+    this.captureActiveTabState();
+    const tab = this.registerLoadedDocumentAsTab(mod, { bound: this._boundFiles[mod] || {} });
+    if (tab) {
+      this.recordRecentFile({
+        filename: tab.bound?.filename || tab.title,
+        title: tab.title,
+        path: tab.bound?.path || "",
+        module: mod,
+        format: tab.format,
+        source: tab.bound?.path ? "disk" : "blank",
+        tabId: tab.id,
+        snapshot: tab.snapshot
+      });
+    }
+  },
+
   createBlankDocument(mod) {
+    this.captureActiveTabState();
+    let tab = null;
     if (mod === "sql") {
       WordStudio.loadStructuredDocument({
         title: "query.sql",
         kind: "sql",
         rawText: DEFAULT_SQL_STARTER
       });
-      this.resetBoundFile("word", { filename: "query.sql", format: "sql" });
-      this.switchModule("word");
-      showToast("已新建 SQL 工作台脚本");
-      return;
-    }
-    if (mod === "word") {
+      tab = this.registerLoadedDocumentAsTab("word", {
+        bound: { filename: "query.sql", format: "sql" },
+        title: "query.sql",
+        format: "sql"
+      });
+      showToast("已新建 SQL 工作台页签");
+    } else if (mod === "word") {
       WordStudio.loadTemplatePayload({
         title: "未命名文档",
         html: `<h1>无标题</h1><p></p>`
       });
-      this.resetBoundFile("word", { format: "docx" });
-      this.switchModule("word");
+      tab = this.registerLoadedDocumentAsTab("word", { bound: { format: "docx" }, title: "未命名文档", format: "docx" });
     } else if (mod === "excel") {
       ExcelStudio.loadTemplatePayload({
         title: "未命名表格",
         showChart: false,
         sheets: [{ name: "Sheet1", cells: { "0,0": { raw: "项目", bold: true }, "0,1": { raw: "数值", bold: true } } }]
       });
-      this.resetBoundFile("excel", { format: "xlsx" });
-      this.switchModule("excel");
+      tab = this.registerLoadedDocumentAsTab("excel", { bound: { format: "xlsx" }, title: "未命名表格", format: "xlsx" });
     } else if (mod === "ppt") {
       PptStudio.loadTemplatePayload({
         title: "未命名演示",
         themeKey: "obsidianGold",
         slides: [{ id: "blank_s1", bg: "#151412", notes: "", elements: [] }]
       });
-      this.resetBoundFile("ppt", { format: "pptx" });
-      this.switchModule("ppt");
+      tab = this.registerLoadedDocumentAsTab("ppt", { bound: { format: "pptx" }, title: "未命名演示", format: "pptx" });
     } else if (mod === "pdf") {
       PdfStudio.loadTemplatePayload({
         title: "未命名 PDF",
@@ -1139,8 +2445,42 @@ export const AirOfficeApp = {
           annotations: []
         }]
       });
-      this.resetBoundFile("pdf", { format: "pdf" });
-      this.switchModule("pdf");
+      tab = this.registerLoadedDocumentAsTab("pdf", { bound: { format: "pdf" }, title: "未命名 PDF", format: "pdf" });
+    }
+    if (tab) {
+      this.recordRecentFile({
+        filename: tab.bound?.filename || tab.title,
+        title: tab.title,
+        module: tab.module,
+        format: tab.format,
+        source: "blank",
+        tabId: tab.id,
+        snapshot: tab.snapshot
+      });
+    }
+  },
+
+  openTemplateById(tplId) {
+    const tpl = DESIGNER_TEMPLATES.find(x => x.id === tplId);
+    if (!tpl) return;
+    this.captureActiveTabState();
+    if (tpl.module === "word") WordStudio.loadTemplatePayload(tpl.payload);
+    else if (tpl.module === "excel") ExcelStudio.loadTemplatePayload(tpl.payload);
+    else if (tpl.module === "ppt") PptStudio.loadTemplatePayload(tpl.payload);
+    else if (tpl.module === "pdf") PdfStudio.loadTemplatePayload(tpl.payload);
+    const title = tpl.payload?.title || tpl.title;
+    const tab = this.registerLoadedDocumentAsTab(tpl.module, { title });
+    if (tab) {
+      this.recordRecentFile({
+        filename: title,
+        title,
+        module: tpl.module,
+        format: tab.format,
+        source: "template",
+        templateId: tpl.id,
+        tabId: tab.id,
+        snapshot: tab.snapshot
+      });
     }
   },
 
@@ -1170,50 +2510,85 @@ export const AirOfficeApp = {
     `).join("");
 
     grid.querySelectorAll("[data-tpl-id]").forEach(card => {
-      card.onclick = () => {
-        const tpl = DESIGNER_TEMPLATES.find(x => x.id === card.getAttribute("data-tpl-id"));
-        if (!tpl) return;
-        if (tpl.module === "word") WordStudio.loadTemplatePayload(tpl.payload);
-        else if (tpl.module === "excel") ExcelStudio.loadTemplatePayload(tpl.payload);
-        else if (tpl.module === "ppt") PptStudio.loadTemplatePayload(tpl.payload);
-        else if (tpl.module === "pdf") PdfStudio.loadTemplatePayload(tpl.payload);
-        this.resetBoundFile(tpl.module);
-        this.switchModule(tpl.module);
-      };
+      card.onclick = () => this.openTemplateById(card.getAttribute("data-tpl-id"));
     });
   },
 
   async routeImportedFile(file, opts = {}) {
     try {
-      const detected = await detectAdaptiveFileType(file);
       const fullPath = opts.fullPath || "";
-      if (detected.module === "excel") {
+      const existing = this.findTabByPath(fullPath);
+      if (existing) {
+        this.activateTab(existing.id, { pulse: true });
+        if (!opts.silentToast) showToast(`已切换到已打开的页签：${existing.title}`);
+        return true;
+      }
+
+      const detected = await detectAdaptiveFileType(file);
+      this.captureActiveTabState();
+      const targetMod = ["excel", "ppt", "pdf"].includes(detected.module) ? detected.module : "word";
+
+      if (targetMod === "excel") {
         await ExcelStudio.importFile(file, detected);
-        this.resetBoundFile("excel", { path: fullPath, filename: file.name, format: detected.kind });
-        this.recordRecentFile({ filename: file.name, path: fullPath, module: "excel", format: detected.kind });
-        this.switchModule("excel");
-      } else if (detected.module === "ppt") {
+      } else if (targetMod === "ppt") {
         await PptStudio.importFile(file, detected);
-        this.resetBoundFile("ppt", { path: fullPath, filename: file.name, format: detected.kind });
-        this.recordRecentFile({ filename: file.name, path: fullPath, module: "ppt", format: detected.kind });
-        this.switchModule("ppt");
-      } else if (detected.module === "pdf") {
+      } else if (targetMod === "pdf") {
         await PdfStudio.importFile(file, detected);
-        this.resetBoundFile("pdf", { path: fullPath, filename: file.name, format: detected.kind });
-        this.recordRecentFile({ filename: file.name, path: fullPath, module: "pdf", format: detected.kind });
-        this.switchModule("pdf");
       } else {
         await WordStudio.importFile(file, detected);
-        this.resetBoundFile("word", { path: fullPath, filename: file.name, format: detected.kind });
-        this.recordRecentFile({ filename: file.name, path: fullPath, module: "word", format: detected.kind });
-        this.switchModule("word");
       }
+
+      const bound = { path: fullPath, filename: file.name, format: detected.kind };
+      const studio = this.getStudio(targetMod);
+      const tab = this.registerLoadedDocumentAsTab(targetMod, {
+        bound,
+        title: studio?.state?.title || file.name,
+        format: detected.kind,
+        recentId: opts.recentId || ""
+      });
+      const rec = this.recordRecentFile({
+        filename: file.name,
+        title: tab?.title || file.name,
+        path: fullPath,
+        module: targetMod,
+        format: detected.kind,
+        source: fullPath ? "disk" : "file",
+        tabId: tab?.id || "",
+        fileBuffer: (!opts.skipCacheWrite && detected?.buffer && detected.buffer.byteLength <= 12 * 1024 * 1024) ? detected.buffer : null
+      });
+      // Background-cache text/other <=12MB files into IndexedDB without adding latency to render path
+      if (!opts.skipCacheWrite && rec && !(detected?.buffer) && typeof file?.size === "number" && file.size > 0 && file.size <= 12 * 1024 * 1024 && typeof file.arrayBuffer === "function") {
+        file.arrayBuffer().then(buf => {
+          if (buf && buf.byteLength > 0) {
+            RecentFileStore.save(rec.id, {
+              kind: "file",
+              filename: file.name,
+              title: tab?.title || file.name,
+              module: targetMod,
+              format: detected.kind,
+              buffer: buf
+            }).then(ok => {
+              if (ok) {
+                const list = this.getRecentFiles();
+                const hit = list.find(x => x.id === rec.id);
+                if (hit && !hit.hasCached) {
+                  hit.hasCached = true;
+                  this._saveRecentFilesList(list);
+                }
+              }
+            }).catch(() => {});
+          }
+        }).catch(() => {});
+      }
+      return true;
     } catch (err) {
       showToast(`导入解析提示：${err.message}`, "!");
+      return false;
     }
   },
 
   handleAutosave(mod, title, statePayload) {
+    if (this._restoringTab) return;
     this.setDirty(mod, true);
     const statusEl = document.getElementById("vault-status-text");
     if (statusEl) statusEl.textContent = "暂存中...";
@@ -1256,13 +2631,14 @@ export const AirOfficeApp = {
           btn.onclick = () => {
             const snap = snaps.find(x => x.id === btn.getAttribute("data-restore-snap"));
             if (!snap) return;
+            this.captureActiveTabState();
             if (snap.module === "word") WordStudio.loadTemplatePayload(snap.data);
             else if (snap.module === "excel") ExcelStudio.loadTemplatePayload(snap.data);
             else if (snap.module === "ppt") PptStudio.loadTemplatePayload(snap.data);
             else if (snap.module === "pdf") PdfStudio.loadTemplatePayload(snap.data);
-            this.switchModule(snap.module);
+            this.registerLoadedDocumentAsTab(snap.module, { title: snap.title });
             close();
-            showToast(`已恢复至 ${snap.createdAt}`);
+            showToast(`已在新页签中恢复至 ${snap.createdAt}`);
           };
         });
       }
@@ -1306,8 +2682,22 @@ export const AirOfficeApp = {
   },
 
   getCommands() {
+    const openTabCmds = this.tabs.map(t => ({
+      cat: "页签",
+      label: `切换页签：${t.title} (${this.getTabVisualMeta(t).badge})`,
+      run: () => this.activateTab(t.id, { pulse: true })
+    }));
+    const tabActionCmds = [
+      { cat: "页签", label: "关闭当前页签 (Alt+W)", run: () => { if (this.activeTabId) this.closeTab(this.activeTabId); } },
+      { cat: "页签", label: "恢复刚关闭的页签 (⌘⇧T)", run: () => this.reopenClosedTab() },
+      { cat: "页签", label: "固定 / 取消固定当前页签", run: () => { if (this.activeTabId) this.togglePinTab(this.activeTabId); } },
+      { cat: "页签", label: "复制当前页签为独立副本", run: () => { if (this.activeTabId) this.duplicateTab(this.activeTabId); } },
+      { cat: "页签", label: "关闭其他未固定页签", run: () => this.closeOtherTabs(this.activeTabId) }
+    ];
     return [
-      { cat: "文件", label: "打开本地文件 (⌘O)", run: () => this.triggerOpenFile() },
+      ...openTabCmds,
+      ...tabActionCmds,
+      { cat: "文件", label: "打开本地文件，支持多选 (⌘O)", run: () => this.triggerOpenFile() },
       { cat: "文件", label: "保存当前文档 (⌘S)", run: () => this.saveCurrentDocument({ saveAs: false }) },
       { cat: "文件", label: "另存为... (⌘⇧S)", run: () => this.openSaveAsModal() },
       { cat: "文件", label: "新建 SQL 脚本工作台", run: () => this.createBlankDocument("sql") },

@@ -85,7 +85,7 @@ elif [ ! -d "$APP_SRC" ]; then
     APP_SRC="$APP_DST"
   else
     STAGE_DIR="$(mktemp -d /tmp/airoffice-macos-install.XXXXXX)"
-    PKG_NAME="$( [ "$ARCH" = "arm64" ] && echo "AirOffice-Mac-1.7.2-AppleSilicon-arm64.zip" || echo "AirOffice-Mac-1.7.2-Intel-x64.zip" )"
+    PKG_NAME="$( [ "$ARCH" = "arm64" ] && echo "AirOffice-Mac-1.8.0-AppleSilicon-arm64.zip" || echo "AirOffice-Mac-1.8.0-Intel-x64.zip" )"
     echo "0) 本地未找到安装包，正在自动下载 $PKG_NAME ..."
     curl -fL "https://github.com/ZhifuXue/airoffice/raw/main/releases/${PKG_NAME}" -o "$STAGE_DIR/pkg.zip"
     ditto -x -k "$STAGE_DIR/pkg.zip" "$STAGE_DIR"

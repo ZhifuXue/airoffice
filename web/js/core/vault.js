@@ -97,7 +97,125 @@ export const Vault = {
       if (k && k.startsWith(VAULT_PREFIX)) keys.push(k);
     }
     keys.forEach(k => localStorage.removeItem(k));
+    RecentFileStore.clear().catch(() => {});
     return keys.length;
+  }
+};
+
+/* ---------- IndexedDB Recent File & Snapshot Cache (1-Click Direct Reopen) ---------- */
+const RECENT_IDB_NAME = "airoffice_recent_store_v1";
+const RECENT_IDB_STORE = "files";
+const RECENT_IDB_MAX_BYTES = 12 * 1024 * 1024;
+const RECENT_IDB_MAX_ITEMS = 16;
+
+export const RecentFileStore = {
+  _dbPromise: null,
+
+  _openDb() {
+    if (typeof indexedDB === "undefined") return Promise.resolve(null);
+    if (this._dbPromise) return this._dbPromise;
+    this._dbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(RECENT_IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(RECENT_IDB_STORE)) {
+            db.createObjectStore(RECENT_IDB_STORE, { keyPath: "id" });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+    return this._dbPromise;
+  },
+
+  async save(id, payload) {
+    if (!id || !payload) return false;
+    try {
+      if (payload.buffer && payload.buffer.byteLength > RECENT_IDB_MAX_BYTES) return false;
+      const db = await this._openDb();
+      if (!db) return false;
+      const record = { ...payload, id, savedAt: Date.now() };
+      await new Promise((resolve) => {
+        const tx = db.transaction(RECENT_IDB_STORE, "readwrite");
+        tx.objectStore(RECENT_IDB_STORE).put(record);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      });
+      this._prune(db).catch(() => {});
+      return true;
+    } catch (_) {
+      return false;
+    }
+  },
+
+  async get(id) {
+    if (!id) return null;
+    try {
+      const db = await this._openDb();
+      if (!db) return null;
+      return await new Promise((resolve) => {
+        const tx = db.transaction(RECENT_IDB_STORE, "readonly");
+        const req = tx.objectStore(RECENT_IDB_STORE).get(id);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    } catch (_) {
+      return null;
+    }
+  },
+
+  async remove(id) {
+    if (!id) return;
+    try {
+      const db = await this._openDb();
+      if (!db) return;
+      await new Promise((resolve) => {
+        const tx = db.transaction(RECENT_IDB_STORE, "readwrite");
+        tx.objectStore(RECENT_IDB_STORE).delete(id);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      });
+    } catch (_) {}
+  },
+
+  async clear() {
+    try {
+      const db = await this._openDb();
+      if (!db) return;
+      await new Promise((resolve) => {
+        const tx = db.transaction(RECENT_IDB_STORE, "readwrite");
+        tx.objectStore(RECENT_IDB_STORE).clear();
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      });
+    } catch (_) {}
+  },
+
+  async _prune(db) {
+    return await new Promise((resolve) => {
+      try {
+        const tx = db.transaction(RECENT_IDB_STORE, "readwrite");
+        const store = tx.objectStore(RECENT_IDB_STORE);
+        const req = store.getAll();
+        req.onsuccess = () => {
+          const all = Array.isArray(req.result) ? req.result : [];
+          if (all.length > RECENT_IDB_MAX_ITEMS) {
+            all.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+            for (const old of all.slice(RECENT_IDB_MAX_ITEMS)) {
+              store.delete(old.id);
+            }
+          }
+          resolve();
+        };
+        req.onerror = () => resolve();
+      } catch (_) {
+        resolve();
+      }
+    });
   }
 };
 

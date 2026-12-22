@@ -1196,6 +1196,243 @@ test("14. Full MS Office / WPS Font Alignment (Catalog, Chinese Point Sizes, Cro
   assert.match(pZip.getText("ppt/theme/theme1.xml"), /<a:font script="Hans" typeface="等线"\/>/);
 });
 
+test("15. v1.8.0 Full Format Fidelity Regression Suite (Excel Merges/BigSheet/SolidFill, Word TableStyles/ThemeTint, PPT LstStyle/TableBorders)", async () => {
+  // 15a. Excel: <cellStyleXfs> inheritance, solid fill ignoring bgColor indexed="64", merged outer box borders, empty styled banner, and BigSheet promoteToBig style/merge/newline retention!
+  const styledXlsxBuf = buildZip([
+    {
+      name: "xl/workbook.xml",
+      data: `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="仓储看板" sheetId="1" r:id="rId1"/></sheets></workbook>`
+    },
+    {
+      name: "xl/_rels/workbook.xml.rels",
+      data: `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`
+    },
+    {
+      name: "xl/styles.xml",
+      data: `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <fonts count="2">
+          <font><sz val="11"/><name val="Calibri"/></font>
+          <font><b/><sz val="11"/><name val="Calibri"/></font>
+        </fonts>
+        <fills count="5">
+          <fill><patternFill patternType="none"/></fill>
+          <fill><patternFill patternType="gray125"/></fill>
+          <fill><patternFill patternType="solid"><fgColor rgb="FFE2EFDA"/><bgColor indexed="64"/></patternFill></fill>
+          <fill><patternFill patternType="solid"><fgColor rgb="FFD9D2E9"/><bgColor indexed="64"/></patternFill></fill>
+          <fill><patternFill patternType="solid"><bgColor indexed="64"/></patternFill></fill>
+        </fills>
+        <borders count="4">
+          <border><left/><right/><top/><bottom/></border>
+          <border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom/></border>
+          <border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top/><bottom style="medium"><color rgb="FF000000"/></bottom></border>
+          <border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border>
+        </borders>
+        <cellStyleXfs count="2">
+          <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+          <xf numFmtId="0" fontId="1" fillId="2" borderId="3"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+        </cellStyleXfs>
+        <cellXfs count="6">
+          <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+          <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+          <xf numFmtId="0" fontId="0" fillId="2" borderId="2" xfId="0" applyFill="1" applyBorder="1"/>
+          <xf numFmtId="0" fontId="0" fillId="3" borderId="3" xfId="0" applyFill="1" applyBorder="1"/>
+          <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="1"/>
+          <xf numFmtId="0" fontId="0" fillId="4" borderId="0" xfId="0" applyFill="1"/>
+        </cellXfs>
+      </styleSheet>`
+    },
+    {
+      name: "xl/sharedStrings.xml",
+      data: `<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="4" uniqueCount="4">
+        <si><t>Warehouse</t></si>
+        <si><t>Month Value</t></si>
+        <si><t>W49&#10;12/01-12/06</t></si>
+        <si><t>RowData</t></si>
+      </sst>`
+    },
+    {
+      name: "xl/worksheets/sheet1.xml",
+      data: `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane xSplit="1" ySplit="2" state="frozen"/></sheetView></sheetViews>
+        <cols><col min="1" max="2" width="16" customWidth="1"/><col min="7" max="9" width="14" customWidth="1"/></cols>
+        <sheetData>
+          <row r="1" ht="24" customHeight="1">
+            <c r="A1" s="1" t="s"><v>0</v></c>
+            <c r="G1" s="4" t="s"><v>1</v></c>
+            <c r="I1" s="3"/>
+            <c r="J1" s="3"/>
+            <c r="N1" s="3"/>
+          </row>
+          <row r="2" ht="30" customHeight="1">
+            <c r="A2" s="2"/>
+            <c r="G2" s="4" t="s"><v>2</v></c>
+            <c r="H2" s="5"><v>99</v></c>
+          </row>
+          <row r="3"><c r="A3" t="s"><v>3</v></c></row>
+          <row r="4"><c r="A4" t="s"><v>3</v></c></row>
+        </sheetData>
+        <mergeCells count="3">
+          <mergeCell ref="A1:A2"/>
+          <mergeCell ref="G1:I1"/>
+          <mergeCell ref="J1:N1"/>
+        </mergeCells>
+      </worksheet>`
+    }
+  ]);
+
+  // Normal mode parse
+  const normSheets = await importXlsxBuffer(styledXlsxBuf);
+  assert.equal(normSheets.length, 1);
+  const ns = normSheets[0];
+  assert.equal(ns.cells["0,0"].bg, "#E2EFDA", "A1 must keep pastel green fill");
+  assert.match(ns.cells["0,0"].borders?.top || "", /1px solid #1f2937/, "auto border color must render crisp #1f2937");
+  assert.match(ns.cells["0,0"].borders?.bottom || "", /2px solid #000000/, "A1:A2 anchor must inherit bottom border from A2!");
+  assert.equal(ns.cells["0,6"].bold, true, "G1 must inherit bold from <cellStyleXfs xfId=1>");
+  assert.equal(ns.cells["0,6"].bg, "#E2EFDA", "G1 must inherit fill from <cellStyleXfs xfId=1>");
+  assert.equal(ns.cells["0,6"].wrap, true, "G1 must inherit wrapText from <cellStyleXfs xfId=1>");
+  assert.equal(ns.cells["0,9"].bg, "#D9D2E9", "Empty merged lavender banner J1:N1 must retain fill");
+  assert.equal(ns.cells["1,6"].raw, "W49\n12/01-12/06", "Multiline header text must retain newline");
+  assert.equal(ns.cells["1,7"].bg || "", "", "solid patternFill with only bgColor indexed=64 must NOT turn black!");
+
+  // Re-export round-trip: merged anchor borders must propagate to edge cells (A2) for MS Excel parity!
+  const reExpBuf = exportXlsx([ns]);
+  const reExpZip = await readZip(reExpBuf);
+  const reSheetXml = reExpZip.getText("xl/worksheets/sheet1.xml");
+  assert.match(reSheetXml, /<c r="A2" s="\d+"\/>/, "Exported .xlsx must emit styled boundary cell A2 for merged border parity");
+
+  // Forced BigSheet promoteToBig mode (bigRowThreshold: 2)
+  const bigSheets = await importXlsxBuffer(styledXlsxBuf, { bigRowThreshold: 2 });
+  const bs = bigSheets[0];
+  assert.equal(bs.isBig, true, "Sheet must promote to BigSheet mode");
+  assert.equal(bs.merges.length, 3, "BigSheet must retain all 3 merge ranges");
+  assert.ok(Array.isArray(bs.cellXfs) && bs.cellXfs.length >= 6, "BigSheet must retain parsed cellXfs");
+  assert.ok(Array.isArray(bs.bigStyles) && bs.bigStyles[0].startsWith("1,"), "BigSheet must retain per-row style indices");
+  assert.ok(bs.bigRows[1].includes("W49\x1e12/01-12/06"), "BigSheet must preserve multiline newline encoded as \\x1e");
+  assert.ok(bs.rowHeights[0] > 0 && bs.colWidths[0] > 0, "BigSheet must retain rowHeights and colWidths");
+
+  // 15b. Word: <w:style w:type="table"> with firstRow & band1Horz + w:themeFillTint + real theme fonts
+  const styledTblDocx = buildZip([
+    {
+      name: "word/theme/theme1.xml",
+      data: `<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements>
+        <a:clrScheme name="Office"><a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:accent1><a:srgbClr val="2E74B5"/></a:accent1></a:clrScheme>
+        <a:fontScheme name="Custom"><a:majorFont><a:latin typeface="Georgia"/><a:ea typeface="SimHei"/></a:majorFont><a:minorFont><a:latin typeface="Aptos"/><a:ea typeface="Microsoft YaHei"/></a:minorFont></a:fontScheme>
+      </a:themeElements></a:theme>`
+    },
+    {
+      name: "word/styles.xml",
+      data: `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:style w:type="table" w:styleId="GridTableAccent1">
+          <w:name w:val="Grid Table 4 - Accent 1"/>
+          <w:tblPr><w:tblBorders>
+            <w:top w:val="single" w:sz="6" w:color="2E74B5"/>
+            <w:bottom w:val="single" w:sz="6" w:color="2E74B5"/>
+            <w:insideH w:val="single" w:sz="4" w:color="BFBFBF"/>
+          </w:tblBorders></w:tblPr>
+          <w:tblStylePr w:type="firstRow">
+            <w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr>
+            <w:tcPr><w:shd w:val="clear" w:themeFill="accent1"/></w:tcPr>
+          </w:tblStylePr>
+          <w:tblStylePr w:type="band1Horz">
+            <w:tcPr><w:shd w:val="clear" w:themeFill="accent1" w:themeFillTint="33"/></w:tcPr>
+          </w:tblStylePr>
+        </w:style>
+      </w:styles>`
+    },
+    { name: "word/_rels/document.xml.rels", data: `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>` },
+    {
+      name: "word/document.xml",
+      data: `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+        <w:p><w:r><w:rPr><w:rFonts w:asciiTheme="majorHAnsi" w:eastAsiaTheme="minorEastAsia"/></w:rPr><w:t>主题字体段落</w:t></w:r></w:p>
+        <w:tbl>
+          <w:tblPr><w:tblStyle w:val="GridTableAccent1"/><w:tblLook w:firstRow="1" w:noHBand="0"/></w:tblPr>
+          <w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid>
+          <w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc><w:p><w:r><w:t>列一</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>列二</w:t></w:r></w:p></w:tc></w:tr>
+          <w:tr><w:tc><w:p><w:r><w:t>斑马行1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>值1</w:t></w:r></w:p></w:tc></w:tr>
+          <w:tr><w:tc><w:p><w:r><w:t>普通行2</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>值2</w:t></w:r></w:p></w:tc></w:tr>
+        </w:tbl>
+      </w:body></w:document>`
+    }
+  ]);
+
+  const docRes = await importDocxWithMeta(styledTblDocx);
+  assert.match(docRes.html, /Georgia/, "Word theme majorFont must resolve to Georgia");
+  assert.match(docRes.html, /Microsoft YaHei/, "Word theme minorEastAsia must resolve to Microsoft YaHei");
+  assert.match(docRes.html, /<th[^>]*background:#2E74B5[^>]*color:#FFFFFF[^>]*font-weight:700/i, "Word tableStyle firstRow must apply accent1 bg + white bold text");
+  assert.match(docRes.html, /<td[^>]*background:#D5E3F0/i, "Word tableStyle band1Horz w:themeFillTint='33' must tint accent1 cleanly (#D5E3F0, not dark #2E74B5!)");
+  assert.match(docRes.html, /border-bottom:[^;]*#BFBFBF/i, "Word tableStyle insideH border must propagate onto cells");
+
+  // 15c. PPT: <a:lstStyle><a:lvl1pPr><a:defRPr>, theme fonts, <a:tcPr> cell borders, and tableStyles/firstRow/bandRow
+  const styledPptx = buildZip([
+    {
+      name: "ppt/presentation.xml",
+      data: `<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>`
+    },
+    {
+      name: "ppt/_rels/presentation.xml.rels",
+      data: `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>`
+    },
+    {
+      name: "ppt/theme/theme1.xml",
+      data: `<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements>
+        <a:clrScheme name="Office"><a:dk1><a:srgbClr val="111827"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:accent1><a:srgbClr val="1E6B4B"/></a:accent1></a:clrScheme>
+        <a:fontScheme name="Custom"><a:majorFont><a:latin typeface="Georgia"/><a:ea typeface="SimHei"/></a:majorFont><a:minorFont><a:latin typeface="Aptos"/><a:ea typeface="Microsoft YaHei"/></a:minorFont></a:fontScheme>
+      </a:themeElements></a:theme>`
+    },
+    {
+      name: "ppt/slides/slide1.xml",
+      data: `<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree>
+        <p:sp>
+          <p:nvSpPr><p:cNvPr id="2" name="ListBox"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+          <p:spPr><a:xfrm><a:off x="457200" y="457200"/><a:ext cx="6000000" cy="1200000"/></a:xfrm></p:spPr>
+          <p:txBody>
+            <a:bodyPr/>
+            <a:lstStyle><a:lvl1pPr algn="ctr"><a:buChar char="▸"/><a:defRPr sz="2400" b="1"><a:solidFill><a:srgbClr val="B91C1C"/></a:solidFill><a:latin typeface="+mj-lt"/></a:defRPr></a:lvl1pPr></a:lstStyle>
+            <a:p><a:pPr lvl="0"/><a:r><a:t>继承列表样式标题</a:t></a:r></a:p>
+          </p:txBody>
+        </p:sp>
+        <p:graphicFrame>
+          <p:nvGraphicFramePr><p:cNvPr id="3" name="Tbl1"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>
+          <p:xfrm><a:off x="457200" y="2000000"/><a:ext cx="8000000" cy="2400000"/></p:xfrm>
+          <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
+            <a:tbl>
+              <a:tblPr firstRow="1" bandRow="1"><a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId></a:tblPr>
+              <a:tblGrid><a:gridCol w="4000000"/><a:gridCol w="4000000"/></a:tblGrid>
+              <a:tr h="450000">
+                <a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>指标</a:t></a:r></a:p></a:txBody><a:tcPr><a:lnB w="25400"><a:solidFill><a:srgbClr val="111827"/></a:solidFill></a:lnB></a:tcPr></a:tc>
+                <a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>数值</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>
+              </a:tr>
+              <a:tr h="450000">
+                <a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>Q4 营收</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>
+                <a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>880万</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>
+              </a:tr>
+            </a:tbl>
+          </a:graphicData></a:graphic>
+        </p:graphicFrame>
+      </p:spTree></p:cSld></p:sld>`
+    }
+  ]);
+
+  const pptSlides = await importPptxBuffer(styledPptx);
+  assert.equal(pptSlides.length, 1);
+  const els = pptSlides[0].elements;
+  const lstEl = els.find(e => e.text?.includes("继承列表样式标题"));
+  assert.ok(lstEl, "PPT lstStyle shape must be parsed");
+  assert.equal(lstEl.align, "center", "lstStyle lvl1pPr align='ctr' must be inherited");
+  assert.equal(lstEl.color, "#B91C1C", "lstStyle defRPr color must be inherited");
+  assert.equal(lstEl.fontWeight, 700, "lstStyle defRPr bold must be inherited");
+  assert.match(lstEl.richHtml, /Georgia/, "PPT +mj-lt must resolve to theme majorFont Georgia");
+  assert.match(lstEl.richHtml, /▸/, "PPT lstStyle buChar must be inherited");
+
+  const tblEl = els.find(e => e.type === "table");
+  assert.ok(tblEl && tblEl.richRows.length === 2, "PPT table must be parsed");
+  assert.equal(tblEl.richRows[0].cells[0].bg, "#1E6B4B", "PPT firstRow table must apply theme accent1 fill");
+  assert.equal(tblEl.richRows[0].cells[0].bold, true, "PPT firstRow table must be bold");
+  assert.match(tblEl.richRows[0].cells[0].borders?.bottom || "", /2px solid #111827/, "PPT tcPr <a:lnB> border must be parsed");
+  assert.ok(tblEl.richRows[1].cells[0].bg && tblEl.richRows[1].cells[0].bg !== "#1E6B4B", "PPT bandRow=1 must apply light tinted band fill");
+});
+
+
 
 
 

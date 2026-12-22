@@ -55,17 +55,76 @@ func main() {
 	bigExcel := NewBigExcelEngine(appDataDir)
 	bigText := NewBigTextEngine()
 
-	// Session-scoped registry of paths explicitly chosen by the user via OS Open/Save dialogs.
-	// Only paths in this set can be overwritten directly (Cmd+S) or reopened via Recent Files.
+	type recentPathEntry struct {
+		Path     string `json:"path"`
+		Filename string `json:"filename"`
+		OpenedAt int64  `json:"openedAt"`
+	}
+
+	// Persistent registry of paths explicitly chosen by the user via OS Open/Save dialogs.
+	// Reloaded from ~/.airoffice/recent_paths.json on startup so Recent Files open in 1 click across restarts!
+	recentStorePath := filepath.Join(appDataDir, "recent_paths.json")
 	var allowedMu sync.RWMutex
 	allowedPaths := make(map[string]bool)
+	var recentEntries []recentPathEntry
+
+	saveRecentLocked := func() {
+		snapshot := make([]recentPathEntry, len(recentEntries))
+		copy(snapshot, recentEntries)
+		if data, merr := json.MarshalIndent(snapshot, "", "  "); merr == nil {
+			tmp := recentStorePath + ".tmp"
+			if os.WriteFile(tmp, data, 0o600) == nil {
+				_ = os.Rename(tmp, recentStorePath)
+			}
+		}
+	}
+
+	if rawRecent, rerr := os.ReadFile(recentStorePath); rerr == nil {
+		var loaded []recentPathEntry
+		if json.Unmarshal(rawRecent, &loaded) == nil {
+			for _, item := range loaded {
+				clean := filepath.Clean(strings.TrimSpace(item.Path))
+				if clean == "" || clean == "." {
+					continue
+				}
+				if st, serr := os.Stat(clean); serr == nil && !st.IsDir() {
+					allowedPaths[clean] = true
+					if item.Filename == "" {
+						item.Filename = filepath.Base(clean)
+					}
+					item.Path = clean
+					recentEntries = append(recentEntries, item)
+					if len(recentEntries) >= 30 {
+						break
+					}
+				}
+			}
+		}
+	}
+
 	registerAllowedPath := func(p string) string {
-		if p == "" {
+		if strings.TrimSpace(p) == "" {
 			return ""
 		}
 		clean := filepath.Clean(p)
 		allowedMu.Lock()
 		allowedPaths[clean] = true
+		filtered := make([]recentPathEntry, 0, len(recentEntries)+1)
+		filtered = append(filtered, recentPathEntry{
+			Path:     clean,
+			Filename: filepath.Base(clean),
+			OpenedAt: time.Now().UnixMilli(),
+		})
+		for _, item := range recentEntries {
+			if item.Path != clean {
+				filtered = append(filtered, item)
+				if len(filtered) >= 30 {
+					break
+				}
+			}
+		}
+		recentEntries = filtered
+		saveRecentLocked()
 		allowedMu.Unlock()
 		return clean
 	}
@@ -361,6 +420,31 @@ func main() {
 		serveLocalFileRaw(w, chosenPath)
 	})
 
+	// Native multi-file selection endpoint: returns authorized paths so frontend opens each into its own tab
+	mux.HandleFunc("/api/native-open-multi", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		chosenPaths, canceled, err := platformOpenFilesDialog(defaultDocsDir)
+		if canceled {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "canceled": true, "paths": []string{}})
+			return
+		}
+		if err != nil || len(chosenPaths) == 0 {
+			msg := "未选择文件"
+			if err != nil {
+				msg = err.Error()
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "canceled": false, "error": msg, "paths": []string{}})
+			return
+		}
+		registered := make([]string, 0, len(chosenPaths))
+		for _, p := range chosenPaths {
+			if clean := registerAllowedPath(p); clean != "" {
+				registered = append(registered, clean)
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "canceled": false, "paths": registered})
+	})
+
 	// Reopen a recently opened/saved path authorized in this session
 	mux.HandleFunc("/api/native-open-path", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -384,6 +468,54 @@ func main() {
 			return
 		}
 		serveLocalFileRaw(w, cleanPath)
+	})
+
+	// Return disk-persisted recently opened/saved files (filtered to files that still exist on disk)
+	mux.HandleFunc("/api/native-recent", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		allowedMu.RLock()
+		snapshot := make([]recentPathEntry, len(recentEntries))
+		copy(snapshot, recentEntries)
+		allowedMu.RUnlock()
+
+		valid := make([]recentPathEntry, 0, len(snapshot))
+		for _, item := range snapshot {
+			if st, serr := os.Stat(item.Path); serr == nil && !st.IsDir() {
+				valid = append(valid, item)
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "items": valid})
+	})
+
+	mux.HandleFunc("/api/native-recent/remove", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Path     string `json:"path"`
+			ClearAll bool   `json:"clearAll"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		allowedMu.Lock()
+		if req.ClearAll {
+			recentEntries = nil
+		} else if clean := filepath.Clean(strings.TrimSpace(req.Path)); clean != "" && clean != "." {
+			kept := make([]recentPathEntry, 0, len(recentEntries))
+			for _, item := range recentEntries {
+				if item.Path != clean {
+					kept = append(kept, item)
+				}
+			}
+			recentEntries = kept
+		}
+		saveRecentLocked()
+		allowedMu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 	})
 
 	// Multi-million-line streaming text/SQL/log page & search endpoint

@@ -18,9 +18,9 @@
       <div class="brand-mark" title="AirOffice 轻氧办公">A</div>
 
       <div class="rail-group">
-        <button type="button" class="rail-btn active" id="nav-templates" data-module="templates" title="模板馆">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-          <span>模板</span>
+        <button type="button" class="rail-btn active" id="nav-templates" data-module="templates" title="首页与最近打开">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5.5 9.5V20a1 1 0 0 0 1 1h4v-6h3v6h4a1 1 0 0 0 1-1V9.5"/></svg>
+          <span>首页</span>
         </button>
 
         <button type="button" class="rail-btn" id="nav-word" data-module="word" title="AirDoc 文字 (.docx / .md / .json / .yaml / .xml / .conf)">
@@ -57,7 +57,15 @@
     <!-- Top Precision Header -->
     <header class="top-header">
       <div class="doc-identity">
-        <span class="module-pill templates" id="active-module-pill">模板馆</span>
+        <div class="nav-history-group" role="group" aria-label="页面导航">
+          <button type="button" class="nav-hist-btn" id="btn-nav-back" title="返回上一页 (Alt+←)" disabled aria-label="返回">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5L5.5 8 10 12.5"/></svg>
+          </button>
+          <button type="button" class="nav-hist-btn" id="btn-nav-forward" title="前进下一页 (Alt+→)" disabled aria-label="前进">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg>
+          </button>
+        </div>
+        <span class="module-pill templates" id="active-module-pill">首页</span>
         <input type="text" class="doc-title-input" id="doc-title-input" value="AirOffice" aria-label="文档标题" />
         <span class="vault-badge" title="自动保存">
           <span class="vault-dot"></span>
@@ -71,8 +79,8 @@
       </button>
 
       <div class="header-actions">
-        <input type="file" id="global-file-input" accept=".docx,.doc,.md,.markdown,.txt,.rtf,.odt,.html,.htm,.xlsx,.csv,.tsv,.ods,.sql,.ddl,.dml,.psql,.mysql,.json,.jsonc,.jsonl,.ndjson,.geojson,.xml,.plist,.xhtml,.xaml,.svg,.yaml,.yml,.conf,.cfg,.ini,.toml,.env,.properties,.cnf,.log,.pptx,.odp,.pdf" style="display:none;" />
-        <button type="button" class="btn btn-sm" id="btn-open-file" title="打开本地文件 (⌘O)">打开</button>
+        <input type="file" id="global-file-input" multiple accept=".docx,.doc,.md,.markdown,.txt,.rtf,.odt,.html,.htm,.xlsx,.csv,.tsv,.ods,.sql,.ddl,.dml,.psql,.mysql,.json,.jsonc,.jsonl,.ndjson,.geojson,.xml,.plist,.xhtml,.xaml,.svg,.yaml,.yml,.conf,.cfg,.ini,.toml,.env,.properties,.cnf,.log,.pptx,.odp,.pdf" style="display:none;" />
+        <button type="button" class="btn btn-sm" id="btn-open-file" title="打开本地文件，支持多选 (⌘O)">打开</button>
 
         <div class="tb-dropdown align-right" id="dd-file-save">
           <div class="file-split-pill">
@@ -82,9 +90,9 @@
           <div class="tb-menu" style="min-width:236px;">
             <button type="button" class="tool-chip" id="btn-menu-save"><span>保存当前文件</span><span class="tb-menu-kbd">⌘S</span></button>
             <button type="button" class="tool-chip" id="btn-save-as"><span>另存为...</span><span class="tb-menu-kbd">⌘⇧S</span></button>
-            <button type="button" class="tool-chip" id="btn-menu-open"><span>打开本地文件...</span><span class="tb-menu-kbd">⌘O</span></button>
+            <button type="button" class="tool-chip" id="btn-menu-open"><span>打开本地文件 (支持多选)...</span><span class="tb-menu-kbd">⌘O</span></button>
             <div class="tb-menu-sep"></div>
-            <div class="tb-menu-section-title">新建空白</div>
+            <div class="tb-menu-section-title">新建空白页签</div>
             <div class="quick-new-pills">
               <button type="button" data-blank-module="word">文字</button>
               <button type="button" data-blank-module="excel">表格</button>
@@ -123,18 +131,90 @@
     <!-- Main Studio Stage -->
     <main class="workspace-stage">
 
-      <!-- ==================== 0. TEMPLATE GALLERY ==================== -->
-      <section class="studio-view active" id="studio-templates" aria-label="模板馆">
+      <!-- Multi-Document Floating Capsule Tab Bar -->
+      <div class="doc-tab-bar" id="doc-tab-bar" role="tablist" aria-label="已打开的文档页签">
+        <button type="button" class="doc-tab-home-btn" id="tab-btn-home" title="返回首页与最近打开文件">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 7.2L8 2.4l5.8 4.8"/><path d="M4 6.5v6.2a.8.8 0 0 0 .8.8h2.4v-3.6h1.6v3.6h2.4a.8.8 0 0 0 .8-.8V6.5"/></svg>
+          <span>首页</span>
+        </button>
+        <div class="doc-tab-scroll-wrap" id="doc-tab-scroll-wrap">
+          <div class="doc-tab-list" id="doc-tab-list"></div>
+        </div>
+        <div class="doc-tab-controls">
+          <div class="tb-dropdown align-right" id="dd-tab-new">
+            <button type="button" class="doc-tab-add-btn" id="tab-btn-new" data-dropdown-toggle="dd-tab-new" title="新建或打开页签 (支持多选)">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>
+            </button>
+            <div class="tb-menu" style="min-width:210px;">
+              <div class="tb-menu-section-title">新建空白页签</div>
+              <button type="button" class="tool-chip" data-blank-module="word"><span class="tab-menu-dot word"></span><span>新建文字文档</span></button>
+              <button type="button" class="tool-chip" data-blank-module="excel"><span class="tab-menu-dot excel"></span><span>新建数据表格</span></button>
+              <button type="button" class="tool-chip" data-blank-module="ppt"><span class="tab-menu-dot ppt"></span><span>新建演示文稿</span></button>
+              <button type="button" class="tool-chip" data-blank-module="pdf"><span class="tab-menu-dot pdf"></span><span>新建 PDF 文档</span></button>
+              <button type="button" class="tool-chip" data-blank-module="sql"><span class="tab-menu-dot sql"></span><span>新建 SQL 工作台</span></button>
+              <div class="tb-menu-sep"></div>
+              <button type="button" class="tool-chip" id="tab-menu-open-files"><span>打开本地文件 (多选)...</span><span class="tb-menu-kbd">⌘O</span></button>
+              <button type="button" class="tool-chip" id="tab-menu-gallery"><span>返回首页与模板馆...</span></button>
+            </div>
+          </div>
+
+          <div class="tb-dropdown align-right" id="dd-tab-list">
+            <button type="button" class="doc-tab-overview-btn" id="tab-btn-list" data-dropdown-toggle="dd-tab-list" title="查看全部已打开页签与批量管理">
+              <span class="doc-tab-count" id="doc-tab-count">0</span>
+              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5L6 7.5L9 4.5"/></svg>
+            </button>
+            <div class="tb-menu tab-overview-menu" style="min-width:276px;">
+              <div class="tab-overview-head">
+                <input type="search" class="tab-overview-search" id="tab-overview-search" placeholder="筛选已打开的页签..." />
+              </div>
+              <div class="tab-overview-list" id="tab-overview-list"></div>
+              <div class="tb-menu-sep"></div>
+              <div class="tab-overview-footer">
+                <button type="button" class="tool-chip" id="tab-action-reopen"><span>恢复刚关闭的页签</span><span class="tb-menu-kbd">⌘⇧T</span></button>
+                <button type="button" class="tool-chip" id="tab-action-close-others"><span>关闭其他未固定页签</span></button>
+                <button type="button" class="tool-chip" id="tab-action-close-saved"><span>关闭全部已保存页签</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== 0. HOME HUB & TEMPLATE GALLERY ==================== -->
+      <section class="studio-view active" id="studio-templates" aria-label="首页与模板馆">
         <div class="gallery-scroll">
           <div class="gallery-hero">
             <h1>AirOffice</h1>
             <div class="gallery-quick-blank">
+              <button type="button" class="btn btn-sm btn-primary" id="home-btn-open-file">打开本地文件</button>
               <button type="button" class="btn btn-sm" data-blank-module="word" id="blank-btn-word">+ 文字</button>
               <button type="button" class="btn btn-sm" data-blank-module="excel" id="blank-btn-excel">+ 表格</button>
               <button type="button" class="btn btn-sm" data-blank-module="ppt" id="blank-btn-ppt">+ 演示</button>
               <button type="button" class="btn btn-sm" data-blank-module="pdf" id="blank-btn-pdf">+ PDF</button>
               <button type="button" class="btn btn-sm" data-blank-module="sql" id="blank-btn-sql">+ SQL</button>
             </div>
+          </div>
+
+          <!-- Recent Opened Files & Visited Pages Hub -->
+          <div class="home-recent-section" id="home-recent-section">
+            <div class="home-recent-head">
+              <div class="home-section-title-group">
+                <h2 class="home-section-heading">最近打开</h2>
+                <span class="home-recent-count" id="home-recent-count">0</span>
+              </div>
+              <div class="home-recent-actions">
+                <div class="home-recent-filters" id="home-recent-filters">
+                  <button type="button" class="home-filter-chip active" data-recent-filter="all">全部</button>
+                  <button type="button" class="home-filter-chip" data-recent-filter="open">打开中</button>
+                  <button type="button" class="home-filter-chip" data-recent-filter="file">本地文件</button>
+                </div>
+                <button type="button" class="btn btn-sm btn-ghost" id="btn-clear-recent" title="清空最近打开记录" style="font-size:11.5px;color:var(--ink-tertiary);display:none;">清空记录</button>
+              </div>
+            </div>
+            <div class="home-recent-grid" id="home-recent-grid"></div>
+          </div>
+
+          <div class="home-templates-header">
+            <h2 class="home-section-heading">精选模板</h2>
           </div>
 
           <div class="gallery-controls">
@@ -872,7 +952,7 @@
           <button type="button" class="status-zoom-val" id="btn-zoom-reset" title="重置缩放">100%</button>
           <button type="button" class="status-zoom-btn" id="btn-zoom-in" title="放大">+</button>
         </div>
-        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.7.2</button>
+        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.8.0</button>
       </div>
     </footer>
   </div>
@@ -880,10 +960,13 @@
   <!-- Full-Window Drag & Drop Overlay -->
   <div class="global-drop-overlay" id="global-drop-overlay" aria-hidden="true">
     <div class="global-drop-card">
-      <h3>松开即可打开文件</h3>
-      <p>自动识别 Word · Excel · PPT · PDF · SQL · Markdown · JSON · 百万行大数据</p>
+      <h3>松开即可打开（支持同时拖入多个文件）</h3>
+      <p>每个文件自动分配独立页签 · 智能识别 Word · Excel · PPT · PDF · SQL · Markdown · JSON · 百万行大数据</p>
     </div>
   </div>
+
+  <!-- Tab Bar Right-Click Context Menu -->
+  <div class="tab-context-menu" id="tab-context-menu" role="menu" aria-label="页签快捷菜单"></div>
 
   <!-- Fullscreen Presentation Theatre & Laser Pointer -->
   <div class="presenter-overlay" id="ppt-presenter-overlay">

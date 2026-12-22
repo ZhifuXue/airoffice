@@ -205,3 +205,128 @@ func TestBigExcelEngineMillionRowCSVAndLargeXLSX(t *testing.T) {
 		t.Fatalf("expected cacheDir %s to be completely removed on CloseAll", engine.cacheDir)
 	}
 }
+
+func TestBigExcelPreservesStylesMergesFreezeAndMultiline(t *testing.T) {
+	tmp := t.TempDir()
+	xlsxPath := filepath.Join(tmp, "styled_header_report.xlsx")
+
+	f, err := os.Create(xlsxPath)
+	if err != nil {
+		t.Fatalf("create xlsx: %v", err)
+	}
+	zw := zip.NewWriter(f)
+	addEntry := func(name, content string) {
+		w, werr := zw.Create(name)
+		if werr != nil {
+			t.Fatalf("zip create %s: %v", name, werr)
+		}
+		if _, werr = w.Write([]byte(content)); werr != nil {
+			t.Fatalf("zip write %s: %v", name, werr)
+		}
+	}
+
+	addEntry("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="仓库预测" sheetId="1" r:id="rId1"/></sheets></workbook>`)
+	addEntry("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`)
+	addEntry("xl/theme/theme1.xml", `<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:clrScheme name="Office"><a:accent1><a:srgbClr val="4472C4"/></a:accent1></a:clrScheme></a:themeElements></a:theme>`)
+	addEntry("xl/styles.xml", `<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+		<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>
+		<fills count="4">
+			<fill><patternFill patternType="none"/></fill>
+			<fill><patternFill patternType="gray125"/></fill>
+			<fill><patternFill patternType="solid"><fgColor rgb="FFD9D2E9"/><bgColor indexed="64"/></patternFill></fill>
+			<fill><patternFill patternType="solid"><fgColor rgb="FFE2EFDA"/><bgColor indexed="64"/></patternFill></fill>
+		</fills>
+		<borders count="2"><border><left/><right/><top/><bottom/></border><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders>
+		<cellXfs count="3">
+			<xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+			<xf numFmtId="0" fontId="1" fillId="3" borderId="1" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+			<xf numFmtId="0" fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1"/>
+		</cellXfs>
+	</styleSheet>`)
+	addEntry("xl/sharedStrings.xml", `<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="4" uniqueCount="4">
+		<si><t>Warehouse</t></si>
+		<si><t>Month Value</t></si>
+		<si><t>W49&#10;12/01-12/06</t></si>
+		<si><t>CN-SH</t></si>
+	</sst>`)
+	addEntry("xl/worksheets/sheet1.xml", `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+		<sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane xSplit="1" ySplit="2" state="frozen"/></sheetView></sheetViews>
+		<cols><col min="1" max="2" width="18" customWidth="1"/><col min="7" max="9" width="14" customWidth="1"/></cols>
+		<sheetData>
+			<row r="1" ht="24" customHeight="1">
+				<c r="A1" s="1" t="s"><v>0</v></c>
+				<c r="G1" s="1" t="s"><v>1</v></c>
+				<c r="I1" s="1"/>
+				<c r="J1" s="2"/>
+				<c r="N1" s="2"/>
+			</row>
+			<row r="2" ht="32" customHeight="1">
+				<c r="A2" s="1"/>
+				<c r="G2" s="1" t="s"><v>2</v></c>
+			</row>
+			<row r="3">
+				<c r="A3" t="s"><v>3</v></c>
+				<c r="G3"><v>128</v></c>
+			</row>
+		</sheetData>
+		<mergeCells count="3">
+			<mergeCell ref="A1:A2"/>
+			<mergeCell ref="G1:I1"/>
+			<mergeCell ref="J1:N1"/>
+		</mergeCells>
+	</worksheet>`)
+	if err := zw.Close(); err != nil {
+		t.Fatalf("close zip: %v", err)
+	}
+	_ = f.Close()
+
+	engine := NewBigExcelEngine(tmp)
+	defer engine.CloseAll()
+
+	meta, err := engine.OpenFile(xlsxPath)
+	if err != nil {
+		t.Fatalf("OpenFile styled xlsx failed: %v", err)
+	}
+	if !strings.Contains(meta.StylesXML, "FFD9D2E9") {
+		t.Fatalf("expected StylesXML to be preserved, got len=%d", len(meta.StylesXML))
+	}
+	if !strings.Contains(meta.ThemeXML, "4472C4") {
+		t.Fatalf("expected ThemeXML to be preserved, got len=%d", len(meta.ThemeXML))
+	}
+	if len(meta.Sheets) != 1 {
+		t.Fatalf("expected 1 sheet, got %d", len(meta.Sheets))
+	}
+	sh := meta.Sheets[0]
+	if len(sh.Merges) != 3 || sh.Merges[0] != (bigMergeRange{R1: 0, C1: 0, R2: 1, C2: 0}) || sh.Merges[2] != (bigMergeRange{R1: 0, C1: 9, R2: 0, C2: 13}) {
+		t.Fatalf("unexpected merges: %+v", sh.Merges)
+	}
+	if sh.ColWidths[0] <= 0 || sh.ColWidths[6] <= 0 {
+		t.Fatalf("expected colWidths preserved, got %+v", sh.ColWidths)
+	}
+	if sh.RowHeights[0] <= 0 || sh.RowHeights[1] <= 0 {
+		t.Fatalf("expected rowHeights preserved, got %+v", sh.RowHeights)
+	}
+	if sh.Freeze == nil || sh.Freeze.Rows != 2 || sh.Freeze.Cols != 1 {
+		t.Fatalf("expected freeze {Rows:2, Cols:1}, got %+v", sh.Freeze)
+	}
+
+	page, err := engine.ReadPage(meta.SessionID, 0, 0, 10, "")
+	if err != nil {
+		t.Fatalf("ReadPage failed: %v", err)
+	}
+	if len(page.Rows) != 3 {
+		t.Fatalf("expected 3 rows, got %d", len(page.Rows))
+	}
+	// Row 1 (idx 0): styled empty cell J1 (col 9) must keep style index 2!
+	if len(page.Rows[0].Styles) <= 9 || page.Rows[0].Styles[0] != 1 || page.Rows[0].Styles[9] != 2 {
+		t.Fatalf("expected row 0 styles[0]=1 and styles[9]=2, got %+v", page.Rows[0].Styles)
+	}
+	// Row 2 (idx 1): multiline header cell G2 (col 6) must preserve embedded newline!
+	if len(page.Rows[1].Values) <= 6 || page.Rows[1].Values[6] != "W49\n12/01-12/06" {
+		t.Fatalf("expected multiline W49\\n12/01-12/06, got %q", page.Rows[1].Values)
+	}
+	if len(page.Rows[1].Styles) == 0 || page.Rows[1].Styles[0] != 1 {
+		t.Fatalf("expected row 1 style[0]=1 for merged A2 bottom border, got %+v", page.Rows[1].Styles)
+	}
+}
+

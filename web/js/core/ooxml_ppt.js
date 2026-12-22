@@ -18,6 +18,7 @@ import {
   ooxmlParseRels,
   ooxmlBytesToDataUrl,
   ooxmlColorLuminance,
+  applyExcelTint,
   parseOoxmlTheme,
   parseColorMap,
   resolveDrawingColor,
@@ -245,6 +246,68 @@ function resolveShapeStyleFallback(spXml, themeColors, clrMap) {
   return { fill, stroke, fontColor };
 }
 
+function parsePptRunProps(rPrEl, ctx) {
+  const out = {};
+  if (!rPrEl) return out;
+  const szRaw = Number(ooxmlGetAttr(rPrEl.openTag, "sz") || "0");
+  if (szRaw > 0) out.fontSizePt = szRaw / 100;
+  const bAttr = ooxmlGetAttr(rPrEl.openTag, "b");
+  if (bAttr !== "") out.bold = bAttr === "1";
+  const iAttr = ooxmlGetAttr(rPrEl.openTag, "i");
+  if (iAttr !== "") out.italic = iAttr === "1";
+  const uAttr = ooxmlGetAttr(rPrEl.openTag, "u");
+  if (uAttr !== "") out.underline = uAttr !== "none";
+  const sAttr = ooxmlGetAttr(rPrEl.openTag, "strike");
+  if (sAttr !== "") out.strike = sAttr !== "noStrike";
+
+  const sf = ooxmlGetChild(rPrEl.inner, "a:solidFill");
+  if (sf) {
+    const resolved = resolveDrawingColor(sf.inner, ctx.theme.colors, ctx.clrMap);
+    if (resolved) out.color = resolved;
+  }
+
+  const ea = ooxmlGetChild(rPrEl.inner, "a:ea");
+  const latin = ooxmlGetChild(rPrEl.inner, "a:latin");
+  let eaTf = ea ? ooxmlGetAttr(ea.openTag, "typeface") : "";
+  let latTf = latin ? ooxmlGetAttr(latin.openTag, "typeface") : "";
+  const majLat = ctx.theme?.majorFont || "Calibri";
+  const minLat = ctx.theme?.minorFont || "Calibri";
+  const majEa = ctx.theme?.eaMajorFont || "DengXian";
+  const minEa = ctx.theme?.eaMinorFont || "DengXian";
+  if (eaTf && /^\+mj/i.test(eaTf)) eaTf = majEa;
+  else if (eaTf && /^\+/.test(eaTf)) eaTf = minEa;
+  if (latTf && /^\+mj/i.test(latTf)) latTf = majLat;
+  else if (latTf && /^\+/.test(latTf)) latTf = minLat;
+  const fams = [latTf, eaTf].filter(Boolean);
+  if (fams.length) out.fontFamily = resolveOfficeFontCss(fams.join(", "));
+  return out;
+}
+
+function parsePptLstStyle(txBodyXml, ctx) {
+  const levels = {};
+  const lstEl = ooxmlGetChild(txBodyXml, "a:lstStyle");
+  if (!lstEl) return levels;
+  for (let lv = 1; lv <= 5; lv++) {
+    const lvlEl = ooxmlGetChild(lstEl.inner, `a:lvl${lv}pPr`);
+    if (!lvlEl) continue;
+    const align = mapPptAlign(ooxmlGetAttr(lvlEl.openTag, "algn"));
+    const marL = Math.round((Number(ooxmlGetAttr(lvlEl.openTag, "marL") || "0")) * ctx.emuToPxX);
+    const hasBuNone = /<a:buNone\b/i.test(lvlEl.inner);
+    const buCharM = !hasBuNone ? lvlEl.inner.match(/<a:buChar\s+[^>]*char="([^"]+)"/i) : null;
+    const buAuto = !hasBuNone && /<a:buAutoNum\b/i.test(lvlEl.inner);
+    const defRPrEl = ooxmlGetChild(lvlEl.inner, "a:defRPr");
+    levels[lv - 1] = {
+      align,
+      marL,
+      hasBuNone,
+      buChar: buCharM ? ooxmlUnescape(buCharM[1]) : "",
+      buAuto,
+      defRPr: defRPrEl ? parsePptRunProps(defRPrEl, ctx) : {}
+    };
+  }
+  return levels;
+}
+
 function parsePptTextBody(txBodyXml, ctx, defaults = {}) {
   if (!txBodyXml) return { text: "", richHtml: "", fontSize: 18, color: defaults.color || "#181715", align: "left", vAlign: "flex-start", paddingCss: "4px 8px" };
 
@@ -262,6 +325,7 @@ function parsePptTextBody(txBodyXml, ctx, defaults = {}) {
     paddingCss = `${Math.max(0, Math.min(36, tIns))}px ${Math.max(0, Math.min(36, rIns))}px ${Math.max(0, Math.min(36, bIns))}px ${Math.max(0, Math.min(36, lIns))}px`;
   }
 
+  const lstLevels = parsePptLstStyle(txBodyXml, ctx);
   const pEls = ooxmlIterDirect(txBodyXml, new Set(["a:p"]));
   const plainLines = [];
   const htmlParas = [];
@@ -278,20 +342,29 @@ function parsePptTextBody(txBodyXml, ctx, defaults = {}) {
 
   for (const pEl of pEls) {
     const pPr = ooxmlGetChild(pEl.inner, "a:pPr");
-    const align = (pPr ? mapPptAlign(ooxmlGetAttr(pPr.openTag, "algn")) : "") || defAlign;
-    if (!firstAlign) firstAlign = align;
     const lvl = pPr ? (parseInt(ooxmlGetAttr(pPr.openTag, "lvl") || "0", 10) || 0) : 0;
-    const marL = pPr ? Math.round((Number(ooxmlGetAttr(pPr.openTag, "marL") || "0")) * ctx.emuToPxX) : 0;
+    const lvlSpec = lstLevels[lvl] || lstLevels[0] || null;
+    const pDefRPrEl = pPr ? ooxmlGetChild(pPr.inner, "a:defRPr") : null;
+    const pDefRPr = pDefRPrEl ? parsePptRunProps(pDefRPrEl, ctx) : {};
+
+    const align = (pPr ? mapPptAlign(ooxmlGetAttr(pPr.openTag, "algn")) : "") || lvlSpec?.align || defAlign;
+    if (!firstAlign) firstAlign = align;
+    const rawMarL = pPr ? Math.round((Number(ooxmlGetAttr(pPr.openTag, "marL") || "0")) * ctx.emuToPxX) : 0;
+    const marL = rawMarL > 0 ? rawMarL : (lvlSpec?.marL || 0);
 
     let bulletPrefix = "";
-    if (pPr) {
-      const hasBuNone = /<a:buNone\b/i.test(pPr.inner);
-      if (!hasBuNone) {
-        const buCharM = pPr.inner.match(/<a:buChar\s+[^>]*char="([^"]+)"/i);
-        const buAutoM = pPr.inner.match(/<a:buAutoNum\b/i);
-        if (buCharM) {
-          bulletPrefix = `${ooxmlUnescape(buCharM[1])} `;
-        } else if (buAutoM) {
+    const pHasBuNone = pPr ? /<a:buNone\b/i.test(pPr.inner) : false;
+    if (!pHasBuNone) {
+      const buCharM = pPr ? pPr.inner.match(/<a:buChar\s+[^>]*char="([^"]+)"/i) : null;
+      const buAutoM = pPr ? pPr.inner.match(/<a:buAutoNum\b/i) : null;
+      if (buCharM) {
+        bulletPrefix = `${ooxmlUnescape(buCharM[1])} `;
+      } else if (buAutoM) {
+        autoNumCounter++;
+        bulletPrefix = `${autoNumCounter}. `;
+      } else if (lvlSpec && !lvlSpec.hasBuNone) {
+        if (lvlSpec.buChar) bulletPrefix = `${lvlSpec.buChar} `;
+        else if (lvlSpec.buAuto) {
           autoNumCounter++;
           bulletPrefix = `${autoNumCounter}. `;
         }
@@ -310,6 +383,17 @@ function parsePptTextBody(txBodyXml, ctx, defaults = {}) {
     const runs = ooxmlIterDirect(pEl.inner, new Set(["a:r", "a:br", "a:fld"]));
     const runHtmlParts = [];
     const runTextParts = [];
+    const baseRun = {
+      fontSizePt: defPt,
+      bold: defBold,
+      italic: false,
+      underline: false,
+      strike: false,
+      color: defColor,
+      fontFamily: "",
+      ...(lvlSpec?.defRPr || {}),
+      ...pDefRPr
+    };
 
     for (const r of runs) {
       if (r.tag === "a:br") {
@@ -323,37 +407,16 @@ function parsePptTextBody(txBodyXml, ctx, defaults = {}) {
       runTextParts.push(txt);
 
       const rPr = ooxmlGetChild(r.inner, "a:rPr");
-      const szRaw = rPr ? Number(ooxmlGetAttr(rPr.openTag, "sz") || "0") : 0;
-      const pt = szRaw > 0 ? szRaw / 100 : defPt;
-      const px = Math.max(9, Math.min(96, Math.round(pt * ctx.ptToPx * 10) / 10));
-      const bAttr = rPr ? ooxmlGetAttr(rPr.openTag, "b") : "";
-      const bold = bAttr !== "" ? bAttr === "1" : defBold;
-      const italic = rPr ? ooxmlGetAttr(rPr.openTag, "i") === "1" : false;
-      const uAttr = rPr ? ooxmlGetAttr(rPr.openTag, "u") : "";
-      const underline = !!uAttr && uAttr !== "none";
-      const sAttr = rPr ? ooxmlGetAttr(rPr.openTag, "strike") : "";
-      const strike = !!sAttr && sAttr !== "noStrike";
+      const own = parsePptRunProps(rPr, ctx);
+      const eff = { ...baseRun, ...own };
 
-      let color = defColor;
-      if (rPr) {
-        const sf = ooxmlGetChild(rPr.inner, "a:solidFill");
-        if (sf) {
-          const resolved = resolveDrawingColor(sf.inner, ctx.theme.colors, ctx.clrMap);
-          if (resolved) color = resolved;
-        }
-      }
-
-      let fontFamily = "";
-      if (rPr) {
-        const ea = ooxmlGetChild(rPr.inner, "a:ea");
-        const latin = ooxmlGetChild(rPr.inner, "a:latin");
-        let eaTf = ea ? ooxmlGetAttr(ea.openTag, "typeface") : "";
-        let latTf = latin ? ooxmlGetAttr(latin.openTag, "typeface") : "";
-        if (eaTf && /^\+/.test(eaTf)) eaTf = "DengXian";
-        if (latTf && /^\+/.test(latTf)) latTf = "Calibri";
-        const fams = [latTf, eaTf].filter(Boolean);
-        if (fams.length) fontFamily = resolveOfficeFontCss(fams.join(", "));
-      }
+      const px = Math.max(9, Math.min(96, Math.round((eff.fontSizePt || defPt) * ctx.ptToPx * 10) / 10));
+      const bold = !!eff.bold;
+      const italic = !!eff.italic;
+      const underline = !!eff.underline;
+      const strike = !!eff.strike;
+      const color = eff.color || defColor;
+      const fontFamily = eff.fontFamily || "";
 
       if (!firstFontSizePx) firstFontSizePx = px;
       if (!firstColor) firstColor = color;
@@ -377,7 +440,7 @@ function parsePptTextBody(txBodyXml, ctx, defaults = {}) {
     const indentPx = marL > 0 ? Math.min(120, marL) : (lvl * 16);
     if (indentPx > 0) pStyles.push(`padding-left:${indentPx}px`);
     const bulletHtml = bulletPrefix && runHtmlParts.length > 0
-      ? `<span style="color:${firstColor || defColor};font-size:${firstFontSizePx || Math.round(defPt * ctx.ptToPx)}px;">${ooxmlEscape(bulletPrefix)}</span>`
+      ? `<span style="color:${firstColor || baseRun.color || defColor};font-size:${firstFontSizePx || Math.round((baseRun.fontSizePt || defPt) * ctx.ptToPx)}px;">${ooxmlEscape(bulletPrefix)}</span>`
       : "";
     htmlParas.push(`<div class="ppt-rich-p" style="${pStyles.join(";")};">${bulletHtml}${runHtmlParts.join("") || "&nbsp;"}</div>`);
   }
@@ -395,7 +458,83 @@ function parsePptTextBody(txBodyXml, ctx, defaults = {}) {
   };
 }
 
+function parsePptTableStylesXml(tableStylesXml, themeColors) {
+  const map = new Map();
+  if (!tableStylesXml) return map;
+  const body = tableStylesXml.replace(/^[\s\S]*?<a:tblStyleLst[^>]*>/, "");
+  for (const ts of ooxmlIterDirect(body, new Set(["a:tblStyle"]))) {
+    const styleId = ooxmlGetAttr(ts.openTag, "styleId").toUpperCase();
+    if (!styleId) continue;
+    const entry = {};
+    for (const partName of ["wholeTbl", "firstRow", "lastRow", "band1H", "band2H", "firstCol", "lastCol"]) {
+      const partEl = ooxmlGetChild(ts.inner, `a:${partName}`);
+      if (!partEl) continue;
+      let bg = "";
+      let primaryColor = "";
+      const tcStyle = ooxmlGetChild(partEl.inner, "a:tcStyle");
+      if (tcStyle) {
+        const fillEl = ooxmlGetChild(tcStyle.inner, "a:fill");
+        const fillRef = ooxmlGetChild(tcStyle.inner, "a:fillRef");
+        if (fillEl) {
+          const rf = resolveDrawingFill(fillEl.inner, themeColors);
+          if (rf && rf.kind !== "none") { bg = rf.css; primaryColor = rf.primaryColor || ""; }
+        } else if (fillRef) {
+          const idx = parseInt(ooxmlGetAttr(fillRef.openTag, "idx") || "0", 10);
+          if (idx > 0) {
+            const c = resolveDrawingColor(fillRef.inner, themeColors);
+            if (c) { bg = c; primaryColor = c; }
+          }
+        }
+      }
+      let textColor = "";
+      let bold = false;
+      const tcTxStyle = ooxmlGetChild(partEl.inner, "a:tcTxStyle");
+      if (tcTxStyle) {
+        if (ooxmlGetAttr(tcTxStyle.openTag, "b").toLowerCase() === "on") bold = true;
+        const c = resolveDrawingColor(tcTxStyle.inner, themeColors);
+        if (c) textColor = c;
+      }
+      entry[partName] = { bg, primaryColor, textColor, bold };
+    }
+    map.set(styleId, entry);
+  }
+  return map;
+}
+
+function parsePptCellBorderSide(tcPrInner, tagName, themeColors, clrMap) {
+  const lnEl = ooxmlGetChild(tcPrInner, tagName);
+  if (!lnEl) return "";
+  if (/<a:noFill\b/i.test(lnEl.inner)) return "none";
+  const wrapped = `<a:ln${lnEl.openTag.slice(tagName.length + 1)}${lnEl.inner}</a:ln>`;
+  const st = resolveDrawingStroke(wrapped, themeColors, clrMap);
+  if (!st || st.none || st.color === "transparent") return "";
+  return `${Math.max(1, st.widthPx || 1)}px ${st.dash || "solid"} ${st.color}`;
+}
+
 function parsePptTableElement(tblEl, pos, ctx, id) {
+  const tblPr = ooxmlGetChild(tblEl.inner, "a:tblPr");
+  const firstRowOn = tblPr ? ooxmlGetAttr(tblPr.openTag, "firstRow") === "1" : false;
+  const lastRowOn = tblPr ? ooxmlGetAttr(tblPr.openTag, "lastRow") === "1" : false;
+  const bandRowOn = tblPr ? ooxmlGetAttr(tblPr.openTag, "bandRow") === "1" : false;
+  const firstColOn = tblPr ? ooxmlGetAttr(tblPr.openTag, "firstCol") === "1" : false;
+  const lastColOn = tblPr ? ooxmlGetAttr(tblPr.openTag, "lastCol") === "1" : false;
+
+  const tsIdEl = tblPr ? ooxmlGetChild(tblPr.inner, "a:tableStyleId") : null;
+  const tsId = tsIdEl ? tsIdEl.inner.trim().toUpperCase() : "";
+  let tblStyle = (tsId && ctx.tableStyles) ? (ctx.tableStyles.get(tsId) || null) : null;
+  // Built-in PowerPoint table style GUIDs aren't always duplicated into ppt/tableStyles.xml;
+  // synthesize a clean theme-accent fallback when firstRow/bandRow flags are enabled!
+  if (!tblStyle && (firstRowOn || bandRowOn)) {
+    const accentHex = ctx.theme?.colors?.accent1 || DEFAULT_OFFICE_THEME_COLORS.accent1 || "4472C4";
+    const accentCss = `#${accentHex}`;
+    const bandCss = applyExcelTint(accentHex, 0.8);
+    tblStyle = {
+      firstRow: firstRowOn ? { bg: accentCss, primaryColor: accentCss, textColor: ooxmlColorLuminance(accentCss) < 135 ? "#FFFFFF" : "#181715", bold: true } : null,
+      band1H: bandRowOn ? { bg: bandCss, primaryColor: bandCss, textColor: "", bold: false } : null,
+      band2H: bandRowOn ? { bg: "#FFFFFF", primaryColor: "#FFFFFF", textColor: "", bold: false } : null
+    };
+  }
+
   const tblGrid = ooxmlGetChild(tblEl.inner, "a:tblGrid");
   const gridCols = [];
   if (tblGrid) {
@@ -407,34 +546,81 @@ function parsePptTableElement(tblEl, pos, ctx, id) {
   const colWidthsPct = sumW > 0 ? gridCols.map(w => Number(((w / sumW) * 100).toFixed(2))) : [];
 
   const trEls = ooxmlIterDirect(tblEl.inner, new Set(["a:tr"]));
+  const totalRows = trEls.length;
   const rows = [];
   const richRows = [];
 
-  for (const tr of trEls) {
+  for (let rIdx = 0; rIdx < trEls.length; rIdx++) {
+    const tr = trEls[rIdx];
     const rowH = Math.max(22, Math.round(Number(ooxmlGetAttr(tr.openTag, "h") || "370840") * ctx.emuToPxY));
     const tcEls = ooxmlIterDirect(tr.inner, new Set(["a:tc"]));
+    const totalCols = tcEls.length;
     const plainRow = [];
     const richRow = [];
-    for (const tc of tcEls) {
+    for (let cIdx = 0; cIdx < tcEls.length; cIdx++) {
+      const tc = tcEls[cIdx];
       const hMerge = ooxmlGetAttr(tc.openTag, "hMerge") === "1";
       const vMerge = ooxmlGetAttr(tc.openTag, "vMerge") === "1";
       const colspan = Math.max(1, parseInt(ooxmlGetAttr(tc.openTag, "gridSpan") || "1", 10) || 1);
       const rowspan = Math.max(1, parseInt(ooxmlGetAttr(tc.openTag, "rowSpan") || "1", 10) || 1);
 
+      // Resolve table style conditional fill & text style
+      let styleBg = "";
+      let stylePrimary = "";
+      let styleTxColor = "";
+      let styleBold = false;
+      if (tblStyle) {
+        const layers = [];
+        if (tblStyle.wholeTbl) layers.push(tblStyle.wholeTbl);
+        const bodyR = firstRowOn ? (rIdx - 1) : rIdx;
+        if (bandRowOn && !(firstRowOn && rIdx === 0) && !(lastRowOn && rIdx === totalRows - 1)) {
+          if (bodyR >= 0 && bodyR % 2 === 0 && tblStyle.band1H) layers.push(tblStyle.band1H);
+          else if (bodyR >= 0 && bodyR % 2 === 1 && tblStyle.band2H) layers.push(tblStyle.band2H);
+        }
+        if (firstColOn && cIdx === 0 && tblStyle.firstCol) layers.push(tblStyle.firstCol);
+        if (lastColOn && cIdx + colspan >= totalCols && tblStyle.lastCol) layers.push(tblStyle.lastCol);
+        if (lastRowOn && rIdx === totalRows - 1 && totalRows > 1 && tblStyle.lastRow) layers.push(tblStyle.lastRow);
+        if (firstRowOn && rIdx === 0 && tblStyle.firstRow) layers.push(tblStyle.firstRow);
+        for (const ly of layers) {
+          if (ly.bg) { styleBg = ly.bg; stylePrimary = ly.primaryColor || ly.bg; }
+          if (ly.textColor) styleTxColor = ly.textColor;
+          if (ly.bold) styleBold = true;
+        }
+      }
+
       const tcPr = ooxmlGetChild(tc.inner, "a:tcPr");
       const fill = tcPr ? resolveDrawingFill(tcPr.inner, ctx.theme.colors, ctx.clrMap, ctx.mediaMap) : null;
-      const bg = fill && fill.kind !== "none" ? fill.css : "";
+      const directBg = fill && fill.kind !== "none" ? fill.css : "";
+      const bg = (directBg && directBg !== "transparent") ? directBg : styleBg;
+      const primaryColor = (directBg && directBg !== "transparent") ? (fill?.primaryColor || directBg) : stylePrimary;
       const hasCellBg = !!(bg && bg !== "transparent");
       const isDark = hasCellBg
-        ? !!(fill?.primaryColor && fill.primaryColor.startsWith("#") && ooxmlColorLuminance(fill.primaryColor) < 130)
+        ? !!(primaryColor && primaryColor.startsWith("#") && ooxmlColorLuminance(primaryColor) < 130)
         : !!ctx.isDarkSlide;
       const vAnchor = tcPr ? ooxmlGetAttr(tcPr.openTag, "anchor").toLowerCase() : "";
       const vAlign = vAnchor === "t" ? "top" : (vAnchor === "b" ? "bottom" : "middle");
 
+      let borders = null;
+      if (tcPr) {
+        const bTop = parsePptCellBorderSide(tcPr.inner, "a:lnT", ctx.theme.colors, ctx.clrMap);
+        const bRight = parsePptCellBorderSide(tcPr.inner, "a:lnR", ctx.theme.colors, ctx.clrMap);
+        const bBottom = parsePptCellBorderSide(tcPr.inner, "a:lnB", ctx.theme.colors, ctx.clrMap);
+        const bLeft = parsePptCellBorderSide(tcPr.inner, "a:lnL", ctx.theme.colors, ctx.clrMap);
+        if (bTop || bRight || bBottom || bLeft) {
+          borders = {};
+          if (bTop) borders.top = bTop;
+          if (bRight) borders.right = bRight;
+          if (bBottom) borders.bottom = bBottom;
+          if (bLeft) borders.left = bLeft;
+        }
+      }
+
+      const defaultTxColor = styleTxColor || (isDark ? "#FFFFFF" : "#181715");
       const txBody = ooxmlGetChild(tc.inner, "a:txBody");
       const parsedTx = parsePptTextBody(txBody?.inner || "", ctx, {
         fontSizePt: 13,
-        color: isDark ? "#FFFFFF" : "#181715"
+        color: defaultTxColor,
+        bold: styleBold
       });
       plainRow.push(parsedTx.text);
       if (!hMerge && !vMerge) {
@@ -444,7 +630,9 @@ function parsePptTableElement(tblEl, pos, ctx, id) {
           colspan,
           rowspan,
           bg,
-          color: parsedTx.color || (isDark ? "#FFFFFF" : "#181715"),
+          borders,
+          bold: styleBold,
+          color: parsedTx.color || defaultTxColor,
           vAlign,
           align: parsedTx.align
         });
@@ -709,9 +897,11 @@ export async function importPptxRich(zip) {
       .forEach(p => slidePaths.push(p));
   }
 
-  // 3. Default theme fallback
+  // 3. Default theme fallback & tableStyles.xml
   const defaultThemePath = zip.names().find(n => /^ppt\/theme\/theme\d+\.xml$/i.test(n)) || "ppt/theme/theme1.xml";
   const defaultTheme = parseOoxmlTheme(zip.getText(defaultThemePath));
+  const tableStylesXml = zip.has("ppt/tableStyles.xml") ? zip.getText("ppt/tableStyles.xml") : "";
+  const defaultTableStyles = parsePptTableStylesXml(tableStylesXml, defaultTheme.colors);
 
   // Helper to load media map from a .rels map
   const buildMediaMap = (relsMap) => {
@@ -820,6 +1010,9 @@ export async function importPptxRich(zip) {
     const theme = layout?.theme || defaultTheme;
     const clrMap = layout?.clrMap || null;
     const mediaMap = buildMediaMap(slideRels);
+    const tableStyles = (theme === defaultTheme || !tableStylesXml)
+      ? defaultTableStyles
+      : parsePptTableStylesXml(tableStylesXml, theme.colors);
 
     const bgObj = resolveSlideBackground(xml, theme.colors, clrMap, mediaMap)
       || layout?.bg
@@ -831,6 +1024,7 @@ export async function importPptxRich(zip) {
     const baseCtx = {
       theme,
       clrMap,
+      tableStyles,
       emuToPxX,
       emuToPxY,
       ptToPx,

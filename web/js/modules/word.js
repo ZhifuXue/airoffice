@@ -2725,6 +2725,108 @@ export const WordStudio = {
     return { ...this.state, html: cleanHtml };
   },
 
+  captureTabState() {
+    this.clearFindHighlights?.();
+    const isStruct = this.state.mode === "json";
+    const isBig = !!this._bigText;
+    return {
+      state: {
+        ...this.state,
+        comments: Array.isArray(this.state.comments) ? this.state.comments.map(c => ({ ...c })) : [],
+        painterStyle: this.state.painterStyle ? { ...this.state.painterStyle } : null
+      },
+      html: (isStruct || isBig) ? "" : (this.editor ? this.editor.innerHTML : ""),
+      mdValue: this.mdTextarea ? this.mdTextarea.value : "",
+      editorFontFamily: this.editor?.style?.fontFamily || "",
+      editorFontSize: this.editor?.style?.fontSize || "",
+      paperLandscape: this.paperEl?.classList?.contains("page-landscape") || false,
+      paperMarginNarrow: this.paperEl?.classList?.contains("margin-narrow") || false,
+      paperMarginWide: this.paperEl?.classList?.contains("margin-wide") || false,
+      _largeDocState: this._largeDocState || null,
+      _bigText: this._bigText ? { ...this._bigText } : null,
+      _bigTextPageCache: this._bigText ? new Map(this._bigTextPageCache) : null,
+      scrollTop: this.paperEl?.parentElement?.scrollTop || 0,
+      mdScrollTop: this.mdTextarea?.scrollTop || 0
+    };
+  },
+
+  restoreTabState(snap) {
+    if (!snap || !snap.state) return;
+    this.closeFindBar?.();
+    if (this.state.structuredFullscreen) this.toggleStructuredFullscreen(false);
+    this.exitBigTextMode();
+    this._parsedCache = null;
+    this._lastStructuredSig = "";
+    this._largeDocState = snap._largeDocState || null;
+
+    this.state = {
+      ...this.state,
+      ...snap.state,
+      comments: Array.isArray(snap.state.comments) ? snap.state.comments.map(c => ({ ...c })) : [],
+      painterStyle: snap.state.painterStyle ? { ...snap.state.painterStyle } : null,
+      structuredFullscreen: false
+    };
+
+    if (this.paperEl) {
+      this.paperEl.classList.toggle("page-landscape", !!snap.paperLandscape);
+      this.paperEl.classList.toggle("margin-narrow", !!snap.paperMarginNarrow);
+      this.paperEl.classList.toggle("margin-wide", !!snap.paperMarginWide);
+      this.paperEl.classList.toggle("fluid-layout", !!this.state.fluidLayout);
+    }
+    if (this.editor) {
+      this.editor.style.fontFamily = snap.editorFontFamily || "";
+      this.editor.style.fontSize = snap.editorFontSize || "";
+      this.editor.classList.toggle("indent-2em", !!this.state.indent2em);
+    }
+
+    const fontSel = document.getElementById("word-font-select");
+    if (fontSel && this.state.lockedFont && Array.from(fontSel.options).some(o => o.value === this.state.lockedFont)) {
+      fontSel.value = this.state.lockedFont;
+    }
+    document.getElementById("word-btn-indent2em")?.classList.toggle("active", !!this.state.indent2em);
+    document.getElementById("word-btn-cover-skip")?.classList.toggle("active", !!this.state.coverSkipPageNum);
+    document.getElementById("word-btn-auto-number")?.classList.toggle("active", !!this.state.autoNumbered);
+    const hl = document.getElementById("word-header-left");
+    const hr = document.getElementById("word-header-right");
+    if (hl) hl.textContent = this.state.headerLeft || "";
+    if (hr) hr.textContent = this.state.headerRight || "";
+    this.setWatermark(this.state.watermark || "");
+    this.updatePageFooterNumbering();
+    this.renderComments();
+
+    if (snap._bigText) {
+      this.state.mode = "wysiwyg";
+      this.setMode("wysiwyg", { silent: true });
+      this._bigText = { ...snap._bigText };
+      this._bigTextPageCache = new Map(snap._bigTextPageCache || []);
+      document.getElementById("studio-word")?.classList.add("structured-active");
+      this.editor?.setAttribute("contenteditable", "false");
+      this.fetchAndRenderBigTextPage();
+    } else if (this.state.mode === "json") {
+      this.state.mode = "wysiwyg"; // ensure setMode transitions cleanly into json UI
+      this.setMode("json", { silent: true, allowEmpty: true, skipRender: true });
+      const src = snap.mdValue ?? this.state.jsonSource ?? "";
+      if (this.mdTextarea) this.mdTextarea.value = src;
+      this.state.jsonSource = src;
+      this.renderStructuredPreview(src, { applyToTextarea: false });
+      this.updateStructuredDirtyIndicators?.();
+    } else {
+      const targetMode = this.state.mode || "wysiwyg";
+      this.state.mode = "wysiwyg";
+      if (this.editor) this.editor.innerHTML = snap.html || "<p></p>";
+      this.setMode(targetMode, { silent: true });
+      if ((targetMode === "split-md" || targetMode === "raw-md") && this.mdTextarea) {
+        this.mdTextarea.value = snap.mdValue ?? htmlToMarkdown(this.editor);
+      }
+      this.refreshOutlineAndStats();
+    }
+
+    requestAnimationFrame(() => {
+      if (this.paperEl?.parentElement) this.paperEl.parentElement.scrollTop = snap.scrollTop || 0;
+      if (this.mdTextarea) this.mdTextarea.scrollTop = snap.mdScrollTop || 0;
+    });
+  },
+
   notifyChanged() {
     if (this.onChangeCallback) this.onChangeCallback();
   }

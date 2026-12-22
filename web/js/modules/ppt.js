@@ -682,6 +682,12 @@ export const PptStudio = {
             if (c.align) st.push(`text-align:${c.align}`);
             if (c.bg) st.push(`background:${c.bg}`);
             if (c.color) st.push(`color:${c.color}`);
+            if (c.bold) st.push("font-weight:700");
+            if (c.borders) {
+              for (const side of ["top", "right", "bottom", "left"]) {
+                if (c.borders[side]) st.push(`border-${side}:${c.borders[side]}`);
+              }
+            }
             return `<${tag} ${attrs.join(" ")} style="${st.join(";")};" ${editable ? 'contenteditable="true"' : ""}>${c.richHtml || escapeXml(c.text || "")}</${tag}>`;
           }).join("");
           return `<tr${hStyle}>${cellsHtml}</tr>`;
@@ -1164,6 +1170,28 @@ export const PptStudio = {
 
   getSerializableState() {
     return JSON.parse(JSON.stringify(this.state));
+  },
+
+  captureTabState() {
+    return {
+      state: JSON.parse(JSON.stringify(this.state)),
+      undoStack: [...(this.undoStack || [])],
+      redoStack: [...(this.redoStack || [])],
+      userZoom: this.userZoom || 1
+    };
+  },
+
+  restoreTabState(snap) {
+    if (!snap || !snap.state) return;
+    this.closeFindBar?.();
+    this.state = JSON.parse(JSON.stringify(snap.state));
+    this.undoStack = [...(snap.undoStack || [])];
+    this.redoStack = [...(snap.redoStack || [])];
+    this.userZoom = snap.userZoom || 1;
+    const sel = document.getElementById("ppt-theme-select");
+    if (sel && STAGE_THEMES[this.state.themeKey]) sel.value = this.state.themeKey;
+    this.renderAll();
+    this.fitArtboardToViewport();
   },
 
   notifyChanged() {

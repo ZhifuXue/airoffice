@@ -24,12 +24,28 @@ const (
 	bigSheetColSep         = "\x1f"
 )
 
+type bigMergeRange struct {
+	R1 int `json:"r1"`
+	C1 int `json:"c1"`
+	R2 int `json:"r2"`
+	C2 int `json:"c2"`
+}
+
+type bigFreezeSpec struct {
+	Rows int `json:"rows"`
+	Cols int `json:"cols"`
+}
+
 type bigSheetMeta struct {
-	Idx       int      `json:"idx"`
-	Name      string   `json:"name"`
-	TotalRows int      `json:"totalRows"`
-	TotalCols int      `json:"totalCols"`
-	Header    []string `json:"header"`
+	Idx        int             `json:"idx"`
+	Name       string          `json:"name"`
+	TotalRows  int             `json:"totalRows"`
+	TotalCols  int             `json:"totalCols"`
+	Header     []string        `json:"header"`
+	Merges     []bigMergeRange `json:"merges,omitempty"`
+	ColWidths  map[int]int     `json:"colWidths,omitempty"`
+	RowHeights map[int]int     `json:"rowHeights,omitempty"`
+	Freeze     *bigFreezeSpec  `json:"freeze,omitempty"`
 }
 
 type bigWorkbookMeta struct {
@@ -37,12 +53,16 @@ type bigWorkbookMeta struct {
 	Filename  string         `json:"filename"`
 	FileSize  int64          `json:"fileSize"`
 	Kind      string         `json:"kind"`
+	StylesXML string         `json:"stylesXml,omitempty"`
+	ThemeXML  string         `json:"themeXml,omitempty"`
+	Date1904  bool           `json:"date1904,omitempty"`
 	Sheets    []bigSheetMeta `json:"sheets"`
 }
 
 type bigRowDTO struct {
 	R      int      `json:"r"`
 	Values []string `json:"values"`
+	Styles []int    `json:"styles,omitempty"`
 }
 
 type bigPageResp struct {
@@ -59,25 +79,35 @@ type bigPageResp struct {
 }
 
 type bigSheetData struct {
-	name      string
-	packPath  string // either temp .pack file (for xlsx) or original source path (for csv/tsv)
-	isTemp    bool
-	isCsv     bool
-	isTsv     bool
-	offsets   []int64
-	fileSize  int64
-	totalCols int
-	header    []string
-	edits     map[int]map[int]string
+	name          string
+	packPath      string // either temp .pack file (for xlsx) or original source path (for csv/tsv)
+	stylePackPath string // optional parallel per-row style index pack file for xlsx
+	isTemp        bool
+	isCsv         bool
+	isTsv         bool
+	offsets       []int64
+	styleOffsets  []int64
+	fileSize      int64
+	styleFileSize int64
+	totalCols     int
+	header        []string
+	merges        []bigMergeRange
+	colWidths     map[int]int
+	rowHeights    map[int]int
+	freeze        *bigFreezeSpec
+	edits         map[int]map[int]string
 }
 
 type bigSession struct {
-	id       string
-	filename string
-	fileSize int64
-	kind     string
-	dirPath  string
-	sheets   []*bigSheetData
+	id        string
+	filename  string
+	fileSize  int64
+	kind      string
+	dirPath   string
+	stylesXML string
+	themeXML  string
+	date1904  bool
+	sheets    []*bigSheetData
 }
 
 // BigExcelEngine streams multi-million-row XLSX/CSV/TSV files straight from disk
@@ -148,8 +178,10 @@ func (e *BigExcelEngine) OpenFile(filePath string) (*bigWorkbookMeta, error) {
 	}
 
 	var sheets []*bigSheetData
+	var stylesXML, themeXML string
+	var date1904 bool
 	if kind == "xlsx" {
-		sheets, err = indexXlsxStreaming(filePath, sessDir)
+		sheets, stylesXML, themeXML, date1904, err = indexXlsxStreaming(filePath, sessDir)
 	} else {
 		var sh *bigSheetData
 		sh, err = indexDelimitedStreaming(filePath, kind == "tsv")
@@ -163,23 +195,26 @@ func (e *BigExcelEngine) OpenFile(filePath string) (*bigWorkbookMeta, error) {
 	}
 
 	sess := &bigSession{
-		id:       sid,
-		filename: filepath.Base(filePath),
-		fileSize: info.Size(),
-		kind:     kind,
-		dirPath:  sessDir,
-		sheets:   sheets,
+		id:        sid,
+		filename:  filepath.Base(filePath),
+		fileSize:  info.Size(),
+		kind:      kind,
+		dirPath:   sessDir,
+		stylesXML: stylesXML,
+		themeXML:  themeXML,
+		date1904:  date1904,
+		sheets:    sheets,
 	}
 
-	// Keep only the latest 2 sessions so disk cache never accumulates
+	// Keep up to 8 concurrent sessions for smooth multi-tab work without leaking disk cache
 	e.mu.Lock()
-	if len(e.sessions) >= 2 {
+	if len(e.sessions) >= 8 {
 		for oldID, oldSess := range e.sessions {
 			if oldSess.dirPath != "" {
 				_ = os.RemoveAll(oldSess.dirPath)
 			}
 			delete(e.sessions, oldID)
-			if len(e.sessions) < 2 {
+			if len(e.sessions) < 8 {
 				break
 			}
 		}
@@ -192,18 +227,63 @@ func (e *BigExcelEngine) OpenFile(filePath string) (*bigWorkbookMeta, error) {
 		Filename:  sess.filename,
 		FileSize:  sess.fileSize,
 		Kind:      kind,
+		StylesXML: stylesXML,
+		ThemeXML:  themeXML,
+		Date1904:  date1904,
 		Sheets:    make([]bigSheetMeta, len(sheets)),
 	}
 	for i, s := range sheets {
 		meta.Sheets[i] = bigSheetMeta{
-			Idx:       i,
-			Name:      s.name,
-			TotalRows: len(s.offsets),
-			TotalCols: s.totalCols,
-			Header:    s.header,
+			Idx:        i,
+			Name:       s.name,
+			TotalRows:  len(s.offsets),
+			TotalCols:  s.totalCols,
+			Header:     s.header,
+			Merges:     s.merges,
+			ColWidths:  s.colWidths,
+			RowHeights: s.rowHeights,
+			Freeze:     s.freeze,
 		}
 	}
 	return meta, nil
+}
+
+func decodeStyleRow(raw []byte) []int {
+	line := strings.TrimRight(string(raw), "\r\n")
+	if line == "" {
+		return nil
+	}
+	parts := strings.Split(line, ",")
+	out := make([]int, len(parts))
+	for i, p := range parts {
+		if p != "" {
+			if n, err := strconv.Atoi(p); err == nil {
+				out[i] = n
+			}
+		}
+	}
+	return out
+}
+
+func readRowStylesAt(sf *os.File, sh *bigSheetData, r int) []int {
+	if sf == nil || r < 0 || r >= len(sh.styleOffsets) {
+		return nil
+	}
+	startB := sh.styleOffsets[r]
+	endB := sh.styleFileSize
+	if r+1 < len(sh.styleOffsets) {
+		endB = sh.styleOffsets[r+1]
+	}
+	n := endB - startB
+	if n <= 0 || n > 1024*1024 {
+		return nil
+	}
+	buf := make([]byte, n)
+	got, err := sf.ReadAt(buf, startB)
+	if err != nil && err != io.EOF {
+		return nil
+	}
+	return decodeStyleRow(buf[:got])
 }
 
 func (e *BigExcelEngine) ReadPage(sessionID string, sheetIdx, startRow, limit int, query string) (*bigPageResp, error) {
@@ -231,6 +311,14 @@ func (e *BigExcelEngine) ReadPage(sessionID string, sheetIdx, startRow, limit in
 		return nil, err
 	}
 	defer f.Close()
+
+	var sf *os.File
+	if sh.stylePackPath != "" {
+		if f2, err2 := os.Open(sh.stylePackPath); err2 == nil {
+			sf = f2
+			defer sf.Close()
+		}
+	}
 
 	resp := &bigPageResp{
 		OK:           true,
@@ -288,7 +376,8 @@ func (e *BigExcelEngine) ReadPage(sessionID string, sheetIdx, startRow, limit in
 			}
 			vals := decodeSheetRow(raw[relStart:relEnd], sh.isCsv, sh.isTsv)
 			vals = applyRowEdits(vals, sh.edits[r])
-			resp.Rows = append(resp.Rows, bigRowDTO{R: r, Values: vals})
+			styles := readRowStylesAt(sf, sh, r)
+			resp.Rows = append(resp.Rows, bigRowDTO{R: r, Values: vals, Styles: styles})
 		}
 		return resp, nil
 	}
@@ -341,7 +430,8 @@ func (e *BigExcelEngine) ReadPage(sessionID string, sheetIdx, startRow, limit in
 			if matched >= startRow && len(resp.Rows) < limit {
 				vals := decodeSheetRow(buf, sh.isCsv, sh.isTsv)
 				vals = applyRowEdits(vals, sh.edits[r])
-				resp.Rows = append(resp.Rows, bigRowDTO{R: r, Values: vals})
+				styles := readRowStylesAt(sf, sh, r)
+				resp.Rows = append(resp.Rows, bigRowDTO{R: r, Values: vals, Styles: styles})
 			}
 			matched++
 			if matched >= maxMatchScan {
@@ -484,7 +574,13 @@ func decodeSheetRow(raw []byte, isCsv, isTsv bool) []string {
 	if line == "" {
 		return []string{}
 	}
-	return strings.Split(line, bigSheetColSep)
+	cols := strings.Split(line, bigSheetColSep)
+	for i := range cols {
+		if strings.ContainsRune(cols[i], '\x1e') {
+			cols[i] = strings.ReplaceAll(cols[i], "\x1e", "\n")
+		}
+	}
+	return cols
 }
 
 func parseSingleCSVRow(line string) []string {
@@ -616,10 +712,27 @@ type wbSheetSpec struct {
 	path string
 }
 
-func indexXlsxStreaming(filePath, sessDir string) ([]*bigSheetData, error) {
+func readZipEntryStringLimited(fileMap map[string]*zip.File, name string, maxBytes int64) string {
+	zf, ok := fileMap[name]
+	if !ok {
+		return ""
+	}
+	rc, err := zf.Open()
+	if err != nil {
+		return ""
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(io.LimitReader(rc, maxBytes+1))
+	if err != nil || int64(len(data)) > maxBytes {
+		return ""
+	}
+	return string(data)
+}
+
+func indexXlsxStreaming(filePath, sessDir string) ([]*bigSheetData, string, string, bool, error) {
 	zr, err := zip.OpenReader(filePath)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open xlsx zip: %w", err)
+		return nil, "", "", false, fmt.Errorf("failed to open xlsx zip: %w", err)
 	}
 	defer zr.Close()
 
@@ -638,14 +751,18 @@ func indexXlsxStreaming(filePath, sessDir string) ([]*bigSheetData, error) {
 		}
 	}
 
-	// 2. Parse xl/styles.xml date number formats & date1904 flag
+	// 2. Extract xl/styles.xml & xl/theme/theme1.xml for 100% visual formatting parity!
+	stylesXML := readZipEntryStringLimited(fileMap, "xl/styles.xml", 2*1024*1024)
+	themeXML := readZipEntryStringLimited(fileMap, "xl/theme/theme1.xml", 512*1024)
+
+	// 3. Parse xl/styles.xml date number formats & date1904 flag
 	dateStyleKinds := parseXlsxDateStyles(fileMap)
 	date1904 := detectWorkbookDate1904(fileMap)
 
-	// 3. Resolve exact sheet list via workbook.xml + workbook.xml.rels
+	// 4. Resolve exact sheet list via workbook.xml + workbook.xml.rels
 	specs := resolveWorkbookSheets(fileMap)
 	if len(specs) == 0 {
-		return nil, fmt.Errorf("no worksheets found in xlsx")
+		return nil, "", "", false, fmt.Errorf("no worksheets found in xlsx")
 	}
 
 	result := make([]*bigSheetData, 0, len(specs))
@@ -655,13 +772,14 @@ func indexXlsxStreaming(filePath, sessDir string) ([]*bigSheetData, error) {
 			continue
 		}
 		packPath := filepath.Join(sessDir, fmt.Sprintf("sheet_%d.pack", i))
-		sh, err := streamWorksheetToPack(zf, sp.name, packPath, sharedStrings, dateStyleKinds, date1904)
+		stylePackPath := filepath.Join(sessDir, fmt.Sprintf("sheet_%d.styles", i))
+		sh, err := streamWorksheetToPack(zf, sp.name, packPath, stylePackPath, sharedStrings, dateStyleKinds, date1904)
 		if err != nil {
-			return nil, err
+			return nil, "", "", false, err
 		}
 		result = append(result, sh)
 	}
-	return result, nil
+	return result, stylesXML, themeXML, date1904, nil
 }
 
 func detectWorkbookDate1904(fileMap map[string]*zip.File) bool {
@@ -1017,7 +1135,32 @@ func parseXlsxColIndex(ref string) int {
 	return col - 1
 }
 
-func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrings []string, dateStyleKinds map[int]string, date1904 bool) (*bigSheetData, error) {
+func parseXlsxCellCoord(ref string) (int, int) {
+	col := 0
+	i := 0
+	for i < len(ref) {
+		ch := ref[i]
+		if ch >= 'A' && ch <= 'Z' {
+			col = col*26 + int(ch-'A'+1)
+			i++
+		} else if ch >= 'a' && ch <= 'z' {
+			col = col*26 + int(ch-'a'+1)
+			i++
+		} else {
+			break
+		}
+	}
+	if i == 0 || i >= len(ref) {
+		return -1, -1
+	}
+	row, err := strconv.Atoi(ref[i:])
+	if err != nil || row <= 0 {
+		return -1, -1
+	}
+	return row - 1, col - 1
+}
+
+func streamWorksheetToPack(zf *zip.File, sheetName, packPath, stylePackPath string, sharedStrings []string, dateStyleKinds map[int]string, date1904 bool) (*bigSheetData, error) {
 	rc, err := zf.Open()
 	if err != nil {
 		return nil, err
@@ -1030,17 +1173,34 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrin
 	}
 	defer pf.Close()
 
+	sf, err := os.Create(stylePackPath)
+	if err != nil {
+		return nil, err
+	}
+	defer sf.Close()
+
 	bw := bufio.NewWriterSize(pf, 256*1024)
+	sbw := bufio.NewWriterSize(sf, 128*1024)
 	dec := xml.NewDecoder(bufio.NewReaderSize(rc, 256*1024))
 
 	offsets := make([]int64, 0, 65536)
+	styleOffsets := make([]int64, 0, 65536)
 	var writtenBytes int64
+	var styleWrittenBytes int64
 	var header []string
 	maxCols := 1
 
+	colWidths := make(map[int]int)
+	colStyles := make(map[int]int)
+	rowHeights := make(map[int]int)
+	var merges []bigMergeRange
+	var freeze *bigFreezeSpec
+
 	var rowVals []string
+	var rowStyles []int
 	lastRowIdx := -1
 	curRowIdx := -1
+	curRowStyle := 0
 	lastColIdx := -1
 	curColIdx := -1
 	cellType := ""
@@ -1050,7 +1210,7 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrin
 	inInlineT := false
 	var valBuf strings.Builder
 
-	emitRow := func(targetRowIdx int, vals []string) error {
+	emitRow := func(targetRowIdx int, vals []string, styles []int) error {
 		// Pad any skipped sparse empty rows cleanly
 		for len(offsets) < targetRowIdx {
 			offsets = append(offsets, writtenBytes)
@@ -1058,6 +1218,11 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrin
 				return err
 			}
 			writtenBytes++
+			styleOffsets = append(styleOffsets, styleWrittenBytes)
+			if err := sbw.WriteByte('\n'); err != nil {
+				return err
+			}
+			styleWrittenBytes++
 		}
 		offsets = append(offsets, writtenBytes)
 		if targetRowIdx == 0 {
@@ -1067,6 +1232,9 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrin
 		if len(vals) > maxCols {
 			maxCols = len(vals)
 		}
+		if len(styles) > maxCols {
+			maxCols = len(styles)
+		}
 		for c, v := range vals {
 			if c > 0 {
 				if err := bw.WriteByte(0x1f); err != nil {
@@ -1074,9 +1242,11 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrin
 				}
 				writtenBytes++
 			}
-			// Sanitize embedded newlines/separators so row-pack format stays 1 line per row
-			clean := strings.ReplaceAll(strings.ReplaceAll(v, "\x1f", " "), "\n", " ")
-			clean = strings.ReplaceAll(clean, "\r", "")
+			// Preserve embedded cell newlines safely via \x1e so multiline headers stay intact!
+			clean := strings.ReplaceAll(v, "\r\n", "\n")
+			clean = strings.ReplaceAll(clean, "\r", "\n")
+			clean = strings.ReplaceAll(clean, "\x1f", " ")
+			clean = strings.ReplaceAll(clean, "\n", "\x1e")
 			n, err := bw.WriteString(clean)
 			if err != nil {
 				return err
@@ -1087,6 +1257,38 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrin
 			return err
 		}
 		writtenBytes++
+
+		// Emit compact style index line (empty line if all zeros)
+		styleOffsets = append(styleOffsets, styleWrittenBytes)
+		lastNonZero := -1
+		for i := len(styles) - 1; i >= 0; i-- {
+			if styles[i] > 0 {
+				lastNonZero = i
+				break
+			}
+		}
+		if lastNonZero >= 0 {
+			for i := 0; i <= lastNonZero; i++ {
+				if i > 0 {
+					if err := sbw.WriteByte(','); err != nil {
+						return err
+					}
+					styleWrittenBytes++
+				}
+				if styles[i] > 0 {
+					sStr := strconv.Itoa(styles[i])
+					n, err := sbw.WriteString(sStr)
+					if err != nil {
+						return err
+					}
+					styleWrittenBytes += int64(n)
+				}
+			}
+		}
+		if err := sbw.WriteByte('\n'); err != nil {
+			return err
+		}
+		styleWrittenBytes++
 		return nil
 	}
 
@@ -1101,12 +1303,97 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrin
 		switch t := tok.(type) {
 		case xml.StartElement:
 			switch t.Name.Local {
+			case "pane":
+				var xSplit, ySplit int
+				state := ""
+				for _, a := range t.Attr {
+					switch a.Name.Local {
+					case "xSplit":
+						if f, e := strconv.ParseFloat(a.Value, 64); e == nil {
+							xSplit = int(math.Round(f))
+						}
+					case "ySplit":
+						if f, e := strconv.ParseFloat(a.Value, 64); e == nil {
+							ySplit = int(math.Round(f))
+						}
+					case "state":
+						state = strings.ToLower(a.Value)
+					}
+				}
+				if (state == "" || strings.HasPrefix(state, "frozen")) && (xSplit > 0 || ySplit > 0) {
+					freeze = &bigFreezeSpec{Rows: ySplit, Cols: xSplit}
+				}
+			case "col":
+				var minC, maxC, colStyle int
+				var width float64
+				for _, a := range t.Attr {
+					switch a.Name.Local {
+					case "min":
+						minC, _ = strconv.Atoi(a.Value)
+					case "max":
+						maxC, _ = strconv.Atoi(a.Value)
+					case "width":
+						width, _ = strconv.ParseFloat(a.Value, 64)
+					case "style":
+						colStyle, _ = strconv.Atoi(a.Value)
+					}
+				}
+				if minC > 0 && maxC >= minC {
+					cappedMax := maxC
+					if cappedMax > 200 {
+						cappedMax = 200
+					}
+					if width > 0 {
+						px := int(math.Round(width*7.6 + 12))
+						if px < 48 {
+							px = 48
+						} else if px > 480 {
+							px = 480
+						}
+						for c := minC - 1; c < cappedMax; c++ {
+							colWidths[c] = px
+						}
+					}
+					if colStyle > 0 {
+						for c := minC - 1; c < cappedMax; c++ {
+							colStyles[c] = colStyle
+						}
+					}
+				}
+			case "mergeCell":
+				for _, a := range t.Attr {
+					if a.Name.Local == "ref" && a.Value != "" {
+						parts := strings.Split(a.Value, ":")
+						if len(parts) == 2 {
+							r1, c1 := parseXlsxCellCoord(parts[0])
+							r2, c2 := parseXlsxCellCoord(parts[1])
+							if r1 >= 0 && c1 >= 0 && r2 >= 0 && c2 >= 0 && len(merges) < 20000 {
+								if r1 > r2 {
+									r1, r2 = r2, r1
+								}
+								if c1 > c2 {
+									c1, c2 = c2, c1
+								}
+								merges = append(merges, bigMergeRange{R1: r1, C1: c1, R2: r2, C2: c2})
+								if c2+1 > maxCols {
+									maxCols = c2 + 1
+								}
+							}
+						}
+					}
+				}
 			case "row":
 				rAttr := ""
+				htAttr := ""
+				sAttr := ""
 				for _, a := range t.Attr {
-					if a.Name.Local == "r" {
+					switch a.Name.Local {
+					case "r":
 						rAttr = a.Value
-						break
+					case "ht":
+						htAttr = a.Value
+					case "s":
+						sAttr = a.Value
 					}
 				}
 				if rAttr != "" {
@@ -1118,9 +1405,27 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrin
 				} else {
 					curRowIdx = lastRowIdx + 1
 				}
+				if htAttr != "" && len(rowHeights) < 10000 {
+					if htPt, convErr := strconv.ParseFloat(htAttr, 64); convErr == nil && htPt > 0 {
+						px := int(math.Round(htPt * 1.333))
+						if px < 22 {
+							px = 22
+						} else if px > 260 {
+							px = 260
+						}
+						rowHeights[curRowIdx] = px
+					}
+				}
+				curRowStyle = 0
+				if sAttr != "" {
+					if si, convErr := strconv.Atoi(sAttr); convErr == nil && si > 0 {
+						curRowStyle = si
+					}
+				}
 				lastRowIdx = curRowIdx
 				lastColIdx = -1
 				rowVals = rowVals[:0]
+				rowStyles = rowStyles[:0]
 			case "c":
 				inCell = true
 				cellType = ""
@@ -1164,6 +1469,14 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrin
 				if inCell && curColIdx >= 0 {
 					raw := valBuf.String()
 					resolved := ""
+					effStyle := cellStyleIdx
+					if effStyle <= 0 {
+						if curRowStyle > 0 {
+							effStyle = curRowStyle
+						} else if cs, ok := colStyles[curColIdx]; ok && cs > 0 {
+							effStyle = cs
+						}
+					}
 					switch cellType {
 					case "s":
 						if idx, convErr := strconv.Atoi(strings.TrimSpace(raw)); convErr == nil && idx >= 0 && idx < len(sharedStrings) {
@@ -1177,8 +1490,8 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrin
 						}
 					default:
 						resolved = raw
-						if (cellType == "" || cellType == "n") && cellStyleIdx >= 0 && len(dateStyleKinds) > 0 {
-							if kind, isDate := dateStyleKinds[cellStyleIdx]; isDate && strings.TrimSpace(raw) != "" {
+						if (cellType == "" || cellType == "n") && effStyle >= 0 && len(dateStyleKinds) > 0 {
+							if kind, isDate := dateStyleKinds[effStyle]; isDate && strings.TrimSpace(raw) != "" {
 								if num, parseErr := strconv.ParseFloat(strings.TrimSpace(raw), 64); parseErr == nil {
 									resolved = formatExcelSerialDate(num, kind, date1904)
 								}
@@ -1191,11 +1504,17 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrin
 						}
 						rowVals[curColIdx] = resolved
 					}
+					if effStyle > 0 {
+						for len(rowStyles) <= curColIdx {
+							rowStyles = append(rowStyles, 0)
+						}
+						rowStyles[curColIdx] = effStyle
+					}
 				}
 				inCell = false
 			case "row":
 				if curRowIdx >= 0 {
-					if err := emitRow(curRowIdx, rowVals); err != nil {
+					if err := emitRow(curRowIdx, rowVals, rowStyles); err != nil {
 						return nil, err
 					}
 				}
@@ -1207,17 +1526,27 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath string, sharedStrin
 	if err := bw.Flush(); err != nil {
 		return nil, err
 	}
+	if err := sbw.Flush(); err != nil {
+		return nil, err
+	}
 
 	return &bigSheetData{
-		name:      sheetName,
-		packPath:  packPath,
-		isTemp:    true,
-		isCsv:     false,
-		isTsv:     false,
-		offsets:   offsets,
-		fileSize:  writtenBytes,
-		totalCols: maxCols,
-		header:    header,
-		edits:     make(map[int]map[int]string),
+		name:          sheetName,
+		packPath:      packPath,
+		stylePackPath: stylePackPath,
+		isTemp:        true,
+		isCsv:         false,
+		isTsv:         false,
+		offsets:       offsets,
+		styleOffsets:  styleOffsets,
+		fileSize:      writtenBytes,
+		styleFileSize: styleWrittenBytes,
+		totalCols:     maxCols,
+		header:        header,
+		merges:        merges,
+		colWidths:     colWidths,
+		rowHeights:    rowHeights,
+		freeze:        freeze,
+		edits:         make(map[int]map[int]string),
 	}, nil
 }

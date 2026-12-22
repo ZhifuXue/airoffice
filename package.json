@@ -1,6 +1,6 @@
 {
   "name": "airoffice",
-  "version": "1.7.2",
+  "version": "1.8.0",
   "description": "AirOffice (轻氧办公) — Featherlight native offline desktop Office suite (.exe & .dmg) with high-fidelity MS Office/WPS OOXML compatibility, anti-garble encoding detection, SQL workbench, and million-row streaming engine.",
   "type": "module",
   "license": "MIT",

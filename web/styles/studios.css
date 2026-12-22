@@ -387,7 +387,8 @@ body.resizing-split {
 
 /* Fullscreen Right Structured Preview */
 .app-shell.struct-fs-active .nav-rail,
-.app-shell.struct-fs-active .top-header {
+.app-shell.struct-fs-active .top-header,
+.app-shell.struct-fs-active .doc-tab-bar {
   display: none !important;
 }
 #studio-word.struct-preview-fullscreen .precision-toolbar,
@@ -480,7 +481,8 @@ body.resizing-split {
 
 .app-shell.zen-mode .nav-rail,
 .app-shell.zen-mode .side-pane,
-.app-shell.zen-mode .precision-toolbar {
+.app-shell.zen-mode .precision-toolbar,
+.app-shell.zen-mode .doc-tab-bar {
   display: none !important;
 }
 
@@ -949,21 +951,28 @@ body.resizing-split {
   left: 0;
   width: 44px;
   min-width: 44px;
-  z-index: 6;
+  z-index: 8;
   border-right: 1px solid var(--border-strong);
 }
 
 .excel-table th.corner-hdr {
   top: 0;
   left: 0;
-  z-index: 9;
+  z-index: 12;
 }
 
 /* 1-Click Freeze First Data Row (Row 1 Header) & First Data Column (Col A)! */
+.excel-table.freeze-row1 tbody tr:first-child th.row-hdr {
+  position: sticky;
+  top: 28px;
+  left: 0;
+  z-index: 11;
+}
+
 .excel-table.freeze-row1 tbody tr:first-child td {
   position: sticky;
   top: 28px;
-  z-index: 7;
+  z-index: 6;
   box-shadow: 0 2px 0 var(--mod-excel-soft), 0 1px 0 var(--border-strong);
 }
 
@@ -975,7 +984,7 @@ body.resizing-split {
 }
 
 .excel-table.freeze-row1.freeze-col0 tbody tr:first-child td[data-c="0"] {
-  z-index: 8;
+  z-index: 7;
 }
 
 .excel-table td {
@@ -1666,11 +1675,23 @@ mark.pdf-find-hit.active {
 }
 
 /* Excel Wrap Text & Borders */
+.excel-table td.cell-wrap {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.32;
+  padding: 4px 8px;
+  height: auto;
+}
+
 .excel-table td.cell-wrap .cell-text-layer {
   white-space: pre-wrap;
   word-break: break-word;
   overflow: visible;
   text-overflow: clip;
+  display: inline-block;
+  max-width: 100%;
 }
 
 .excel-table td.cell-border {

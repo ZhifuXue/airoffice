@@ -205,7 +205,7 @@ func platformOpenFileDialog(initialDir string) (string, bool, error) {
 
 	ofn := openFilenameW{
 		lStructSize:     uint32(unsafe.Sizeof(openFilenameW{})),
-		lpstrFilter:     makeWinFilter("Supported Office & Config Files", "*.docx;*.doc;*.xlsx;*.csv;*.tsv;*.pptx;*.pdf;*.md;*.json;*.jsonc;*.jsonl;*.yaml;*.yml;*.xml;*.conf;*.cfg;*.ini;*.toml;*.env;*.properties;*.rtf;*.odt;*.ods;*.odp;*.html;*.txt", "All Files (*.*)", "*.*"),
+		lpstrFilter:     makeWinFilter("Supported Office & Config Files", "*.docx;*.doc;*.xlsx;*.csv;*.tsv;*.pptx;*.pdf;*.md;*.sql;*.ddl;*.dml;*.json;*.jsonc;*.jsonl;*.yaml;*.yml;*.xml;*.conf;*.cfg;*.ini;*.toml;*.env;*.properties;*.rtf;*.odt;*.ods;*.odp;*.html;*.txt", "All Files (*.*)", "*.*"),
 		nFilterIndex:    1,
 		lpstrFile:       &fileBuf[0],
 		nMaxFile:        uint32(len(fileBuf)),
@@ -219,4 +219,53 @@ func platformOpenFileDialog(initialDir string) (string, bool, error) {
 		return "", true, nil
 	}
 	return syscall.UTF16ToString(fileBuf), false, nil
+}
+
+func platformOpenFilesDialog(initialDir string) ([]string, bool, error) {
+	const ofnAllowMultiSelect = 0x00000200
+	fileBuf := make([]uint16, 32768)
+	initDirU16, _ := syscall.UTF16PtrFromString(initialDir)
+	titleU16, _ := syscall.UTF16PtrFromString("打开本地办公文档，支持多选 (AirOffice)")
+
+	ofn := openFilenameW{
+		lStructSize:     uint32(unsafe.Sizeof(openFilenameW{})),
+		lpstrFilter:     makeWinFilter("Supported Office & Config Files", "*.docx;*.doc;*.xlsx;*.csv;*.tsv;*.pptx;*.pdf;*.md;*.sql;*.ddl;*.dml;*.json;*.jsonc;*.jsonl;*.yaml;*.yml;*.xml;*.conf;*.cfg;*.ini;*.toml;*.env;*.properties;*.rtf;*.odt;*.ods;*.odp;*.html;*.txt", "All Files (*.*)", "*.*"),
+		nFilterIndex:    1,
+		lpstrFile:       &fileBuf[0],
+		nMaxFile:        uint32(len(fileBuf)),
+		lpstrInitialDir: initDirU16,
+		lpstrTitle:      titleU16,
+		flags:           ofnFileMustExist | ofnPathMustExist | ofnNoChangeDir | ofnExplorer | ofnAllowMultiSelect,
+	}
+
+	ret, _, _ := procGetOpenFileW.Call(uintptr(unsafe.Pointer(&ofn)))
+	if ret == 0 {
+		return nil, true, nil
+	}
+
+	var parts []string
+	start := 0
+	for i := 0; i < len(fileBuf); i++ {
+		if fileBuf[i] == 0 {
+			if i == start {
+				break // double-null terminator
+			}
+			parts = append(parts, syscall.UTF16ToString(fileBuf[start:i]))
+			start = i + 1
+		}
+	}
+	if len(parts) == 0 {
+		return nil, true, nil
+	}
+	if len(parts) == 1 {
+		return []string{parts[0]}, false, nil
+	}
+	dir := parts[0]
+	out := make([]string, 0, len(parts)-1)
+	for _, name := range parts[1:] {
+		if name != "" {
+			out = append(out, filepath.Join(dir, name))
+		}
+	}
+	return out, false, nil
 }

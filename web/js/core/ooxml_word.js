@@ -115,9 +115,29 @@ function parseWordBorderSide(bdrXml, side, themeColors) {
   return { none: false, css: `${widthCss} ${style} ${color}` };
 }
 
-function parseWordRPr(rPrXml, themeColors) {
+function resolveWordShdBg(shdAttrs, themeColors) {
+  if (!shdAttrs) return "";
+  const a = " " + shdAttrs;
+  const val = ooxmlGetAttr(a, "w:val").toLowerCase();
+  if (val === "nil") return "";
+  const fill = ooxmlGetAttr(a, "w:fill").toUpperCase();
+  if (/^[0-9A-Fa-f]{6}$/.test(fill) && fill !== "FFFFFF") {
+    return `#${fill}`;
+  }
+  const normalized = a
+    .replace(/w:themeFill=/gi, "w:themeColor=")
+    .replace(/w:themeFillTint=/gi, "w:themeTint=")
+    .replace(/w:themeFillShade=/gi, "w:themeShade=");
+  const tc = resolveWordThemeColor(normalized, themeColors);
+  return tc && tc !== "#FFFFFF" ? tc : "";
+}
+
+function parseWordRPr(rPrXml, themeOrColors) {
   const out = {};
   if (!rPrXml) return out;
+  const theme = (themeOrColors && themeOrColors.colors) ? themeOrColors : null;
+  const themeColors = theme ? theme.colors : (themeOrColors || DEFAULT_OFFICE_THEME_COLORS);
+
   if (isWordToggleOn(rPrXml, "w:b")) out.bold = true;
   else if (isWordToggleExplicitOff(rPrXml, "w:b")) out.bold = false;
   if (isWordToggleOn(rPrXml, "w:i")) out.italic = true;
@@ -136,10 +156,16 @@ function parseWordRPr(rPrXml, themeColors) {
     let asc = ooxmlGetAttr(fAttrs, "w:ascii") || ooxmlGetAttr(fAttrs, "w:hAnsi");
     const eaTheme = ooxmlGetAttr(fAttrs, "w:eastAsiaTheme");
     const ascTheme = ooxmlGetAttr(fAttrs, "w:asciiTheme") || ooxmlGetAttr(fAttrs, "w:hAnsiTheme");
-    if (!ea && eaTheme) ea = /major/i.test(eaTheme) ? "DengXian" : "DengXian";
-    if (!asc && ascTheme) asc = /major/i.test(ascTheme) ? "Calibri" : "Calibri";
-    if (ea && /^\+/.test(ea)) ea = "DengXian";
-    if (asc && /^\+/.test(asc)) asc = "Calibri";
+    const majLat = theme?.majorFont || "Calibri";
+    const minLat = theme?.minorFont || "Calibri";
+    const majEa = theme?.eaMajorFont || "DengXian";
+    const minEa = theme?.eaMinorFont || "DengXian";
+    if (!ea && eaTheme) ea = /major/i.test(eaTheme) ? majEa : minEa;
+    if (!asc && ascTheme) asc = /major/i.test(ascTheme) ? majLat : minLat;
+    if (ea && /^\+mj/i.test(ea)) ea = majEa;
+    else if (ea && /^\+/.test(ea)) ea = minEa;
+    if (asc && /^\+mj/i.test(asc)) asc = majLat;
+    else if (asc && /^\+/.test(asc)) asc = minLat;
     const families = [asc, ea].filter(Boolean);
     if (families.length > 0) out.fontFamily = resolveOfficeFontCss(families.join(", "));
   }
@@ -156,8 +182,8 @@ function parseWordRPr(rPrXml, themeColors) {
   } else {
     const shdM = rPrXml.match(/<w:shd\s+([^>]+?)\/?>/i);
     if (shdM) {
-      const fill = ooxmlGetAttr(" " + shdM[1], "w:fill").toUpperCase();
-      if (/^[0-9A-Fa-f]{6}$/.test(fill) && fill !== "FFFFFF") out.bg = `#${fill}`;
+      const shdBg = resolveWordShdBg(shdM[1], themeColors);
+      if (shdBg) out.bg = shdBg;
     }
   }
 
@@ -167,9 +193,12 @@ function parseWordRPr(rPrXml, themeColors) {
   return out;
 }
 
-function parseWordPPr(pPrXml, themeColors) {
+function parseWordPPr(pPrXml, themeOrColors) {
   const out = {};
   if (!pPrXml) return out;
+  const theme = (themeOrColors && themeOrColors.colors) ? themeOrColors : null;
+  const themeColors = theme ? theme.colors : (themeOrColors || DEFAULT_OFFICE_THEME_COLORS);
+
   const styleM = pPrXml.match(/<w:pStyle\s+[^>]*w:val="([^"]+)"/i);
   if (styleM) out.styleId = styleM[1];
 
@@ -218,14 +247,8 @@ function parseWordPPr(pPrXml, themeColors) {
 
   const shdM = pPrXml.match(/<w:shd\s+([^>]+?)\/?>/i);
   if (shdM) {
-    const a = " " + shdM[1];
-    const fill = ooxmlGetAttr(a, "w:fill").toUpperCase();
-    if (/^[0-9A-Fa-f]{6}$/.test(fill) && fill !== "FFFFFF") {
-      out.bg = `#${fill}`;
-    } else {
-      const tc = resolveWordThemeColor(a.replace(/w:themeFill=/g, "w:themeColor="), themeColors);
-      if (tc && tc !== "#FFFFFF") out.bg = tc;
-    }
+    const shdBg = resolveWordShdBg(shdM[1], themeColors);
+    if (shdBg) out.bg = shdBg;
   }
 
   const pBdrEl = ooxmlGetChild(pPrXml, "w:pBdr");
@@ -249,48 +272,95 @@ function parseWordPPr(pPrXml, themeColors) {
   }
 
   const pRPrEl = ooxmlGetChild(pPrXml, "w:rPr");
-  if (pRPrEl) out.rPr = parseWordRPr(pRPrEl.inner, themeColors);
+  if (pRPrEl) out.rPr = parseWordRPr(pRPrEl.inner, theme || themeColors);
 
   return out;
 }
 
-function parseWordStylesXml(stylesXml, themeColors) {
+function parseWordTableBordersBlock(bdrXml, themeColors) {
+  const out = {};
+  if (!bdrXml) return out;
+  for (const side of ["top", "right", "bottom", "left", "insideH", "insideV"]) {
+    const parsed = parseWordBorderSide(bdrXml, side, themeColors);
+    if (parsed) out[side] = parsed;
+  }
+  return out;
+}
+
+function parseWordStylesXml(stylesXml, themeOrColors) {
+  const theme = (themeOrColors && themeOrColors.colors) ? themeOrColors : null;
+  const themeColors = theme ? theme.colors : (themeOrColors || DEFAULT_OFFICE_THEME_COLORS);
   const styles = new Map();
+  const rawTableStyles = new Map();
   let defaultRPr = {};
   let defaultPPr = {};
-  if (!stylesXml) return { styles, defaultRPr, defaultPPr };
+  if (!stylesXml) return { styles, tableStyles: new Map(), defaultRPr, defaultPPr };
 
-  const docDefEl = ooxmlGetChild(stylesXml.replace(/^[\s\S]*?<w:styles[^>]*>/, ""), "w:docDefaults");
+  const body = stylesXml.replace(/^[\s\S]*?<w:styles[^>]*>/, "");
+  const docDefEl = ooxmlGetChild(body, "w:docDefaults");
   if (docDefEl) {
     const rDef = ooxmlGetChild(docDefEl.inner, "w:rPrDefault");
     const rPr = rDef ? ooxmlGetChild(rDef.inner, "w:rPr") : null;
-    if (rPr) defaultRPr = parseWordRPr(rPr.inner, themeColors);
+    if (rPr) defaultRPr = parseWordRPr(rPr.inner, theme || themeColors);
     const pDef = ooxmlGetChild(docDefEl.inner, "w:pPrDefault");
     const pPr = pDef ? ooxmlGetChild(pDef.inner, "w:pPr") : null;
-    if (pPr) defaultPPr = parseWordPPr(pPr.inner, themeColors);
+    if (pPr) defaultPPr = parseWordPPr(pPr.inner, theme || themeColors);
   }
 
-  const body = stylesXml.replace(/^[\s\S]*?<w:styles[^>]*>/, "");
   const styleEls = ooxmlIterDirect(body, new Set(["w:style"]));
   for (const el of styleEls) {
     const styleId = ooxmlGetAttr(el.openTag, "w:styleId");
     if (!styleId) continue;
+    const styleType = ooxmlGetAttr(el.openTag, "w:type").toLowerCase();
     const nameEl = ooxmlGetChild(el.inner, "w:name");
     const name = nameEl ? ooxmlGetAttr(nameEl.openTag, "w:val") : "";
     const basedEl = ooxmlGetChild(el.inner, "w:basedOn");
     const basedOn = basedEl ? ooxmlGetAttr(basedEl.openTag, "w:val") : "";
     const pPrEl = ooxmlGetChild(el.inner, "w:pPr");
     const rPrEl = ooxmlGetChild(el.inner, "w:rPr");
+
+    if (styleType === "table") {
+      const tblPrEl = ooxmlGetChild(el.inner, "w:tblPr");
+      const tblBdrEl = tblPrEl ? ooxmlGetChild(tblPrEl.inner, "w:tblBorders") : null;
+      const tcPrEl = ooxmlGetChild(el.inner, "w:tcPr");
+      const baseShdM = tcPrEl ? tcPrEl.inner.match(/<w:shd\s+([^>]+?)\/?>/i) : null;
+      const baseBg = baseShdM ? resolveWordShdBg(baseShdM[1], themeColors) : "";
+      const conds = {};
+      for (const cEl of ooxmlIterDirect(el.inner, new Set(["w:tblStylePr"]))) {
+        const cType = ooxmlGetAttr(cEl.openTag, "w:type");
+        if (!cType) continue;
+        const cTcPr = ooxmlGetChild(cEl.inner, "w:tcPr");
+        const cRPr = ooxmlGetChild(cEl.inner, "w:rPr");
+        const cShdM = cTcPr ? cTcPr.inner.match(/<w:shd\s+([^>]+?)\/?>/i) : null;
+        const cBdrEl = cTcPr ? ooxmlGetChild(cTcPr.inner, "w:tcBorders") : null;
+        conds[cType] = {
+          bg: cShdM ? resolveWordShdBg(cShdM[1], themeColors) : "",
+          borders: cBdrEl ? parseWordTableBordersBlock(cBdrEl.inner, themeColors) : null,
+          rPr: cRPr ? parseWordRPr(cRPr.inner, theme || themeColors) : {}
+        };
+      }
+      rawTableStyles.set(styleId, {
+        id: styleId,
+        name,
+        basedOn,
+        tblBorders: tblBdrEl ? parseWordTableBordersBlock(tblBdrEl.inner, themeColors) : {},
+        bg: baseBg,
+        rPr: rPrEl ? parseWordRPr(rPrEl.inner, theme || themeColors) : {},
+        conds
+      });
+      continue;
+    }
+
     styles.set(styleId, {
       id: styleId,
       name,
       basedOn,
-      pPr: pPrEl ? parseWordPPr(pPrEl.inner, themeColors) : {},
-      rPr: rPrEl ? parseWordRPr(rPrEl.inner, themeColors) : {}
+      pPr: pPrEl ? parseWordPPr(pPrEl.inner, theme || themeColors) : {},
+      rPr: rPrEl ? parseWordRPr(rPrEl.inner, theme || themeColors) : {}
     });
   }
 
-  // Resolve basedOn inheritance chain cleanly (including headingTag!)
+  // Resolve paragraph/character basedOn inheritance chain cleanly (including headingTag!)
   const resolved = new Map();
   const resolveOne = (id, depth = 0) => {
     if (resolved.has(id)) return resolved.get(id);
@@ -310,7 +380,37 @@ function parseWordStylesXml(stylesXml, themeColors) {
     return merged;
   };
   for (const id of styles.keys()) resolveOne(id);
-  return { styles: resolved, defaultRPr, defaultPPr };
+
+  // Resolve table style inheritance chain
+  const tableStyles = new Map();
+  const resolveTable = (id, depth = 0) => {
+    if (tableStyles.has(id)) return tableStyles.get(id);
+    const st = rawTableStyles.get(id);
+    if (!st || depth > 10) return { id, name: "", tblBorders: {}, bg: "", rPr: {}, conds: {} };
+    const parent = st.basedOn ? resolveTable(st.basedOn, depth + 1) : { tblBorders: {}, bg: "", rPr: {}, conds: {} };
+    const mergedConds = { ...parent.conds };
+    for (const [k, v] of Object.entries(st.conds || {})) {
+      const prev = mergedConds[k] || {};
+      mergedConds[k] = {
+        bg: v.bg || prev.bg || "",
+        borders: (prev.borders || v.borders) ? { ...(prev.borders || {}), ...(v.borders || {}) } : null,
+        rPr: { ...(prev.rPr || {}), ...(v.rPr || {}) }
+      };
+    }
+    const merged = {
+      id: st.id,
+      name: st.name || parent.name || "",
+      tblBorders: { ...parent.tblBorders, ...st.tblBorders },
+      bg: st.bg || parent.bg || "",
+      rPr: { ...parent.rPr, ...st.rPr },
+      conds: mergedConds
+    };
+    tableStyles.set(id, merged);
+    return merged;
+  };
+  for (const id of rawTableStyles.keys()) resolveTable(id);
+
+  return { styles: resolved, tableStyles, defaultRPr, defaultPPr };
 }
 
 function parseWordNumberingXml(numberingXml) {
@@ -481,7 +581,7 @@ function parseDocxDrawingHtml(drawingXml, ctx) {
 
 function parseDocxRunHtml(runInner, ctx, inheritedRPr = {}, isHeading = false) {
   const rPrEl = ooxmlGetChild(runInner, "w:rPr");
-  const ownRPr = rPrEl ? parseWordRPr(rPrEl.inner, ctx.theme.colors) : {};
+  const ownRPr = rPrEl ? parseWordRPr(rPrEl.inner, ctx.theme) : {};
   const eff = { ...inheritedRPr, ...ownRPr };
 
   const parts = [];
@@ -542,7 +642,7 @@ function parseDocxRunHtml(runInner, ctx, inheritedRPr = {}, isHeading = false) {
 
 function parseDocxParagraphRich(pInner, ctx) {
   const pPrEl = ooxmlGetChild(pInner, "w:pPr");
-  const ownPPr = pPrEl ? parseWordPPr(pPrEl.inner, ctx.theme.colors) : {};
+  const ownPPr = pPrEl ? parseWordPPr(pPrEl.inner, ctx.theme) : {};
   const styleObj = ownPPr.styleId ? ctx.styles.get(ownPPr.styleId) : null;
   const effPPr = { ...ctx.defaultPPr, ...(styleObj?.pPr || {}), ...ownPPr };
   const inheritedRPr = { ...ctx.defaultRPr, ...(styleObj?.rPr || {}), ...(ownPPr.rPr || {}) };
@@ -584,6 +684,31 @@ function parseDocxParagraphRich(pInner, ctx) {
   return { html, plainText, blockTag, effPPr, hasPageBreak };
 }
 
+function parseWordTblLook(tblPrXml) {
+  const look = { firstRow: true, lastRow: false, firstCol: false, lastCol: false, hBand: true, vBand: false };
+  const m = (tblPrXml || "").match(/<w:tblLook\s+([^>]+?)\/?>/i);
+  if (!m) return look;
+  const a = " " + m[1];
+  const hexVal = ooxmlGetAttr(a, "w:val");
+  if (hexVal && /^[0-9A-Fa-f]+$/.test(hexVal)) {
+    const bits = parseInt(hexVal, 16);
+    look.firstRow = !!(bits & 0x0020);
+    look.lastRow = !!(bits & 0x0040);
+    look.firstCol = !!(bits & 0x0080);
+    look.lastCol = !!(bits & 0x0100);
+    look.hBand = !(bits & 0x0200);
+    look.vBand = !(bits & 0x0400);
+  }
+  const flag = (name) => ooxmlGetAttr(a, name);
+  if (flag("w:firstRow") !== "") look.firstRow = flag("w:firstRow") === "1";
+  if (flag("w:lastRow") !== "") look.lastRow = flag("w:lastRow") === "1";
+  if (flag("w:firstColumn") !== "") look.firstCol = flag("w:firstColumn") === "1";
+  if (flag("w:lastColumn") !== "") look.lastCol = flag("w:lastColumn") === "1";
+  if (flag("w:noHBand") !== "") look.hBand = flag("w:noHBand") !== "1";
+  if (flag("w:noVBand") !== "") look.vBand = flag("w:noVBand") !== "1";
+  return look;
+}
+
 function parseDocxTableRich(tblInner, ctx, isNested = false) {
   const tblPrEl = ooxmlGetChild(tblInner, "w:tblPr");
   const tblPr = tblPrEl ? tblPrEl.inner : "";
@@ -595,14 +720,14 @@ function parseDocxTableRich(tblInner, ctx, isNested = false) {
     while ((cm = colRe.exec(tblGridEl.inner)) !== null) gridCols.push(Number(cm[1]) || 0);
   }
 
+  const tblStyleM = tblPr.match(/<w:tblStyle\s+[^>]*w:val="([^"]+)"/i);
+  const tblStyleObj = (tblStyleM && ctx.tableStyles) ? (ctx.tableStyles.get(tblStyleM[1]) || null) : null;
+  const tblLook = parseWordTblLook(tblPr);
+
   const tblBdrEl = ooxmlGetChild(tblPr, "w:tblBorders");
-  const tblBorders = {};
-  if (tblBdrEl) {
-    for (const side of ["top", "right", "bottom", "left", "insideH", "insideV"]) {
-      const parsed = parseWordBorderSide(tblBdrEl.inner, side, ctx.theme.colors);
-      if (parsed) tblBorders[side] = parsed;
-    }
-  }
+  const directTblBorders = tblBdrEl ? parseWordTableBordersBlock(tblBdrEl.inner, ctx.theme.colors) : {};
+  const tblBorders = { ...(tblStyleObj?.tblBorders || {}), ...directTblBorders };
+
   const isThreeLineHint = tblBorders.insideV?.none && tblBorders.top && !tblBorders.top.none;
   const isBorderless = tblBorders.top?.none && tblBorders.bottom?.none && tblBorders.insideH?.none && tblBorders.insideV?.none;
 
@@ -671,17 +796,10 @@ function parseDocxTableRich(tblInner, ctx, isNested = false) {
       let darkBg = false;
       const shdM = tcPr.match(/<w:shd\s+([^>]+?)\/?>/i);
       if (shdM) {
-        const a = " " + shdM[1];
-        const rawFill = ooxmlGetAttr(a, "w:fill").toUpperCase();
-        if (/^[0-9A-Fa-f]{6}$/.test(rawFill) && rawFill !== "FFFFFF") {
-          bg = `#${rawFill}`;
-          darkBg = ooxmlColorLuminance(rawFill) < 130;
-        } else {
-          const tcCol = resolveWordThemeColor(a.replace(/w:themeFill=/g, "w:themeColor="), ctx.theme.colors);
-          if (tcCol && tcCol !== "#FFFFFF") {
-            bg = tcCol;
-            darkBg = ooxmlColorLuminance(tcCol) < 130;
-          }
+        const resolvedBg = resolveWordShdBg(shdM[1], ctx.theme.colors);
+        if (resolvedBg) {
+          bg = resolvedBg;
+          darkBg = ooxmlColorLuminance(resolvedBg) < 130;
         }
       }
 
@@ -781,23 +899,72 @@ function parseDocxTableRich(tblInner, ctx, isNested = false) {
     if (maxHeaderReach > headerRows) headerRows = maxHeaderReach < rowModels.length ? maxHeaderReach : 0;
   }
 
-  const renderRow = (row, isHeaderRow) => {
+  const totalRows = rowModels.length;
+  const renderRow = (row, rIdx, isHeaderRow) => {
     const tag = isHeaderRow ? "th" : "td";
     const trStyle = row.rowHeightPt > 0 ? ` style="height:${row.rowHeightPt}pt;"` : "";
+    const isFirstRow = rIdx === 0 && (tblLook.firstRow || row.isTblHeader);
+    const isLastRow = rIdx === totalRows - 1 && totalRows > 1 && tblLook.lastRow;
+    const bodyIdx = tblLook.firstRow ? (rIdx - 1) : rIdx;
+    const isBand1 = !isFirstRow && !isLastRow && tblLook.hBand && bodyIdx >= 0 && bodyIdx % 2 === 0;
+    const isBand2 = !isFirstRow && !isLastRow && tblLook.hBand && bodyIdx >= 0 && bodyIdx % 2 === 1;
+
     const tds = row.cells.map(c => {
       const attrs = [];
       if (c.colspan > 1) attrs.push(`colspan="${c.colspan}"`);
       if (c.rowspan > 1) attrs.push(`rowspan="${c.rowspan}"`);
+
+      let styleBg = tblStyleObj?.bg || "";
+      let styleRPr = { ...(tblStyleObj?.rPr || {}) };
+      let condBorders = {};
+      if (tblStyleObj?.conds) {
+        const layers = [];
+        if (isBand1 && tblStyleObj.conds.band1Horz) layers.push(tblStyleObj.conds.band1Horz);
+        if (isBand2 && tblStyleObj.conds.band2Horz) layers.push(tblStyleObj.conds.band2Horz);
+        if (tblLook.firstCol && c.colStart === 0 && tblStyleObj.conds.firstCol) layers.push(tblStyleObj.conds.firstCol);
+        if (tblLook.lastCol && c.colStart + c.colspan >= maxCols && tblStyleObj.conds.lastCol) layers.push(tblStyleObj.conds.lastCol);
+        if (isLastRow && tblStyleObj.conds.lastRow) layers.push(tblStyleObj.conds.lastRow);
+        if (isFirstRow && tblStyleObj.conds.firstRow) layers.push(tblStyleObj.conds.firstRow);
+        for (const ly of layers) {
+          if (ly.bg) styleBg = ly.bg;
+          if (ly.rPr) styleRPr = { ...styleRPr, ...ly.rPr };
+          if (ly.borders) condBorders = { ...condBorders, ...ly.borders };
+        }
+      }
+
+      const effBg = c.bg || styleBg;
+      const effDark = c.bg ? c.darkBg : (effBg ? ooxmlColorLuminance(effBg) < 130 : false);
+
+      const isTopEdge = rIdx === 0;
+      const isBottomEdge = rIdx + c.rowspan >= totalRows;
+      const isLeftEdge = c.colStart === 0;
+      const isRightEdge = c.colStart + c.colspan >= maxCols;
+      const resolveEdgeBorder = (side, isOuter, innerKey) => {
+        if (c.borders?.[side]) return c.borders[side];
+        if (condBorders[side]) return condBorders[side];
+        if (!isOuter && condBorders[innerKey]) return condBorders[innerKey];
+        if (isOuter && tblBorders[side]) return tblBorders[side];
+        if (!isOuter && tblBorders[innerKey]) return tblBorders[innerKey];
+        return null;
+      };
+      const effBorders = {
+        top: resolveEdgeBorder("top", isTopEdge, "insideH"),
+        bottom: resolveEdgeBorder("bottom", isBottomEdge, "insideH"),
+        left: resolveEdgeBorder("left", isLeftEdge, "insideV"),
+        right: resolveEdgeBorder("right", isRightEdge, "insideV")
+      };
+
       const styles = [];
       if (c.align) styles.push(`text-align:${c.align}`);
       if (c.vAlign && c.vAlign !== "middle") styles.push(`vertical-align:${c.vAlign}`);
-      if (c.bg) styles.push(`background:${c.bg}`);
-      if (c.darkBg) styles.push("color:#ffffff");
+      if (effBg) styles.push(`background:${effBg}`);
+      if (styleRPr.color) styles.push(`color:${styleRPr.color}`);
+      else if (effDark) styles.push("color:#ffffff");
+      if (styleRPr.bold) styles.push("font-weight:700");
+      if (styleRPr.italic) styles.push("font-style:italic");
       if (c.isVerticalText) styles.push("writing-mode:vertical-rl");
-      if (c.borders) {
-        for (const side of ["top", "right", "bottom", "left"]) {
-          if (c.borders[side]) styles.push(`border-${side}:${c.borders[side].css}`);
-        }
+      for (const side of ["top", "right", "bottom", "left"]) {
+        if (effBorders[side]) styles.push(`border-${side}:${effBorders[side].css}`);
       }
       if (styles.length) attrs.push(`style="${styles.join(";")};"`);
       const attrStr = attrs.length ? " " + attrs.join(" ") : "";
@@ -822,10 +989,10 @@ function parseDocxTableRich(tblInner, ctx, isNested = false) {
   const tblStyleAttr = tblStyle.length ? ` style="${tblStyle.join(";")};"` : "";
   let tableHtml = `<table class="${cls.join(" ")}" data-cols="${maxCols}"${tblStyleAttr}>${colgroupHtml}`;
   if (headerRows > 0) {
-    tableHtml += `<thead>${rowModels.slice(0, headerRows).map(r => renderRow(r, true)).join("")}</thead>`;
-    tableHtml += `<tbody>${rowModels.slice(headerRows).map(r => renderRow(r, false)).join("")}</tbody>`;
+    tableHtml += `<thead>${rowModels.slice(0, headerRows).map((r, i) => renderRow(r, i, true)).join("")}</thead>`;
+    tableHtml += `<tbody>${rowModels.slice(headerRows).map((r, i) => renderRow(r, headerRows + i, false)).join("")}</tbody>`;
   } else {
-    tableHtml += `<tbody>${rowModels.map(r => renderRow(r, false)).join("")}</tbody>`;
+    tableHtml += `<tbody>${rowModels.map((r, i) => renderRow(r, i, false)).join("")}</tbody>`;
   }
   tableHtml += `</table>`;
   return isNested ? tableHtml : `<div class="docx-table-wrap">${tableHtml}</div>`;
@@ -934,7 +1101,7 @@ export async function importDocxRich(zip) {
   if (!xml) throw new Error("未找到 word/document.xml");
 
   const theme = parseOoxmlTheme(zip.getText("word/theme/theme1.xml"));
-  const { styles, defaultRPr, defaultPPr } = parseWordStylesXml(zip.getText("word/styles.xml"), theme.colors);
+  const { styles, tableStyles, defaultRPr, defaultPPr } = parseWordStylesXml(zip.getText("word/styles.xml"), theme);
   const numbering = parseWordNumberingXml(zip.getText("word/numbering.xml"));
   const rels = ooxmlParseRels(zip.getText("word/_rels/document.xml.rels"), "word");
 
@@ -950,7 +1117,7 @@ export async function importDocxRich(zip) {
     }
   }
 
-  const ctx = { theme, styles, defaultRPr, defaultPPr, numbering, rels, mediaMap, listCounters: new Map() };
+  const ctx = { theme, styles, tableStyles, defaultRPr, defaultPPr, numbering, rels, mediaMap, listCounters: new Map() };
   const bodyEl = ooxmlGetChild(xml.replace(/^[\s\S]*?<w:document[^>]*>/, ""), "w:body");
   const bodyXml = bodyEl ? bodyEl.inner : xml;
   const pageSetup = parseDocxPageSetup(bodyXml);

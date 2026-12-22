@@ -1,6 +1,6 @@
-# AirOffice · 轻氧办公（本地离线桌面版 v1.7.2）
+# AirOffice · 轻氧办公（本地离线桌面版 v1.8.0）
 
-> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.6 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **2.9 MB**（M 芯片专版）/ **5.8 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，直接调用系统本地磁盘「打开 / 另存为」对话框，**字体与 Microsoft Office / WPS 全面对齐，双向深度兼容 Word、Excel、PPT、PDF、RTF 与 CSV（导入零乱码、导出零修复弹窗）**，原生支持 **本地 SQL 查询台与 `.sql` 工作台**、**百万行级 Excel/CSV/SQL/大文本磁盘流式丝滑翻页**、**JSON/YAML/XML/CONF 无损结构化预览** 与 **云端新版本主动弹窗无感升级**。
+> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.9 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **3.2 MB**（M 芯片专版）/ **6.5 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，进程内原生调用系统本地磁盘「打开 / 另存为」零转圈秒开，**支持高颜值悬浮胶囊多文档页签栏与首页历史/返回导航**、**Excel/BigSheet/Word/PPT 全格式零损高保真兼容（导入零乱码、导出零修复弹窗）**、**字体与 Microsoft Office / WPS 全面对齐**、**本地 SQL 查询台与 `.sql` 工作台**、**百万行级 Excel/CSV/SQL/大文本磁盘流式丝滑翻页**、**JSON/YAML/XML/CONF 无损结构化预览** 与 **云端新版本主动弹窗无感升级**。
 
 - **🌐 官方下载主页（含实时下载量/用户数统计 & macOS「已损坏」1 秒解禁命令一键复制）**：[https://zhifuxue.github.io/airoffice/](https://zhifuxue.github.io/airoffice/)
 - **🐙 GitHub 开源仓库主页（源码 / Releases / Issues）**：[https://github.com/ZhifuXue/airoffice](https://github.com/ZhifuXue/airoffice)
@@ -12,10 +12,19 @@
 
 | 操作系统 | 安装包文件（点击一键下载） | 体积 | 原生桌面架构与特性 |
 | :--- | :--- | :--- | :--- |
-| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.7.2-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.2-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.2-macOS-AppleSilicon-arm64.dmg) | **2.9 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（原生 Cocoa `WKWebView` + Office 字体全对齐 + 双向高保真兼容） |
-| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.7.2-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.7.2-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.7.2-Windows-x64.exe) | **2.6 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 4K HiDPI + 免管理员权限秒装向导 + 主动弹窗无感升级） |
-| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.7.2-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.7.2-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.7.2-macOS-Universal.dmg) | **3.0 MB / 5.8 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
-| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.7.2-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.7.2-Linux-amd64.deb) | **2.5 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.8.0-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.8.0-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.8.0-macOS-AppleSilicon-arm64.dmg) | **~3.2 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（原生 Cocoa `WKWebView` + 进程内秒开 Finder + 多文档页签 + 全格式保真） |
+| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.8.0-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.8.0-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.8.0-Windows-x64.exe) | **~2.9 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 4K HiDPI + 免管理员权限秒装向导 + 主动弹窗无感升级） |
+| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.8.0-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.8.0-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.8.0-macOS-Universal.dmg) | **~3.4 MB / ~6.5 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
+| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.8.0-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.8.0-Linux-amd64.deb) | **~2.8 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+
+### ✨ v1.8.0 全新多文档页签 + 首页历史与返回导航 + Excel/Word/PPT 全格式零损保真 + macOS Finder 秒开
+- **全新悬浮胶囊多文档页签栏（Multi-Document Tabs）**：全面重构多文件并开体验，支持一次性批量选择或拖入多个不同格式文件同时独立挂载页签，自动路径去重、拖拽重新排序、右键/按钮固定与取消固定（Pin）、一键创建副本、关闭其他/右侧/全部已保存页签、未保存文档安全确认弹窗、`⌘⇧T / Ctrl+Shift+T` 恢复刚关闭页签、`Alt+1..9` / `Alt+[` / `Alt+]` / `Alt+W` 快捷切换，以及可检索的全页签总览面板。
+- **全新「首页」与前进/后退返回导航**：左侧导航与页签栏常驻 **`⌂ 首页`** 入口，顶栏新增 **`←` 返回 / `→` 前进** 历史导航胶囊（支持 `Alt+←` / `Alt+→` 跨首页、各套件与具体文档页签无缝往返）；「最近打开」区块持久记录跨会话打开的文件历史（原生桌面写入 `~/.airoffice/recent_paths.json` 自动恢复磁盘读权，浏览器/单页端写入 IndexedDB `RecentFileStore`），支持 `全部 / 打开中 / 本地文件` 筛选、实时 `打开中` 徽章与 **点击一键直达重开上次文件**。
+- **Excel / BigSheet、Word 与 PPT 全格式零损保真**：
+  - **Excel / 百万行流式 BigSheet**：彻底修复 Excel 打开丢失样式问题——完整实现 `<cellStyleXfs>` 样式继承、修正 `patternType="solid"` 仅取 `fgColor`（杜绝 `bgColor indexed="64"` 将表头染黑）、自动聚合合并单元格四边外框并在导出时回写边缘单元格、支持行/列级兜底样式、多行文本 `\n` 自动换行与深浅底色文字对比度守护、修复表头冻结与行号粘性层叠遮挡；Go 原生 `BigExcelEngine` 同步升级提取 `styles.xml`、`theme1.xml`、列宽、行高、冻结窗格、合并区与逐单元格样式索引，2 万行以上超大表格同样 100% 保留完整排版与色彩边框。
+  - **Word (`.docx`)**：修复 `w:themeFillTint` / `w:themeFillShade` 主题色底纹属性丢失，新增 `<w:style w:type="table">` 表格样式与 `<w:tblStylePr>` 条件行列（首行/末行/斑马纹/首尾列）及 `<w:tblLook>` 完整解析，补齐真实主题字体解析与表格外框向边沿单元格传播。
+  - **PowerPoint (`.pptx`)**：新增 `<a:lstStyle>` 与 `<a:defRPr>` 文本级联继承、真实主题字体解析、`ppt/tableStyles.xml` 表格样式与主题强调色兜底，以及 `<a:tcPr>` 单元格四边自定义边框渲染。
+- **macOS Finder 打开/另存为 20ms 零转圈秒开**：重构 macOS 原生文件选择架构，彻底淘汰每次点击临时冷启动 `osascript` 子进程带来的漫长转圈延迟——将 `NSOpenPanel`（支持单选/多选）与 `NSSavePanel` 嵌入已常驻运行的主 Cocoa `AirOfficeAppDelegate` RunLoop 中，通过 stdin/stdout 异步 `AO_IPC:` 管道毫秒级通信拉起系统原生 Finder 对话框，实现秒开体验。
 
 ### ✨ v1.7.2 全面对齐 Microsoft Office 字体 + 新版本主动弹窗加固 + 官网实时统计与 GitHub 专区
 - **字体与 Microsoft Office / WPS 全链对齐**：统一内置 **31 款标准 Office 中英文字体**（等线 `DengXian`、微软雅黑 `Microsoft YaHei`、宋体 `SimSun`、黑体 `SimHei`、楷体 `KaiTi`、仿宋 `FangSong`、公文标准 `FangSong_GB2312` / `KaiTi_GB2312` / 华文中宋 `STZhongsong`、Calibri、Aptos、Times New Roman、Arial、Cambria、Consolas 等）与 **16 档 Word 官方中文号字（初号 42pt ～ 八号 5pt）**；Word（含选区字体与格式刷）、Excel 单元格格式面板、PPT 属性检查器及 CSS 默认排版全部切换至 Office 标准字体栈；OOXML 双向导入/导出严格写入中英分离 `<w:rFonts w:ascii w:hAnsi w:eastAsia w:cs>`、动态 `word/fontTable.xml`、Excel `<charset val="134"/>` 与 PPT `<a:latin>`/`<a:ea>`/`theme1.xml` 东亚等线字体方案，在 Windows/macOS/Linux 跨平台自动等价映射不跑版。

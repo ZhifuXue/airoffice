@@ -62,7 +62,7 @@ function resolveExcelColorTag(tagStr, themeColors) {
 function mapExcelBorderStyle(styleAttr, colorCss) {
   const s = String(styleAttr || "").toLowerCase();
   if (!s || s === "none") return "";
-  const col = colorCss || "#94a3b8";
+  const col = colorCss || "#1f2937";
   if (s === "double") return `3px double ${col}`;
   if (s === "thick") return `2.5px solid ${col}`;
   if (s === "medium") return `2px solid ${col}`;
@@ -72,11 +72,30 @@ function mapExcelBorderStyle(styleAttr, colorCss) {
   return `1px solid ${col}`;
 }
 
+function parseXfAlignment(xfInner) {
+  const alEl = ooxmlGetChild(xfInner, "alignment");
+  if (!alEl) return null;
+  let align = "";
+  let vAlign = "";
+  const h = ooxmlGetAttr(alEl.openTag, "horizontal").toLowerCase();
+  if (h === "center" || h === "centercontinuous") align = "center";
+  else if (h === "right") align = "right";
+  else if (h === "left" || h === "justify") align = "left";
+  const v = ooxmlGetAttr(alEl.openTag, "vertical").toLowerCase();
+  if (v === "top") vAlign = "top";
+  else if (v === "bottom") vAlign = "bottom";
+  else if (v === "center") vAlign = "middle";
+  const wrap = ooxmlGetAttr(alEl.openTag, "wrapText") === "1" || ooxmlGetAttr(alEl.openTag, "wrapText").toLowerCase() === "true";
+  const indent = parseInt(ooxmlGetAttr(alEl.openTag, "indent") || "0", 10) || 0;
+  return { align, vAlign, wrap, indent };
+}
+
 export function parseXlsxStylesXml(stylesXml, themeColors = DEFAULT_OFFICE_THEME_COLORS) {
   const numFmts = { ...EXCEL_BUILTIN_NUMFMTS };
   const fonts = [];
   const fills = [];
   const borders = [];
+  const styleXfs = [];
   const cellXfs = [];
 
   if (!stylesXml) return { numFmts, cellXfs };
@@ -121,10 +140,15 @@ export function parseXlsxStylesXml(stylesXml, themeColors = DEFAULT_OFFICE_THEME
         if (pType && pType !== "none") {
           const fgEl = ooxmlGetChild(pat.inner, "fgColor");
           const bgEl = ooxmlGetChild(pat.inner, "bgColor");
-          bg = (fgEl && resolveExcelColorTag(fgEl.openTag, themeColors))
-            || (bgEl && resolveExcelColorTag(bgEl.openTag, themeColors))
-            || "";
-          if (bg.toUpperCase() === "#FFFFFF" && pType === "gray125") bg = "";
+          if (pType === "solid") {
+            // ECMA-376 §18.8.32: solid fill uses fgColor ONLY (bgColor is dummy indexed="64")
+            bg = (fgEl && resolveExcelColorTag(fgEl.openTag, themeColors)) || "";
+          } else {
+            bg = (fgEl && resolveExcelColorTag(fgEl.openTag, themeColors))
+              || (bgEl && resolveExcelColorTag(bgEl.openTag, themeColors))
+              || "";
+            if (pType === "gray125" && (!bg || bg.toUpperCase() === "#FFFFFF" || bg.toUpperCase() === "#000000")) bg = "";
+          }
         }
       }
       fills.push({ bg });
@@ -154,36 +178,55 @@ export function parseXlsxStylesXml(stylesXml, themeColors = DEFAULT_OFFICE_THEME
     }
   }
 
-  // 5. <cellXfs>
+  // 5. <cellStyleXfs> (named base styles inherited via xfId)
+  const styleXfsEl = ooxmlGetChild(body, "cellStyleXfs");
+  if (styleXfsEl) {
+    for (const sxf of ooxmlIterDirect(styleXfsEl.inner, new Set(["xf"]))) {
+      styleXfs.push({
+        numFmtId: parseInt(ooxmlGetAttr(sxf.openTag, "numFmtId") || "0", 10) || 0,
+        fontId: parseInt(ooxmlGetAttr(sxf.openTag, "fontId") || "0", 10) || 0,
+        fillId: parseInt(ooxmlGetAttr(sxf.openTag, "fillId") || "0", 10) || 0,
+        borderId: parseInt(ooxmlGetAttr(sxf.openTag, "borderId") || "0", 10) || 0,
+        alignment: parseXfAlignment(sxf.inner)
+      });
+    }
+  }
+
+  // 6. <cellXfs>
   const xfsEl = ooxmlGetChild(body, "cellXfs");
   if (xfsEl) {
     for (const xf of ooxmlIterDirect(xfsEl.inner, new Set(["xf"]))) {
-      const numFmtId = parseInt(ooxmlGetAttr(xf.openTag, "numFmtId") || "0", 10) || 0;
-      const fontId = parseInt(ooxmlGetAttr(xf.openTag, "fontId") || "0", 10) || 0;
-      const fillId = parseInt(ooxmlGetAttr(xf.openTag, "fillId") || "0", 10) || 0;
-      const borderId = parseInt(ooxmlGetAttr(xf.openTag, "borderId") || "0", 10) || 0;
+      const xfIdAttr = ooxmlGetAttr(xf.openTag, "xfId");
+      const base = xfIdAttr !== "" ? (styleXfs[parseInt(xfIdAttr, 10)] || null) : null;
+
+      const pickId = (attrName, applyAttrName, baseVal) => {
+        const rawVal = ooxmlGetAttr(xf.openTag, attrName);
+        const apply = ooxmlGetAttr(xf.openTag, applyAttrName);
+        const parsed = rawVal !== "" ? (parseInt(rawVal, 10) || 0) : -1;
+        if (apply === "0" || apply.toLowerCase() === "false") {
+          return base ? baseVal : Math.max(0, parsed);
+        }
+        if (parsed > 0) return parsed;
+        if (apply === "1" || apply.toLowerCase() === "true") return Math.max(0, parsed);
+        return (base && baseVal > 0) ? baseVal : Math.max(0, parsed);
+      };
+
+      const numFmtId = pickId("numFmtId", "applyNumberFormat", base?.numFmtId || 0);
+      const fontId = pickId("fontId", "applyFont", base?.fontId || 0);
+      const fillId = pickId("fillId", "applyFill", base?.fillId || 0);
+      const borderId = pickId("borderId", "applyBorder", base?.borderId || 0);
 
       const font = fonts[fontId] || {};
       const fill = fills[fillId] || {};
       const bdr = borders[borderId] || null;
-      const alEl = ooxmlGetChild(xf.inner, "alignment");
+      const ownAlign = parseXfAlignment(xf.inner);
+      const applyAl = ooxmlGetAttr(xf.openTag, "applyAlignment");
+      const al = ownAlign || ((applyAl !== "1" && applyAl.toLowerCase() !== "true" && base?.alignment) ? base.alignment : null);
 
-      let align = "";
-      let vAlign = "";
-      let wrap = false;
-      let indent = 0;
-      if (alEl) {
-        const h = ooxmlGetAttr(alEl.openTag, "horizontal").toLowerCase();
-        if (h === "center" || h === "centercontinuous") align = "center";
-        else if (h === "right") align = "right";
-        else if (h === "left" || h === "justify") align = "left";
-        const v = ooxmlGetAttr(alEl.openTag, "vertical").toLowerCase();
-        if (v === "top") vAlign = "top";
-        else if (v === "bottom") vAlign = "bottom";
-        else if (v === "center") vAlign = "middle";
-        wrap = ooxmlGetAttr(alEl.openTag, "wrapText") === "1" || ooxmlGetAttr(alEl.openTag, "wrapText").toLowerCase() === "true";
-        indent = parseInt(ooxmlGetAttr(alEl.openTag, "indent") || "0", 10) || 0;
-      }
+      const align = al?.align || "";
+      const vAlign = al?.vAlign || "";
+      const wrap = !!al?.wrap;
+      const indent = al?.indent || 0;
 
       cellXfs.push({
         numFmtId,
@@ -295,8 +338,9 @@ function parseMergeCellsXml(tailXml) {
 
 function parseSheetHeaderMeta(headXml) {
   const colWidths = {};
+  const colStyles = {};
   let freeze = null;
-  if (!headXml) return { colWidths, freeze };
+  if (!headXml) return { colWidths, colStyles, freeze };
 
   // <pane xSplit="1" ySplit="1" state="frozen"/>
   const paneM = headXml.match(/<pane\s+([^>]+?)\/?>/i);
@@ -310,7 +354,7 @@ function parseSheetHeaderMeta(headXml) {
     }
   }
 
-  // <cols><col min="1" max="3" width="18.5" customWidth="1"/></cols>
+  // <cols><col min="1" max="3" width="18.5" customWidth="1" style="2"/></cols>
   const colsM = headXml.match(/<cols\b[^>]*>([\s\S]*?)<\/cols>/i);
   if (colsM) {
     const colRe = /<col\s+([^>]+?)\/?>/gi;
@@ -320,14 +364,20 @@ function parseSheetHeaderMeta(headXml) {
       const min = parseInt(ooxmlGetAttr(a, "min") || "0", 10);
       const max = parseInt(ooxmlGetAttr(a, "max") || "0", 10);
       const w = parseFloat(ooxmlGetAttr(a, "width") || "0");
-      if (min >= 1 && max >= min && Number.isFinite(w) && w > 0) {
-        const px = Math.max(46, Math.min(480, Math.round(w * 7.5 + 10)));
+      const st = parseInt(ooxmlGetAttr(a, "style") || "0", 10);
+      if (min >= 1 && max >= min) {
         const lim = Math.min(max, min + 120);
-        for (let c = min - 1; c < lim; c++) colWidths[c] = px;
+        if (Number.isFinite(w) && w > 0) {
+          const px = Math.max(46, Math.min(480, Math.round(w * 7.5 + 10)));
+          for (let c = min - 1; c < lim; c++) colWidths[c] = px;
+        }
+        if (Number.isFinite(st) && st > 0) {
+          for (let c = min - 1; c < lim; c++) colStyles[c] = st;
+        }
       }
     }
   }
-  return { colWidths, freeze };
+  return { colWidths, colStyles, freeze };
 }
 
 export function parseOoxmlChartXml(chartXml) {
@@ -608,35 +658,71 @@ export async function importXlsxRich(zip, options = {}) {
 
     let isBig = false;
     let cells = {};
+    let cellStyleIds = {};
     let cellCount = 0;
     let bigRows = null;
+    let bigStyles = null;
     let maxRow = -1;
     let maxCol = 0;
     let lastRowIdx = -1;
     let parsedRowCounter = 0;
     const rowHeights = {};
-    let headMeta = { colWidths: {}, freeze: null };
+    let rowHeightCount = 0;
+    let headMeta = { colWidths: {}, colStyles: {}, freeze: null };
     let tailXmlCaptured = "";
+
+    const encodeBigCell = (val) => String(val ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n/g, "\x1e");
+    const encodeStyleRowCompact = (arr) => {
+      if (!arr || arr.length === 0) return "";
+      let lastNonZero = -1;
+      for (let i = arr.length - 1; i >= 0; i--) {
+        if (arr[i] > 0) { lastNonZero = i; break; }
+      }
+      if (lastNonZero < 0) return "";
+      const out = new Array(lastNonZero + 1);
+      for (let i = 0; i <= lastNonZero; i++) out[i] = arr[i] > 0 ? String(arr[i]) : "";
+      return out.join(",");
+    };
 
     const promoteToBig = () => {
       if (isBig) return;
       isBig = true;
       bigRows = [];
+      bigStyles = [];
       const rowBuckets = new Map();
+      const styleBuckets = new Map();
       for (const [k, cell] of Object.entries(cells)) {
         const comma = k.indexOf(",");
         const r = Number(k.slice(0, comma));
         const c = Number(k.slice(comma + 1));
-        let arr = rowBuckets.get(r);
-        if (!arr) { arr = []; rowBuckets.set(r, arr); }
-        arr[c] = cell.raw ?? "";
+        if (cell.raw !== "" && cell.raw != null) {
+          let arr = rowBuckets.get(r);
+          if (!arr) { arr = []; rowBuckets.set(r, arr); }
+          arr[c] = encodeBigCell(cell.raw);
+        }
+        const sid = cellStyleIds[k] || 0;
+        if (sid > 0) {
+          let sArr = styleBuckets.get(r);
+          if (!sArr) { sArr = []; styleBuckets.set(r, sArr); }
+          sArr[c] = sid;
+        }
       }
-      for (const [r, arr] of rowBuckets.entries()) {
-        while (bigRows.length < r) bigRows.push("");
-        for (let i = 0; i < arr.length; i++) if (arr[i] === undefined) arr[i] = "";
-        bigRows[r] = arr.join("\x1f");
+      const maxBucketRow = Math.max(
+        rowBuckets.size ? Math.max(...rowBuckets.keys()) : -1,
+        styleBuckets.size ? Math.max(...styleBuckets.keys()) : -1
+      );
+      for (let r = 0; r <= maxBucketRow; r++) {
+        const arr = rowBuckets.get(r);
+        if (arr) {
+          for (let i = 0; i < arr.length; i++) if (arr[i] === undefined) arr[i] = "";
+          bigRows.push(arr.join("\x1f"));
+        } else {
+          bigRows.push("");
+        }
+        bigStyles.push(encodeStyleRowCompact(styleBuckets.get(r)));
       }
       cells = {};
+      cellStyleIds = {};
     };
 
     await streamWorksheetXml(
@@ -654,12 +740,16 @@ export async function importXlsxRich(zip, options = {}) {
         lastRowIdx = rowIdx;
         if (rowIdx > maxRow) maxRow = rowIdx;
 
-        if (!isBig) {
+        const rowStyleAttr = extractFastAttr(rowHeader, "s");
+        const rowStyleId = rowStyleAttr ? (parseInt(rowStyleAttr, 10) || 0) : 0;
+
+        if (!isBig || rowHeightCount < 5000) {
           const htAttr = extractFastAttr(rowHeader, "ht");
           if (htAttr) {
             const htPt = parseFloat(htAttr);
             if (Number.isFinite(htPt) && htPt > 0) {
               rowHeights[rowIdx] = Math.max(22, Math.min(260, Math.round(htPt * 1.333)));
+              rowHeightCount++;
             }
           }
         }
@@ -669,6 +759,7 @@ export async function importXlsxRich(zip, options = {}) {
         }
 
         let rowArr = isBig ? [] : null;
+        let rowStyleArr = isBig ? [] : null;
         let pos = rowTagEnd + 1;
         let lastCol = -1;
 
@@ -689,18 +780,25 @@ export async function importXlsxRich(zip, options = {}) {
           lastCol = colIdx;
           if (colIdx > maxCol) maxCol = colIdx;
 
-          const sAttr = !isBig ? extractFastAttr(cOpen, "s") : "";
-          const xf = sAttr ? cellXfs[parseInt(sAttr, 10)] : null;
+          const sAttr = extractFastAttr(cOpen, "s");
+          const styleId = sAttr !== "" ? (parseInt(sAttr, 10) || 0) : (rowStyleId || headMeta.colStyles[colIdx] || 0);
+          const xf = styleId > 0 ? (cellXfs[styleId] || null) : null;
 
           if (selfClose) {
             pos = cTagEnd + 1;
-            // Preserve styled empty cells (fills/borders) so banners & tables stay intact!
-            if (!isBig && xf && (xf.bg || xf.border)) {
-              const styledCell = { raw: "" };
-              if (xf.bg) styledCell.bg = xf.bg;
-              if (xf.border) { styledCell.border = true; styledCell.borders = xf.borders; }
-              cells[`${actualRow},${colIdx}`] = styledCell;
-              cellCount++;
+            // Preserve styled empty cells (fills/borders) so banners & merged tables stay intact!
+            if (xf && (xf.bg || xf.border)) {
+              if (isBig) {
+                rowStyleArr[colIdx] = styleId;
+              } else {
+                const styledCell = { raw: "" };
+                if (xf.bg) styledCell.bg = xf.bg;
+                if (xf.border) { styledCell.border = true; styledCell.borders = xf.borders; }
+                const ck = `${actualRow},${colIdx}`;
+                cells[ck] = styledCell;
+                cellStyleIds[ck] = styleId;
+                cellCount++;
+              }
             }
             continue;
           }
@@ -740,7 +838,8 @@ export async function importXlsxRich(zip, options = {}) {
           if (raw === "" && !(xf && (xf.bg || xf.border))) continue;
 
           if (isBig) {
-            if (raw !== "") rowArr[colIdx] = raw;
+            if (raw !== "") rowArr[colIdx] = encodeBigCell(raw);
+            if (styleId > 0) rowStyleArr[colIdx] = styleId;
           } else {
             const cellObj = { raw };
             if (cachedValue !== undefined) cellObj.cachedValue = cachedValue;
@@ -764,15 +863,21 @@ export async function importXlsxRich(zip, options = {}) {
                 if (date1904) cellObj.date1904 = true;
               }
             }
-            cells[`${actualRow},${colIdx}`] = cellObj;
+            const ck = `${actualRow},${colIdx}`;
+            cells[ck] = cellObj;
+            if (styleId > 0) cellStyleIds[ck] = styleId;
             cellCount++;
           }
         }
 
         if (isBig) {
-          while (bigRows.length < rowIdx) bigRows.push("");
+          while (bigRows.length < rowIdx) {
+            bigRows.push("");
+            bigStyles.push("");
+          }
           for (let i = 0; i < rowArr.length; i++) if (rowArr[i] === undefined) rowArr[i] = "";
           bigRows[rowIdx] = rowArr.join("\x1f");
+          bigStyles[rowIdx] = encodeStyleRowCompact(rowStyleArr);
         }
         parsedRowCounter++;
       },
@@ -788,15 +893,63 @@ export async function importXlsxRich(zip, options = {}) {
     const merges = parseMergeCellsXml(tailXmlCaptured);
     const drawings = !isBig ? await parseWorksheetDrawings(zip, spec.path, tailXmlCaptured) : [];
 
+    // Aggregate outer box borders & fallback background fill onto merged anchor cells
+    // (In Excel, e.g. A1:A2 stores bottom border on A2 and G1:I1 stores right border on I1)
+    if (!isBig && merges.length > 0) {
+      for (const m of merges) {
+        const anchorKey = `${m.r1},${m.c1}`;
+        let anchor = cells[anchorKey];
+        let mergedBorders = anchor?.borders ? { ...anchor.borders } : {};
+        let foundBg = anchor?.bg || "";
+        const pickSide = (side, r, c) => {
+          if (mergedBorders[side]) return;
+          const b = cells[`${r},${c}`]?.borders?.[side];
+          if (b) mergedBorders[side] = b;
+        };
+        for (let c = m.c1; c <= m.c2; c++) {
+          pickSide("top", m.r1, c);
+          pickSide("bottom", m.r2, c);
+        }
+        for (let r = m.r1; r <= m.r2; r++) {
+          pickSide("left", r, m.c1);
+          pickSide("right", r, m.c2);
+        }
+        if (!foundBg) {
+          outerBg: for (let r = m.r1; r <= m.r2; r++) {
+            for (let c = m.c1; c <= m.c2; c++) {
+              const bg = cells[`${r},${c}`]?.bg;
+              if (bg) { foundBg = bg; break outerBg; }
+            }
+          }
+        }
+        const hasBorders = Object.keys(mergedBorders).length > 0;
+        if (hasBorders || foundBg) {
+          if (!anchor) {
+            anchor = { raw: "" };
+            cells[anchorKey] = anchor;
+          }
+          if (foundBg && !anchor.bg) anchor.bg = foundBg;
+          if (hasBorders) {
+            anchor.border = true;
+            anchor.borders = mergedBorders;
+          }
+        }
+      }
+    }
+
     if (isBig) {
       sheets.push({
         name: spec.name,
-        merges: [],
+        merges,
         colWidths: headMeta.colWidths,
+        rowHeights,
         freeze: headMeta.freeze,
+        cellXfs,
+        date1904,
         cells: {},
         isBig: true,
         bigRows,
+        bigStyles,
         totalRows: Math.max(bigRows.length, maxRow + 1),
         totalCols: Math.max(1, maxCol + 1),
         edits: {}
@@ -1024,6 +1177,7 @@ export function buildStyledXlsxFiles(sheets, colIndexToLetterFn) {
     workbookRels += `<Relationship Id="rId${sNum}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${sNum}.xml"/>`;
 
     const rowMap = new Map();
+    const presentKeys = new Set();
     let maxR = 0;
     let maxC = 0;
     for (const [key, cell] of Object.entries(sheet.cells || {})) {
@@ -1036,12 +1190,45 @@ export function buildStyledXlsxFiles(sheets, colIndexToLetterFn) {
       if (c > maxC) maxC = c;
       if (!rowMap.has(r)) rowMap.set(r, []);
       rowMap.get(r).push({ c, cell });
+      presentKeys.add(`${r},${c}`);
     }
 
     const cleanMerges = normalizeNonOverlappingMerges(sheet.merges);
     for (const m of cleanMerges) {
       if (m.r2 > maxR) maxR = m.r2;
       if (m.c2 > maxC) maxC = m.c2;
+      const anchor = sheet.cells?.[`${m.r1},${m.c1}`];
+      if (!anchor || (!anchor.bg && !anchor.border && !anchor.borders)) continue;
+      const ab = anchor.borders || (anchor.border ? { top: "1px solid #cbd5e1", right: "1px solid #cbd5e1", bottom: "1px solid #cbd5e1", left: "1px solid #cbd5e1" } : null);
+      // Cap propagation area to avoid giant synthetic merges bloating XML
+      if ((m.r2 - m.r1 + 1) * (m.c2 - m.c1 + 1) > 400) continue;
+      for (let r = m.r1; r <= m.r2; r++) {
+        for (let c = m.c1; c <= m.c2; c++) {
+          if (r === m.r1 && c === m.c1) continue;
+          const k = `${r},${c}`;
+          if (presentKeys.has(k)) continue;
+          const edgeBorders = {};
+          if (ab) {
+            if (r === m.r1 && ab.top) edgeBorders.top = ab.top;
+            if (r === m.r2 && ab.bottom) edgeBorders.bottom = ab.bottom;
+            if (c === m.c1 && ab.left) edgeBorders.left = ab.left;
+            if (c === m.c2 && ab.right) edgeBorders.right = ab.right;
+          }
+          const hasEdge = Object.keys(edgeBorders).length > 0;
+          if (!hasEdge && !anchor.bg) continue;
+          if (!rowMap.has(r)) rowMap.set(r, []);
+          rowMap.get(r).push({
+            c,
+            cell: {
+              raw: "",
+              bg: anchor.bg || "",
+              border: hasEdge,
+              borders: hasEdge ? edgeBorders : null
+            }
+          });
+          presentKeys.add(k);
+        }
+      }
     }
 
     const dimRef = `A1:${colIndexToLetterFn(maxC)}${maxR + 1}`;

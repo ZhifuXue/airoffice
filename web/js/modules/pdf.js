@@ -672,6 +672,26 @@ export const PdfStudio = {
     return JSON.parse(JSON.stringify(this.state));
   },
 
+  captureTabState() {
+    return {
+      state: JSON.parse(JSON.stringify(this.state)),
+      scrollTop: this.viewportEl?.scrollTop || 0
+    };
+  },
+
+  restoreTabState(snap) {
+    if (!snap || !snap.state) return;
+    this.closeFindBar?.();
+    this.state = JSON.parse(JSON.stringify(snap.state));
+    document.getElementById("pdf-btn-edit-text")?.classList.toggle("active", !!this.state.inlineEditMode);
+    document.getElementById("pdf-btn-clean-view")?.classList.toggle("active", !!this.state.cleanMeetingView);
+    document.getElementById("studio-pdf")?.classList.toggle("clean-meeting-view", !!this.state.cleanMeetingView);
+    this.renderAll();
+    requestAnimationFrame(() => {
+      if (this.viewportEl) this.viewportEl.scrollTop = snap.scrollTop || 0;
+    });
+  },
+
   notifyChanged() {
     if (this.onChangeCallback) this.onChangeCallback();
   }
