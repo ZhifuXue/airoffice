@@ -3515,4 +3515,980 @@ body.excel-resizing-row * {
   border-radius: 8px;
 }
 
+/* ==========================================================================
+   v1.12.0 Complete Power-Feature Suite Styles (Quiet-Luxury, Light + Obsidian)
+   ========================================================================== */
+
+/* --- 1. AirMD: Offline LaTeX Math, [[WikiLinks]], #Tags & Index Modal --- */
+.md-math-block {
+  margin: 14px 0;
+  padding: 14px 18px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  text-align: center;
+  overflow-x: auto;
+  font-family: "Cambria Math", "STIX Two Math", "Times New Roman", Georgia, serif;
+  font-size: 17px;
+  line-height: 1.7;
+  color: var(--ink-primary);
+}
+
+.md-math-inline {
+  font-family: "Cambria Math", "STIX Two Math", "Times New Roman", Georgia, serif;
+  font-size: 1.04em;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+.math-frac {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  vertical-align: middle;
+  margin: 0 3px;
+  line-height: 1.12;
+  font-size: 0.9em;
+}
+
+.math-num {
+  padding: 0 4px 2px;
+  border-bottom: 1.25px solid currentColor;
+}
+
+.math-den {
+  padding: 2px 4px 0;
+}
+
+.math-sqrt {
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.math-rad {
+  font-size: 1.15em;
+  margin-right: 1px;
+}
+
+.math-rad-body {
+  border-top: 1.2px solid currentColor;
+  padding: 0 3px;
+}
+
+.md-wikilink-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  margin: 0 1px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--mod-md) 30%, transparent);
+  background: var(--mod-md-soft);
+  color: var(--mod-md);
+  font-size: 0.92em;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--transition-fast), transform var(--transition-fast);
+}
+
+.md-wikilink-pill:hover {
+  background: var(--mod-md);
+  color: #ffffff;
+}
+
+.md-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  color: var(--mod-md);
+  font-size: 0.86em;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.md-tag-pill:hover,
+.md-tag-pill.active {
+  border-color: var(--mod-md);
+  background: var(--mod-md-soft);
+}
+
+@keyframes mdJumpPulse {
+  0% { background: color-mix(in srgb, var(--mod-md) 26%, transparent); }
+  100% { background: transparent; }
+}
+
+.md-jump-flash {
+  animation: mdJumpPulse 1.2s ease-out;
+  border-radius: 6px;
+}
+
+.md-index-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.md-index-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.md-index-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.md-index-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* --- 2. AirJSON: Visual Node-Edge Graph, Data Table, Tree Filter & Stats --- */
+.json-tree-filter-input {
+  height: 24px;
+  width: 150px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 11.5px;
+  outline: none;
+}
+
+.json-tree-filter-input:focus {
+  border-color: var(--mod-json);
+}
+
+.st-tree .json-key {
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.st-tree .json-key:hover {
+  text-decoration: underline;
+  background: var(--mod-json-soft);
+}
+
+.json-graph-wrap {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 460px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.json-graph-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-hairline);
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.json-graph-viewport {
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+  background-image: radial-gradient(color-mix(in srgb, var(--ink-tertiary) 24%, transparent) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.json-graph-stage {
+  position: relative;
+  transform-origin: 0 0;
+  transition: transform 0.14s ease;
+}
+
+.json-graph-svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.json-graph-node {
+  position: absolute;
+  border-radius: 9px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-xs);
+  overflow: hidden;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.json-graph-node:hover {
+  border-color: var(--mod-json);
+}
+
+.json-graph-node.selected {
+  border-color: var(--mod-json);
+  box-shadow: 0 0 0 2.5px var(--mod-json-soft), var(--shadow-sm);
+}
+
+.json-graph-node.kind-object .jg-head {
+  background: var(--mod-json-soft);
+  color: var(--mod-json);
+}
+
+.json-graph-node.kind-array .jg-head {
+  background: var(--mod-excel-soft);
+  color: var(--mod-excel);
+}
+
+.jg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 9px;
+  font-weight: 700;
+  font-size: 11px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.jg-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 9px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-hairline) 65%, transparent);
+}
+
+.jg-row:last-child {
+  border-bottom: none;
+}
+
+.jg-k {
+  color: var(--ink-secondary);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 48%;
+}
+
+.jg-v {
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 52%;
+}
+
+.json-table-wrap {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 420px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.json-table-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-hairline);
+  flex-wrap: wrap;
+}
+
+.json-table-scroll {
+  flex: 1;
+  overflow: auto;
+}
+
+.json-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-family: var(--font-mono);
+}
+
+.json-data-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  font-weight: 700;
+  text-align: left;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border-strong);
+  border-right: 1px solid var(--border-hairline);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.json-data-table th:hover {
+  background: var(--mod-json-soft);
+  color: var(--mod-json);
+}
+
+.json-data-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-hairline);
+  border-right: 1px solid var(--border-hairline);
+  color: var(--ink-primary);
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.json-data-table tbody tr:hover td {
+  background: var(--bg-subtle);
+}
+
+.stats-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 10px;
+}
+
+.stats-kpi-card {
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stats-kpi-v {
+  font-family: var(--font-mono);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stats-kpi-l {
+  font-size: 11px;
+  color: var(--ink-tertiary);
+}
+
+/* --- 3. AirDoc: Toggle Block, 2/3-Col Cards, Status Pill, Template Var & Compare --- */
+.word-toggle-block {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+}
+
+.word-toggle-block > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink-primary);
+  list-style: disclosure-closed;
+  outline: none;
+}
+
+.word-toggle-block[open] > summary {
+  list-style: disclosure-open;
+  margin-bottom: 8px;
+}
+
+.word-toggle-body {
+  padding-left: 14px;
+  border-left: 2px solid var(--border-strong);
+  color: var(--ink-secondary);
+}
+
+.word-cols-block {
+  display: grid;
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.word-cols-block.cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.word-cols-block.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.word-col-card {
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+}
+
+.word-col-card-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  margin-bottom: 6px;
+}
+
+.word-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+  vertical-align: middle;
+  transition: transform var(--transition-fast), opacity var(--transition-fast);
+}
+
+.word-status-pill:hover {
+  transform: translateY(-0.5px);
+  opacity: 0.9;
+}
+
+.word-status-pill[data-status="progress"] {
+  background: rgba(37, 99, 235, 0.12);
+  color: #2563eb;
+}
+
+.word-status-pill[data-status="done"] {
+  background: rgba(21, 128, 61, 0.14);
+  color: #15803d;
+}
+
+.word-status-pill[data-status="review"] {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+}
+
+.word-status-pill[data-status="risk"] {
+  background: rgba(220, 38, 38, 0.13);
+  color: #b91c1c;
+}
+
+.word-tpl-var {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  font-weight: 600;
+  background: rgba(124, 58, 237, 0.12);
+  color: #7c3aed;
+  border: 1px dashed rgba(124, 58, 237, 0.45);
+}
+
+.word-compare-preview {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  max-height: 240px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.word-compare-preview p {
+  margin: 0 0 6px;
+}
+
+/* --- 4. AirSheet: Sparklines, Formula Audit, Named Ranges, Kanban & Gallery --- */
+.xl-sparkline {
+  display: block;
+  width: 100%;
+  height: 22px;
+  overflow: visible;
+}
+
+.excel-table td.audit-precedent {
+  box-shadow: inset 0 0 0 2px #2563eb !important;
+  background: rgba(37, 99, 235, 0.1) !important;
+}
+
+.excel-table td.audit-dependent {
+  box-shadow: inset 0 0 0 2px #10b981 !important;
+  background: rgba(16, 185, 129, 0.12) !important;
+}
+
+.xl-nr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.xl-nr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  font-size: 12.5px;
+}
+
+.excel-alt-view {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.xl-alt-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 16px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-hairline);
+  flex-wrap: wrap;
+}
+
+.xl-kanban-board {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px;
+  overflow: auto;
+}
+
+.xl-kanban-lane {
+  width: 276px;
+  flex-shrink: 0;
+  border-radius: 11px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+}
+
+.xl-kanban-lane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.xl-kanban-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--mod-excel-soft);
+  color: var(--mod-excel);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.xl-kanban-cards {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  overflow-y: auto;
+}
+
+.xl-kanban-card {
+  padding: 11px 12px;
+  border-radius: 9px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-xs);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.xl-kcard-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  cursor: pointer;
+}
+
+.xl-kcard-title:hover {
+  color: var(--mod-excel);
+}
+
+.xl-kcard-kv {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.xl-kcard-kv span {
+  color: var(--ink-tertiary);
+}
+
+.xl-kcard-kv strong {
+  color: var(--ink-secondary);
+  font-weight: 600;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 66%;
+}
+
+.xl-kcard-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.xl-kmove-btn {
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 10.5px;
+  cursor: pointer;
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xl-kmove-btn:hover {
+  border-color: var(--mod-excel);
+  color: var(--mod-excel);
+  background: var(--mod-excel-soft);
+}
+
+.xl-gallery-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
+  align-content: start;
+  gap: 14px;
+  padding: 18px;
+  overflow-y: auto;
+}
+
+.xl-gallery-card {
+  border-radius: 11px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-xs);
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.xl-gallery-card:hover {
+  border-color: var(--mod-excel);
+  transform: translateY(-1px);
+}
+
+.xl-gcard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 13px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-hairline);
+  font-size: 13px;
+}
+
+.xl-gcard-head span {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-tertiary);
+}
+
+.xl-gcard-body {
+  padding: 10px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* --- 5. AirSlide: Master Footer/Stripe, Build Animations & Presenter Pen --- */
+.ppt-master-stripe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ppt-master-footer {
+  position: absolute;
+  left: 36px;
+  right: 36px;
+  bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  opacity: 0.72;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ppt-anim-badge {
+  position: absolute;
+  top: -10px;
+  left: -10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--mod-ppt);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  box-shadow: var(--shadow-xs);
+  pointer-events: none;
+}
+
+.ppt-build-hidden {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+@keyframes pptBuildFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes pptBuildFly {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes pptBuildZoom {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.ppt-build-fade.ppt-build-revealed {
+  animation: pptBuildFade 0.32s ease-out both;
+}
+
+.ppt-build-fly.ppt-build-revealed {
+  animation: pptBuildFly 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ppt-build-zoom.ppt-build-revealed {
+  animation: pptBuildZoom 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.presenter-pen-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 304;
+  cursor: crosshair;
+}
+
+/* --- 6. AirPDF: Bookmarks Sidebar, Freehand Ink SVG, Shapes, Form Fill & Bates --- */
+.pdf-left-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pdf-pane-tab {
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pdf-pane-tab:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.pdf-pane-tab.active {
+  background: var(--mod-pdf-soft);
+  color: var(--mod-pdf);
+  border-color: color-mix(in srgb, var(--mod-pdf) 28%, transparent);
+}
+
+.pdf-bm-section-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 8px 4px 4px;
+}
+
+.pdf-bm-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--ink-primary);
+  border: 1px solid transparent;
+}
+
+.pdf-bm-row:hover,
+.pdf-bm-row.active {
+  background: var(--mod-pdf-soft);
+  border-color: color-mix(in srgb, var(--mod-pdf) 24%, transparent);
+}
+
+.pdf-bm-pg {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--mod-pdf);
+  flex-shrink: 0;
+}
+
+.pdf-bm-txt {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-bm-del {
+  border: none;
+  background: transparent;
+  color: var(--ink-tertiary);
+  cursor: pointer;
+  font-size: 13px;
+  padding: 0 3px;
+  border-radius: 4px;
+}
+
+.pdf-bm-del:hover {
+  color: var(--status-danger);
+  background: var(--status-danger-bg);
+}
+
+.pdf-ink-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.pdf-ink-svg.drawing {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.pdf-shape-rect {
+  border: 2.5px solid #dc2626;
+  border-radius: 5px;
+  background: rgba(220, 38, 38, 0.04);
+  box-sizing: border-box;
+}
+
+.pdf-shape-arrow {
+  display: block;
+  overflow: visible;
+}
+
+.pdf-formfill-mark {
+  font-weight: 800;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 4px;
+  outline: none;
+  white-space: nowrap;
+}
+
+.pdf-bates-stamp {
+  position: absolute;
+  right: 40px;
+  bottom: 20px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #475569;
+  padding: 2px 8px;
+  border: 1px solid rgba(71, 85, 105, 0.3);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.86);
+  pointer-events: none;
+  z-index: 3;
+}
+
+#studio-pdf.pdf-read-night .pdf-shape-rect,
+#studio-pdf.pdf-read-night .pdf-shape-arrow,
+#studio-pdf.pdf-read-night .pdf-formfill-mark,
+#studio-pdf.pdf-read-night .pdf-ink-svg {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+[data-theme="obsidian"] .word-status-pill[data-status="progress"] {
+  background: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+}
+[data-theme="obsidian"] .word-status-pill[data-status="done"] {
+  background: rgba(34, 197, 94, 0.22);
+  color: #86efac;
+}
+[data-theme="obsidian"] .word-status-pill[data-status="review"] {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+}
+[data-theme="obsidian"] .word-status-pill[data-status="risk"] {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+}
+[data-theme="obsidian"] .word-tpl-var {
+  background: rgba(167, 139, 250, 0.18);
+  color: #c4b5fd;
+}
+
+
 

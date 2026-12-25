@@ -30,6 +30,36 @@ import {
 } from "../web/js/core/office_power_tools.js";
 
 import {
+  renderOfflineLatex,
+  formatMarkdownPipeTables,
+  shiftMarkdownHeadings,
+  generateMarkdownToc,
+  extractMarkdownTagsAndLinks,
+  enhanceMarkdownProHtml,
+  validateJsonAgainstSchema,
+  flattenJsonObject,
+  unflattenJsonObject,
+  cleanJsonNullsAndEmpty,
+  computeJsonStats,
+  parseYamlToJson,
+  parseTomlToJson,
+  parseXmlToJson,
+  parseQueryStringToJson,
+  decodeJwtToken,
+  buildJsonGraphLayout,
+  extractJsonTableData,
+  computeTextWordDiff,
+  extractTemplateVariables,
+  applyMailMergeVariables,
+  computeDescriptiveStats,
+  solveGoalSeek,
+  applyColumnTransform,
+  renderSparklineSvg,
+  parsePageRanges,
+  formatBatesNumber
+} from "../web/js/core/studio_pro_engines.js";
+
+import {
   exportDocxFromBlocks,
   importDocxBuffer,
   importDocxWithMeta,
@@ -1937,6 +1967,171 @@ test("20. v1.11.0 AirJSON Repair/JSONPath/Diff/Convert/CodeGen, AirMD Callouts/T
   assert.deepEqual(transposeMatrix2D([[1, 2, 3], [4, 5, 6]]), [[1, 4], [2, 5], [3, 6]]);
   assert.deepEqual(splitCellTextByDelimiter("华东, 华南, 华北", ","), ["华东", "华南", "华北"]);
 });
+
+/* ==========================================================================
+   TEST 21: v1.12.0 Complete 6-Studio Power Engines (LaTeX, WikiLinks, JSON
+            Graph/Table/Schema/Flatten/JWT/YAML-XML-TOML, Compare, Mail Merge,
+            Named Ranges, Sparkline, Goal Seek, Descriptive Stats, Flash Fill,
+            Bates Numbering & Advanced PDF Page Ranges)
+   ========================================================================== */
+test("21. v1.12.0 Complete 6-Studio Power Engines, Named Ranges & Inline Sparklines", () => {
+  // 21A: AirMD Pro Engine
+  const mathHtml = renderOfflineLatex("E = mc^2 + \\frac{\\alpha}{\\beta} + \\sqrt{x_1}", true);
+  assert.match(mathHtml, /md-math-block/);
+  assert.match(mathHtml, /math-frac/);
+  assert.match(mathHtml, /α/);
+  assert.match(mathHtml, /β/);
+  assert.match(mathHtml, /math-sqrt/);
+
+  const aligned = formatMarkdownPipeTables("|模块|得分|\n|---|---|\n|AirMD|99|");
+  assert.match(aligned, /\| 模块/);
+  assert.match(aligned, /\| -+/);
+
+  const shiftedDown = shiftMarkdownHeadings("# Title\n## Sub", 1);
+  assert.equal(shiftedDown, "## Title\n### Sub");
+  assert.equal(shiftMarkdownHeadings(shiftedDown, -1), "# Title\n## Sub");
+
+  const toc = generateMarkdownToc("# 总览\n## 模块\n### 性能");
+  assert.match(toc, /- \[总览\]/);
+  assert.match(toc, /  - \[模块\]/);
+  assert.match(toc, /    - \[性能\]/);
+
+  const idx = extractMarkdownTagsAndLinks("参考 [[架构说明]] 与 [[性能测试|Bench]] #核心 #效率");
+  assert.deepEqual(idx.wikiLinks, ["架构说明", "性能测试"]);
+  assert.deepEqual(idx.tags, ["核心", "效率"]);
+
+  const mdPro = enhanceMarkdownProHtml("<p>参见 [[架构说明]] #核心 与 $x^2$</p>");
+  assert.match(mdPro, /md-wikilink-pill/);
+  assert.match(mdPro, /md-tag-pill/);
+  assert.match(mdPro, /md-math-inline/);
+
+  // 21B: AirJSON Pro Engine (Schema Validator, Flatten/Unflatten, Clean Nulls, Stats, Bidirectional Parsers, JWT, Graph, Table)
+  const sampleObj = {
+    name: "AirOffice",
+    version: 12,
+    empty: null,
+    blankObj: {},
+    items: [
+      { id: 1, title: "Doc" },
+      { id: 2, title: "Sheet" }
+    ]
+  };
+  const schema = {
+    type: "object",
+    required: ["name", "version"],
+    properties: {
+      name: { type: "string", minLength: 3 },
+      version: { type: "integer", minimum: 1 }
+    }
+  };
+  assert.equal(validateJsonAgainstSchema(sampleObj, schema).valid, true);
+  assert.equal(validateJsonAgainstSchema(sampleObj, schema).errors.length, 0);
+  assert.ok(validateJsonAgainstSchema({ name: "A", version: "bad" }, schema).errors.length >= 2);
+
+  const flat = flattenJsonObject({ user: { name: "Ada" }, nums: [10, 20] });
+  assert.equal(flat["user.name"], "Ada");
+  assert.equal(flat["nums[1]"], 20);
+  const unflat = unflattenJsonObject(flat);
+  assert.equal(unflat.user.name, "Ada");
+  assert.deepEqual(unflat.nums, [10, 20]);
+
+  const cleaned = cleanJsonNullsAndEmpty(sampleObj);
+  assert.equal("empty" in cleaned, false);
+  assert.equal("blankObj" in cleaned, false);
+  assert.equal(cleaned.items.length, 2);
+
+  const jStats = computeJsonStats(sampleObj);
+  assert.ok(jStats.totalKeys >= 7 && jStats.maxDepth >= 2 && jStats.arrays >= 1);
+
+  const y2j = parseYamlToJson("name: AirOffice\nport: 8080\ntags:\n  - fast\n  - offline\n");
+  assert.equal(y2j.name, "AirOffice");
+  assert.equal(y2j.port, 8080);
+  assert.deepEqual(y2j.tags, ["fast", "offline"]);
+
+  const t2j = parseTomlToJson('title = "Config"\n[server]\nport = 9000\ntls = true\n');
+  assert.equal(t2j.title, "Config");
+  assert.equal(t2j.server.port, 9000);
+  assert.equal(t2j.server.tls, true);
+
+  const x2j = parseXmlToJson("<root><app id=\"1\"><name>AirOffice</name><count>6</count></app></root>");
+  assert.equal(x2j.root.app.name, "AirOffice");
+  assert.equal(x2j.root.app.count, 6);
+
+  const q2j = parseQueryStringToJson("https://example.com/api?page=2&tag=a&tag=b&active=true");
+  assert.equal(q2j.page, 2);
+  assert.deepEqual(q2j.tag, ["a", "b"]);
+  assert.equal(q2j.active, true);
+
+  const jwt = decodeJwtToken("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyMSIsImFkbWluIjp0cnVlfQ.sig");
+  assert.equal(jwt.header.alg, "HS256");
+  assert.equal(jwt.payload.sub, "user1");
+  assert.equal(jwt.payload.admin, true);
+
+  const graph = buildJsonGraphLayout(sampleObj);
+  assert.ok(graph.nodes.length >= 4 && graph.edges.length >= 3);
+  const tbl = extractJsonTableData(sampleObj);
+  assert.equal(tbl.sourcePath, "$.items");
+  assert.deepEqual(tbl.columns, ["id", "title"]);
+  assert.equal(tbl.rows.length, 2);
+
+  // 21C: AirDoc Pro Engine (Redline Compare + Mail Merge)
+  const cmp = computeTextWordDiff("第一条：甲乙双方签约。\n第二条：金额10万。", "第一条：甲乙双方签约。\n第二条：金额20万。\n第三条：保密条款。");
+  assert.equal(cmp.summary.unchanged, 1);
+  assert.equal(cmp.summary.removed, 1);
+  assert.equal(cmp.summary.added, 2);
+  assert.match(cmp.html, /<ins class="word-rev-ins"/);
+  assert.match(cmp.html, /<del class="word-rev-del"/);
+
+  const vars = extractTemplateVariables("<p>尊敬的 {{客户}}，合同号 {{编号}} 有效期至 {{客户}} 确认。</p>");
+  assert.deepEqual(vars, ["客户", "编号"]);
+  const merged = applyMailMergeVariables("<p>{{客户}} - {{编号}}</p>", { "客户": "星辰科技", "编号": "HT-2026" });
+  assert.equal(merged, "<p>星辰科技 - HT-2026</p>");
+
+  // 21D: AirSheet Pro Engine (Descriptive Stats, Goal Seek, Flash Fill, Sparkline, Named Ranges)
+  const st = computeDescriptiveStats([10, 20, 20, 30, 40, 50]);
+  assert.equal(st.count, 6);
+  assert.equal(st.mean, 28.3333);
+  assert.equal(st.median, 25);
+  assert.equal(st.mode, 20);
+  assert.equal(st.min, 10);
+  assert.equal(st.max, 50);
+
+  const gs = solveGoalSeek((x) => 3 * x + 10, 1, 70);
+  assert.equal(gs.converged, true);
+  assert.ok(Math.abs(gs.x - 20) < 1e-4);
+
+  assert.deepEqual(applyColumnTransform(["  hello  world ", "foo   bar"], "trim-all"), ["hello world", "foo bar"]);
+  assert.deepEqual(applyColumnTransform(["订单#2026 金额 ¥399.5"], "extract-numbers"), ["2026"]);
+  assert.deepEqual(applyColumnTransform(["联系 ops@airoffice.dev 沟通"], "extract-email"), ["ops@airoffice.dev"]);
+
+  const spSvg = renderSparklineSvg([10, 25, 18, 40], "bar", "#1e6b4b");
+  assert.match(spSvg, /<svg class="xl-sparkline"/);
+  assert.match(spSvg, /<rect /);
+
+  // Named Ranges + =SPARKLINE() inside recalcSheetCells!
+  const sheetCells = {
+    "0,0": { raw: "10", value: 10 },
+    "0,1": { raw: "20", value: 20 },
+    "0,2": { raw: "30", value: 30 },
+    "1,0": { raw: "=SUM(Sales)", value: "" },
+    "1,1": { raw: '=SPARKLINE(A1:C1,"line","#2563eb")', value: "" }
+  };
+  recalcSheetCells(sheetCells, null, { Sales: "A1:C1" });
+  assert.equal(sheetCells["1,0"].value, 60, "Named Range 'Sales' must resolve to A1:C1 and sum to 60");
+  assert.ok(sheetCells["1,1"].sparkline, "=SPARKLINE() must produce cell.sparkline descriptor");
+  assert.deepEqual(sheetCells["1,1"].sparkline.values, [10, 20, 30]);
+  assert.equal(sheetCells["1,1"].sparkline.kind, "line");
+  assert.equal(sheetCells["1,1"].value, 30);
+
+  // 21E: AirPDF Pro Engine (Page Ranges & Bates Numbering)
+  assert.deepEqual(parsePageRanges("1, 3-5, 2", 6), [0, 2, 3, 4, 1]);
+  assert.deepEqual(parsePageRanges("odd", 5), [0, 2, 4]);
+  assert.deepEqual(parsePageRanges("even", 5), [1, 3]);
+  assert.deepEqual(parsePageRanges("reverse", 4), [3, 2, 1, 0]);
+  assert.equal(formatBatesNumber("CONF-", 1, 4, 0), "CONF-0001");
+  assert.equal(formatBatesNumber("CONF-", 10, 5, 2), "CONF-00012");
+});
+
 
 
 

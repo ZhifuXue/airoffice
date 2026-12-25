@@ -35,6 +35,12 @@ import {
 } from "../core/ooxml_common.js";
 import { parseXlsxStylesXml } from "../core/ooxml_excel.js";
 import { computeExcelSelectionSummary } from "../core/office_power_tools.js";
+import {
+  computeDescriptiveStats,
+  solveGoalSeek,
+  applyColumnTransform,
+  renderSparklineSvg
+} from "../core/studio_pro_engines.js";
 import { showToast, openModal } from "../core/vault.js";
 
 /* ---------- 1. Smart Long-Number, 18-Digit ID & '123E45' SKU Shield ---------- */
@@ -432,10 +438,28 @@ function computeSheetBounds(cellsMap) {
   return { maxR, maxC };
 }
 
-export function recalcSheetCells(cells, allSheets = null) {
+export function recalcSheetCells(cells, allSheets = null, namedRanges = null) {
   const memo = new Map();
   const visiting = new Set();
   const diagnostics = [];
+  const nameEntries = namedRanges && typeof namedRanges === "object"
+    ? Object.entries(namedRanges).filter(([k, v]) => k && v).sort((a, b) => b[0].length - a[0].length)
+    : [];
+
+  const expandNamedRanges = (expr) => {
+    if (nameEntries.length === 0) return expr;
+    // Substitute defined names outside quoted strings
+    const parts = expr.split(/("(?:[^"]|"")*"|'(?:[^']|'')*')/g);
+    return parts.map((seg, idx) => {
+      if (idx % 2 === 1) return seg;
+      let s = seg;
+      for (const [nKey, nRef] of nameEntries) {
+        const esc = nKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        s = s.replace(new RegExp(`(?<![A-Za-z0-9_!.])${esc}(?![A-Za-z0-9_(])`, "gi"), String(nRef));
+      }
+      return s;
+    }).join("");
+  };
 
   const sheetList = Array.isArray(allSheets) && allSheets.length > 0
     ? allSheets
@@ -472,6 +496,7 @@ export function recalcSheetCells(cells, allSheets = null) {
     const cell = targetCells[key];
     if (!cell || cell.raw === "" || cell.raw == null) return "";
     const raw = autoBalanceFormulaParens(String(cell.raw));
+    delete cell.sparkline;
     if (!raw.startsWith("=")) {
       const lit = parseLiteralCellValue(raw);
       cell.value = lit;
@@ -493,7 +518,39 @@ export function recalcSheetCells(cells, allSheets = null) {
       const boundGetVal = (rr, cc, sn = "") => getVal(rr, cc, sn || (sh === currentSheetObj ? "" : sh.name));
       boundGetVal.getBounds = (sn = "") => getBounds(sn || (sh === currentSheetObj ? "" : sh.name));
       boundGetVal.getRaw = (rr, cc, sn = "") => getCellRaw(rr, cc, sn || (sh === currentSheetObj ? "" : sh.name));
-      const val = evalExpr(raw.slice(1).trim(), boundGetVal, { r, c });
+      const exprBody = expandNamedRanges(raw.slice(1).trim());
+
+      // Built-in Google Sheets / Excel SPARKLINE(range[, "line"|"bar"[, "#color"]])
+      const spMatch = /^SPARKLINE\s*\(\s*([^,)]+)(?:\s*,\s*["']([^"']+)["'])?(?:\s*,\s*["']([^"']+)["'])?\s*\)$/i.exec(exprBody);
+      if (spMatch) {
+        const refTxt = spMatch[1].trim();
+        const kind = (spMatch[2] || "line").toLowerCase() === "bar" ? "bar" : "line";
+        const color = spMatch[3] || "#1e6b4b";
+        const vals = [];
+        const rm = /^(?:(?:'([^']+)'|([A-Za-z0-9_\u4e00-\u9fa5]+))!)?\$?([A-Za-z]{1,3})\$?(\d+):\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(refTxt);
+        if (rm) {
+          const sn = rm[1] || rm[2] || "";
+          const c1 = Math.min(letterToColIndex(rm[3]), letterToColIndex(rm[5]));
+          const c2 = Math.max(letterToColIndex(rm[3]), letterToColIndex(rm[5]));
+          const r1 = Math.min(Number(rm[4]) - 1, Number(rm[6]) - 1);
+          const r2 = Math.max(Number(rm[4]) - 1, Number(rm[6]) - 1);
+          for (let rr = r1; rr <= r2 && vals.length < 100; rr++) {
+            for (let cc = c1; cc <= c2 && vals.length < 100; cc++) {
+              const vv = boundGetVal(rr, cc, sn);
+              const num = typeof vv === "number" ? vv : Number(String(vv).replace(/[,¥$%\s]/g, ""));
+              if (Number.isFinite(num) && String(vv).trim() !== "") vals.push(num);
+            }
+          }
+        }
+        cell.sparkline = { values: vals, kind, color };
+        cell.value = vals.length > 0 ? vals[vals.length - 1] : "";
+        cell.isIdShield = false;
+        cell.errorHint = "";
+        memo.set(mKey, cell.value);
+        return cell.value;
+      }
+
+      const val = evalExpr(exprBody, boundGetVal, { r, c });
       if (typeof val === "string" && val.startsWith("#") && cell.cachedValue !== undefined && !String(cell.cachedValue).startsWith("#")) {
         cell.value = cell.cachedValue;
         cell.isIdShield = false;
@@ -1731,6 +1788,10 @@ export const ExcelStudio = {
     chartType: "bar",
     chartRange: "A2:B7",
     chartTitle: "实时数据联动图表",
+    altView: "grid", // 'grid' | 'kanban' | 'gallery'
+    kanbanGroupCol: -1,
+    namedRanges: {},
+    formulaAudit: null, // { cellKey, precedents: Set, dependents: Set }
     sheets: [
       { name: "主数据表", merges: [], cells: {} }
     ]
@@ -1745,6 +1806,8 @@ export const ExcelStudio = {
   init(onChange) {
     this.onChangeCallback = onChange;
     this.tableEl = document.getElementById("excel-grid-table");
+    this.gridContainerEl = document.getElementById("excel-grid-container");
+    this.altViewEl = document.getElementById("excel-alt-view");
     this.pagerEl = document.getElementById("excel-pager-bar");
     this.formulaInput = document.getElementById("excel-formula-input");
     this.coordBox = document.getElementById("excel-coord-box");
@@ -2407,6 +2470,16 @@ export const ExcelStudio = {
     document.getElementById("excel-btn-fill-blanks")?.addEventListener("click", () => this.openFillBlanksModal());
     document.getElementById("excel-btn-drop-empty-rows")?.addEventListener("click", () => this.dropEmptyRows());
     document.getElementById("excel-btn-copy-md-table")?.addEventListener("click", () => this.copySelectionAsMarkdownTable());
+    document.getElementById("excel-btn-sparkline")?.addEventListener("click", () => this.openSparklineModal());
+    document.getElementById("excel-btn-named-ranges")?.addEventListener("click", () => this.openNamedRangesModal());
+    document.getElementById("excel-btn-audit-formula")?.addEventListener("click", () => this.toggleFormulaAudit());
+    document.getElementById("excel-btn-flashfill")?.addEventListener("click", () => this.openFlashFillModal());
+    document.getElementById("excel-btn-goalseek")?.addEventListener("click", () => this.openGoalSeekModal());
+    document.getElementById("excel-btn-stats")?.addEventListener("click", () => this.openDescriptiveStatsModal());
+    document.getElementById("excel-btn-kanban")?.addEventListener("click", () => this.setAltView(this.state.altView === "kanban" ? "grid" : "kanban"));
+    document.getElementById("excel-btn-gallery")?.addEventListener("click", () => this.setAltView(this.state.altView === "gallery" ? "grid" : "gallery"));
+    document.getElementById("excel-btn-freeze-here")?.addEventListener("click", () => this.freezeToActiveCell());
+    document.getElementById("excel-btn-protect-sheet")?.addEventListener("click", () => this.toggleSheetProtection());
 
     document.getElementById("excel-btn-parse-id")?.addEventListener("click", () => this.oneClickParseIdCards());
     document.getElementById("excel-btn-merge")?.addEventListener("click", () => this.mergeCurrentSelection());
@@ -2842,6 +2915,10 @@ export const ExcelStudio = {
 
   setCellRaw(r, c, rawVal) {
     const sheet = this.currentSheet();
+    if (sheet?.protected) {
+      showToast("当前工作表已开启只读保护（可在「视图 → 工作表只读保护」解除）", "!");
+      return;
+    }
     const valStr = autoBalanceFormulaParens(String(rawVal ?? ""));
     if (this.isBigSheet(sheet)) {
       sheet.edits = sheet.edits || {};
@@ -3721,8 +3798,8 @@ export const ExcelStudio = {
     }
 
     this._bigPageCache = null;
-    // Cross-sheet formula support: pass entire workbook sheets array!
-    const diags = recalcSheetCells(sheet.cells, this.state.sheets);
+    // Cross-sheet formula + Named Ranges support
+    const diags = recalcSheetCells(sheet.cells, this.state.sheets, this.state.namedRanges);
     if (this.diagPill) {
       if (diags.length > 0) {
         this.diagPill.style.display = "inline-flex";
@@ -3734,8 +3811,14 @@ export const ExcelStudio = {
         this.diagPill.classList.remove("warn");
       }
     }
+    const protBtn = document.getElementById("excel-btn-protect-sheet");
+    if (protBtn) {
+      protBtn.classList.toggle("active", !!sheet.protected);
+      protBtn.textContent = sheet.protected ? "🔒 工作表只读保护 (开)" : "工作表只读保护 (关)";
+    }
     this.renderSheetTabs();
     this.renderGrid();
+    if (this.state.altView !== "grid") this.renderAltView();
     this.updateFormulaBarAndStats();
     this.renderChart();
   },
@@ -4488,18 +4571,23 @@ export const ExcelStudio = {
 
         const isWrap = !!(cell?.wrap || String(disp).includes("\n"));
         const shieldHtml = cell?.isIdShield && disp ? `<span class="id-shield-tag" title="长数字/含E产品编码无损护盾已激活">ID</span>` : "";
+        const audit = this.state.formulaAudit;
         const extraCls = [
           isWrap ? "cell-wrap" : "",
           cell?.shrinkToFit ? "cell-shrink" : "",
           (cell?.border && !cell?.borders) ? "cell-border" : "",
           cell?.comment ? "has-comment" : "",
-          cell?.hyperlink ? "has-hyperlink" : ""
+          cell?.hyperlink ? "has-hyperlink" : "",
+          audit?.precedents?.has(key) ? "audit-precedent" : "",
+          audit?.dependents?.has(key) ? "audit-dependent" : ""
         ].filter(Boolean).join(" ");
         const clsAttr = extraCls ? ` class="${extraCls}"` : "";
         const titleAttr = cell?.comment ? ` title="批注：${escapeXml(cell.comment)}"` : "";
-        let contentHtml = (Array.isArray(cell?.richRuns) && cell.richRuns.length > 0 && disp === String(cell.raw ?? ""))
-          ? this.renderCellRichRunsHtml(cell.richRuns, isDarkBg)
-          : escapeXml(disp);
+        let contentHtml = (cell?.sparkline && !this.state.showFormulas)
+          ? renderSparklineSvg(cell.sparkline.values, cell.sparkline.kind, cell.sparkline.color)
+          : (Array.isArray(cell?.richRuns) && cell.richRuns.length > 0 && disp === String(cell.raw ?? ""))
+            ? this.renderCellRichRunsHtml(cell.richRuns, isDarkBg)
+            : escapeXml(disp);
         if (cell?.hyperlink && /^(?:https?:\/\/|mailto:)/i.test(cell.hyperlink) && disp) {
           contentHtml = `<a class="cell-hyperlink" href="${escapeXml(cell.hyperlink)}" target="_blank" rel="noopener noreferrer" title="${escapeXml(cell.hyperlink)}">${contentHtml}</a>`;
         }
@@ -7043,6 +7131,526 @@ export const ExcelStudio = {
     this._lastCopiedMarkdown = md;
     try { await navigator.clipboard.writeText(md); } catch (_) {}
     showToast(`已将 ${rows.length} 行 × ${header.length} 列复制为 Markdown 表格`);
+  },
+
+  /* ========================================================================
+     v1.12.0 AirSheet Complete Pro Toolkit:
+     Sparklines · Named Ranges · Formula Audit · Goal Seek · Descriptive Stats
+     Flash Fill · Airtable Kanban & Gallery Views · Freeze-Here · Sheet Protect
+     ======================================================================== */
+  _parseA1Ref(refStr) {
+    const m = /^\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(String(refStr || "").trim());
+    if (!m) return null;
+    return { r: Number(m[2]) - 1, c: letterToColIndex(m[1]) };
+  },
+
+  openSparklineModal() {
+    const { r, c } = this.state.activeCell;
+    const targetCoord = `${colIndexToLetter(c)}${r + 1}`;
+    const defaultRange = c > 1 ? `B${r + 1}:${colIndexToLetter(c - 1)}${r + 1}` : "B2:B7";
+    openModal({
+      title: `插入迷你趋势图 SPARKLINE（写入 ${targetCoord}）`,
+      bodyHtml: `
+        <div class="dialog-field"><label>数据区域（如 B2:E2 或 B2:B7）</label><input id="xl-sp-range" class="dialog-input" value="${defaultRange}"/></div>
+        <div class="dialog-row">
+          <div class="dialog-field"><label>图形样式</label>
+            <select id="xl-sp-kind" class="dialog-input">
+              <option value="line">折线趋势图 (Line)</option>
+              <option value="bar">柱状迷你图 (Bar)</option>
+            </select>
+          </div>
+          <div class="dialog-field"><label>主题色</label><input id="xl-sp-color" type="color" class="dialog-input" value="#1e6b4b" style="height:36px;padding:3px;"/></div>
+        </div>
+      `,
+      confirmText: "插入迷你趋势图",
+      onConfirm: () => {
+        const rng = (document.getElementById("xl-sp-range")?.value || "").trim().toUpperCase();
+        const kind = document.getElementById("xl-sp-kind")?.value || "line";
+        const color = document.getElementById("xl-sp-color")?.value || "#1e6b4b";
+        if (!rng) return;
+        this.setCellRaw(r, c, `=SPARKLINE(${rng},"${kind}","${color}")`);
+        showToast(`已在 ${targetCoord} 插入实时联动迷你趋势图`);
+      }
+    });
+  },
+
+  openNamedRangesModal() {
+    const { r1, c1, r2, c2 } = this.normalizedSelection();
+    const curSelRef = (r1 === r2 && c1 === c2)
+      ? `${colIndexToLetter(c1)}${r1 + 1}`
+      : `${colIndexToLetter(c1)}${r1 + 1}:${colIndexToLetter(c2)}${r2 + 1}`;
+
+    const renderListHtml = () => {
+      const entries = Object.entries(this.state.namedRanges || {});
+      if (entries.length === 0) return `<div style="font-size:12px;color:var(--ink-tertiary);padding:8px 0;">暂无已定义名称（例如将 B2:B7 命名为 Sales，之后可写 =SUM(Sales)）</div>`;
+      return entries.map(([k, v]) => `
+        <div class="xl-nr-row">
+          <strong>${escapeXml(k)}</strong>
+          <code>${escapeXml(v)}</code>
+          <button type="button" class="btn btn-sm btn-ghost" data-del-nr="${escapeXml(k)}">删除</button>
+        </div>
+      `).join("");
+    };
+
+    openModal({
+      title: "名称管理器（Named Ranges）",
+      hideFooter: true,
+      bodyHtml: `
+        <div class="dialog-row">
+          <div class="dialog-field"><label>名称（字母/中文开头）</label><input id="xl-nr-name" class="dialog-input" placeholder="如：TaxRate 或 Sales"/></div>
+          <div class="dialog-field"><label>引用区域</label><input id="xl-nr-ref" class="dialog-input" value="${curSelRef}"/></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;margin-bottom:10px;">
+          <button type="button" class="btn btn-sm btn-primary" id="xl-nr-add">+ 定义名称</button>
+        </div>
+        <div id="xl-nr-list" class="xl-nr-list">${renderListHtml()}</div>
+      `,
+      onMount: (body) => {
+        const bindDel = () => {
+          body.querySelectorAll("[data-del-nr]").forEach(btn => {
+            btn.addEventListener("click", () => {
+              const k = btn.getAttribute("data-del-nr");
+              delete this.state.namedRanges[k];
+              body.querySelector("#xl-nr-list").innerHTML = renderListHtml();
+              bindDel();
+              this.recalcAndRender();
+              this.notifyChanged();
+            });
+          });
+        };
+        bindDel();
+        body.querySelector("#xl-nr-add")?.addEventListener("click", () => {
+          const name = (body.querySelector("#xl-nr-name").value || "").trim().replace(/\s+/g, "_");
+          const ref = (body.querySelector("#xl-nr-ref").value || "").trim().toUpperCase();
+          if (!name || !ref) { showToast("请填写名称与引用区域", "!"); return; }
+          this.state.namedRanges[name] = ref;
+          body.querySelector("#xl-nr-name").value = "";
+          body.querySelector("#xl-nr-list").innerHTML = renderListHtml();
+          bindDel();
+          this.recalcAndRender();
+          this.notifyChanged();
+          showToast(`已定义名称 ${name} = ${ref}（可在任意公式中直接使用）`);
+        });
+      }
+    });
+  },
+
+  toggleFormulaAudit() {
+    const sheet = this.currentSheet();
+    if (!sheet || this.isBigSheet(sheet)) return;
+    const { r, c } = this.state.activeCell;
+    const curKey = `${r},${c}`;
+    const btn = document.getElementById("excel-btn-audit-formula");
+    if (this.state.formulaAudit && this.state.formulaAudit.cellKey === curKey) {
+      this.state.formulaAudit = null;
+      btn?.classList.remove("active");
+      this.renderGrid();
+      showToast("已关闭公式追踪高亮", "i");
+      return;
+    }
+
+    const extractRefsFromFormula = (formulaStr) => {
+      const refs = new Set();
+      const s = String(formulaStr || "");
+      if (!s.startsWith("=")) return refs;
+      for (const m of s.matchAll(/\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?/g)) {
+        const c1 = letterToColIndex(m[1]), r1 = Number(m[2]) - 1;
+        if (m[3] && m[4]) {
+          const c2 = letterToColIndex(m[3]), r2 = Number(m[4]) - 1;
+          for (let rr = Math.min(r1, r2); rr <= Math.max(r1, r2) && refs.size < 400; rr++) {
+            for (let cc = Math.min(c1, c2); cc <= Math.max(c1, c2) && refs.size < 400; cc++) {
+              refs.add(`${rr},${cc}`);
+            }
+          }
+        } else {
+          refs.add(`${r1},${c1}`);
+        }
+      }
+      return refs;
+    };
+
+    const precedents = extractRefsFromFormula(sheet.cells[curKey]?.raw || "");
+    const dependents = new Set();
+    for (const [k, cell] of Object.entries(sheet.cells || {})) {
+      if (k === curKey || !cell?.raw || !String(cell.raw).startsWith("=")) continue;
+      if (extractRefsFromFormula(cell.raw).has(curKey)) dependents.add(k);
+    }
+
+    this.state.formulaAudit = { cellKey: curKey, precedents, dependents };
+    btn?.classList.add("active");
+    this.renderGrid();
+    showToast(`公式追踪 (${colIndexToLetter(c)}${r + 1})：蓝色引用 ${precedents.size} 格 · 绿色从属 ${dependents.size} 格（再次点击关闭）`);
+  },
+
+  openGoalSeekModal() {
+    const sheet = this.currentSheet();
+    if (!sheet || this.isBigSheet(sheet)) {
+      showToast("流式超大表暂不支持单变量求解", "i");
+      return;
+    }
+    const { r, c } = this.state.activeCell;
+    const defTarget = `${colIndexToLetter(c)}${r + 1}`;
+    openModal({
+      title: "单变量求解（MS Excel Goal Seek）",
+      hideFooter: true,
+      bodyHtml: `
+        <div class="dialog-field"><label>目标公式单元格（需包含公式，如 B8）</label><input id="xl-gs-target" class="dialog-input" value="${defTarget}"/></div>
+        <div class="dialog-row">
+          <div class="dialog-field"><label>目标期望值</label><input id="xl-gs-val" type="number" step="any" class="dialog-input" value="1000"/></div>
+          <div class="dialog-field"><label>可变单元格（输入变量，如 B2）</label><input id="xl-gs-var" class="dialog-input" value="B2"/></div>
+        </div>
+        <div id="xl-gs-result" style="font-size:12.5px;color:var(--ink-secondary);padding:8px 0;min-height:24px;">设置目标值与可变单元格，自动反向迭代求解！</div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+          <button type="button" class="btn btn-sm" id="xl-gs-solve">试算求解</button>
+          <button type="button" class="btn btn-sm btn-primary" id="xl-gs-apply" disabled>应用求解结果</button>
+        </div>
+      `,
+      onMount: (body, closeModal) => {
+        let solved = null;
+        const resEl = body.querySelector("#xl-gs-result");
+        const applyBtn = body.querySelector("#xl-gs-apply");
+        body.querySelector("#xl-gs-solve")?.addEventListener("click", () => {
+          const tRef = this._parseA1Ref(body.querySelector("#xl-gs-target").value);
+          const vRef = this._parseA1Ref(body.querySelector("#xl-gs-var").value);
+          const targetVal = Number(body.querySelector("#xl-gs-val").value);
+          if (!tRef || !vRef || !Number.isFinite(targetVal)) {
+            resEl.textContent = "✕ 请输入合法的单元格地址（如 B8、B2）与目标数值";
+            return;
+          }
+          const tKey = `${tRef.r},${tRef.c}`;
+          const vKey = `${vRef.r},${vRef.c}`;
+          if (!String(sheet.cells[tKey]?.raw || "").startsWith("=")) {
+            resEl.textContent = `✕ 目标单元格 ${body.querySelector("#xl-gs-target").value.toUpperCase()} 不是公式单元格`;
+            return;
+          }
+          const initGuess = Number(sheet.cells[vKey]?.value ?? sheet.cells[vKey]?.raw ?? 1) || 1;
+          const evalAt = (x) => {
+            const clone = {};
+            for (const [k, cell] of Object.entries(sheet.cells || {})) clone[k] = { ...cell };
+            clone[vKey] = { ...(clone[vKey] || {}), raw: String(x) };
+            recalcSheetCells(clone, null, this.state.namedRanges);
+            return Number(clone[tKey]?.value);
+          };
+          const out = solveGoalSeek(evalAt, initGuess, targetVal);
+          solved = { vRef, out };
+          resEl.innerHTML = out.converged
+            ? `<strong style="color:var(--status-ok);">✓ 求解成功（${out.iterations} 次迭代）</strong>：当 <code>${body.querySelector("#xl-gs-var").value.toUpperCase()} = ${out.x}</code> 时，目标值 = <code>${out.fx}</code>`
+            : `<span style="color:#b45309;">⚠ 达到最大迭代次数，近似解：x = ${out.x}（目标值 = ${out.fx}）</span>`;
+          applyBtn.disabled = !Number.isFinite(out.x);
+        });
+        applyBtn?.addEventListener("click", () => {
+          if (!solved) return;
+          this.setCellRaw(solved.vRef.r, solved.vRef.c, String(solved.out.x));
+          closeModal();
+          showToast(`单变量求解已应用：可变单元格已更新为 ${solved.out.x}`);
+        });
+      }
+    });
+  },
+
+  openDescriptiveStatsModal() {
+    const sheet = this.currentSheet();
+    if (!sheet || this.isBigSheet(sheet)) {
+      showToast("流式超大表请使用 SQL 聚合查询（SELECT AVG/MIN/MAX）", "i");
+      return;
+    }
+    const { r1, c1, r2, c2 } = this.normalizedSelection();
+    const vals = [];
+    let scopeLabel = "";
+    if (r1 === r2 && c1 === c2) {
+      scopeLabel = `${colIndexToLetter(c1)} 列全列数值`;
+      for (const [k, cell] of Object.entries(sheet.cells || {})) {
+        const [, cc] = k.split(",").map(Number);
+        if (cc === c1 && cell) vals.push(cell.value ?? cell.raw);
+      }
+    } else {
+      scopeLabel = `${colIndexToLetter(c1)}${r1 + 1}:${colIndexToLetter(c2)}${r2 + 1}`;
+      for (let rr = r1; rr <= r2; rr++) {
+        for (let cc = c1; cc <= c2; cc++) {
+          const cell = sheet.cells[`${rr},${cc}`];
+          if (cell) vals.push(cell.value ?? cell.raw);
+        }
+      }
+    }
+    const s = computeDescriptiveStats(vals);
+    if (!s.count) {
+      showToast(`选区（${scopeLabel}）内暂无可统计的数值单元格`, "i");
+      return;
+    }
+    const items = [
+      ["样本数 (Count)", s.count],
+      ["总和 (Sum)", s.sum],
+      ["算术均值 (Mean)", s.mean],
+      ["中位数 (Median)", s.median],
+      ["众数 (Mode)", s.mode ?? "无重复"],
+      ["最小值 (Min)", s.min],
+      ["最大值 (Max)", s.max],
+      ["极差 (Range)", s.range],
+      ["下四分位 (Q1)", s.q1],
+      ["上四分位 (Q3)", s.q3],
+      ["四分位距 (IQR)", s.iqr],
+      ["样本标准差 (STDEV.S)", s.stdDevS],
+      ["总体标准差 (STDEV.P)", s.stdDevP],
+      ["样本方差 (VAR.S)", s.varianceS]
+    ];
+    openModal({
+      title: `描述统计分析 · ${scopeLabel}`,
+      hideFooter: true,
+      bodyHtml: `
+        <div class="stats-kpi-grid">
+          ${items.map(([l, v]) => `<div class="stats-kpi-card"><div class="stats-kpi-v">${escapeXml(String(v))}</div><div class="stats-kpi-l">${escapeXml(l)}</div></div>`).join("")}
+        </div>
+        <div style="display:flex;justify-content:flex-end;margin-top:12px;">
+          <button type="button" class="btn btn-sm btn-primary" id="xl-stats-tosheet">导出为新统计摘要表</button>
+        </div>
+      `,
+      onMount: (body, closeModal) => {
+        body.querySelector("#xl-stats-tosheet")?.addEventListener("click", () => {
+          this.pushUndoSnapshot();
+          const cells = { "0,0": { raw: "统计指标", bold: true, bg: "#f1f5f9" }, "0,1": { raw: scopeLabel, bold: true, bg: "#f1f5f9" } };
+          items.forEach(([l, v], i) => {
+            cells[`${i + 1},0`] = { raw: l };
+            cells[`${i + 1},1`] = { raw: String(v) };
+          });
+          this.state.sheets.push({ name: `统计_${this.state.sheets.length + 1}`, merges: [], cells });
+          this.state.activeSheetIdx = this.state.sheets.length - 1;
+          this.syncActiveSheetLayout();
+          this.recalcAndRender();
+          this.notifyChanged();
+          closeModal();
+          showToast("已将描述统计摘要输出为独立工作表");
+        });
+      }
+    });
+  },
+
+  openFlashFillModal() {
+    const sheet = this.currentSheet();
+    if (!sheet || this.isBigSheet(sheet)) return;
+    const { r1, c1, r2, c2 } = this.normalizedSelection();
+    const targetCol = c1;
+    const colLetter = colIndexToLetter(targetCol);
+    openModal({
+      title: `快速填充 / 批量列转换（${colLetter} 列）`,
+      bodyHtml: `
+        <div class="dialog-field"><label>批量转换规则</label>
+          <select id="xl-ff-mode" class="dialog-input">
+            <option value="prefix">统一添加前缀（如 SKU-）</option>
+            <option value="suffix">统一添加后缀（如 元 / %）</option>
+            <option value="extract-numbers">智能提取首个数字</option>
+            <option value="extract-email">智能提取电子邮箱</option>
+            <option value="upper">全部转为大写 (UPPER)</option>
+            <option value="lower">全部转为小写 (LOWER)</option>
+            <option value="title">英文首字母大写 (PROPER)</option>
+            <option value="trim-all">清理首尾及多余空格</option>
+            <option value="regex-extract">正则捕获提取（输入正则表达式）</option>
+          </select>
+        </div>
+        <div class="dialog-field"><label>参数（前缀 / 后缀 / 正则表达式）</label><input id="xl-ff-param" class="dialog-input" placeholder="例如：ID- 或 (\\d{4})"/></div>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;"><input type="checkbox" id="xl-ff-skip-hdr" checked/> 跳过第 1 行表头</label>
+      `,
+      confirmText: "立即批量转换",
+      onConfirm: () => {
+        const mode = document.getElementById("xl-ff-mode")?.value || "trim-all";
+        const param = document.getElementById("xl-ff-param")?.value || "";
+        const skipHdr = !!document.getElementById("xl-ff-skip-hdr")?.checked;
+        const single = r1 === r2 && c1 === c2;
+        const coords = [];
+        if (single) {
+          for (const [k, cell] of Object.entries(sheet.cells || {})) {
+            const [rr, cc] = k.split(",").map(Number);
+            if (cc === targetCol && (!skipHdr || rr > 0) && cell && String(cell.raw ?? "").trim() !== "") {
+              coords.push({ r: rr, c: cc, raw: String(cell.value ?? cell.raw ?? "") });
+            }
+          }
+        } else {
+          for (let rr = r1; rr <= r2; rr++) {
+            if (skipHdr && rr === 0) continue;
+            for (let cc = c1; cc <= c2; cc++) {
+              const cell = sheet.cells[`${rr},${cc}`];
+              if (cell && String(cell.raw ?? "").trim() !== "") {
+                coords.push({ r: rr, c: cc, raw: String(cell.value ?? cell.raw ?? "") });
+              }
+            }
+          }
+        }
+        if (coords.length === 0) { showToast("目标列/选区暂无可转换的数据", "i"); return; }
+        this.pushUndoSnapshot();
+        const transformed = applyColumnTransform(coords.map(x => x.raw), mode, param);
+        coords.forEach((item, idx) => {
+          const k = `${item.r},${item.c}`;
+          sheet.cells[k] = { ...(sheet.cells[k] || {}), raw: transformed[idx] };
+        });
+        this.recalcAndRender();
+        this.notifyChanged();
+        showToast(`已完成 ${coords.length} 个单元格的快速填充批量转换`);
+      }
+    });
+  },
+
+  setAltView(mode = "grid") {
+    this.state.altView = ["grid", "kanban", "gallery"].includes(mode) ? mode : "grid";
+    const isGrid = this.state.altView === "grid";
+    if (this.gridContainerEl) this.gridContainerEl.style.display = isGrid ? "" : "none";
+    if (this.altViewEl) this.altViewEl.style.display = isGrid ? "none" : "flex";
+    document.getElementById("excel-btn-kanban")?.classList.toggle("active", this.state.altView === "kanban");
+    document.getElementById("excel-btn-gallery")?.classList.toggle("active", this.state.altView === "gallery");
+    if (!isGrid) {
+      this.renderAltView();
+      showToast(this.state.altView === "kanban" ? "已切换 Airtable 看板视图（卡片左右箭头可直接更新单元格状态）" : "已切换卡片画廊视图");
+    } else {
+      showToast("已返回电子表格网格视图", "i");
+    }
+  },
+
+  renderAltView() {
+    if (!this.altViewEl || this.state.altView === "grid") return;
+    const sheet = this.currentSheet();
+    if (!sheet || this.isBigSheet(sheet)) {
+      this.altViewEl.innerHTML = `<div style="padding:36px;color:var(--ink-tertiary);text-align:center;">超大流式表暂不支持看板/画廊视图</div>`;
+      return;
+    }
+    const { maxR, maxC } = computeSheetBounds(sheet.cells || {});
+    const headers = [];
+    for (let c = 0; c <= Math.min(maxC, 20); c++) {
+      const h = String(sheet.cells[`0,${c}`]?.value ?? sheet.cells[`0,${c}`]?.raw ?? "").trim();
+      headers.push(h || `${colIndexToLetter(c)} 列`);
+    }
+    const dataRows = [];
+    for (let r = 1; r <= Math.min(maxR, 300); r++) {
+      const vals = [];
+      let nonEmpty = false;
+      for (let c = 0; c < headers.length; c++) {
+        const v = String(this.formatDisplayValue(sheet.cells[`${r},${c}`]) || "").trim();
+        if (v) nonEmpty = true;
+        vals.push(v);
+      }
+      if (nonEmpty) dataRows.push({ r, vals });
+    }
+
+    // Auto-select best categorical grouping column for Kanban
+    if (this.state.kanbanGroupCol < 0 || this.state.kanbanGroupCol >= headers.length) {
+      let bestCol = Math.min(1, headers.length - 1);
+      let bestScore = -1;
+      for (let c = 0; c < headers.length; c++) {
+        const uniq = new Set(dataRows.map(d => d.vals[c]).filter(Boolean));
+        if (uniq.size >= 2 && uniq.size <= 8) {
+          const score = 10 - Math.abs(uniq.size - 4) + (/状态|阶段|分类|部门|区域|类型|status|stage|cat/i.test(headers[c]) ? 10 : 0);
+          if (score > bestScore) { bestScore = score; bestCol = c; }
+        }
+      }
+      this.state.kanbanGroupCol = bestCol;
+    }
+
+    const groupCol = this.state.kanbanGroupCol;
+    const topBar = `
+      <div class="xl-alt-bar">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" class="btn btn-sm" data-alt-mode="grid">← 返回表格</button>
+          <button type="button" class="btn btn-sm ${this.state.altView === "kanban" ? "btn-primary" : ""}" data-alt-mode="kanban">看板 Kanban</button>
+          <button type="button" class="btn btn-sm ${this.state.altView === "gallery" ? "btn-primary" : ""}" data-alt-mode="gallery">卡片画廊</button>
+        </div>
+        ${this.state.altView === "kanban" ? `
+          <div style="display:flex;align-items:center;gap:6px;font-size:12px;">
+            <span style="color:var(--ink-secondary);">分组字段：</span>
+            <select class="tool-select" id="xl-kanban-col-sel" style="height:26px;">
+              ${headers.map((h, i) => `<option value="${i}" ${i === groupCol ? "selected" : ""}>${escapeXml(h)}</option>`).join("")}
+            </select>
+          </div>
+        ` : `<span style="font-size:12px;color:var(--ink-tertiary);">共 ${dataRows.length} 张数据记录卡片</span>`}
+      </div>
+    `;
+
+    let bodyHtml = "";
+    if (this.state.altView === "kanban") {
+      const lanes = new Map();
+      for (const row of dataRows) {
+        const g = row.vals[groupCol] || "未分组";
+        if (!lanes.has(g)) lanes.set(g, []);
+        lanes.get(g).push(row);
+      }
+      const laneNames = Array.from(lanes.keys());
+      bodyHtml = `<div class="xl-kanban-board">${laneNames.map((lane, lIdx) => {
+        const cards = lanes.get(lane);
+        return `<div class="xl-kanban-lane">
+          <div class="xl-kanban-lane-head"><span>${escapeXml(lane)}</span><span class="xl-kanban-count">${cards.length}</span></div>
+          <div class="xl-kanban-cards">
+            ${cards.map(row => {
+              const title = row.vals[0] || `第 ${row.r + 1} 行`;
+              const fields = headers.map((h, ci) => (ci === 0 || ci === groupCol || !row.vals[ci]) ? "" :
+                `<div class="xl-kcard-kv"><span>${escapeXml(h)}</span><strong>${escapeXml(row.vals[ci])}</strong></div>`).filter(Boolean).slice(0, 4).join("");
+              return `<div class="xl-kanban-card" data-kb-row="${row.r}">
+                <div class="xl-kcard-title" data-jump-row="${row.r}">${escapeXml(title)}</div>
+                ${fields}
+                <div class="xl-kcard-actions">
+                  ${lIdx > 0 ? `<button type="button" class="xl-kmove-btn" data-kb-move-row="${row.r}" data-kb-to="${escapeXml(laneNames[lIdx - 1])}" title="移至 ${escapeXml(laneNames[lIdx - 1])}">← ${escapeXml(laneNames[lIdx - 1])}</button>` : "<span></span>"}
+                  ${lIdx < laneNames.length - 1 ? `<button type="button" class="xl-kmove-btn" data-kb-move-row="${row.r}" data-kb-to="${escapeXml(laneNames[lIdx + 1])}" title="移至 ${escapeXml(laneNames[lIdx + 1])}">${escapeXml(laneNames[lIdx + 1])} →</button>` : ""}
+                </div>
+              </div>`;
+            }).join("")}
+          </div>
+        </div>`;
+      }).join("")}</div>`;
+    } else {
+      bodyHtml = `<div class="xl-gallery-grid">${dataRows.map(row => `
+        <div class="xl-gallery-card" data-jump-row="${row.r}">
+          <div class="xl-gcard-head"><strong>${escapeXml(row.vals[0] || `第 ${row.r + 1} 行`)}</strong><span>#${row.r + 1}</span></div>
+          <div class="xl-gcard-body">
+            ${headers.slice(1, 7).map((h, idx) => `<div class="xl-kcard-kv"><span>${escapeXml(h)}</span><strong>${escapeXml(row.vals[idx + 1] || "—")}</strong></div>`).join("")}
+          </div>
+        </div>
+      `).join("")}</div>`;
+    }
+
+    this.altViewEl.innerHTML = topBar + bodyHtml;
+    this.altViewEl.querySelectorAll("[data-alt-mode]").forEach(b => {
+      b.addEventListener("click", () => this.setAltView(b.getAttribute("data-alt-mode")));
+    });
+    this.altViewEl.querySelector("#xl-kanban-col-sel")?.addEventListener("change", (e) => {
+      this.state.kanbanGroupCol = Number(e.target.value);
+      this.renderAltView();
+    });
+    this.altViewEl.querySelectorAll("[data-kb-move-row]").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const rr = Number(btn.getAttribute("data-kb-move-row"));
+        const nextVal = btn.getAttribute("data-kb-to");
+        this.setCellRaw(rr, groupCol, nextVal);
+        showToast(`已将第 ${rr + 1} 行更新至「${nextVal}」`);
+      });
+    });
+    this.altViewEl.querySelectorAll("[data-jump-row]").forEach(el => {
+      el.addEventListener("click", () => {
+        const rr = Number(el.getAttribute("data-jump-row"));
+        this.setAltView("grid");
+        this.selectSingleCell(rr, 0);
+      });
+    });
+  },
+
+  freezeToActiveCell() {
+    const { r, c } = this.state.activeCell;
+    const sheet = this.currentSheet();
+    this.state.freezeHeader = r > 0;
+    this.state.freezeFirstCol = c > 0;
+    if (sheet) sheet.freeze = { row: r > 0 ? 1 : 0, col: c > 0 ? 1 : 0 };
+    document.getElementById("excel-btn-freeze")?.classList.toggle("active", this.state.freezeHeader || this.state.freezeFirstCol);
+    this.renderGrid();
+    this.notifyChanged();
+    showToast(`已按当前单元格 ${colIndexToLetter(c)}${r + 1} 设置窗格冻结（首行:${this.state.freezeHeader ? "冻" : "否"} · 首列:${this.state.freezeFirstCol ? "冻" : "否"}）`);
+  },
+
+  toggleSheetProtection() {
+    const sheet = this.currentSheet();
+    if (!sheet) return;
+    sheet.protected = !sheet.protected;
+    const btn = document.getElementById("excel-btn-protect-sheet");
+    if (btn) {
+      btn.classList.toggle("active", sheet.protected);
+      btn.textContent = sheet.protected ? "🔒 工作表只读保护 (开)" : "工作表只读保护 (关)";
+    }
+    this.notifyChanged();
+    showToast(sheet.protected ? `已开启工作表「${sheet.name}」只读保护，防误改公式与数据` : `已解除工作表「${sheet.name}」只读保护`);
   },
 
   notifyChanged() {

@@ -73,7 +73,7 @@ console.log(greeting);
 
 const DEFAULT_JSON_STARTER = `{
   "service": "AirOffice-Gateway",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "offline": true,
   "features": [
     { "id": 1, "name": "JSONPath 实时查询", "category": "query", "latencyMs": 0.4 },
@@ -3349,9 +3349,9 @@ export const AirOfficeApp = {
   async fetchStandaloneUpdateStatus() {
     const rawText = (document.getElementById("btn-cloud-update")?.dataset?.localVersion
       || document.getElementById("btn-cloud-update")?.textContent
-      || "1.11.0");
+      || "1.12.0");
     const verMatch = rawText.match(/(\d+\.\d+\.\d+)/);
-    const localVer = verMatch ? verMatch[1] : "1.11.0";
+    const localVer = verMatch ? verMatch[1] : "1.12.0";
     const mirrors = [
       "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json",
       "https://zhifuxue.github.io/airoffice/manifest.json",
@@ -3472,7 +3472,7 @@ export const AirOfficeApp = {
         btn.style.color = "var(--status-ok)";
         btn.style.fontWeight = "600";
       } else {
-        btn.textContent = `v${st.localVersion || "1.11.0"}`;
+        btn.textContent = `v${st.localVersion || "1.12.0"}`;
         btn.style.background = "";
         btn.style.borderColor = "";
         btn.style.color = "";
@@ -3483,7 +3483,7 @@ export const AirOfficeApp = {
     const brandVer = document.getElementById("brand-menu-ver");
     const brandUpdItem = document.getElementById("btn-brand-update");
     const brandUpdPill = document.getElementById("brand-update-pill");
-    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.11.0"}`;
+    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.12.0"}`;
     if (brandBtn) brandBtn.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdItem) brandUpdItem.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdPill) {
@@ -3542,7 +3542,7 @@ export const AirOfficeApp = {
       });
     }
 
-    const localVer = st?.localVersion || "1.11.0";
+    const localVer = st?.localVersion || "1.12.0";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;
@@ -4713,9 +4713,20 @@ export const AirOfficeApp = {
       { cat: "导航", label: "切换至演示工作台 (AirSlide)", run: () => this.switchModule("ppt") },
       { cat: "导航", label: "切换至 PDF 工作台 (AirPDF)", run: () => this.switchModule("pdf") },
       { cat: "MD", label: "插入 Obsidian / GitHub 提示框 Callout", run: () => { this.switchModule("md"); WordStudio.insertMarkdownSnippet("callout"); } },
+      { cat: "MD", label: "可视化 Markdown 表格构建器", run: () => { this.switchModule("md"); WordStudio.openMdTableBuilderModal(); } },
+      { cat: "MD", label: "一键对齐全部 Markdown 管道表格", run: () => { this.switchModule("md"); WordStudio.formatAllMarkdownTables(); } },
+      { cat: "MD", label: "自动生成 Markdown 目录 (TOC)", run: () => { this.switchModule("md"); WordStudio.insertMarkdownToc(); } },
+      { cat: "MD", label: "打开标签与双向链接索引 (# / [[]])", run: () => { this.switchModule("md"); WordStudio.openMdTagsAndLinksModal(); } },
       { cat: "MD", label: "开启 / 关闭 Typora 专注段落聚焦模式", run: () => { this.switchModule("md"); WordStudio.toggleFocusParagraphMode(); } },
       { cat: "MD", label: "一键复制 Markdown 富文本（适配公众号/飞书）", run: () => { this.switchModule("md"); WordStudio.copyMarkdownAsRichHtml(); } },
       { cat: "MD", label: "导出独立美化网页 HTML", run: () => { this.switchModule("md"); WordStudio.exportStandaloneHtml(); } },
+      { cat: "JSON", label: "切换 JSON Crack 可视化节点关系图视图", run: () => { this.switchModule("json"); WordStudio.setStructuredView("graph"); } },
+      { cat: "JSON", label: "切换 JSON 可搜索/排序数据表格视图", run: () => { this.switchModule("json"); WordStudio.setStructuredView("table"); } },
+      { cat: "JSON", label: "JSON Schema 规则校验器", run: () => { this.switchModule("json"); WordStudio.openJsonSchemaValidatorModal(); } },
+      { cat: "JSON", label: "JSON 结构统计仪表盘", run: () => { this.switchModule("json"); WordStudio.openJsonStatsModal(); } },
+      { cat: "JSON", label: "JSON 扁平化 (Flatten) / 反扁平化", run: () => { this.switchModule("json"); WordStudio.transformCurrentJson("flatten"); } },
+      { cat: "JSON", label: "清理 JSON 中的 null 与空对象", run: () => { this.switchModule("json"); WordStudio.transformCurrentJson("clean-nulls"); } },
+      { cat: "JSON", label: "解码 JWT Token 为结构化 JSON", run: () => { this.switchModule("json"); WordStudio.convertCurrentJsonTo("from-jwt"); } },
       { cat: "JSON", label: "智能修复残缺 JSON（尾逗号/单引号/注释）", run: () => { this.switchModule("json"); WordStudio.repairCurrentJsonSource(); } },
       { cat: "JSON", label: "JSON 语义结构对比 Diff", run: () => { this.switchModule("json"); WordStudio.openJsonDiffModal(); } },
       { cat: "JSON", label: "从 JSON 一键生成 TypeScript / Go / Python / Schema", run: () => { this.switchModule("json"); WordStudio.openJsonCodeGenModal(); } },
@@ -4723,6 +4734,12 @@ export const AirOfficeApp = {
       { cat: "SQL", label: "打开表格 SQL 查询台 (SELECT / GROUP BY)", run: () => { this.switchModule("excel"); ExcelStudio.toggleSqlPanel(true); } },
       { cat: "SQL", label: "格式化当前 SQL / 结构化源码", run: () => { this.switchModule("json"); WordStudio.formatCurrentJson({ indent: 2 }); } },
       { cat: "文字", label: "查找与替换 (⌘F / ⌘H)", run: () => { this.switchModule("word"); WordStudio.openFindBar({ showReplace: true }); } },
+      { cat: "文字", label: "文档版本红线对比 (Compare)", run: () => { this.switchModule("word"); WordStudio.openWordCompareModal(); } },
+      { cat: "文字", label: "邮件合并 / 模板变量批量填充", run: () => { this.switchModule("word"); WordStudio.openMailMergeModal(); } },
+      { cat: "文字", label: "插入 Notion 折叠详情块 (Toggle)", run: () => { this.switchModule("word"); WordStudio.insertWordToggleBlock(); } },
+      { cat: "文字", label: "插入多栏内容卡片 (2/3 栏)", run: () => { this.switchModule("word"); WordStudio.openWordColCardsModal(); } },
+      { cat: "文字", label: "插入交互式状态徽章胶囊", run: () => { this.switchModule("word"); WordStudio.insertWordStatusPill(); } },
+      { cat: "文字", label: "智能段落工具（排序 / 去重 / 中文引号）", run: () => { this.switchModule("word"); WordStudio.openWordTextToolsModal(); } },
       { cat: "文字", label: "插入 Notion 风格高亮提示框 Callout", run: () => { this.switchModule("word"); WordStudio.insertWordCallout(); } },
       { cat: "文字", label: "开启 / 关闭专注段落写作模式", run: () => { this.switchModule("word"); WordStudio.toggleFocusParagraphMode(); } },
       { cat: "文字", label: "字数与阅读统计详情", run: () => { this.switchModule("word"); WordStudio.openWordCountModal(); } },
@@ -4747,6 +4764,16 @@ export const AirOfficeApp = {
       { cat: "文字", label: "自定义防伪水印", run: () => { this.switchModule("word"); WordStudio.openCustomWatermarkModal(); } },
       { cat: "文字", label: "打印当前文档", run: () => { this.switchModule("word"); window.print(); } },
       { cat: "表格", label: "查找与替换单元格 (⌘F / ⌘H)", run: () => { this.switchModule("excel"); ExcelStudio.openFindBar({ showReplace: true }); } },
+      { cat: "表格", label: "Airtable 看板视图 (Kanban)", run: () => { this.switchModule("excel"); ExcelStudio.setAltView("kanban"); } },
+      { cat: "表格", label: "卡片画廊视图 (Gallery)", run: () => { this.switchModule("excel"); ExcelStudio.setAltView("gallery"); } },
+      { cat: "表格", label: "单变量求解器 (Goal Seek)", run: () => { this.switchModule("excel"); ExcelStudio.openGoalSeekModal(); } },
+      { cat: "表格", label: "描述性统计分析报告（均值/中位数/标准差/分位数）", run: () => { this.switchModule("excel"); ExcelStudio.openDescriptiveStatsModal(); } },
+      { cat: "表格", label: "智能列批量变换 (Flash Fill)", run: () => { this.switchModule("excel"); ExcelStudio.openFlashFillModal(); } },
+      { cat: "表格", label: "插入迷你图公式 (=SPARKLINE)", run: () => { this.switchModule("excel"); ExcelStudio.openSparklineModal(); } },
+      { cat: "表格", label: "名称管理器 (Named Ranges)", run: () => { this.switchModule("excel"); ExcelStudio.openNamedRangesModal(); } },
+      { cat: "表格", label: "公式追踪审计（高亮引用来源与从属）", run: () => { this.switchModule("excel"); ExcelStudio.toggleFormulaAudit(); } },
+      { cat: "表格", label: "保护 / 解锁当前工作表（防误改只读锁）", run: () => { this.switchModule("excel"); ExcelStudio.toggleSheetProtection(); } },
+      { cat: "表格", label: "冻结至当前单元格", run: () => { this.switchModule("excel"); ExcelStudio.freezeToActiveCell(); } },
       { cat: "表格", label: "插入 Excel 函数库 (fx · 115+ 函数)", run: () => { this.switchModule("excel"); ExcelStudio.openFunctionCatalogModal(); } },
       { cat: "表格", label: "开启 / 关闭列头自动筛选 (AutoFilter)", run: () => { this.switchModule("excel"); ExcelStudio.toggleAutoFilter(); } },
       { cat: "表格", label: "条件格式高亮规则（大于/小于/重复值/高于均值）", run: () => { this.switchModule("excel"); ExcelStudio.openConditionalFormatModal(); } },
@@ -4767,15 +4794,25 @@ export const AirOfficeApp = {
       { cat: "表格", label: "解析 18 位身份证", run: () => { this.switchModule("excel"); ExcelStudio.oneClickParseIdCards(); } },
       { cat: "表格", label: "拆解合并单元格并向下填充", run: () => { this.switchModule("excel"); ExcelStudio.unmergeAndAutoFillDown(); } },
       { cat: "表格", label: "数据透视汇总", run: () => { this.switchModule("excel"); ExcelStudio.openInstantPivotModal(); } },
+      { cat: "演示", label: "打开幻灯片母版设置（全局页脚/页码/饰条）", run: () => { this.switchModule("ppt"); PptStudio.openMasterModal?.(); } },
       { cat: "演示", label: "打开幻灯片网格总览 (Figma / Keynote)", run: () => { this.switchModule("ppt"); PptStudio.openSlideGridModal?.(); } },
+      { cat: "演示", label: "插入 SWOT 2×2 战略矩阵", run: () => { this.switchModule("ppt"); PptStudio.insertElement?.("swot"); } },
+      { cat: "演示", label: "插入转化漏斗图示 (Funnel)", run: () => { this.switchModule("ppt"); PptStudio.insertElement?.("funnel"); } },
+      { cat: "演示", label: "插入 macOS 高亮代码卡片", run: () => { this.switchModule("ppt"); PptStudio.insertElement?.("codecard"); } },
       { cat: "演示", label: "插入智能时间轴图示 (Gamma)", run: () => { this.switchModule("ppt"); PptStudio.insertElement?.("timeline"); } },
       { cat: "演示", label: "插入三步流程图示 (Pitch)", run: () => { this.switchModule("ppt"); PptStudio.insertElement?.("steps"); } },
       { cat: "演示", label: "插入双栏对比卡", run: () => { this.switchModule("ppt"); PptStudio.insertElement?.("compare"); } },
+      { cat: "演示", label: "导出当前页 2× 高清 PNG", run: () => { this.switchModule("ppt"); PptStudio.exportCurrentSlidePng?.(); } },
       { cat: "演示", label: "搜索全部幻灯片 (⌘F)", run: () => { this.switchModule("ppt"); PptStudio.openFindBar(); } },
       { cat: "演示", label: "新建空白幻灯片", run: () => { this.switchModule("ppt"); PptStudio.addSlideWithLayout("pure-blank"); } },
       { cat: "演示", label: "水平等距分布元素", run: () => { this.switchModule("ppt"); PptStudio.distributeElementsHorizontally(); } },
       { cat: "演示", label: "智能网格排版", run: () => { this.switchModule("ppt"); PptStudio.autoTidyCurrentSlide(); } },
-      { cat: "演示", label: "全屏演讲者控制台放映 (计时器/备注/黑屏)", run: () => { this.switchModule("ppt"); PptStudio.startPresentation(); } },
+      { cat: "演示", label: "全屏演讲者控制台放映 (逐击动画/红笔涂鸦/计时器)", run: () => { this.switchModule("ppt"); PptStudio.startPresentation(); } },
+      { cat: "PDF", label: "开启 / 关闭自由手绘墨水批注", run: () => { this.switchModule("pdf"); PdfStudio.toggleInkDrawMode?.(); } },
+      { cat: "PDF", label: "设置贝茨编号 (Bates Numbering)", run: () => { this.switchModule("pdf"); PdfStudio.openBatesModal?.(); } },
+      { cat: "PDF", label: "编辑 PDF 文档元数据 (Metadata)", run: () => { this.switchModule("pdf"); PdfStudio.openMetadataModal?.(); } },
+      { cat: "PDF", label: "PDF 合同文本红线对比", run: () => { this.switchModule("pdf"); PdfStudio.openPdfCompareModal?.(); } },
+      { cat: "PDF", label: "导出当前页高清 PNG", run: () => { this.switchModule("pdf"); PdfStudio.exportCurrentPagePng?.(); } },
       { cat: "PDF", label: "打开可视化页面整理网格", run: () => { this.switchModule("pdf"); PdfStudio.openPageOrganizerModal?.(); } },
       { cat: "PDF", label: "切换夜间反色护眼模式 (UPDF)", run: () => { this.switchModule("pdf"); PdfStudio.setReadingMode?.("night"); } },
       { cat: "PDF", label: "切换羊皮暖纸护眼模式", run: () => { this.switchModule("pdf"); PdfStudio.setReadingMode?.("sepia"); } },

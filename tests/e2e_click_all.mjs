@@ -1505,12 +1505,12 @@ async function run() {
     const updatedMdSrc = await page.locator("#word-md-source").inputValue();
     assert.ok(wasChecked ? updatedMdSrc.includes("- [ ]") : updatedMdSrc.includes("- [x]"), "Clicking MD preview checkbox must live-sync back to source");
   }
-  await page.click('[data-md-snippet="callout"]');
+  await clickMenu(page, "dd-md-insert", '[data-md-snippet="callout"]');
   assert.ok((await page.locator("#word-md-source").inputValue()).includes("[!TIP]"), "MD callout snippet must insert [!TIP]");
   await page.click("#md-btn-focus");
   assert.equal(await page.locator("#word-paper.focus-para-mode").count(), 1, "Typora focus paragraph mode must toggle on");
   await page.click("#md-btn-focus");
-  await page.click("#md-btn-export-html");
+  await clickMenu(page, "dd-md-tools", "#md-btn-export-html");
   const mdHtmlExp = await page.evaluate(() => window.__lastExport);
   assert.ok(mdHtmlExp && mdHtmlExp.filename.endsWith(".html"), "Export standalone MD HTML must trigger .html download");
 
@@ -1530,7 +1530,7 @@ async function run() {
   await page.click("#json-query-close");
 
   // Smart Broken-JSON Auto-Repair
-  await page.fill("#word-md-source", "{ name: 'AirOffice', version: '1.11.0', offline: True, trailing: [1, 2,], }");
+  await page.fill("#word-md-source", "{ name: 'AirOffice', version: '1.12.0', offline: True, trailing: [1, 2,], }");
   await page.locator("#word-md-source").dispatchEvent("input");
   await page.click("#json-btn-repair");
   const repairedSrc = await page.locator("#word-md-source").inputValue();
@@ -1551,9 +1551,9 @@ async function run() {
   await page.click("#universal-modal-close");
 
   // Semantic JSON Diff Modal
-  await page.click("#json-btn-diff");
+  await clickMenu(page, "dd-json-tools", "#json-btn-diff");
   await page.waitForSelector("#universal-modal.open #jdiff-right");
-  await page.fill("#jdiff-right", '{"name":"AirOffice Pro","version":"1.11.0","offline":true,"extra":99}');
+  await page.fill("#jdiff-right", '{"name":"AirOffice Pro","version":"1.12.0","offline":true,"extra":99}');
   await page.click("#jdiff-run-btn");
   assert.ok((await page.locator("#jdiff-results .jdiff-row").count()) >= 2, "Semantic JSON diff must render change rows");
   await page.click("#universal-modal-close");
@@ -1684,11 +1684,342 @@ async function run() {
   await page.click("#pdf-org-extract-range");
   await page.click("#universal-modal-close");
 
+  /* ==========================================================================
+     STAGE 18: v1.12.0 COMPLETE BEST-IN-CLASS POWER SUITE ACROSS ALL 6 STUDIOS
+               (Offline LaTeX / WikiLinks / Table Builder / JSON Crack Graph & Table /
+                Schema Validator / Word Compare & Mail Merge / Kanban & Goal Seek &
+                Sparkline & Named Ranges / PPT Master & Build Anim & Pen / PDF Ink &
+                Bookmarks & Bates & Form Fill & Compare)
+     ========================================================================== */
+  console.log("▶ Stage 18: Testing v1.12.0 complete power suite across all 6 studios...");
+
+  // 18A: AirMD — Offline LaTeX Math, [[WikiLinks]], #Tags, Table Builder, Align Pipe Tables, Shift Headings, Auto-TOC, Tags Inspector
+  await page.click("#nav-md");
+  await page.waitForSelector("#studio-word.active.studio-mode-md");
+  await clickMenu(page, "dd-tab-new", '[data-blank-module="md"]');
+  await page.waitForSelector("#studio-word.active.studio-mode-md");
+  await page.fill("#word-md-source", "# 架构概览\n\n参见 [[指标体系]] #核心架构\n\n$$E = mc^2 + \\frac{a}{b}$$\n\n## 指标体系\n\n|模块|延迟|\n|---|---|\n|AirMD|2ms|\n");
+  await page.locator("#word-md-source").dispatchEvent("input");
+  await page.waitForTimeout(160);
+  assert.ok((await page.locator("#word-editor .md-math-block .math-frac").count()) >= 1, "AirMD offline LaTeX must render stacked fraction");
+  assert.ok((await page.locator("#word-editor .md-wikilink-pill").count()) >= 1, "AirMD must render clickable [[WikiLink]] pill");
+  assert.ok((await page.locator("#word-editor .md-tag-pill").count()) >= 1, "AirMD must render #tag pill");
+  await clickMenu(page, "dd-md-tools", "#md-btn-format-tables");
+  assert.match(await page.locator("#word-md-source").inputValue(), /\| 模块/, "Align pipe tables must prettify table columns");
+  await clickMenu(page, "dd-md-tools", "#md-btn-demote-h");
+  assert.match(await page.locator("#word-md-source").inputValue(), /^## 架构概览/m, "Demote headings must shift # -> ##");
+  await clickMenu(page, "dd-md-tools", "#md-btn-promote-h");
+  assert.match(await page.locator("#word-md-source").inputValue(), /^# 架构概览/m, "Promote headings must shift ## -> #");
+  await clickMenu(page, "dd-md-insert", "#md-btn-insert-toc");
+  assert.match(await page.locator("#word-md-source").inputValue(), /## 目录/, "Auto-TOC must insert Markdown TOC");
+  await clickMenu(page, "dd-md-insert", "#md-btn-table-builder");
+  await page.waitForSelector("#universal-modal.open #mdtb-cols");
+  await page.click("#universal-modal-confirm");
+  await clickMenu(page, "dd-md-tools", "#md-btn-tags-panel");
+  await page.waitForSelector("#universal-modal.open .md-index-modal");
+  assert.ok((await page.locator("#universal-modal .md-tag-pill").count()) >= 1, "Tags modal must list #核心架构");
+  await page.click("#universal-modal-close");
+
+  // 18B: AirJSON — JSON Crack Graph View, Data Table View, Schema Validator, Stats Dashboard, Flatten/Unflatten, Clean Nulls, JWT Decode
+  await page.click("#nav-json");
+  await page.waitForSelector("#studio-word.active.studio-mode-json");
+  await clickMenu(page, "dd-tab-new", '[data-blank-module="json"]');
+  await page.waitForSelector("#studio-word.active.studio-mode-json");
+  await page.fill("#word-md-source", JSON.stringify({
+    service: "airoffice",
+    emptyVal: null,
+    items: [
+      { id: 1, name: "AirMD", score: 98 },
+      { id: 2, name: "AirJSON", score: 99 }
+    ]
+  }, null, 2));
+  await page.locator("#word-md-source").dispatchEvent("input");
+  await page.waitForTimeout(180);
+  // Visual Graph View (JSON Crack)
+  await page.click("#struct-btn-view-graph");
+  await page.waitForSelector("#word-editor .json-graph-node");
+  assert.ok((await page.locator("#word-editor .json-graph-node").count()) >= 3, "JSON Graph must render root + child node cards");
+  await page.click('#word-editor [data-json-graph-zoom="in"]');
+  assert.equal((await page.locator("#json-graph-zoom-pct").innerText()).trim(), "115%", "Graph zoom in must update zoom indicator");
+  await page.click("#word-editor .json-graph-node >> nth=0");
+  // Data Table View
+  await page.click("#struct-btn-view-table");
+  await page.waitForSelector("#word-editor .json-data-table tbody tr");
+  assert.equal(await page.locator("#word-editor .json-data-table tbody tr").count(), 2, "JSON Table must render 2 rows for $.items");
+  await page.click('#word-editor th[data-json-table-sort="2"]');
+  // Back to Tree + Filter
+  await page.click("#struct-btn-view-tree");
+  await page.waitForSelector("#json-tree-filter");
+  // Schema Validator Modal
+  await clickMenu(page, "dd-json-tools", "#json-btn-validate");
+  await page.waitForSelector("#universal-modal.open #jval-run");
+  await page.click("#jval-run");
+  assert.match(await page.locator("#jval-results").innerText(), /校验.*通过/, "Generated schema must validate current JSON cleanly");
+  await page.click("#universal-modal-close");
+  // Stats Dashboard Modal
+  await clickMenu(page, "dd-json-tools", "#json-btn-stats");
+  await page.waitForSelector("#universal-modal.open .stats-kpi-grid");
+  assert.ok((await page.locator("#universal-modal .stats-kpi-card").count()) >= 6, "JSON stats dashboard must show KPI cards");
+  await page.click("#universal-modal-close");
+  // Clean Nulls + Flatten + Unflatten
+  await clickMenu(page, "dd-json-tools", "#json-btn-clean-nulls");
+  assert.ok(!JSON.parse(await page.locator("#word-md-source").inputValue()).hasOwnProperty("emptyVal"), "Clean nulls must strip emptyVal: null");
+  await clickMenu(page, "dd-json-tools", "#json-btn-flatten");
+  assert.ok(JSON.parse(await page.locator("#word-md-source").inputValue())["items[0].name"] === "AirMD", "Flatten must produce dot/bracket keys");
+  await clickMenu(page, "dd-json-tools", "#json-btn-unflatten");
+  assert.equal(JSON.parse(await page.locator("#word-md-source").inputValue()).items[0].name, "AirMD", "Unflatten must restore nested items array");
+  // JWT Decode -> JSON
+  const sampleJwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhaXJvZmZpY2UiLCJyb2xlIjoiYWRtaW4ifQ.sig123";
+  await page.fill("#word-md-source", sampleJwt);
+  await page.locator("#word-md-source").dispatchEvent("input");
+  await clickMenu(page, "dd-json-convert", '[data-json-convert="from-jwt"]');
+  const jwtDecoded = JSON.parse(await page.locator("#word-md-source").inputValue());
+  assert.equal(jwtDecoded.payload.sub, "airoffice", "JWT decode must extract payload.sub");
+
+  // 18C: AirDoc (Word) — Toggle Block, 2-Col Cards, Status Pill Cycling, Template Var & Mail Merge, Redline Document Compare
+  await page.click("#nav-word");
+  await page.waitForSelector("#studio-word.active.studio-mode-word");
+  await clickMenu(page, "dd-tab-new", '[data-blank-module="word"]');
+  await page.waitForSelector("#studio-word.active.studio-mode-word");
+  await clickMenu(page, "dd-word-insert", "#word-btn-toggle-block");
+  assert.ok((await page.locator("#word-editor details.word-toggle-block").count()) >= 1, "Toggle block must insert <details>");
+  await clickMenu(page, "dd-word-insert", "#word-btn-col-cards");
+  await page.waitForSelector("#universal-modal.open #wcol-pick-2");
+  await page.click("#wcol-pick-2");
+  assert.ok((await page.locator("#word-editor .word-cols-block.cols-2").count()) >= 1, "2-column cards block must insert");
+  await clickMenu(page, "dd-word-insert", "#word-btn-status-pill");
+  const statusPill = page.locator("#word-editor .word-status-pill").first();
+  assert.equal(await statusPill.getAttribute("data-status"), "progress");
+  await statusPill.click();
+  assert.equal(await statusPill.getAttribute("data-status"), "done", "Clicking status pill must cycle progress -> done");
+  // Template Variable + Mail Merge
+  await clickMenu(page, "dd-word-insert", "#word-btn-insert-var");
+  await page.waitForSelector("#universal-modal.open #wvar-name");
+  await page.fill("#wvar-name", "签约客户");
+  await page.click("#universal-modal-confirm");
+  assert.match(await page.locator("#word-editor").innerText(), /\{\{签约客户\}\}/);
+  await clickMenu(page, "dd-word-tools", "#word-btn-mail-merge");
+  await page.waitForSelector('#universal-modal.open [data-wmm-var="签约客户"]');
+  await page.fill('[data-wmm-var="签约客户"]', "轻氧科技有限公司");
+  await page.click("#universal-modal-confirm");
+  assert.match(await page.locator("#word-editor").innerText(), /轻氧科技有限公司/, "Mail merge must replace {{签约客户}}");
+  // Redline Document Compare
+  await clickMenu(page, "dd-word-tools", "#word-btn-compare");
+  await page.waitForSelector("#universal-modal.open #wcmp-right");
+  await page.fill("#wcmp-right", "修订后的全新段落内容\n轻氧科技有限公司战略协议");
+  await page.click("#wcmp-run");
+  assert.ok((await page.locator("#wcmp-results ins.word-rev-ins").count()) >= 1, "Redline compare must render <ins> diff");
+  await page.click("#universal-modal-close");
+
+  // 18D: AirSheet (Excel) — Named Ranges, =SPARKLINE(), Formula Audit, Goal Seek, Descriptive Stats, Flash Fill, Kanban View + Live Move, Gallery View, Sheet Protect
+  await page.click("#nav-excel");
+  await page.waitForSelector("#studio-excel.active");
+  await page.evaluate(() => {
+    window.AirOfficeApp.createBlankDocument("excel");
+    const xl = window.AirOfficeApp.getStudio("excel");
+    const sh = xl.currentSheet();
+    sh.cells = {
+      "0,0": { raw: "项目", value: "项目", bold: true },
+      "0,1": { raw: "状态", value: "状态", bold: true },
+      "0,2": { raw: "销量", value: "销量", bold: true },
+      "0,3": { raw: "单价", value: "单价", bold: true },
+      "0,4": { raw: "总额", value: "总额", bold: true },
+      "1,0": { raw: "AirDoc", value: "AirDoc" },
+      "1,1": { raw: "进行中", value: "进行中" },
+      "1,2": { raw: "10", value: 10 },
+      "1,3": { raw: "50", value: 50 },
+      "1,4": { raw: "=C2*D2", value: 500 },
+      "2,0": { raw: "AirSheet", value: "AirSheet" },
+      "2,1": { raw: "已完成", value: "已完成" },
+      "2,2": { raw: "20", value: 20 },
+      "2,3": { raw: "40", value: 40 },
+      "2,4": { raw: "=C3*D3", value: 800 },
+      "3,0": { raw: "合计", value: "合计", bold: true },
+      "3,4": { raw: "=SUM(E2:E3)", value: 1300 }
+    };
+    xl.state.activeCell = { r: 3, c: 4 };
+    xl.state.selection = { r1: 1, c1: 4, r2: 2, c2: 4 };
+    xl.recalcAndRender();
+  });
+  // Named Ranges
+  await clickMenu(page, "dd-excel-fn", "#excel-btn-named-ranges");
+  await page.waitForSelector("#universal-modal.open #xl-nr-name");
+  await page.fill("#xl-nr-name", "TotalRev");
+  await page.fill("#xl-nr-ref", "E2:E3");
+  await page.click("#xl-nr-add");
+  assert.ok((await page.locator("#xl-nr-list .xl-nr-row").count()) >= 1, "Named range must appear in manager");
+  await page.click("#universal-modal-close");
+  const nrVal = await page.evaluate(() => {
+    const xl = window.AirOfficeApp.getStudio("excel");
+    xl.setCellRaw(4, 4, "=SUM(TotalRev)");
+    return xl.currentSheet().cells["4,4"]?.value;
+  });
+  assert.equal(nrVal, 1300, "=SUM(TotalRev) must evaluate to 1300 using Named Range");
+
+  // Inline =SPARKLINE()
+  const hasSparkSvg = await page.evaluate(() => {
+    const xl = window.AirOfficeApp.getStudio("excel");
+    xl.setCellRaw(1, 5, '=SPARKLINE(C2:E2,"bar","#1e6b4b")');
+    return document.querySelectorAll("#excel-grid-container svg.xl-sparkline").length;
+  });
+  assert.ok(hasSparkSvg >= 1, "=SPARKLINE() must render inline SVG sparkline inside grid cell");
+
+  // Formula Auditing (Precedents/Dependents)
+  await page.evaluate(() => {
+    const xl = window.AirOfficeApp.getStudio("excel");
+    xl.state.activeCell = { r: 3, c: 4 };
+    xl.renderGrid();
+  });
+  await clickMenu(page, "dd-excel-fn", "#excel-btn-audit-formula");
+  assert.ok((await page.locator("#excel-grid-container td.audit-precedent").count()) >= 2, "Formula audit must highlight E2:E3 precedents");
+  await clickMenu(page, "dd-excel-fn", "#excel-btn-audit-formula");
+
+  // Goal Seek Solver (change C2 so E2=1000 => C2=20)
+  await clickMenu(page, "dd-excel-data", "#excel-btn-goalseek");
+  await page.waitForSelector("#universal-modal.open #xl-gs-target");
+  await page.fill("#xl-gs-target", "E2");
+  await page.fill("#xl-gs-val", "1000");
+  await page.fill("#xl-gs-var", "C2");
+  await page.click("#xl-gs-solve");
+  await page.waitForFunction(() => !document.getElementById("xl-gs-apply")?.disabled);
+  await page.click("#xl-gs-apply");
+  const c2Solved = await page.evaluate(() => window.AirOfficeApp.getStudio("excel").currentSheet().cells["1,2"]?.value);
+  assert.ok(Math.abs(Number(c2Solved) - 20) < 0.01, `Goal Seek must solve C2=20 for E2=1000, got ${c2Solved}`);
+
+  // Descriptive Stats Modal
+  await page.evaluate(() => {
+    const xl = window.AirOfficeApp.getStudio("excel");
+    xl.state.selection = { r1: 1, c1: 4, r2: 2, c2: 4 };
+  });
+  await clickMenu(page, "dd-excel-data", "#excel-btn-stats");
+  await page.waitForSelector("#universal-modal.open .stats-kpi-grid");
+  assert.ok((await page.locator("#universal-modal .stats-kpi-card").count()) >= 10, "Descriptive stats must display full KPI cards");
+  await page.click("#universal-modal-close");
+
+  // Flash Fill Column Transform (prefix on Col A)
+  await page.evaluate(() => {
+    const xl = window.AirOfficeApp.getStudio("excel");
+    xl.state.activeCell = { r: 1, c: 0 };
+    xl.state.selection = { r1: 1, c1: 0, r2: 1, c2: 0 };
+  });
+  await clickMenu(page, "dd-excel-data", "#excel-btn-flashfill");
+  await page.waitForSelector("#universal-modal.open #xl-ff-mode");
+  await page.selectOption("#xl-ff-mode", "prefix");
+  await page.fill("#xl-ff-param", "PRO-");
+  await page.click("#universal-modal-confirm");
+  const a2Transformed = await page.evaluate(() => window.AirOfficeApp.getStudio("excel").currentSheet().cells["1,0"]?.raw);
+  assert.equal(a2Transformed, "PRO-AirDoc", "Flash Fill prefix transform must update column A");
+
+  // Airtable Kanban View + Live Stage Move + Gallery View
+  await clickMenu(page, "dd-excel-view", "#excel-btn-kanban");
+  await page.waitForSelector("#excel-alt-view .xl-kanban-lane");
+  assert.ok((await page.locator("#excel-alt-view .xl-kanban-lane").count()) >= 2, "Kanban must group rows into status lanes");
+  await page.click("#excel-alt-view .xl-kmove-btn >> nth=0");
+  await page.click('#excel-alt-view [data-alt-mode="gallery"]');
+  await page.waitForSelector("#excel-alt-view .xl-gallery-card");
+  assert.ok((await page.locator("#excel-alt-view .xl-gallery-card").count()) >= 2, "Gallery view must render row cards");
+  await page.click('#excel-alt-view [data-alt-mode="grid"]');
+
+  // Sheet Read-Only Protection Lock
+  await clickMenu(page, "dd-excel-view", "#excel-btn-protect-sheet");
+  const blockedEdit = await page.evaluate(() => {
+    const xl = window.AirOfficeApp.getStudio("excel");
+    const prev = xl.currentSheet().cells["1,0"]?.raw;
+    xl.setCellRaw(1, 0, "SHOULD_NOT_OVERWRITE");
+    return xl.currentSheet().cells["1,0"]?.raw === prev;
+  });
+  assert.equal(blockedEdit, true, "Protected sheet must block cell edits");
+  await clickMenu(page, "dd-excel-view", "#excel-btn-protect-sheet");
+
+  // 18E: AirSlide (PPT) — Master Footer/PageNum/Stripe, SWOT/Funnel/CodeCard, Multi-Select + Duplicate, Build Animation + Presenter Pen
+  await page.click("#nav-ppt");
+  await page.waitForSelector("#studio-ppt.active");
+  await clickMenu(page, "dd-ppt-page", "#ppt-btn-master");
+  await page.waitForSelector("#universal-modal.open #ppt-m-footer");
+  await page.fill("#ppt-m-footer", "AirOffice 2027 · Keynote");
+  await page.check("#ppt-m-num");
+  await page.uncheck("#ppt-m-skipcover");
+  await page.check("#ppt-m-stripe");
+  await page.click("#universal-modal-confirm");
+  assert.ok((await page.locator("#ppt-artboard .ppt-master-footer").count()) >= 1, "Master footer must render on artboard");
+  assert.ok((await page.locator("#ppt-artboard .ppt-master-stripe").count()) >= 1, "Master accent stripe must render on artboard");
+
+  // New Smart Diagrams: SWOT, Funnel, CodeCard
+  await clickMenu(page, "dd-ppt-insert", '[data-ppt-insert="swot"]');
+  assert.ok((await page.locator("#ppt-artboard .ppt-diagram-swot").count()) >= 1, "SWOT 2x2 matrix must render");
+  await clickMenu(page, "dd-ppt-insert", '[data-ppt-insert="funnel"]');
+  assert.ok((await page.locator("#ppt-artboard .ppt-diagram-funnel").count()) >= 1, "Conversion funnel must render");
+  await clickMenu(page, "dd-ppt-insert", '[data-ppt-insert="codecard"]');
+  assert.ok((await page.locator("#ppt-artboard .ppt-diagram-codecard").count()) >= 1, "macOS code card must render");
+
+  // Duplicate element + Step-by-Step Build Animation in Presenter + Live Pen Toggle
+  const elCountBeforeDup = await page.locator("#ppt-artboard .ppt-el").count();
+  await clickMenu(page, "dd-ppt-align", "#ppt-btn-dup-el");
+  assert.equal(await page.locator("#ppt-artboard .ppt-el").count(), elCountBeforeDup + 1, "Duplicate element must add cloned item");
+  await page.selectOption("#ppt-insp-anim-step", "1");
+  await page.selectOption("#ppt-insp-anim-type", "fly");
+  assert.ok((await page.locator("#ppt-artboard .ppt-anim-badge").count()) >= 1, "Build animation step must show ✦1 badge");
+  await page.click("#ppt-btn-present");
+  await page.waitForSelector("#ppt-presenter-overlay.active");
+  assert.ok((await page.locator("#ppt-presenter-stage .ppt-build-hidden").count()) >= 1, "Step-1 build element must start hidden before click");
+  await page.click("#ppt-present-next");
+  assert.equal(await page.locator("#ppt-presenter-stage .ppt-build-hidden").count(), 0, "Next click must reveal Step-1 build element");
+  await page.click("#ppt-present-pen-btn");
+  await page.waitForSelector("#ppt-present-pen-canvas", { state: "visible" });
+  await page.click("#ppt-present-pen-btn");
+  await page.click("#ppt-present-exit");
+  await page.waitForFunction(() => !document.getElementById("ppt-presenter-overlay")?.classList.contains("active"));
+
+  // 18F: AirPDF — Ink Freehand Toggle, Vector Rect & Arrow, Form Fill Checkmark, Bookmarks Tab & Add, Bates Numbering, Metadata, PDF Compare
+  await page.click("#nav-pdf");
+  await page.waitForSelector("#studio-pdf.active");
+  await clickMenu(page, "dd-pdf-annot", "#pdf-btn-ink");
+  assert.ok((await page.locator("#pdf-pages-viewport .pdf-ink-svg.drawing").count()) >= 1, "Ink mode must enable drawing SVG overlay");
+  await clickMenu(page, "dd-pdf-annot", "#pdf-btn-ink");
+  await clickMenu(page, "dd-pdf-annot", "#pdf-btn-rect");
+  assert.ok((await page.locator("#pdf-pages-viewport .pdf-shape-rect").count()) >= 1, "Vector rect annotation must render");
+  await clickMenu(page, "dd-pdf-annot", "#pdf-btn-arrow");
+  assert.ok((await page.locator("#pdf-pages-viewport .pdf-shape-arrow").count()) >= 1, "Vector arrow annotation must render");
+  await clickMenu(page, "dd-pdf-annot", '[data-pdf-formfill="check"]');
+  assert.ok((await page.locator("#pdf-pages-viewport .pdf-formfill-mark").count()) >= 1, "Form-fill checkmark must render");
+
+  // Bookmarks Sidebar + Add Custom Bookmark
+  await page.click("#pdf-btn-add-bookmark");
+  await page.waitForSelector("#universal-modal.open #pdf-bm-label");
+  await page.fill("#pdf-bm-label", "核心签署条款");
+  await page.click("#universal-modal-confirm");
+  assert.equal(await page.locator("#pdf-tab-bookmarks.active").count(), 1, "Adding bookmark must switch sidebar to bookmarks tab");
+  assert.match(await page.locator("#pdf-thumb-list").innerText(), /核心签署条款/, "Custom bookmark must appear in sidebar");
+  await page.click("#pdf-tab-pages");
+
+  // Bates Numbering
+  await clickMenu(page, "dd-pdf-page", "#pdf-btn-bates");
+  await page.waitForSelector("#universal-modal.open #pdf-bates-en");
+  await page.check("#pdf-bates-en");
+  await page.fill("#pdf-bates-pre", "LEGAL-");
+  await page.click("#universal-modal-confirm");
+  assert.match(await page.locator("#pdf-pages-viewport .pdf-bates-stamp").first().innerText(), /LEGAL-0001/, "Bates numbering must stamp LEGAL-0001");
+
+  // PDF Metadata Editor
+  await clickMenu(page, "dd-pdf-page", "#pdf-btn-meta");
+  await page.waitForSelector("#universal-modal.open #pdf-meta-author");
+  await page.fill("#pdf-meta-author", "法务合规部");
+  await page.click("#universal-modal-confirm");
+  assert.match(await page.locator("#pdf-inspector-content").innerText(), /法务合规部/, "Updated PDF author metadata must show in inspector");
+
+  // PDF Redline Compare Modal
+  await clickMenu(page, "dd-pdf-page", "#pdf-btn-compare");
+  await page.waitForSelector("#universal-modal.open #pdf-cmp-right");
+  await page.fill("#pdf-cmp-right", "新增违约金条款：逾期按每日万分之五计息。");
+  await page.click("#pdf-cmp-run");
+  assert.ok((await page.locator("#pdf-cmp-res ins.word-rev-ins").count()) >= 1, "PDF compare must highlight inserted clauses");
+  await page.click("#universal-modal-close");
+
   assert.deepEqual(pageErrors, [], `Expected 0 pageerrors, got: ${pageErrors.join("; ")}`);
   assert.deepEqual(consoleErrors, [], `Expected 0 console errors, got: ${consoleErrors.join("; ")}`);
 
   await browser.close();
-  console.log("✅ ALL 300+ SIMULATED UI CLICKS, DEDICATED MD/JSON RAILS, 6-STUDIO HIGHLIGHTS, MULTI-TAB & OOXML FIDELITY TESTS PASSED!");
+  console.log("✅ ALL 350+ SIMULATED UI CLICKS, 6-STUDIO COMPLETE POWER SUITE (v1.12.0), MULTI-TAB & OOXML FIDELITY TESTS PASSED!");
 }
 
 run().catch((err) => {

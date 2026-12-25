@@ -1,6 +1,6 @@
-# AirOffice · 轻氧办公（本地离线桌面版 v1.11.0）
+# AirOffice · 轻氧办公（本地离线桌面版 v1.12.0）
 
-> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.9 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **3.4 MB**（M 芯片专版）/ **6.8 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，**内置 6 大独立左侧边栏工作台（文字 Word / 独立 MD / 独立 JSON / 表格 Excel / 演示 PPT / PDF）**，集齐 **Typora · Obsidian · Notion · JSON Crack · Insomnia · Airtable · Keynote · Figma Slides · Gamma · PDF Expert · UPDF** 全网顶级生产力亮点，叠加 **8 色彩色可折叠页签分组 / 悬停预览卡 / 双文档分屏对照 / 左侧垂直页签栏 / MRU ⌘E 切换**、**Excel 115+ 函数引擎**、**Word 65+ Office/GB/T 9704 公文字体**、双向 `.docx` / `.xlsx` 无损兼容与 **后台预下载 + 退出无感升级（100% 永久保留所有打开记录与未保存草稿）**。
+> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.9 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **3.4 MB**（M 芯片专版）/ **6.8 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，**内置 6 大独立左侧边栏工作台（文字 Word / 独立 MD / 独立 JSON / 表格 Excel / 演示 PPT / PDF）**，深度复刻 **Microsoft Word / Excel / Typora / Obsidian / Notion / JSON Crack / DevTools / Airtable / Keynote / Figma Slides / Gamma / PDF Expert / Adobe Acrobat / UPDF** 全套高频专业能力，同时坚持 **极简清爽的单行工具栏与下拉收纳哲学**，叠加 **8 色彩色可折叠页签分组 / 悬停预览卡 / 双文档分屏对照 / 左侧垂直页签栏 / MRU ⌘E 切换**、**Excel 115+ 函数 + 命名区域 + 迷你图 + 单变量求解 + 看板视图**、**Word 65+ Office/GB/T 9704 公文字体 + 红线比对 + 邮件合并** 与 **退出无感升级（100% 保留所有打开记录与草稿）**。
 
 - **🌐 官方下载主页（含实时下载量/用户数统计 & macOS「已损坏」1 秒解禁命令一键复制）**：[https://zhifuxue.github.io/airoffice/](https://zhifuxue.github.io/airoffice/)
 - **🐙 GitHub 开源仓库主页（源码 / Releases / Issues）**：[https://github.com/ZhifuXue/airoffice](https://github.com/ZhifuXue/airoffice)
@@ -12,10 +12,37 @@
 
 | 操作系统 | 安装包文件（点击一键下载） | 体积 | 原生桌面架构与特性 |
 | :--- | :--- | :--- | :--- |
-| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.11.0-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.11.0-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.11.0-macOS-AppleSilicon-arm64.dmg) | **~3.4 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（6 大独立工作台 + 全网顶级软件亮点 + 65+ Office 字体） |
-| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.11.0-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.11.0-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.11.0-Windows-x64.exe) | **~2.9 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 独立 MD/JSON 边栏 + 退出自动无感升级） |
-| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.11.0-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.11.0-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.11.0-macOS-Universal.dmg) | **~3.5 MB / ~6.8 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
-| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.11.0-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.11.0-Linux-amd64.deb) | **~2.8 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.12.0-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.12.0-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.12.0-macOS-AppleSilicon-arm64.dmg) | **~3.4 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（6 大全能工作台 + 极致清爽单行界面 + 65+ Office 字体） |
+| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.12.0-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.12.0-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.12.0-Windows-x64.exe) | **~2.9 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 6 大独立边栏 + 退出自动无感升级） |
+| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.12.0-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.12.0-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.12.0-macOS-Universal.dmg) | **~3.5 MB / ~6.8 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
+| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.12.0-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.12.0-Linux-amd64.deb) | **~2.8 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+
+### ✨ v1.12.0 六大工作台全套专业功能深度补齐，界面依然极致干净整洁
+> **设计哲学**：把全网顶尖软件的“精华 + 全套高频真功能”全部搬进本地 3MB 客户端，但 **绝不堆砌杂乱按钮** — 所有高阶能力统一优雅收纳于单行顶栏的 `插入 ▾` / `工具 ▾` / `数据 ▾` / `视图 ▾` 下拉菜单、`/` 斜杠命令、`⌘K` 全局命令面板与右键上下文菜单中。
+
+- **AirMD 独立工作台（全面对标 Typora / Obsidian / Bear）**：
+  - 快捷栏重构为更干净的单行精简布局（`B`/`I`/`</>`/`🔗` + `插入 ▾` + `工具 ▾`），支持 `⌘B` / `⌘I` / `⌘E` / `⌘⇧K` 源码快捷键与智能回车续写列表（`- ` / `- [ ] ` / `1. `）。
+  - **纯离线 LaTeX 数学公式渲染**：零 CDN 依赖，直接美观排版行内 `$...$` 与块级 `$$...$$`（分数 `\frac`、根号 `\sqrt`、希腊字母、上下标与积分求和符号）。
+  - **Obsidian 双向链接与标签体系**：`[[章节名]]` 渲染为可点击跳转胶囊，`#标签` 渲染为高亮徽章，配套「标签与双向链接索引面板」一键检索定位。
+  - **效率工具全家桶**：可视化 Markdown 表格构建器、**一键对齐全部管道表格**、全文标题批量升级/降级（H1↔H2）、自动生成多级目录（TOC）与双向同步滚动开关。
+- **AirJSON 独立工作台（全面对标 JSON Crack / Chrome DevTools / Insomnia）**：
+  - **四大实时视图秒切换**：`结构树`（新增实时节点过滤器 + 点击任意键名一键复制精确 JSONPath）、`语法高亮`、**JSON Crack 可视化节点关系图**（贝塞尔连线 + 缩放 `-/+/重置` + 点击节点复制路径）与 **可搜索可排序数据表格视图**（支持一键导入 AirSheet 表格编辑）。
+  - **双向全格式转换 + JWT 解码**：除导出 YAML / XML / TOML / Excel 外，新增 **YAML → JSON / XML → JSON / TOML → JSON / URL Query → JSON / JWT Token 离线解码 → JSON**。
+  - **开发者工程套件**：内置 **JSON Schema 规则校验器**（支持自动生成草案并校验类型/必填/长度/枚举/范围）、**JSON 结构统计仪表盘**（最大深度/键数/对象/数组/null/字节数），以及一键 **扁平化（Flatten）/ 反扁平化（Unflatten）/ 清理 null 与空对象 / 数组去重**。
+- **AirDoc 文字工作台（全面对标 MS Word / Notion / Craft）**：
+  - **文档版本红线对比（Compare）**：LCS 段落级语义比对原稿与新稿，高亮展示新增与删除段落，并支持一键导入为标准修订追踪标记（`<ins>` / `<del>`）逐条审阅。
+  - **邮件合并与模板变量**：一键插入 `{{客户姓名}}` 等可视化模板变量胶囊，自动扫描全文全部变量并批量一键填充生成定制合同/函件。
+  - **Notion 现代内容块与智能段落工具**：新增 **折叠详情块（Toggle）**、**2 栏 / 3 栏内容卡片**、**可点击循环切换的状态徽章胶囊（进行中→已完成→待审核→有风险）**（全部同步加入 `/` 斜杠菜单），以及智能段落工具（段落升序/降序、去除重复行、直引号转中文弯引号）。
+- **AirSheet 表格工作台（全面对标 MS Excel / Airtable / Google Sheets）**：
+  - **Airtable 看板视图（Kanban）& 卡片画廊视图（Gallery）**：一键将任意数据表按状态列分组为多泳道看板，**点击卡片左右推进按钮直接实时回写原单元格状态**；支持切为精美卡片画廊并点击卡片定位回对应行。
+  - **Excel 高级分析与公式生态**：新增 **名称管理器（Named Ranges）**（定义 `Sales = E2:E10` 后公式直写 `=SUM(Sales)`）、**单元格内联迷你趋势图 `=SPARKLINE(range,"line"|"bar","#color")`**、**公式引用追踪审计**（蓝框高亮引用来源 Precedents / 绿框高亮从属 Dependents）、**单变量求解器（Goal Seek）**（牛顿割线法自动反向求解目标值）、**描述性统计报告**（计数/均值/中位数/众数/标准差/四分位/IQR，一键导出统计摘要表）、**智能列批量转换（Flash Fill）**（前缀/后缀/提取数字/提取邮箱/大小写/正则捕获）、**冻结至当前单元格** 与 **工作表只读保护锁**。
+- **AirSlide 演示工作台（全面对标 Keynote / Figma Slides / Pitch / Gamma）**：
+  - **Figma 级画布多选与精排**：支持 `Shift+Click` 多选、`⌘A` 全选、多元素同步拖拽、方向键 `1px`/`10px` 像素微调、`⌘D` 快捷复制、`等宽对齐`/`等高对齐`/`垂直等距分布`。
+  - **幻灯片母版与逐击入场动画**：新增 **全局母版设置**（全套页脚文案、自动页码 `02 / 06`、封面隐藏页码与顶部品牌强调饰条）；右侧属性栏支持为任意元素设置 **逐击入场顺序（第 1~3 击）与动画样式（淡入/飞入/缩放）**。
+  - **演讲者实时红笔涂鸦 + 新图示 + 2× PNG**：全屏放映新增 **实时红笔标注画板（快捷键 `P`）**；新增 **SWOT 2×2 战略矩阵 / 转化漏斗 / macOS 亮色代码卡片**；支持当前页一键导出 **2× 高清 PNG**。
+- **AirPDF 版式工作台（全面对标 PDF Expert / Adobe Acrobat / Apple Preview / UPDF）**：
+  - **自由手绘墨水与矢量批注**：支持直接在 PDF 页面上 **自由手绘红笔墨水轨迹**（右侧可一键撤销上一笔）、插入 **矢量矩形标注框** 与 **指示箭头**，以及 **表单快捷填充印记（✓ / ✗ / ● / 今日日期）**。
+  - **书签大纲侧边栏与法务工具**：左侧栏升级为 **页面 | 书签** 双视图并支持一键 `+ 书签` 精准跳转；页面菜单新增 **法务贝茨编号（Bates Numbering，如 `LEGAL-0001`）与全局页眉**、**PDF 文档元数据编辑（标题/作者/主题/关键词）**、**PDF 合同文本红线对比**、**一键全部页面旋转 90°**、增强页面提取器（支持 `odd` 奇数页 / `even` 偶数页 / `reverse` 倒序），以及当前页 **2× 高清 PNG 导出**。
 
 ### ✨ v1.11.0 独立 Markdown & JSON 左侧边栏工作台 + 全网顶尖办公软件亮点全面落地
 - **独立「MD」与「JSON」左侧导航栏专属入口**：左侧主导航正式升级为 **首页 / 文字 / MD / JSON / 表格 / 演示 / PDF**，Markdown 与 JSON/YAML/XML/CONF/SQL 拥有独立高亮色彩与顶栏胶囊标识，点击秒开或秒切对应工作台，拖入 `.md` 文件自动直入 AirMD 分屏体验。

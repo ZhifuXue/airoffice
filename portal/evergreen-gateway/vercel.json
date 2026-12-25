@@ -49,42 +49,42 @@
     },
     {
       "source": "/airoffice/download/win-setup",
-      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.11.0-Windows-x64.exe",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.12.0-Windows-x64.exe",
       "permanent": false
     },
     {
       "source": "/airoffice/download/win-portable",
-      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.11.0-Windows-x64.exe",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.12.0-Windows-x64.exe",
       "permanent": false
     },
     {
       "source": "/airoffice/download/mac-arm64",
-      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.11.0-AppleSilicon-arm64.zip",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.12.0-AppleSilicon-arm64.zip",
       "permanent": false
     },
     {
       "source": "/airoffice/download/mac-x64",
-      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.11.0-Intel-x64.zip",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.12.0-Intel-x64.zip",
       "permanent": false
     },
     {
       "source": "/airoffice/download/mac-universal",
-      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.11.0-Universal.zip",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.12.0-Universal.zip",
       "permanent": false
     },
     {
       "source": "/airoffice/download/mac-dmg-arm64",
-      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.11.0-macOS-AppleSilicon-arm64.dmg",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.12.0-macOS-AppleSilicon-arm64.dmg",
       "permanent": false
     },
     {
       "source": "/airoffice/download/mac-dmg-x64",
-      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.11.0-macOS-Intel-x64.dmg",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.12.0-macOS-Intel-x64.dmg",
       "permanent": false
     },
     {
       "source": "/airoffice/download/mac-dmg-universal",
-      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.11.0-macOS-Universal.dmg",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.12.0-macOS-Universal.dmg",
       "permanent": false
     },
     {
@@ -94,7 +94,7 @@
     },
     {
       "source": "/airoffice/download/linux-deb",
-      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.11.0-Linux-amd64.deb",
+      "destination": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.12.0-Linux-amd64.deb",
       "permanent": false
     }
   ],

@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.11.0"
+VERSION = "1.12.0"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "新增「MD」与「JSON」独立左侧边栏专属工作台，全套件吸纳全网顶尖软件亮点全面升级！1) AirMD（对标 Typora/Obsidian/Notion）：独立左侧 MD 入口与专属工具条、Obsidian [!NOTE]/[!TIP]/[!WARNING] 提示卡片、YAML Frontmatter 美化卡片、预览区点击勾选待办实时回写源码、快捷语法块一键插入、Typora 聚焦打字机与 ⌘/ 极速切源码、一键复制公众号/飞书富文本与导出独立美化 HTML；2) AirJSON（对标 JSON Crack/Insomnia/DevTools）：独立左侧 JSON 入口、JSONPath 实时查询（支持通配符与条件过滤）、残缺 JSON 智能修复、语义级 JSON Diff 对比、一键转 YAML/XML/TOML/反转义、一键生成 TypeScript/Go Struct/Python dataclass/JSON Schema；3) AirDoc（对标 Notion/Craft）：正文输入 `/` 弹出 Notion 风格斜杠快捷插入菜单、Callout 提示卡与段落聚焦写作；4) AirSheet（对标 Airtable/Google Sheets/WPS）：底部状态栏选区可点击实时汇总胶囊（计数/求和/均值/最小/最大，单击复制）、一键清理空行与选区复制为 Markdown 表格；5) AirSlide（对标 Keynote/Figma/Pitch/Gamma）：幻灯片网格总览排序弹窗、切换动画、Gamma 时间轴 / Pitch 三步流程 / 双栏对比智能图示、元素防误拖锁定、Keynote 演讲者控制台（计时器/备注浮窗 N/黑屏暂停 B）；6) AirPDF（对标 PDF Expert/UPDF/Apple Preview）：夜间反色护眼与羊皮暖纸模式、双页并排摊开、可视化页面整理网格与页码范围批量提取、自动带日期商务印章（已审阅/机密/草稿/加急）与右侧可点击全文批注速览跳转。",
+        "notes": "六大工作台全能功能深度补全，界面依然极致单行清爽！1) AirMD（Typora/Obsidian/Bear）：纯离线 LaTeX 数学公式渲染、[[双链]]点击跳转与 #标签索引面板、可视化表格构建器、一键对齐管道表格、全文标题升降级、自动生成 TOC、双向同步滚动、智能回车续写列表与 ⌘B/I/E/⇧K 快捷键；2) AirJSON（JSON Crack/DevTools/Insomnia）：真·可视化节点关系图（支持缩放与点击复制 JSONPath）、可搜索可排序数据表格视图与直导 AirSheet、结构树实时过滤与键名点击复制路径、双向互转（YAML/XML/TOML/URL Query/JWT Token 解码 → JSON）、JSON Schema 校验器、结构统计仪表盘、扁平化/反扁平化/清理 null/数组去重；3) AirDoc（Word/Notion/Craft）：文档版本红线对比（支持导入标准修订标记）、邮件合并与 {{模板变量}} 批量填充、Notion 折叠块 Toggle、2/3 栏内容卡片、点击循环状态胶囊、智能段落工具（排序/去重/中文引号）与扩展 `/` 斜杠菜单；4) AirSheet（Excel/Airtable/Google Sheets）：Airtable 看板视图（支持卡片左右推进改状态）与卡片画廊视图、名称管理器（=SUM(Sales)）、单元格迷你趋势图（=SPARKLINE）、公式引用追踪审计、单变量求解器（Goal Seek）、描述性统计报告、Flash Fill 批量列转换、冻结至当前单元格与工作表只读保护锁；5) AirSlide（Keynote/Figma/Pitch/Gamma）：Shift 多选/全选/批量拖拽/⌘D 复制/方向键微调/等宽等高/垂直分布、母版全局页脚/页码/装饰线、元素逐击入场动画、演讲实时红笔涂鸦画板（P 键）、SWOT 矩阵/转化漏斗/macOS 代码卡片与 2× 高清 PNG 导出；6) AirPDF（PDF Expert/Acrobat/Preview/UPDF）：自由手绘墨水画笔批注与撤销、矢量矩形框与箭头、表单快捷勾选填充（✓/✗/●/日期）、左侧页面/书签双栏与自定义书签、贝茨编号与页眉页脚、元数据编辑、奇偶/倒序页面提取、全部旋转、PDF 文本红线对比与高清 PNG 导出。",
         "packages": packages,
     }
 

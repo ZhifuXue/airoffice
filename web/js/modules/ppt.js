@@ -26,7 +26,15 @@ export const PptStudio = {
     transition: "fade",
     activeSlideIdx: 0,
     selectedElId: null,
+    selectedIds: [],
+    master: {
+      footerText: "",
+      showSlideNum: false,
+      skipCover: true,
+      accentStripe: false
+    },
     laserActive: false,
+    penActive: false,
     presenting: false,
     presenterNotesOpen: false,
     presenterBlackout: false,
@@ -40,6 +48,8 @@ export const PptStudio = {
   redoStack: [],
   _presentTimerId: null,
   _presentStartMs: 0,
+  _presentBuildStep: 0,
+  _penDrawing: false,
   findState: { query: "", matches: [], activeIdx: -1 },
   onChangeCallback: null,
 
@@ -53,10 +63,12 @@ export const PptStudio = {
     this.inspectorEl = document.getElementById("ppt-inspector-content");
     this.presenterOverlay = document.getElementById("ppt-presenter-overlay");
     this.presenterStage = document.getElementById("ppt-presenter-stage");
+    this.penCanvas = document.getElementById("ppt-present-pen-canvas");
     this.laserDot = document.getElementById("ppt-laser-dot");
 
     this.bindToolbar();
     this.bindCanvasDragAndPresent();
+    this.initPresenterPenCanvas();
 
     const vp = this.artboardEl?.parentElement;
     if (vp && typeof ResizeObserver !== "undefined") {
@@ -177,6 +189,7 @@ export const PptStudio = {
     }
 
     document.getElementById("ppt-btn-grid")?.addEventListener("click", () => this.openSlideGridModal());
+    document.getElementById("ppt-btn-master")?.addEventListener("click", () => this.openMasterModal());
 
     document.querySelectorAll("[data-ppt-insert]").forEach(btn => {
       btn.onclick = () => this.insertElement(btn.getAttribute("data-ppt-insert"));
@@ -201,6 +214,10 @@ export const PptStudio = {
       btn.onclick = () => this.alignElement(btn.getAttribute("data-ppt-align"));
     });
     document.getElementById("ppt-btn-dist-h")?.addEventListener("click", () => this.distributeElementsHorizontally());
+    document.getElementById("ppt-btn-dist-v")?.addEventListener("click", () => this.distributeElementsVertically());
+    document.getElementById("ppt-btn-equal-w")?.addEventListener("click", () => this.equalizeSelectedSize("w"));
+    document.getElementById("ppt-btn-equal-h")?.addEventListener("click", () => this.equalizeSelectedSize("h"));
+    document.getElementById("ppt-btn-dup-el")?.addEventListener("click", () => this.duplicateSelectedElements());
     document.getElementById("ppt-btn-autotidy")?.addEventListener("click", () => this.autoTidyCurrentSlide());
 
     const themeSel = document.getElementById("ppt-theme-select");
@@ -253,6 +270,8 @@ export const PptStudio = {
     document.getElementById("ppt-present-next")?.addEventListener("click", () => this.stepPresentation(1));
     document.getElementById("ppt-present-notes-btn")?.addEventListener("click", () => this.togglePresenterNotes());
     document.getElementById("ppt-present-blackout-btn")?.addEventListener("click", () => this.togglePresenterBlackout());
+    document.getElementById("ppt-present-pen-btn")?.addEventListener("click", () => this.togglePresenterPen());
+    document.getElementById("ppt-present-pen-clear")?.addEventListener("click", () => this.clearPresenterPen());
     document.getElementById("ppt-present-timer")?.addEventListener("click", () => {
       this._presentStartMs = Date.now();
       this._updatePresenterTimer();
@@ -262,6 +281,7 @@ export const PptStudio = {
     document.getElementById("ppt-present-exit")?.addEventListener("click", () => this.stopPresentation());
 
     document.getElementById("ppt-export-pptx")?.addEventListener("click", () => this.exportAsPptx());
+    document.getElementById("ppt-export-png")?.addEventListener("click", () => this.exportCurrentSlidePng());
     document.getElementById("ppt-export-md")?.addEventListener("click", () => this.exportAsMarkdownSlides());
     document.getElementById("ppt-export-pdf")?.addEventListener("click", () => this.exportAsPdf());
     document.getElementById("ppt-export-html")?.addEventListener("click", () => this.exportStandaloneHtmlDeck());
@@ -273,6 +293,18 @@ export const PptStudio = {
         e.preventDefault(); this.undo();
       } else if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) {
         e.preventDefault(); this.redo();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
+        e.preventDefault(); this.duplicateSelectedElements();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        const slide = this.currentSlide();
+        if (slide && slide.elements.length > 0) {
+          this.state.selectedIds = slide.elements.map(x => x.id);
+          this.state.selectedElId = slide.elements[0].id;
+          this.renderArtboard();
+          this.renderInspector();
+          showToast(`已全选当前页 ${slide.elements.length} 个元素（可整体拖拽或批量对齐）`);
+        }
       }
     });
   },
@@ -312,8 +344,18 @@ export const PptStudio = {
           if (showH !== null) this.guideH.style.top = `${showH}px`;
         }
 
-        el.x = nx;
-        el.y = ny;
+        const snappedDx = nx - this.dragCtx.origX;
+        const snappedDy = ny - this.dragCtx.origY;
+        if (Array.isArray(this.dragCtx.multiOrig) && this.dragCtx.multiOrig.length > 1) {
+          for (const m of this.dragCtx.multiOrig) {
+            if (m.el.locked) continue;
+            m.el.x = m.origX + snappedDx;
+            m.el.y = m.origY + snappedDy;
+          }
+        } else {
+          el.x = nx;
+          el.y = ny;
+        }
       }
       this.renderArtboard();
       this.renderInspector();
@@ -330,8 +372,9 @@ export const PptStudio = {
     });
 
     const deselectActive = () => {
-      if (!this.state.selectedElId) return;
+      if (!this.state.selectedElId && (!this.state.selectedIds || this.state.selectedIds.length === 0)) return;
       this.state.selectedElId = null;
+      this.state.selectedIds = [];
       this.renderArtboard();
       this.renderInspector();
     };
@@ -349,15 +392,37 @@ export const PptStudio = {
         else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); this.stepPresentation(-1); }
         else if (k === "n") { e.preventDefault(); this.togglePresenterNotes(); }
         else if (k === "b") { e.preventDefault(); this.togglePresenterBlackout(); }
+        else if (k === "p") { e.preventDefault(); this.togglePresenterPen(); }
         else if (k === "l") { e.preventDefault(); this.toggleLaser(); }
         else if (e.key === "Escape") { e.preventDefault(); this.stopPresentation(); }
         return;
       }
       if (!document.getElementById("studio-ppt")?.classList.contains("active")) return;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
-      if ((e.key === "Delete" || e.key === "Backspace") && this.state.selectedElId) {
+      const selEls = this.getSelectedElements();
+      if ((e.key === "Delete" || e.key === "Backspace") && selEls.length > 0) {
         e.preventDefault();
         this.deleteSelectedElement();
+        return;
+      }
+      if (selEls.length > 0 && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === "ArrowLeft" ? -step : (e.key === "ArrowRight" ? step : 0);
+        const dy = e.key === "ArrowUp" ? -step : (e.key === "ArrowDown" ? step : 0);
+        let moved = false;
+        for (const el of selEls) {
+          if (el.locked) continue;
+          el.x += dx;
+          el.y += dy;
+          moved = true;
+        }
+        if (moved) {
+          this.renderArtboard();
+          this.renderInspector();
+          this.renderThumbnails();
+          this.notifyChanged();
+        }
       }
     });
   },
@@ -488,37 +553,114 @@ export const PptStudio = {
         rightText: "• 极致轻量化单包，点击即开零等待\n• 100% 本地离线，隐私零上传\n• Word / MD / JSON / Excel / PPT / PDF 全免费",
         text: "双栏核心优势对比：传统笨重办公套件 vs AirOffice 轻氧办公"
       };
+    } else if (kind === "swot") {
+      el = {
+        id, type: "diagram", diagramKind: "swot",
+        x: 72, y: 124, w: 816, h: 316,
+        bg: t.cardBg, color: t.fg, accent: t.accent, subColor: t.sub,
+        title: "SWOT 战略矩阵分析",
+        items: [
+          { tag: "S · 优势", title: "极致轻量本地架构", desc: "零广告零驻留，冷启动毫秒响应，完全隐私安全。" },
+          { tag: "W · 劣势", title: "新品牌认知积累期", desc: "需持续通过口碑传播与高频更新扩大企业影响力。" },
+          { tag: "O · 机会", title: "全格式融合趋势", desc: "Word / MD / JSON / Excel / PPT / PDF 一站打通。" },
+          { tag: "T · 威胁", title: "传统巨头生态绑定", desc: "持续强化 OOXML 100% 无损互转消除迁移顾虑。" }
+        ],
+        text: "SWOT 战略矩阵分析：S 优势 / W 劣势 / O 机会 / T 威胁"
+      };
+    } else if (kind === "funnel") {
+      el = {
+        id, type: "diagram", diagramKind: "funnel",
+        x: 112, y: 132, w: 736, h: 300,
+        bg: t.cardBg, color: t.fg, accent: t.accent, subColor: t.sub,
+        title: "核心增长转化漏斗",
+        items: [
+          { tag: "100%", title: "访问官网与下载体验", desc: "10,000 用户" },
+          { tag: "68%", title: "首日打开本地办公文档", desc: "6,800 活跃" },
+          { tag: "45%", title: "连续 7 日高频创作", desc: "4,500 留存" },
+          { tag: "26%", title: "团队口碑推荐传播", desc: "2,600 推荐" }
+        ],
+        text: "核心增长转化漏斗：100% → 68% → 45% → 26%"
+      };
+    } else if (kind === "codecard") {
+      el = {
+        id, type: "diagram", diagramKind: "codecard",
+        x: 112, y: 142, w: 736, h: 276,
+        bg: "#111827", color: "#e5e7eb", accent: t.accent, subColor: "#94a3b8",
+        title: "airoffice-engine.ts",
+        code: `export async function openDocument(path: string) {\n  const format = detectAdaptiveFormat(path);\n  const doc = await parseLocalZeroLatency(path, format);\n  return { status: "ready", elapsedMs: 18, doc };\n}`,
+        text: "airoffice-engine.ts 代码展示卡"
+      };
     } else {
       el = { id, type: "text", x: 110, y: 150, w: 460, h: 48, text: "双击编辑正文段落", color: t.sub, fontSize: 18 };
     }
     slide.elements.push(el);
     this.state.selectedElId = id;
+    this.state.selectedIds = [id];
     this.renderAll();
-    const toastLabels = { line: "已插入水平正交直线", timeline: "已插入 Gamma 智能时间轴", steps: "已插入 Pitch 三步流程图", compare: "已插入双栏对比卡" };
+    const toastLabels = {
+      line: "已插入水平正交直线",
+      timeline: "已插入 Gamma 智能时间轴",
+      steps: "已插入 Pitch 三步流程图",
+      compare: "已插入双栏对比卡",
+      swot: "已插入 SWOT 2×2 战略矩阵",
+      funnel: "已插入转化漏斗图",
+      codecard: "已插入 macOS 代码展示卡"
+    };
     showToast(toastLabels[kind] || "已插入元素");
     this.notifyChanged();
   },
 
+  getSelectedElements() {
+    const slide = this.currentSlide();
+    if (!slide) return [];
+    const ids = new Set(Array.isArray(this.state.selectedIds) ? this.state.selectedIds : []);
+    if (this.state.selectedElId) ids.add(this.state.selectedElId);
+    return (slide.elements || []).filter(e => ids.has(e.id));
+  },
+
   alignElement(dir) {
     const slide = this.currentSlide();
-    const el = slide?.elements.find(x => x.id === this.state.selectedElId) || slide?.elements[0];
-    if (!el) return;
-    if (el.locked) { showToast("该元素已锁定，请先在右侧属性栏解锁", "i"); return; }
+    let targets = this.getSelectedElements().filter(e => !e.locked);
+    if (targets.length === 0) {
+      const first = slide?.elements?.[0];
+      if (!first) return;
+      if (first.locked) { showToast("该元素已锁定，请先在右侧属性栏解锁", "i"); return; }
+      targets = [first];
+    }
     this.pushUndoSnapshot();
-    if (dir === "left") el.x = 72;
-    else if (dir === "center") el.x = Math.round((960 - el.w) / 2);
-    else if (dir === "right") el.x = 960 - 72 - el.w;
-    else if (dir === "top") el.y = 56;
-    else if (dir === "middle") el.y = Math.round((540 - el.h) / 2);
-    else if (dir === "bottom") el.y = 540 - 48 - el.h;
+    if (targets.length > 1) {
+      const minX = Math.min(...targets.map(e => e.x));
+      const maxX = Math.max(...targets.map(e => e.x + e.w));
+      const minY = Math.min(...targets.map(e => e.y));
+      const maxY = Math.max(...targets.map(e => e.y + e.h));
+      const midX = (minX + maxX) / 2;
+      const midY = (minY + maxY) / 2;
+      for (const el of targets) {
+        if (dir === "left") el.x = minX;
+        else if (dir === "center") el.x = Math.round(midX - el.w / 2);
+        else if (dir === "right") el.x = maxX - el.w;
+        else if (dir === "top") el.y = minY;
+        else if (dir === "middle") el.y = Math.round(midY - el.h / 2);
+        else if (dir === "bottom") el.y = maxY - el.h;
+      }
+    } else {
+      const el = targets[0];
+      if (dir === "left") el.x = 72;
+      else if (dir === "center") el.x = Math.round((960 - el.w) / 2);
+      else if (dir === "right") el.x = 960 - 72 - el.w;
+      else if (dir === "top") el.y = 56;
+      else if (dir === "middle") el.y = Math.round((540 - el.h) / 2);
+      else if (dir === "bottom") el.y = 540 - 48 - el.h;
+    }
     this.renderAll();
-    showToast("已完成对齐");
+    showToast(targets.length > 1 ? `已对齐 ${targets.length} 个选中元素` : "已完成对齐");
     this.notifyChanged();
   },
 
   distributeElementsHorizontally() {
     const slide = this.currentSlide();
-    const els = (slide?.elements || []).filter(e => e.w < 700 && e.type !== "shape");
+    const multi = this.getSelectedElements().filter(e => !e.locked);
+    const els = multi.length >= 2 ? multi : (slide?.elements || []).filter(e => e.w < 700 && e.type !== "shape" && !e.locked);
     if (els.length < 2) { showToast("当前页需至少 2 个独立元素才能水平等距分布", "i"); return; }
     this.pushUndoSnapshot();
     const sorted = els.slice().sort((a, b) => a.x - b.x);
@@ -532,6 +674,69 @@ export const PptStudio = {
     }
     this.renderAll();
     showToast("已完成水平等距分布");
+    this.notifyChanged();
+  },
+
+  distributeElementsVertically() {
+    const slide = this.currentSlide();
+    const multi = this.getSelectedElements().filter(e => !e.locked);
+    const els = multi.length >= 2 ? multi : (slide?.elements || []).filter(e => e.h < 340 && e.type !== "shape" && !e.locked);
+    if (els.length < 2) { showToast("当前页需至少 2 个独立元素才能垂直等距分布", "i"); return; }
+    this.pushUndoSnapshot();
+    const sorted = els.slice().sort((a, b) => a.y - b.y);
+    const topY = sorted[0].y;
+    const bottomY = Math.max(460, sorted[sorted.length - 1].y + sorted[sorted.length - 1].h);
+    const sumH = sorted.reduce((s, e) => s + e.h, 0);
+    const gap = Math.max(10, Math.floor((bottomY - topY - sumH) / Math.max(1, sorted.length - 1)));
+    let curY = topY;
+    for (const e of sorted) {
+      e.y = Math.min(540 - 24 - e.h, curY);
+      curY += e.h + gap;
+    }
+    this.renderAll();
+    showToast("已完成垂直等距分布");
+    this.notifyChanged();
+  },
+
+  equalizeSelectedSize(dim = "w") {
+    const slide = this.currentSlide();
+    const multi = this.getSelectedElements().filter(e => !e.locked);
+    const targets = multi.length >= 2 ? multi : (slide?.elements || []).filter(e => ["card", "metric"].includes(e.type) && !e.locked);
+    if (targets.length < 2) {
+      showToast("请按住 Shift 多选至少 2 个元素后再执行等宽/等高对齐", "i");
+      return;
+    }
+    this.pushUndoSnapshot();
+    const refVal = targets[0][dim];
+    targets.forEach(e => { e[dim] = refVal; });
+    this.renderAll();
+    showToast(`已将 ${targets.length} 个元素统一设为${dim === "w" ? `等宽 (${refVal}px)` : `等高 (${refVal}px)`}`);
+    this.notifyChanged();
+  },
+
+  duplicateSelectedElements() {
+    const slide = this.currentSlide();
+    const sel = this.getSelectedElements();
+    if (!slide || sel.length === 0) {
+      showToast("请先选中一个或多个元素再复制 (⌘D)", "i");
+      return;
+    }
+    this.pushUndoSnapshot();
+    const newIds = [];
+    const base = Date.now();
+    sel.forEach((orig, idx) => {
+      const copy = JSON.parse(JSON.stringify(orig));
+      copy.id = `el_${base}_${idx}`;
+      copy.x = Math.min(900, (copy.x || 0) + 24);
+      copy.y = Math.min(480, (copy.y || 0) + 24);
+      copy.locked = false;
+      slide.elements.push(copy);
+      newIds.push(copy.id);
+    });
+    this.state.selectedIds = newIds;
+    this.state.selectedElId = newIds[0];
+    this.renderAll();
+    showToast(`已复制 ${newIds.length} 个元素 (⌘D)`);
     this.notifyChanged();
   },
 
@@ -665,17 +870,19 @@ export const PptStudio = {
 
   deleteSelectedElement() {
     const slide = this.currentSlide();
-    if (!slide || !this.state.selectedElId) return;
-    const target = slide.elements.find(e => e.id === this.state.selectedElId);
-    if (target?.locked) {
-      showToast("该元素已锁定，请先在右侧属性栏解锁后再删除", "i");
+    const sel = this.getSelectedElements();
+    if (!slide || sel.length === 0) return;
+    const removableIds = new Set(sel.filter(e => !e.locked).map(e => e.id));
+    if (removableIds.size === 0) {
+      showToast("选中的元素已锁定，请先在右侧属性栏解锁后再删除", "i");
       return;
     }
     this.pushUndoSnapshot();
-    slide.elements = slide.elements.filter(e => e.id !== this.state.selectedElId);
+    slide.elements = slide.elements.filter(e => !removableIds.has(e.id));
     this.state.selectedElId = null;
+    this.state.selectedIds = [];
     this.renderAll();
-    showToast("已移除选中元素");
+    showToast(removableIds.size > 1 ? `已移除 ${removableIds.size} 个选中元素` : "已移除选中元素");
     this.notifyChanged();
   },
 
@@ -732,7 +939,48 @@ export const PptStudio = {
           </div>
         </div>`;
       }
+      if (el.diagramKind === "codecard") {
+        return `<div class="ppt-diagram ppt-diagram-codecard" style="width:100%;height:100%;background:#0f172a;color:#e2e8f0;border-radius:12px;border:1px solid rgba(148,163,184,0.24);display:flex;flex-direction:column;overflow:hidden;">
+          <div style="display:flex;align-items:center;gap:7px;padding:10px 14px;background:rgba(255,255,255,0.04);border-bottom:1px solid rgba(148,163,184,0.14);">
+            <span style="width:10px;height:10px;border-radius:50%;background:#ef4444;"></span>
+            <span style="width:10px;height:10px;border-radius:50%;background:#f59e0b;"></span>
+            <span style="width:10px;height:10px;border-radius:50%;background:#10b981;"></span>
+            <span style="margin-left:8px;font-size:12px;font-family:var(--font-mono);color:#94a3b8;" ${ed} data-edit-field="title">${escapeXml(el.title || "code.ts")}</span>
+          </div>
+          <pre style="flex:1;margin:0;padding:16px 18px;font-family:var(--font-mono);font-size:13px;line-height:1.68;color:#e2e8f0;white-space:pre-wrap;overflow:auto;outline:none;" ${ed} data-edit-field="code">${escapeXml(el.code || "")}</pre>
+        </div>`;
+      }
       const items = Array.isArray(el.items) ? el.items : [];
+      if (el.diagramKind === "swot") {
+        const colors = ["#10b981", "#f59e0b", "#3b82f6", "#ef4444"];
+        const cells = items.slice(0, 4).map((it, i) => `
+          <div style="background:rgba(128,128,128,0.08);border-radius:9px;padding:12px 14px;border-left:3.5px solid ${colors[i % 4]};display:flex;flex-direction:column;gap:4px;">
+            <span style="font-size:11px;font-weight:800;color:${colors[i % 4]};letter-spacing:0.05em;">${escapeXml(it.tag || "")}</span>
+            <div style="font-size:14px;font-weight:700;" ${ed} data-edit-item="${i}:title">${escapeXml(it.title || "")}</div>
+            <div style="font-size:12px;line-height:1.5;color:${sub};" ${ed} data-edit-item="${i}:desc">${escapeXml(it.desc || "")}</div>
+          </div>
+        `).join("");
+        return `<div class="ppt-diagram ppt-diagram-swot" style="width:100%;height:100%;background:${bg};color:${fg};border-radius:12px;padding:16px 18px;border:1px solid rgba(128,128,128,0.18);display:flex;flex-direction:column;gap:10px;">
+          <div style="font-size:15px;font-weight:700;color:${accent};" ${ed} data-edit-field="title">${escapeXml(el.title || "SWOT 矩阵")}</div>
+          <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:10px;">${cells}</div>
+        </div>`;
+      }
+      if (el.diagramKind === "funnel") {
+        const widths = [100, 82, 66, 52];
+        const bars = items.slice(0, 4).map((it, i) => `
+          <div style="display:flex;align-items:center;justify-content:center;width:100%;">
+            <div style="width:${widths[i] || 48}%;padding:10px 16px;border-radius:9px;background:${accent};opacity:${(1 - i * 0.14).toFixed(2)};color:#111;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+              <strong style="font-size:13px;font-family:var(--font-mono);">${escapeXml(it.tag || "")}</strong>
+              <span style="font-size:13.5px;font-weight:700;flex:1;text-align:center;" ${ed} data-edit-item="${i}:title">${escapeXml(it.title || "")}</span>
+              <span style="font-size:12px;font-weight:600;opacity:0.85;" ${ed} data-edit-item="${i}:desc">${escapeXml(it.desc || "")}</span>
+            </div>
+          </div>
+        `).join("");
+        return `<div class="ppt-diagram ppt-diagram-funnel" style="width:100%;height:100%;background:${bg};color:${fg};border-radius:12px;padding:16px 18px;border:1px solid rgba(128,128,128,0.18);display:flex;flex-direction:column;gap:10px;">
+          <div style="font-size:15px;font-weight:700;color:${accent};" ${ed} data-edit-field="title">${escapeXml(el.title || "转化漏斗")}</div>
+          <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:9px;">${bars}</div>
+        </div>`;
+      }
       if (el.diagramKind === "steps") {
         const cols = items.map((it, i) => `
           <div style="flex:1;background:rgba(128,128,128,0.09);border-radius:10px;padding:14px;border:1px solid rgba(128,128,128,0.16);display:flex;flex-direction:column;gap:6px;position:relative;">
@@ -928,6 +1176,24 @@ export const PptStudio = {
     return ops.length ? `transform:${ops.join(" ")};transform-origin:center center;` : "";
   },
 
+  renderMasterOverlayHtml(slide, slideIdx) {
+    const m = this.state.master || {};
+    if (!m.footerText && !m.showSlideNum && !m.accentStripe) return "";
+    if (m.skipCover && slideIdx === 0) return "";
+    const t = this.currentTheme();
+    const total = this.state.slides.length || 1;
+    const stripeHtml = m.accentStripe
+      ? `<div class="ppt-master-stripe" style="background:${t.accent};"></div>`
+      : "";
+    const footerHtml = (m.footerText || m.showSlideNum)
+      ? `<div class="ppt-master-footer" style="color:${t.sub};">
+          <span>${escapeXml(m.footerText || "")}</span>
+          <span>${m.showSlideNum ? `${String(slideIdx + 1).padStart(2, "0")} / ${String(total).padStart(2, "0")}` : ""}</span>
+        </div>`
+      : "";
+    return stripeHtml + footerHtml;
+  },
+
   renderArtboard() {
     if (!this.artboardEl) return;
     const slide = this.currentSlide();
@@ -937,9 +1203,13 @@ export const PptStudio = {
     this.artboardEl.style.height = `${sh}px`;
     this.artboardEl.style.background = slide.bg || "#151412";
 
+    const selSet = new Set(Array.isArray(this.state.selectedIds) ? this.state.selectedIds : []);
+    if (this.state.selectedElId) selSet.add(this.state.selectedElId);
+
     const elementsHtml = (slide.elements || []).map(el => `
-      <div class="ppt-el ${el.id === this.state.selectedElId ? "selected" : ""} ${el.locked ? "locked" : ""}" data-el-id="${el.id}" style="left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;${this.buildElTransformCss(el)}">
+      <div class="ppt-el ${selSet.has(el.id) ? "selected" : ""} ${el.locked ? "locked" : ""}" data-el-id="${el.id}" style="left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;${this.buildElTransformCss(el)}">
         ${this.renderElementInnerHtml(el, !el.locked)}
+        ${el.animStep > 0 ? `<span class="ppt-anim-badge" title="放映第 ${el.animStep} 击入场动画">✦${el.animStep}</span>` : ""}
         ${el.locked ? `<span class="ppt-lock-badge" title="元素位置已锁定">🔒</span>` : `<div class="ppt-resize-handle" data-resize-id="${el.id}"></div>`}
       </div>
     `).join("");
@@ -947,6 +1217,7 @@ export const PptStudio = {
     this.artboardEl.innerHTML = `
       <div class="ppt-guide-line vertical" id="ppt-guide-v"></div>
       <div class="ppt-guide-line horizontal" id="ppt-guide-h"></div>
+      ${this.renderMasterOverlayHtml(slide, this.state.activeSlideIdx)}
       ${elementsHtml}
     `;
     this.guideV = document.getElementById("ppt-guide-v");
@@ -960,13 +1231,29 @@ export const PptStudio = {
       domEl.addEventListener("mousedown", (e) => {
         e.stopPropagation();
         const isResize = e.target.hasAttribute("data-resize-id");
-        if (this.state.selectedElId !== id) {
-          this.state.selectedElId = id;
-          this.artboardEl.querySelectorAll(".ppt-el").forEach(n => n.classList.toggle("selected", n.getAttribute("data-el-id") === id));
+        if (e.shiftKey && !isResize) {
+          const ids = new Set(Array.isArray(this.state.selectedIds) ? this.state.selectedIds : []);
+          if (this.state.selectedElId) ids.add(this.state.selectedElId);
+          if (ids.has(id) && ids.size > 1) ids.delete(id);
+          else ids.add(id);
+          this.state.selectedIds = Array.from(ids);
+          this.state.selectedElId = this.state.selectedIds[this.state.selectedIds.length - 1] || null;
+          this.artboardEl.querySelectorAll(".ppt-el").forEach(n => n.classList.toggle("selected", ids.has(n.getAttribute("data-el-id"))));
           this.renderInspector();
+        } else {
+          const curIds = new Set(Array.isArray(this.state.selectedIds) ? this.state.selectedIds : []);
+          if (!curIds.has(id) || isResize) {
+            this.state.selectedElId = id;
+            this.state.selectedIds = [id];
+            this.artboardEl.querySelectorAll(".ppt-el").forEach(n => n.classList.toggle("selected", n.getAttribute("data-el-id") === id));
+            this.renderInspector();
+          } else {
+            this.state.selectedElId = id;
+          }
         }
         if (elObj.locked) return;
         if (!isResize && document.activeElement && domEl.contains(document.activeElement) && document.activeElement.isContentEditable) return;
+        const selectedForDrag = this.getSelectedElements();
         this.dragCtx = {
           mode: isResize ? "resize" : "move",
           elObj,
@@ -975,7 +1262,10 @@ export const PptStudio = {
           origX: elObj.x,
           origY: elObj.y,
           origW: elObj.w,
-          origH: elObj.h
+          origH: elObj.h,
+          multiOrig: !isResize && selectedForDrag.length > 1
+            ? selectedForDrag.map(m => ({ el: m, origX: m.x, origY: m.y }))
+            : null
         };
       });
 
@@ -1189,10 +1479,25 @@ export const PptStudio = {
         <div class="inspector-row"><span>旋转°</span><input type="number" id="ppt-insp-rot" class="inspector-input" value="${el.rotation || 0}" ${el.locked ? "disabled" : ""}/></div>
       </div>
       <div class="inspector-group">
-        <h4>视觉与图层控制</h4>
+        <h4>视觉与出场动画</h4>
         <div class="inspector-row"><span>字体</span><select id="ppt-insp-font" class="inspector-input" style="max-width:132px;">${buildOfficeFontOptionsHtml(el.fontFamily || "Microsoft YaHei", true)}</select></div>
         <div class="inspector-row"><span>字号</span><input type="number" id="ppt-insp-fs" class="inspector-input" value="${el.fontSize || 20}"/></div>
         <div class="inspector-row"><span>主色</span><input type="color" id="ppt-insp-color" class="color-swatch-input" value="${(el.color && el.color.startsWith("#")) ? el.color : "#d4a86a"}"/></div>
+        <div class="inspector-row"><span>出场</span>
+          <select id="ppt-insp-anim-step" class="inspector-input" style="max-width:132px;">
+            <option value="0" ${!(el.animStep > 0) ? "selected" : ""}>立即显示</option>
+            <option value="1" ${el.animStep === 1 ? "selected" : ""}>第 1 击出现</option>
+            <option value="2" ${el.animStep === 2 ? "selected" : ""}>第 2 击出现</option>
+            <option value="3" ${el.animStep === 3 ? "selected" : ""}>第 3 击出现</option>
+          </select>
+        </div>
+        <div class="inspector-row"><span>动效</span>
+          <select id="ppt-insp-anim-type" class="inspector-input" style="max-width:132px;">
+            <option value="fade" ${(el.animType || "fade") === "fade" ? "selected" : ""}>柔光淡入</option>
+            <option value="fly" ${el.animType === "fly" ? "selected" : ""}>向上浮现</option>
+            <option value="zoom" ${el.animType === "zoom" ? "selected" : ""}>缩放弹入</option>
+          </select>
+        </div>
         <div style="display:flex;gap:5px;margin-top:8px;">
           <button type="button" class="btn btn-sm ${el.locked ? "btn-primary" : ""}" id="ppt-insp-lock" style="flex:1.2;">${el.locked ? "🔒 已锁定" : "🔓 锁定"}</button>
           <button type="button" class="btn btn-sm" id="ppt-insp-back" style="flex:1;">置底</button>
@@ -1219,6 +1524,17 @@ export const PptStudio = {
     bindNum("ppt-insp-h", "h");
     bindNum("ppt-insp-rot", "rotation");
     bindNum("ppt-insp-fs", "fontSize");
+
+    document.getElementById("ppt-insp-anim-step")?.addEventListener("change", (e) => {
+      el.animStep = Number(e.target.value) || 0;
+      this.renderArtboard();
+      this.notifyChanged();
+      showToast(el.animStep > 0 ? `已设为放映第 ${el.animStep} 击逐击入场` : "已恢复立即显示");
+    });
+    document.getElementById("ppt-insp-anim-type")?.addEventListener("change", (e) => {
+      el.animType = e.target.value || "fade";
+      this.notifyChanged();
+    });
 
     document.getElementById("ppt-insp-lock")?.addEventListener("click", () => {
       el.locked = !el.locked;
@@ -1258,6 +1574,96 @@ export const PptStudio = {
     this.renderArtboard();
     this.renderInspector();
     this.fitArtboardToViewport();
+  },
+
+  /* ---------- Slide Master Modal (Global Footer / Auto Slide Numbers / Accent Stripe) ---------- */
+  openMasterModal() {
+    const m = this.state.master || { footerText: "", showSlideNum: false, skipCover: true, accentStripe: false };
+    openModal({
+      title: "幻灯片母版与全局页脚 / 自动页码",
+      bodyHtml: `
+        <div class="dialog-field">
+          <label>全局底部页脚文案（如公司名 / 演讲主题 / 机密声明）</label>
+          <input id="ppt-m-footer" class="dialog-input" value="${escapeXml(m.footerText || "")}" placeholder="例如：AirOffice 2027 · 战略产品发布会"/>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0;">
+          <input type="checkbox" id="ppt-m-num" ${m.showSlideNum ? "checked" : ""}/> 自动显示页码（如 02 / 06）
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0;">
+          <input type="checkbox" id="ppt-m-skipcover" ${m.skipCover !== false ? "checked" : ""}/> 封面第 1 页隐藏页脚与页码
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0;">
+          <input type="checkbox" id="ppt-m-stripe" ${m.accentStripe ? "checked" : ""}/> 在顶部显示品牌强调装饰细线
+        </label>
+      `,
+      confirmText: "应用到全部幻灯片",
+      onConfirm: () => {
+        this.state.master = {
+          footerText: (document.getElementById("ppt-m-footer")?.value || "").trim(),
+          showSlideNum: !!document.getElementById("ppt-m-num")?.checked,
+          skipCover: !!document.getElementById("ppt-m-skipcover")?.checked,
+          accentStripe: !!document.getElementById("ppt-m-stripe")?.checked
+        };
+        this.renderAll();
+        this.notifyChanged();
+        showToast("母版设置已同步应用至全部幻灯片（放映与导出自动生效）");
+      }
+    });
+  },
+
+  /* ---------- Presenter Live Pen Canvas & Step-by-Step Build Animations ---------- */
+  initPresenterPenCanvas() {
+    const cvs = this.penCanvas;
+    if (!cvs) return;
+    let lastPt = null;
+    const getPt = (e) => ({ x: e.clientX, y: e.clientY });
+    cvs.addEventListener("pointerdown", (e) => {
+      if (!this.state.penActive) return;
+      this._penDrawing = true;
+      lastPt = getPt(e);
+      cvs.setPointerCapture?.(e.pointerId);
+    });
+    cvs.addEventListener("pointermove", (e) => {
+      if (!this._penDrawing || !this.state.penActive || !lastPt) return;
+      const ctx = cvs.getContext("2d");
+      const pt = getPt(e);
+      ctx.strokeStyle = "#ef4444";
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(lastPt.x, lastPt.y);
+      ctx.lineTo(pt.x, pt.y);
+      ctx.stroke();
+      lastPt = pt;
+    });
+    const endDraw = () => { this._penDrawing = false; lastPt = null; };
+    cvs.addEventListener("pointerup", endDraw);
+    cvs.addEventListener("pointercancel", endDraw);
+  },
+
+  togglePresenterPen(force = null) {
+    this.state.penActive = typeof force === "boolean" ? force : !this.state.penActive;
+    const cvs = this.penCanvas;
+    const btn = document.getElementById("ppt-present-pen-btn");
+    const clr = document.getElementById("ppt-present-pen-clear");
+    if (cvs) {
+      if (this.state.penActive) {
+        cvs.width = window.innerWidth;
+        cvs.height = window.innerHeight;
+        cvs.style.display = "block";
+      } else {
+        cvs.style.display = "none";
+      }
+    }
+    btn?.classList.toggle("active", this.state.penActive);
+    if (clr) clr.style.display = this.state.penActive ? "" : "none";
+  },
+
+  clearPresenterPen() {
+    if (!this.penCanvas) return;
+    const ctx = this.penCanvas.getContext("2d");
+    ctx?.clearRect(0, 0, this.penCanvas.width, this.penCanvas.height);
   },
 
   _updatePresenterTimer() {
@@ -1308,11 +1714,13 @@ export const PptStudio = {
   startPresentation() {
     this.state.presenting = true;
     this.state.presenterBlackout = false;
+    this._presentBuildStep = 0;
     this._presentStartMs = Date.now();
     this._updatePresenterTimer();
     if (this._presentTimerId) clearInterval(this._presentTimerId);
     this._presentTimerId = setInterval(() => this._updatePresenterTimer(), 1000);
     this.togglePresenterBlackout(false);
+    this.togglePresenterPen(false);
     this.togglePresenterNotes(this.state.presenterNotesOpen);
     this.presenterOverlay?.classList.add("active");
     this.renderPresenterSlide();
@@ -1322,6 +1730,7 @@ export const PptStudio = {
     this.state.presenting = false;
     this.state.laserActive = false;
     this.state.presenterBlackout = false;
+    this.togglePresenterPen(false);
     if (this._presentTimerId) {
       clearInterval(this._presentTimerId);
       this._presentTimerId = null;
@@ -1340,9 +1749,38 @@ export const PptStudio = {
   },
 
   stepPresentation(delta) {
-    this.state.activeSlideIdx = Math.max(0, Math.min(this.state.slides.length - 1, this.state.activeSlideIdx + delta));
-    this.renderPresenterSlide();
-    this.renderAll();
+    const slide = this.currentSlide();
+    const maxBuild = Math.max(0, ...(slide?.elements || []).map(e => Number(e.animStep) || 0));
+    if (delta > 0 && this._presentBuildStep < maxBuild) {
+      this._presentBuildStep++;
+      this._applyPresenterBuildVisibility();
+      return;
+    }
+    if (delta < 0 && this._presentBuildStep > 0) {
+      this._presentBuildStep--;
+      this._applyPresenterBuildVisibility();
+      return;
+    }
+    const nextIdx = Math.max(0, Math.min(this.state.slides.length - 1, this.state.activeSlideIdx + delta));
+    if (nextIdx !== this.state.activeSlideIdx) {
+      this.state.activeSlideIdx = nextIdx;
+      const targetSlide = this.currentSlide();
+      const targetMax = Math.max(0, ...(targetSlide?.elements || []).map(e => Number(e.animStep) || 0));
+      this._presentBuildStep = delta < 0 ? targetMax : 0;
+      this.clearPresenterPen();
+      this.renderPresenterSlide();
+      this.renderAll();
+    }
+  },
+
+  _applyPresenterBuildVisibility() {
+    if (!this.presenterStage) return;
+    this.presenterStage.querySelectorAll("[data-build-step]").forEach(node => {
+      const step = Number(node.getAttribute("data-build-step")) || 0;
+      const visible = step <= this._presentBuildStep;
+      node.classList.toggle("ppt-build-hidden", !visible);
+      node.classList.toggle("ppt-build-revealed", visible && step > 0);
+    });
   },
 
   renderPresenterSlide() {
@@ -1350,12 +1788,81 @@ export const PptStudio = {
     if (!slide || !this.presenterStage) return;
     const { w: sW, h: sH } = this.getSlideSize(slide);
     const scale = Math.min((window.innerWidth - 60) / sW, (window.innerHeight - 100) / sH);
-    const elsHtml = (slide.elements || []).map(el => `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;${this.buildElTransformCss(el)}">${this.renderElementInnerHtml(el, false)}</div>`).join("");
+    const elsHtml = (slide.elements || []).map(el => {
+      const step = Number(el.animStep) || 0;
+      const hiddenCls = step > this._presentBuildStep ? "ppt-build-hidden" : "";
+      const animCls = step > 0 ? `ppt-build-${el.animType || "fade"}` : "";
+      return `<div class="ppt-present-el ${animCls} ${hiddenCls}" data-build-step="${step}" style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;${this.buildElTransformCss(el)}">${this.renderElementInnerHtml(el, false)}</div>`;
+    }).join("");
     const transCls = this.state.transition && this.state.transition !== "none" ? `ppt-trans-${this.state.transition}` : "";
-    this.presenterStage.innerHTML = `<div class="ppt-present-canvas ${transCls}" style="--present-scale:${scale.toFixed(3)};width:${sW}px;height:${sH}px;position:relative;background:${slide.bg};border-radius:8px;overflow:hidden;transform:scale(${scale.toFixed(3)});transform-origin:center center;box-shadow:0 30px 90px rgba(0,0,0,0.8);">${elsHtml}</div>`;
+    this.presenterStage.innerHTML = `<div class="ppt-present-canvas ${transCls}" style="--present-scale:${scale.toFixed(3)};width:${sW}px;height:${sH}px;position:relative;background:${slide.bg};border-radius:8px;overflow:hidden;transform:scale(${scale.toFixed(3)});transform-origin:center center;box-shadow:0 30px 90px rgba(0,0,0,0.8);">${this.renderMasterOverlayHtml(slide, this.state.activeSlideIdx)}${elsHtml}</div>`;
     const counter = document.getElementById("ppt-present-counter");
     if (counter) counter.textContent = `${this.state.activeSlideIdx + 1} / ${this.state.slides.length}`;
     this._syncPresenterNotesContent();
+  },
+
+  exportCurrentSlidePng() {
+    const slide = this.currentSlide();
+    if (!slide) return;
+    const { w: sW, h: sH } = this.getSlideSize(slide);
+    const scale = 2;
+    const cvs = document.createElement("canvas");
+    cvs.width = sW * scale;
+    cvs.height = sH * scale;
+    const ctx = cvs.getContext("2d");
+    const slideMarkup = `
+      <div xmlns="http://www.w3.org/1999/xhtml" style="width:${sW}px;height:${sH}px;position:relative;background:${slide.bg || "#151412"};font-family:-apple-system,BlinkMacSystemFont,'Microsoft YaHei','PingFang SC',sans-serif;overflow:hidden;">
+        ${this.renderMasterOverlayHtml(slide, this.state.activeSlideIdx)}
+        ${(slide.elements || []).map(el => `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;${this.buildElTransformCss(el)}">${this.renderElementInnerHtml(el, false)}</div>`).join("")}
+      </div>
+    `;
+    const svgXml = `<svg xmlns="http://www.w3.org/2000/svg" width="${sW}" height="${sH}"><foreignObject width="100%" height="100%">${slideMarkup}</foreignObject></svg>`;
+    const fname = `${this.state.title || "slide"}-P${this.state.activeSlideIdx + 1}.png`;
+    const img = new Image();
+    img.onload = () => {
+      try {
+        ctx.scale(scale, scale);
+        ctx.drawImage(img, 0, 0, sW, sH);
+        cvs.toBlob((blob) => {
+          if (blob) {
+            triggerDownload(fname, blob, "image/png");
+            showToast(`已导出当前页 2× 高清图 (${fname})`);
+          }
+        }, "image/png");
+      } catch (_) {
+        this._fallbackRasterPng(slide, sW, sH, fname);
+      }
+    };
+    img.onerror = () => this._fallbackRasterPng(slide, sW, sH, fname);
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgXml)}`;
+  },
+
+  _fallbackRasterPng(slide, sW, sH, fname) {
+    const cvs = document.createElement("canvas");
+    cvs.width = sW * 2;
+    cvs.height = sH * 2;
+    const ctx = cvs.getContext("2d");
+    ctx.scale(2, 2);
+    ctx.fillStyle = slide.bg || "#151412";
+    ctx.fillRect(0, 0, sW, sH);
+    for (const el of (slide.elements || [])) {
+      if (el.bg && el.bg !== "transparent") {
+        ctx.fillStyle = el.bg;
+        ctx.fillRect(el.x, el.y, el.w, el.h);
+      }
+      const txt = el.text || el.title || el.value || el.chartTitle || "";
+      if (txt) {
+        ctx.fillStyle = el.color || el.fg || "#f5f1e8";
+        ctx.font = `${el.fontWeight || 600} ${el.fontSize || 20}px sans-serif`;
+        ctx.fillText(String(txt).slice(0, 60), el.x + 12, el.y + 32);
+      }
+    }
+    cvs.toBlob((blob) => {
+      if (blob) {
+        triggerDownload(fname, blob, "image/png");
+        showToast(`已导出当前页高清图 (${fname})`);
+      }
+    }, "image/png");
   },
 
   loadTemplatePayload(payload) {

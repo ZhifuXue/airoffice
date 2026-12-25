@@ -48,10 +48,31 @@ import {
   generateCodeFromJson,
   escapeJsonAsString,
   unescapeJsonString,
-  enhanceMarkdownHtml,
   toggleNthMarkdownCheckbox,
   buildStandaloneMarkdownHtml
 } from "../core/office_power_tools.js";
+import {
+  formatMarkdownPipeTables,
+  shiftMarkdownHeadings,
+  generateMarkdownToc,
+  extractMarkdownTagsAndLinks,
+  enhanceMarkdownProHtml,
+  validateJsonAgainstSchema,
+  flattenJsonObject,
+  unflattenJsonObject,
+  cleanJsonNullsAndEmpty,
+  computeJsonStats,
+  parseYamlToJson,
+  parseTomlToJson,
+  parseXmlToJson,
+  parseQueryStringToJson,
+  decodeJwtToken,
+  buildJsonGraphLayout,
+  extractJsonTableData,
+  computeTextWordDiff,
+  extractTemplateVariables,
+  applyMailMergeVariables
+} from "../core/studio_pro_engines.js";
 
 export const WordStudio = {
   state: {
@@ -72,7 +93,7 @@ export const WordStudio = {
     jsonSource: "",
     structuredKind: "json", // 'json' | 'sql' | 'yaml' | 'xml' | 'conf'
     structuredExt: ".json",
-    structuredView: "tree", // 'tree' | 'pretty'
+    structuredView: "tree", // 'tree' | 'pretty' | 'graph' | 'table'
     structuredFullscreen: false,
     originalSource: "",
     sourceDirty: false,
@@ -85,7 +106,12 @@ export const WordStudio = {
     showRuler: false,
     showPilcrow: false,
     trackChanges: false,
-    focusParagraph: false
+    focusParagraph: false,
+    mdSyncScroll: true,
+    jsonGraphZoom: 1,
+    jsonTableSearch: "",
+    jsonTableSortCol: -1,
+    jsonTableSortAsc: true
   },
 
   findState: {
@@ -539,6 +565,8 @@ export const WordStudio = {
     document.getElementById("json-btn-fullscreen")?.addEventListener("click", () => this.toggleStructuredFullscreen());
     document.getElementById("struct-btn-view-tree")?.addEventListener("click", () => this.setStructuredView("tree"));
     document.getElementById("struct-btn-view-pretty")?.addEventListener("click", () => this.setStructuredView("pretty"));
+    document.getElementById("struct-btn-view-graph")?.addEventListener("click", () => this.setStructuredView("graph"));
+    document.getElementById("struct-btn-view-table")?.addEventListener("click", () => this.setStructuredView("table"));
     document.getElementById("json-btn-pretty2")?.addEventListener("click", () => this.formatCurrentJson({ indent: 2 }));
     document.getElementById("json-btn-pretty4")?.addEventListener("click", () => this.formatCurrentJson({ indent: 4 }));
     document.getElementById("json-btn-minify")?.addEventListener("click", () => this.formatCurrentJson({ minify: true }));
@@ -652,7 +680,7 @@ export const WordStudio = {
         this.renderLargeDocumentChunked("md", val, 120_000);
       } else {
         this._largeDocState = null;
-        this.editor.innerHTML = enhanceMarkdownHtml(markdownToHtml(val), val);
+        this.editor.innerHTML = enhanceMarkdownProHtml(markdownToHtml(val), val);
         this.repairBrokenImages();
       }
       this.refreshOutlineAndStats();
@@ -783,6 +811,119 @@ export const WordStudio = {
         return;
       }
 
+      // AirMD: Obsidian [[WikiLink]] jump to matching heading
+      const wikiBtn = e.target.closest(".md-wikilink-pill[data-md-wikilink]");
+      if (wikiBtn) {
+        e.preventDefault();
+        const target = (wikiBtn.getAttribute("data-md-wikilink") || "").trim().toLowerCase();
+        const headings = Array.from(this.editor.querySelectorAll("h1, h2, h3, h4"));
+        const match = headings.find(h => (h.textContent || "").trim().toLowerCase().includes(target));
+        if (match) {
+          match.scrollIntoView({ behavior: "smooth", block: "center" });
+          match.classList.add("md-jump-flash");
+          setTimeout(() => match.classList.remove("md-jump-flash"), 1200);
+          showToast(`已通过双向链接跳转至「${match.textContent.trim()}」`);
+        } else {
+          showToast(`未在当前文档找到匹配章节「${wikiBtn.getAttribute("data-md-wikilink")}」，可新增同名标题建立锚点`, "i");
+        }
+        return;
+      }
+
+      // AirMD: Bear / Obsidian #Tag pill click -> open Tags & Links inspector
+      const tagPill = e.target.closest(".md-tag-pill[data-md-tag]");
+      if (tagPill) {
+        e.preventDefault();
+        this.openMdTagsAndLinksModal(tagPill.getAttribute("data-md-tag") || "");
+        return;
+      }
+
+      // AirDoc: Notion-style clickable Status Pill cycling
+      const statusPill = e.target.closest(".word-status-pill");
+      if (statusPill) {
+        e.preventDefault();
+        const cycle = [
+          { state: "progress", text: "进行中" },
+          { state: "done", text: "已完成" },
+          { state: "review", text: "待评审" },
+          { state: "risk", text: "高风险" }
+        ];
+        const cur = statusPill.getAttribute("data-status") || "progress";
+        const next = cycle[(cycle.findIndex(c => c.state === cur) + 1) % cycle.length];
+        statusPill.setAttribute("data-status", next.state);
+        statusPill.textContent = next.text;
+        this.syncFromWysiwyg();
+        return;
+      }
+
+      // AirJSON: JSON Crack Graph node click -> copy JSONPath
+      const graphNode = e.target.closest(".json-graph-node[data-json-path]");
+      if (graphNode) {
+        const jpath = graphNode.getAttribute("data-json-path") || "$";
+        this.editor.querySelectorAll(".json-graph-node.selected").forEach(n => n.classList.remove("selected"));
+        graphNode.classList.add("selected");
+        try { navigator.clipboard?.writeText(jpath); } catch (_) {}
+        const qInp = document.getElementById("json-query-input");
+        if (qInp) { qInp.value = jpath; this.runJsonPathQuery(jpath); }
+        showToast(`已选中节点并复制 JSONPath：${jpath}`);
+        return;
+      }
+
+      // AirJSON: Graph zoom controls
+      const graphZoomBtn = e.target.closest("[data-json-graph-zoom]");
+      if (graphZoomBtn) {
+        const act = graphZoomBtn.getAttribute("data-json-graph-zoom");
+        if (act === "in") this.state.jsonGraphZoom = Math.min(1.8, +(this.state.jsonGraphZoom + 0.15).toFixed(2));
+        else if (act === "out") this.state.jsonGraphZoom = Math.max(0.45, +(this.state.jsonGraphZoom - 0.15).toFixed(2));
+        else this.state.jsonGraphZoom = 1;
+        const stage = this.editor.querySelector(".json-graph-stage");
+        if (stage) stage.style.transform = `scale(${this.state.jsonGraphZoom})`;
+        const pct = this.editor.querySelector("#json-graph-zoom-pct");
+        if (pct) pct.textContent = `${Math.round(this.state.jsonGraphZoom * 100)}%`;
+        return;
+      }
+
+      // AirJSON: Table view sort column / send to Excel
+      const jTblSort = e.target.closest("th[data-json-table-sort]");
+      if (jTblSort) {
+        const col = Number(jTblSort.getAttribute("data-json-table-sort"));
+        if (this.state.jsonTableSortCol === col) this.state.jsonTableSortAsc = !this.state.jsonTableSortAsc;
+        else { this.state.jsonTableSortCol = col; this.state.jsonTableSortAsc = true; }
+        this.renderStructuredPreview(this.mdTextarea.value, { applyToTextarea: false });
+        return;
+      }
+      if (e.target.closest("[data-json-table-excel]")) {
+        this.sendJsonToExcel();
+        return;
+      }
+
+      // AirJSON: Click any key in Tree View to copy its exact JSONPath
+      if (this.state.mode === "json" && this.state.structuredView === "tree") {
+        const keyEl = e.target.closest(".st-tree .json-key");
+        if (keyEl) {
+          const segs = [];
+          const cleanKey = (t) => String(t || "").trim().replace(/^"|"$/g, "").replace(/:$/, "");
+          const ownKey = cleanKey(keyEl.textContent);
+          if (ownKey) segs.unshift(ownKey);
+          let cur = keyEl.closest("details.st-node");
+          // If the clicked key was inside the <summary> of `cur`, start walking from parent details
+          if (cur && keyEl.closest("summary") && keyEl.closest("summary").parentElement === cur) {
+            cur = cur.parentElement?.closest("details.st-node");
+          }
+          while (cur) {
+            const sumKey = cur.querySelector(":scope > summary .json-key");
+            if (sumKey) {
+              const sk = cleanKey(sumKey.textContent);
+              if (sk && sk !== "Root") segs.unshift(sk);
+            }
+            cur = cur.parentElement?.closest("details.st-node");
+          }
+          const pathStr = "$" + segs.map(s => /^\[\d+\]$/.test(s) ? s : (/^[A-Za-z_$][\w$]*$/.test(s) ? `.${s}` : `["${s}"]`)).join("");
+          try { navigator.clipboard?.writeText(pathStr); } catch (_) {}
+          showToast(`已复制节点 JSONPath：${pathStr}`);
+          return;
+        }
+      }
+
       const fnLink = e.target.closest(".word-fn-ref a");
       if (fnLink) {
         e.preventDefault();
@@ -794,7 +935,7 @@ export const WordStudio = {
 
       const cell = e.target.closest("td, th");
       const tbl = e.target.closest("table");
-      if (tbl && !tbl.classList.contains("bigtext-viewer-table")) {
+      if (tbl && !tbl.classList.contains("bigtext-viewer-table") && !tbl.classList.contains("json-data-table")) {
         this.activeTableEl = tbl;
         this.activeCellEl = cell;
         this.tableBarEl?.classList.add("open");
@@ -967,17 +1108,81 @@ export const WordStudio = {
       document.execCommand("insertText", false, "  ");
     });
 
-    // Fix UX loophole: Tab inside Markdown / JSON / SQL source textarea inserts 2 spaces cleanly
+    // AirMD / AirJSON Source Textarea: Tab indent + Typora shortcuts (⌘B/I/E/⇧K) + Smart Enter list continuation
     this.mdTextarea.addEventListener("keydown", (e) => {
-      if (e.key !== "Tab") return;
-      e.preventDefault();
-      const start = this.mdTextarea.selectionStart;
-      const end = this.mdTextarea.selectionEnd;
-      const val = this.mdTextarea.value;
-      this.mdTextarea.value = val.slice(0, start) + "  " + val.slice(end);
-      this.mdTextarea.selectionStart = this.mdTextarea.selectionEnd = start + 2;
-      this.mdTextarea.dispatchEvent(new Event("input", { bubbles: true }));
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const start = this.mdTextarea.selectionStart;
+        const end = this.mdTextarea.selectionEnd;
+        const val = this.mdTextarea.value;
+        this.mdTextarea.value = val.slice(0, start) + "  " + val.slice(end);
+        this.mdTextarea.selectionStart = this.mdTextarea.selectionEnd = start + 2;
+        this.mdTextarea.dispatchEvent(new Event("input", { bubbles: true }));
+        return;
+      }
+      if (this.state.mode === "split-md" || this.state.mode === "raw-md") {
+        if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+          const k = e.key.toLowerCase();
+          if (k === "b") { e.preventDefault(); this.wrapMarkdownSelection("bold"); return; }
+          if (k === "i") { e.preventDefault(); this.wrapMarkdownSelection("italic"); return; }
+          if (k === "e") { e.preventDefault(); this.wrapMarkdownSelection("code"); return; }
+          if (k === "k" && e.shiftKey) { e.preventDefault(); this.wrapMarkdownSelection("link"); return; }
+        }
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+          const pos = this.mdTextarea.selectionStart;
+          if (pos === this.mdTextarea.selectionEnd) {
+            const val = this.mdTextarea.value;
+            const lineStart = val.lastIndexOf("\n", pos - 1) + 1;
+            const curLine = val.slice(lineStart, pos);
+            const taskM = /^(\s*)([-*+])\s+\[[ xX]\]\s+(.*)$/.exec(curLine);
+            const ulM = !taskM ? /^(\s*)([-*+])\s+(.*)$/.exec(curLine) : null;
+            const olM = !taskM && !ulM ? /^(\s*)(\d+)\.\s+(.*)$/.exec(curLine) : null;
+            if (taskM || ulM || olM) {
+              e.preventDefault();
+              const content = (taskM ? taskM[3] : ulM ? ulM[3] : olM[3]).trim();
+              if (!content) {
+                // Empty list item -> exit list cleanly
+                this.mdTextarea.value = val.slice(0, lineStart) + val.slice(pos);
+                this.mdTextarea.selectionStart = this.mdTextarea.selectionEnd = lineStart;
+              } else {
+                const nextPrefix = taskM
+                  ? `\n${taskM[1]}${taskM[2]} [ ] `
+                  : ulM
+                    ? `\n${ulM[1]}${ulM[2]} `
+                    : `\n${olM[1]}${Number(olM[2]) + 1}. `;
+                this.mdTextarea.value = val.slice(0, pos) + nextPrefix + val.slice(pos);
+                this.mdTextarea.selectionStart = this.mdTextarea.selectionEnd = pos + nextPrefix.length;
+              }
+              this.mdTextarea.dispatchEvent(new Event("input", { bubbles: true }));
+            }
+          }
+        }
+      }
     });
+
+    // Bidirectional Sync Scroll between Markdown Source and Live Preview Canvas
+    let syncScrollLock = false;
+    const previewScrollEl = this.paperEl?.parentElement;
+    if (this.mdTextarea && previewScrollEl) {
+      this.mdTextarea.addEventListener("scroll", () => {
+        if (!this.state.mdSyncScroll || this.state.mode !== "split-md" || syncScrollLock) return;
+        const maxSrc = this.mdTextarea.scrollHeight - this.mdTextarea.clientHeight;
+        const maxPrev = previewScrollEl.scrollHeight - previewScrollEl.clientHeight;
+        if (maxSrc <= 0 || maxPrev <= 0) return;
+        syncScrollLock = true;
+        previewScrollEl.scrollTop = Math.round((this.mdTextarea.scrollTop / maxSrc) * maxPrev);
+        requestAnimationFrame(() => { syncScrollLock = false; });
+      }, { passive: true });
+      previewScrollEl.addEventListener("scroll", () => {
+        if (!this.state.mdSyncScroll || this.state.mode !== "split-md" || syncScrollLock) return;
+        const maxSrc = this.mdTextarea.scrollHeight - this.mdTextarea.clientHeight;
+        const maxPrev = previewScrollEl.scrollHeight - previewScrollEl.clientHeight;
+        if (maxSrc <= 0 || maxPrev <= 0) return;
+        syncScrollLock = true;
+        this.mdTextarea.scrollTop = Math.round((previewScrollEl.scrollTop / maxPrev) * maxSrc);
+        requestAnimationFrame(() => { syncScrollLock = false; });
+      }, { passive: true });
+    }
 
     // Smooth PageDown / PageUp keyboard paging in BigText million-line mode
     document.addEventListener("keydown", (e) => {
@@ -1446,7 +1651,7 @@ export const WordStudio = {
         ? (this.state.jsonSource ?? "")
         : (prevMode === "wysiwyg" && /^\s*[\[{]/.test(this.editor.innerText || "") ? this.editor.innerText.trim() : JSON.stringify({
             app: "AirOffice",
-            version: "1.11.0",
+            version: "1.12.0",
             formats: ["JSON / JSONC / JSONL", "SQL / DDL / DML", "YAML / YML", "XML / PLIST / SVG", "CONF / INI / TOML / ENV"]
           }, null, 2));
       this.mdTextarea.value = seed;
@@ -1472,7 +1677,7 @@ export const WordStudio = {
         this.mdTextarea.value = this._largeDocState?.fullText ?? htmlToMarkdown(this.editor);
       }
       if (!skipRender && this.mdTextarea.value.length <= 250_000) {
-        this.editor.innerHTML = enhanceMarkdownHtml(markdownToHtml(this.mdTextarea.value), this.mdTextarea.value);
+        this.editor.innerHTML = enhanceMarkdownProHtml(markdownToHtml(this.mdTextarea.value), this.mdTextarea.value);
         this.repairBrokenImages();
       }
       this.mdSplitPane.style.display = "flex";
@@ -1497,7 +1702,7 @@ export const WordStudio = {
           this.renderLargeDocumentChunked("md", mdVal, 120_000);
         } else {
           this._largeDocState = null;
-          this.editor.innerHTML = enhanceMarkdownHtml(markdownToHtml(mdVal), mdVal);
+          this.editor.innerHTML = enhanceMarkdownProHtml(markdownToHtml(mdVal), mdVal);
           this.repairBrokenImages();
         }
       }
@@ -1532,7 +1737,7 @@ export const WordStudio = {
   },
 
   setStructuredView(view) {
-    if (view !== "tree" && view !== "pretty") return;
+    if (!["tree", "pretty", "graph", "table"].includes(view)) return;
     this.state.structuredView = view;
     this.renderStructuredPreview(this.mdTextarea.value, { applyToTextarea: false });
   },
@@ -1556,6 +1761,8 @@ export const WordStudio = {
     const exportBtn = document.getElementById("json-btn-export");
     const treeBtn = document.getElementById("struct-btn-view-tree");
     const prettyBtn = document.getElementById("struct-btn-view-pretty");
+    const graphBtn = document.getElementById("struct-btn-view-graph");
+    const tableBtn = document.getElementById("struct-btn-view-table");
     const minifyBtn = document.getElementById("json-btn-minify");
 
     if (dirtyBadge) {
@@ -1573,6 +1780,8 @@ export const WordStudio = {
     if (exportBtn) exportBtn.textContent = `⬇ 导出 ${this.state.structuredExt || ".json"}`;
     treeBtn?.classList.toggle("btn-primary", this.state.structuredView === "tree");
     prettyBtn?.classList.toggle("btn-primary", this.state.structuredView === "pretty");
+    graphBtn?.classList.toggle("btn-primary", this.state.structuredView === "graph");
+    tableBtn?.classList.toggle("btn-primary", this.state.structuredView === "table");
     if (minifyBtn) {
       const canMinify = ["json", "xml", "sql"].includes(this.state.structuredKind);
       minifyBtn.style.display = canMinify ? "" : "none";
@@ -1586,7 +1795,10 @@ export const WordStudio = {
     const kindSel = document.getElementById("struct-kind-select");
     if (kindSel && kindSel.value !== kind) kindSel.value = kind;
 
-    const isTree = this.state.structuredView === "tree";
+    const view = this.state.structuredView || "tree";
+    const isTree = view === "tree";
+    const isGraph = view === "graph";
+    const isTable = view === "table";
     const lazyStore = isTree ? [] : null;
     const canReuseCache = this._parsedCache
       && this._parsedCache.kind === kind
@@ -1613,7 +1825,7 @@ export const WordStudio = {
         this.state.jsonSource = res.prettyText;
         this.state.sourceDirty = res.prettyText !== this.state.originalSource;
       }
-      // Cache parsed AST/value so toggling Tree <-> Pretty or clicking Load More is instant (<15ms)!
+      // Cache parsed AST/value so toggling Tree <-> Pretty <-> Graph <-> Table is instant (<15ms)!
       this._parsedCache = {
         kind,
         sourceVersion: this._sourceVersion,
@@ -1629,22 +1841,24 @@ export const WordStudio = {
       const { keys, maxDepth, outline } = res.stats;
       const fsLabel = this.state.structuredFullscreen ? "⤢ 退出全屏" : "⛶ 全屏预览";
       const treeControls = isTree
-        ? `<button type="button" class="struct-pill-btn" data-tree-expand="all">展开全部</button><button type="button" class="struct-pill-btn" data-tree-expand="none">全部折叠</button>`
+        ? `<button type="button" class="struct-pill-btn" data-tree-expand="all">展开全部</button><button type="button" class="struct-pill-btn" data-tree-expand="none">全部折叠</button><input type="search" id="json-tree-filter" class="json-tree-filter-input" placeholder="过滤节点键/值..." title="实时过滤结构树节点" />`
         : "";
       const headerHtml = `<div class="struct-preview-header" contenteditable="false">
         <div class="struct-preview-header-group">
-          <strong style="color:var(--mod-word);">${escapeXml(res.subKind.toUpperCase())} 结构化预览</strong>
-          <button type="button" class="struct-pill-btn ${isTree ? "active" : ""}" data-struct-view="tree">🌳 折叠结构树</button>
-          <button type="button" class="struct-pill-btn ${!isTree ? "active" : ""}" data-struct-view="pretty">🎨 语法高亮</button>
+          <strong style="color:var(--mod-word);">${escapeXml(res.subKind.toUpperCase())}</strong>
+          <button type="button" class="struct-pill-btn ${isTree ? "active" : ""}" data-struct-view="tree">结构树</button>
+          <button type="button" class="struct-pill-btn ${view === "pretty" ? "active" : ""}" data-struct-view="pretty">高亮</button>
+          <button type="button" class="struct-pill-btn ${isGraph ? "active" : ""}" data-struct-view="graph">关系图</button>
+          <button type="button" class="struct-pill-btn ${isTable ? "active" : ""}" data-struct-view="table">表格</button>
           ${treeControls}
         </div>
         <div class="struct-preview-header-group">
-          <span style="color:var(--ink-tertiary);font-size:11px;">${this.state.sourceDirty ? "已按用户编辑实时同步" : "🔒 只读结构化展示 · 原文件零改动"}</span>
+          <span style="color:var(--ink-tertiary);font-size:11px;">${isTree ? "点击任意键名可复制 JSONPath" : (this.state.sourceDirty ? "已实时同步" : "🔒 只读预览 · 原文未改动")}</span>
           <button type="button" class="struct-pill-btn active" data-toggle-struct-fs="1">${fsLabel}</button>
         </div>
       </div>`;
 
-      const prettyMoreBar = !isTree && res.highlightTruncated
+      const prettyMoreBar = view === "pretty" && res.highlightTruncated
         ? `<div class="large-chunk-banner" contenteditable="false">
             <span>⚡ 大文件极速高亮：当前显示前 ${res.highlightedChars.toLocaleString()} / ${res.totalHighlightChars.toLocaleString()} 字符（左侧原文 100% 完整）</span>
             <span>
@@ -1654,10 +1868,48 @@ export const WordStudio = {
           </div>`
         : "";
 
-      const bodyHtml = isTree
-        ? res.treeHtml
-        : `<pre class="json-pretty-pre" contenteditable="false">${res.highlightedHtml}</pre>${prettyMoreBar}`;
+      let bodyHtml;
+      const structData = res.value !== undefined ? res.value : (kind === "xml" ? parseXmlToJson(rawText) : res.sqlAst || {});
+      if (isGraph) {
+        bodyHtml = this.renderJsonGraphView(structData, res.subKind);
+      } else if (isTable) {
+        bodyHtml = this.renderJsonTableView(structData, res.subKind);
+      } else if (isTree) {
+        bodyHtml = res.treeHtml;
+      } else {
+        bodyHtml = `<pre class="json-pretty-pre" contenteditable="false">${res.highlightedHtml}</pre>${prettyMoreBar}`;
+      }
       this.editor.innerHTML = headerHtml + bodyHtml;
+
+      // Live Tree Filter binding
+      if (isTree) {
+        const tf = this.editor.querySelector("#json-tree-filter");
+        if (tf) {
+          tf.addEventListener("input", () => {
+            const q = tf.value.trim().toLowerCase();
+            this.editor.querySelectorAll(".st-tree .st-leaf, .st-tree details.st-node").forEach(el => {
+              if (!q) { el.style.display = ""; return; }
+              const hit = (el.textContent || "").toLowerCase().includes(q);
+              el.style.display = hit ? "" : "none";
+              if (hit && el.tagName === "DETAILS") el.open = true;
+            });
+          });
+        }
+      }
+      // Live JSON Table Search binding
+      if (isTable) {
+        const tblSearch = this.editor.querySelector("#json-table-search");
+        if (tblSearch) {
+          tblSearch.value = this.state.jsonTableSearch || "";
+          tblSearch.addEventListener("input", () => {
+            this.state.jsonTableSearch = tblSearch.value;
+            const q = tblSearch.value.trim().toLowerCase();
+            this.editor.querySelectorAll(".json-data-table tbody tr").forEach(tr => {
+              tr.style.display = !q || (tr.textContent || "").toLowerCase().includes(q) ? "" : "none";
+            });
+          });
+        }
+      }
 
       const lazyNote = isTree && this._lazyStore.length > 0 ? " · ⚡ 按需懒加载" : "";
       if (badge) {
@@ -3099,7 +3351,7 @@ export const WordStudio = {
       if (md.length > 250_000) {
         this.renderLargeDocumentChunked("md", md, 120_000);
       } else {
-        this.editor.innerHTML = enhanceMarkdownHtml(markdownToHtml(md), md);
+        this.editor.innerHTML = enhanceMarkdownProHtml(markdownToHtml(md), md);
       }
       this.repairBrokenImages();
       this.state.title = baseTitle;
@@ -3886,14 +4138,14 @@ export const WordStudio = {
     this.state.title = cleanTitle;
     this._largeDocState = null;
     this.mdTextarea.value = String(markdown || "");
-    this.editor.innerHTML = enhanceMarkdownHtml(markdownToHtml(this.mdTextarea.value), this.mdTextarea.value);
+    this.editor.innerHTML = enhanceMarkdownProHtml(markdownToHtml(this.mdTextarea.value), this.mdTextarea.value);
     this.repairBrokenImages();
     this.setMode("split-md", { silent: true, skipRender: true });
     this.refreshOutlineAndStats();
   },
 
   bindPowerTools() {
-    // 1. AirMD Quick-Bar (Typora / Obsidian / Notion)
+    // 1. AirMD Quick-Bar (Typora / Obsidian / Bear / Notion Complete Toolkit)
     document.getElementById("md-btn-mode-split")?.addEventListener("click", () => this.setMode("split-md"));
     document.getElementById("md-btn-mode-raw")?.addEventListener("click", () => this.setMode("raw-md"));
     document.getElementById("md-btn-focus")?.addEventListener("click", () => this.toggleFocusParagraphMode());
@@ -3903,9 +4155,19 @@ export const WordStudio = {
     document.getElementById("word-export-html")?.addEventListener("click", () => this.exportStandaloneHtml());
     document.getElementById("word-btn-callout")?.addEventListener("click", () => this.insertWordCallout("note"));
 
+    document.querySelectorAll("[data-md-wrap]").forEach(btn => {
+      btn.addEventListener("click", () => this.wrapMarkdownSelection(btn.getAttribute("data-md-wrap")));
+    });
     document.querySelectorAll("[data-md-snippet]").forEach(btn => {
       btn.addEventListener("click", () => this.insertMarkdownSnippet(btn.getAttribute("data-md-snippet")));
     });
+    document.getElementById("md-btn-table-builder")?.addEventListener("click", () => this.openMdTableBuilderModal());
+    document.getElementById("md-btn-insert-toc")?.addEventListener("click", () => this.insertMarkdownToc());
+    document.getElementById("md-btn-format-tables")?.addEventListener("click", () => this.formatAllMarkdownTables());
+    document.getElementById("md-btn-promote-h")?.addEventListener("click", () => this.shiftAllMarkdownHeadings(-1));
+    document.getElementById("md-btn-demote-h")?.addEventListener("click", () => this.shiftAllMarkdownHeadings(1));
+    document.getElementById("md-btn-sync-scroll")?.addEventListener("click", () => this.toggleMdSyncScroll());
+    document.getElementById("md-btn-tags-panel")?.addEventListener("click", () => this.openMdTagsAndLinksModal(""));
 
     // Interactive GFM checkboxes in preview -> live sync back to Markdown source
     this.editor?.addEventListener("change", (e) => {
@@ -3928,7 +4190,7 @@ export const WordStudio = {
       }
     });
 
-    // 2. AirJSON Power Controls (JSONPath, Smart Repair, Diff, Format Convert, CodeGen)
+    // 2. AirJSON Power Controls (Graph, Table, JSONPath, Repair, Schema, Stats, Transform, Convert, CodeGen)
     const qInput = document.getElementById("json-query-input");
     if (qInput) {
       qInput.addEventListener("input", () => this.runJsonPathQuery(qInput.value));
@@ -3950,6 +4212,12 @@ export const WordStudio = {
     });
     document.getElementById("json-btn-repair")?.addEventListener("click", () => this.repairCurrentJsonSource());
     document.getElementById("json-btn-diff")?.addEventListener("click", () => this.openJsonDiffModal());
+    document.getElementById("json-btn-validate")?.addEventListener("click", () => this.openJsonSchemaValidatorModal());
+    document.getElementById("json-btn-stats")?.addEventListener("click", () => this.openJsonStatsModal());
+    document.getElementById("json-btn-flatten")?.addEventListener("click", () => this.transformCurrentJson("flatten"));
+    document.getElementById("json-btn-unflatten")?.addEventListener("click", () => this.transformCurrentJson("unflatten"));
+    document.getElementById("json-btn-clean-nulls")?.addEventListener("click", () => this.transformCurrentJson("clean-nulls"));
+    document.getElementById("json-btn-dedup-array")?.addEventListener("click", () => this.transformCurrentJson("dedup-array"));
     document.querySelectorAll("[data-json-convert]").forEach(btn => {
       btn.addEventListener("click", () => this.convertCurrentJsonTo(btn.getAttribute("data-json-convert")));
     });
@@ -3957,7 +4225,16 @@ export const WordStudio = {
       btn.addEventListener("click", () => this.openJsonCodeGenModal(btn.getAttribute("data-json-codegen")));
     });
 
-    // 3. Notion-Style / Slash Command Floating Menu inside Word Editor
+    // 3. AirDoc v1.12.0 Pro Controls (Compare, Mail Merge, Toggle, Multi-Col Cards, Status Pill, Text Tools)
+    document.getElementById("word-btn-toggle-block")?.addEventListener("click", () => this.insertWordToggleBlock());
+    document.getElementById("word-btn-col-cards")?.addEventListener("click", () => this.openWordColCardsModal());
+    document.getElementById("word-btn-status-pill")?.addEventListener("click", () => this.insertWordStatusPill());
+    document.getElementById("word-btn-insert-var")?.addEventListener("click", () => this.insertTemplateVariable());
+    document.getElementById("word-btn-text-tools")?.addEventListener("click", () => this.openWordTextToolsModal());
+    document.getElementById("word-btn-compare")?.addEventListener("click", () => this.openWordCompareModal());
+    document.getElementById("word-btn-mail-merge")?.addEventListener("click", () => this.openMailMergeModal());
+
+    // 4. Notion-Style / Slash Command Floating Menu inside Word Editor
     this.editor?.addEventListener("keyup", (e) => {
       if (this.state.mode !== "wysiwyg") return;
       if (["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(e.key)) return;
@@ -4001,6 +4278,42 @@ export const WordStudio = {
     });
   },
 
+  /* ---------- AirMD Complete Toolkit (Typora / Obsidian / Bear) ---------- */
+  wrapMarkdownSelection(kind) {
+    const ta = this.mdTextarea;
+    if (!ta) return;
+    if (this.state.mode !== "split-md" && this.state.mode !== "raw-md") {
+      this.setMode("split-md", { silent: true });
+    }
+    const start = ta.selectionStart ?? ta.value.length;
+    const end = ta.selectionEnd ?? ta.value.length;
+    const selected = ta.value.slice(start, end);
+    let rep = selected;
+    let selOffA = 0, selOffB = 0;
+    if (kind === "bold") {
+      const inner = selected || "加粗文字";
+      rep = `**${inner}**`;
+      selOffA = 2; selOffB = 2 + inner.length;
+    } else if (kind === "italic") {
+      const inner = selected || "斜体文字";
+      rep = `*${inner}*`;
+      selOffA = 1; selOffB = 1 + inner.length;
+    } else if (kind === "code") {
+      const inner = selected || "code";
+      rep = `\`${inner}\``;
+      selOffA = 1; selOffB = 1 + inner.length;
+    } else if (kind === "link") {
+      const label = selected || "链接说明";
+      rep = `[${label}](https://example.com)`;
+      selOffA = label.length + 3; selOffB = rep.length - 1;
+    }
+    ta.value = ta.value.slice(0, start) + rep + ta.value.slice(end);
+    ta.selectionStart = start + selOffA;
+    ta.selectionEnd = start + selOffB;
+    ta.focus();
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+  },
+
   insertMarkdownSnippet(kind) {
     if (!this.mdTextarea) return;
     if (this.state.mode !== "split-md" && this.state.mode !== "raw-md") {
@@ -4012,9 +4325,12 @@ export const WordStudio = {
       callout: "\n> [!TIP]\n> 在此处输入重点提示或最佳实践建议。\n\n",
       table: "\n| 列 1 | 列 2 | 列 3 |\n| :--- | :---: | ---: |\n| 数据 A | 说明 | 100 |\n| 数据 B | 说明 | 200 |\n\n",
       code: "\n```javascript\nfunction hello(name) {\n  return `Hello, ${name}`;\n}\n```\n\n",
-      math: "\n$$\nE = mc^2\n$$\n\n",
+      math: "\n$$\n\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}\n$$\n\n",
       mermaid: "\n```mermaid\nflowchart LR\n  A[需求调研] --> B[设计实现] --> C[测试发布]\n```\n\n",
-      frontmatter: "---\ntitle: 新文档\nauthor: AirOffice\ndate: " + new Date().toISOString().slice(0, 10) + "\n---\n\n"
+      details: "\n<details class=\"word-toggle-block\" open>\n<summary>点击展开详细说明</summary>\n\n在此填写可折叠的补充细节或技术参数。\n\n</details>\n\n",
+      wikilink: " [[核心架构]] ",
+      footnote: "[^1]\n\n[^1]: 在此处填写学术参考文献或补充脚注说明。\n",
+      frontmatter: "---\ntitle: 新文档\nauthor: AirOffice\ndate: " + new Date().toISOString().slice(0, 10) + "\ntags: [效率, 知识库]\n---\n\n"
     };
     const text = snippets[kind];
     if (!text) return;
@@ -4029,6 +4345,138 @@ export const WordStudio = {
     }
     ta.focus();
     ta.dispatchEvent(new Event("input", { bubbles: true }));
+  },
+
+  openMdTableBuilderModal() {
+    openModal({
+      title: "Markdown 可视化表格构建器",
+      bodyHtml: `
+        <div class="dialog-row">
+          <div class="dialog-field"><label>列数 (2~8)</label><input id="mdtb-cols" type="number" class="dialog-input" min="2" max="8" value="4"/></div>
+          <div class="dialog-field"><label>数据行数 (1~15)</label><input id="mdtb-rows" type="number" class="dialog-input" min="1" max="15" value="3"/></div>
+          <div class="dialog-field"><label>列对齐</label>
+            <select id="mdtb-align" class="dialog-input">
+              <option value="left">左对齐 (:---)</option>
+              <option value="center">居中 (:---:)</option>
+              <option value="right">右对齐 (---:)</option>
+            </select>
+          </div>
+        </div>
+      `,
+      confirmText: "生成并插入表格",
+      onConfirm: () => {
+        const cols = Math.max(2, Math.min(8, Number(document.getElementById("mdtb-cols")?.value) || 4));
+        const rows = Math.max(1, Math.min(15, Number(document.getElementById("mdtb-rows")?.value) || 3));
+        const align = document.getElementById("mdtb-align")?.value || "left";
+        const sepCell = align === "center" ? ":---:" : (align === "right" ? "---:" : ":---");
+        const hdr = "| " + Array.from({ length: cols }, (_, i) => `列 ${i + 1}`).join(" | ") + " |";
+        const sep = "| " + Array.from({ length: cols }, () => sepCell).join(" | ") + " |";
+        const body = Array.from({ length: rows }, (_, r) =>
+          "| " + Array.from({ length: cols }, (_, c) => `单元格 ${r + 1}-${c + 1}`).join(" | ") + " |"
+        ).join("\n");
+        const rawTbl = formatMarkdownPipeTables(`${hdr}\n${sep}\n${body}`);
+        const ta = this.mdTextarea;
+        const pos = ta.selectionStart ?? ta.value.length;
+        ta.value = ta.value.slice(0, pos) + `\n${rawTbl}\n\n` + ta.value.slice(pos);
+        ta.focus();
+        ta.dispatchEvent(new Event("input", { bubbles: true }));
+        showToast(`已生成并自动对齐 ${rows}×${cols} Markdown 表格`);
+      }
+    });
+  },
+
+  insertMarkdownToc() {
+    const ta = this.mdTextarea;
+    if (!ta) return;
+    const toc = generateMarkdownToc(ta.value);
+    if (!toc) {
+      showToast("文档中暂无 # 标题，无法生成目录", "i");
+      return;
+    }
+    const fmMatch = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(ta.value);
+    const insertAt = fmMatch ? fmMatch[0].length : 0;
+    ta.value = ta.value.slice(0, insertAt) + toc + "\n" + ta.value.slice(insertAt);
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    showToast("已自动生成 Markdown 多级目录 (TOC)");
+  },
+
+  formatAllMarkdownTables() {
+    const ta = this.mdTextarea;
+    if (!ta) return;
+    const next = formatMarkdownPipeTables(ta.value);
+    if (next === ta.value) {
+      showToast("所有 Markdown 管道表格已对齐工整", "i");
+      return;
+    }
+    ta.value = next;
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    showToast("已一键自动对齐全文所有 Markdown 管道表格");
+  },
+
+  shiftAllMarkdownHeadings(delta = 1) {
+    const ta = this.mdTextarea;
+    if (!ta) return;
+    ta.value = shiftMarkdownHeadings(ta.value, delta);
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    showToast(delta < 0 ? "已将全文 Markdown 标题整体升级 (H2 → H1)" : "已将全文 Markdown 标题整体降级 (H1 → H2)");
+  },
+
+  toggleMdSyncScroll() {
+    this.state.mdSyncScroll = !this.state.mdSyncScroll;
+    const btn = document.getElementById("md-btn-sync-scroll");
+    if (btn) {
+      btn.classList.toggle("active", this.state.mdSyncScroll);
+      btn.textContent = this.state.mdSyncScroll ? "✓ 双向同步滚动 (开)" : "双向同步滚动 (关)";
+    }
+    showToast(this.state.mdSyncScroll ? "已开启源码与预览双向同步滚动" : "已关闭同步滚动", "i");
+  },
+
+  openMdTagsAndLinksModal(highlightTag = "") {
+    const src = this.mdTextarea?.value || "";
+    const { tags, wikiLinks } = extractMarkdownTagsAndLinks(src);
+    const tagsHtml = tags.length
+      ? tags.map(t => `<button type="button" class="md-tag-pill ${t === highlightTag ? "active" : ""}" data-modal-find="#${escapeXml(t)}">#${escapeXml(t)}</button>`).join("")
+      : `<span style="color:var(--ink-tertiary);font-size:12px;">暂无 #标签（在正文中输入 #效率 或 #周报 即可自动索引）</span>`;
+    const linksHtml = wikiLinks.length
+      ? wikiLinks.map(l => `<button type="button" class="md-wikilink-pill" data-modal-jump="${escapeXml(l)}">[[${escapeXml(l)}]]</button>`).join("")
+      : `<span style="color:var(--ink-tertiary);font-size:12px;">暂无 [[双向链接]]（输入 [[章节名]] 可点击直达对应标题）</span>`;
+
+    openModal({
+      title: "Obsidian / Bear 标签与双向链接索引",
+      hideFooter: true,
+      bodyHtml: `
+        <div class="md-index-modal">
+          <div class="md-index-section">
+            <div class="md-index-title"># 标签索引（共 ${tags.length} 个 · 点击在文档中定位）</div>
+            <div class="md-index-pills">${tagsHtml}</div>
+          </div>
+          <div class="md-index-section">
+            <div class="md-index-title">[[ ]] 双向链接（共 ${wikiLinks.length} 个 · 点击跳转到章节）</div>
+            <div class="md-index-pills">${linksHtml}</div>
+          </div>
+        </div>
+      `,
+      onMount: (body, closeModal) => {
+        body.querySelectorAll("[data-modal-find]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const needle = btn.getAttribute("data-modal-find") || "";
+            closeModal();
+            this.openFindBar({ showReplace: false });
+            const inp = document.getElementById("word-find-input");
+            if (inp) { inp.value = needle; this.runFind({ scroll: true }); }
+          });
+        });
+        body.querySelectorAll("[data-modal-jump]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const target = (btn.getAttribute("data-modal-jump") || "").toLowerCase();
+            closeModal();
+            const h = Array.from(this.editor.querySelectorAll("h1, h2, h3, h4")).find(el => (el.textContent || "").toLowerCase().includes(target));
+            if (h) { h.scrollIntoView({ behavior: "smooth", block: "center" }); showToast(`已跳转至「${h.textContent.trim()}」`); }
+            else showToast(`当前文档暂无匹配章节「${btn.getAttribute("data-modal-jump")}」`, "i");
+          });
+        });
+      }
+    });
   },
 
   async copyMarkdownAsRichHtml() {
@@ -4053,7 +4501,7 @@ export const WordStudio = {
 
   exportStandaloneHtml() {
     const bodyHtml = this.state.mode === "split-md" || this.state.mode === "raw-md"
-      ? enhanceMarkdownHtml(markdownToHtml(this.mdTextarea?.value || ""), this.mdTextarea?.value || "")
+      ? enhanceMarkdownProHtml(markdownToHtml(this.mdTextarea?.value || ""), this.mdTextarea?.value || "")
       : (this.editor?.innerHTML || "");
     const htmlDoc = buildStandaloneMarkdownHtml(this.state.title, bodyHtml);
     triggerDownload(`${this.state.title || "document"}.html`, htmlDoc, "text/html;charset=utf-8");
@@ -4081,6 +4529,7 @@ export const WordStudio = {
     if (node && node.nodeType === 1) node.classList.add("para-focused");
   },
 
+  /* ---------- AirDoc Complete Toolkit (Notion / Craft / MS Word) ---------- */
   insertWordCallout(kind = "note") {
     const labels = {
       note: { cls: "note", title: "说明 · NOTE", text: "在此输入背景信息或核心说明。" },
@@ -4094,7 +4543,303 @@ export const WordStudio = {
     showToast("已插入提示卡片 (Callout)");
   },
 
-  /* ---------- AirJSON Power Tools ---------- */
+  insertWordToggleBlock() {
+    const html = `<details class="word-toggle-block" open><summary>点击折叠 / 展开详情标题</summary><div class="word-toggle-body"><p>在此输入可折叠收纳的补充说明、技术架构细节或会议纪要。</p></div></details><p></p>`;
+    this.insertHtmlAtEndOrSelection(html);
+    showToast("已插入 Notion 折叠详情块 (Toggle)");
+  },
+
+  insertWordColumnCards(cols = 2) {
+    const n = cols === 3 ? 3 : 2;
+    const cards = Array.from({ length: n }, (_, i) => `
+      <div class="word-col-card">
+        <div class="word-col-card-title">模块 ${i + 1} · 核心要点</div>
+        <p>在此填写第 ${i + 1} 栏的对比信息、关键指标或执行计划。</p>
+      </div>
+    `).join("");
+    this.insertHtmlAtEndOrSelection(`<div class="word-cols-block cols-${n}">${cards}</div><p></p>`);
+    showToast(`已插入 ${n} 栏并排内容卡片`);
+  },
+
+  openWordColCardsModal() {
+    openModal({
+      title: "插入多栏内容卡片",
+      hideFooter: true,
+      bodyHtml: `
+        <div style="display:flex;gap:10px;">
+          <button type="button" class="btn btn-primary" id="wcol-pick-2" style="flex:1;height:48px;">双栏内容卡片 (2 Columns)</button>
+          <button type="button" class="btn" id="wcol-pick-3" style="flex:1;height:48px;">三栏内容卡片 (3 Columns)</button>
+        </div>
+      `,
+      onMount: (body, closeModal) => {
+        body.querySelector("#wcol-pick-2")?.addEventListener("click", () => { closeModal(); this.insertWordColumnCards(2); });
+        body.querySelector("#wcol-pick-3")?.addEventListener("click", () => { closeModal(); this.insertWordColumnCards(3); });
+      }
+    });
+  },
+
+  insertWordStatusPill(initialState = "progress", initialText = "进行中") {
+    this.insertHtmlAtEndOrSelection(`&nbsp;<span class="word-status-pill" data-status="${initialState}" contenteditable="false" title="点击切换状态">${initialText}</span>&nbsp;`);
+    showToast("已插入交互式状态徽章（点击可循环切换：进行中 / 已完成 / 待评审 / 高风险）");
+  },
+
+  insertTemplateVariable() {
+    openModal({
+      title: "插入模板变量（供邮件合并 / 批量替换）",
+      bodyHtml: `<div class="dialog-field"><label>变量名称（将插入为 {{变量名}}）</label><input id="wvar-name" class="dialog-input" value="客户姓名" placeholder="例如：客户姓名、公司名、签约日期"/></div>`,
+      confirmText: "插入变量",
+      onConfirm: () => {
+        const name = (document.getElementById("wvar-name")?.value || "").trim().replace(/[{}]/g, "");
+        if (!name) return;
+        this.insertHtmlAtEndOrSelection(`<span class="word-tpl-var">{{${escapeXml(name)}}}</span>`);
+        showToast(`已插入模板变量 {{${name}}}，可在「审阅 → 邮件合并」中一键批量填充`);
+      }
+    });
+  },
+
+  openWordTextToolsModal() {
+    openModal({
+      title: "智能段落整理工具",
+      hideFooter: true,
+      bodyHtml: `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <button type="button" class="btn" id="wtxt-sort-asc">段落升序排列 (A → Z)</button>
+          <button type="button" class="btn" id="wtxt-sort-desc">段落降序排列 (Z → A)</button>
+          <button type="button" class="btn" id="wtxt-dedup">去除重复段落</button>
+          <button type="button" class="btn" id="wtxt-quotes">直引号转为中文弯引号 “”</button>
+        </div>
+      `,
+      onMount: (body, closeModal) => {
+        const sortParas = (asc) => {
+          const ps = Array.from(this.editor.children).filter(el => el.tagName === "P" && el.textContent.trim());
+          if (ps.length < 2) { showToast("正文段落不足 2 段，无需排序", "i"); return; }
+          const sorted = [...ps].sort((a, b) => asc ? a.textContent.localeCompare(b.textContent, "zh-CN") : b.textContent.localeCompare(a.textContent, "zh-CN"));
+          const parent = ps[0].parentNode;
+          const anchor = ps[0];
+          sorted.forEach(p => parent.insertBefore(p, anchor));
+          this.syncFromWysiwyg();
+          closeModal();
+          showToast(asc ? `已将 ${ps.length} 个正文段落按升序排列` : `已将 ${ps.length} 个正文段落按降序排列`);
+        };
+        body.querySelector("#wtxt-sort-asc")?.addEventListener("click", () => sortParas(true));
+        body.querySelector("#wtxt-sort-desc")?.addEventListener("click", () => sortParas(false));
+        body.querySelector("#wtxt-dedup")?.addEventListener("click", () => {
+          const seen = new Set();
+          let removed = 0;
+          Array.from(this.editor.querySelectorAll("p")).forEach(p => {
+            const key = p.textContent.trim();
+            if (!key) return;
+            if (seen.has(key)) { p.remove(); removed++; }
+            else seen.add(key);
+          });
+          this.syncFromWysiwyg();
+          closeModal();
+          showToast(removed > 0 ? `已智能清理 ${removed} 个重复段落` : "未检测到重复段落");
+        });
+        body.querySelector("#wtxt-quotes")?.addEventListener("click", () => {
+          const walker = document.createTreeWalker(this.editor, NodeFilter.SHOW_TEXT, null);
+          let count = 0;
+          while (walker.nextNode()) {
+            const tn = walker.currentNode;
+            if (tn.parentElement?.closest("pre, code")) continue;
+            const next = tn.nodeValue.replace(/"([^"\n]+)"/g, (_, inner) => { count++; return `“${inner}”`; });
+            if (next !== tn.nodeValue) tn.nodeValue = next;
+          }
+          this.syncFromWysiwyg();
+          closeModal();
+          showToast(count > 0 ? `已将 ${count} 处直引号替换为中文排版弯引号 “”` : "未检测到需替换的直引号");
+        });
+      }
+    });
+  },
+
+  openWordCompareModal() {
+    const currentText = (this.editor?.innerText || "").trim();
+    openModal({
+      title: "文档版本红线对比（MS Word Compare）",
+      hideFooter: true,
+      bodyHtml: `
+        <div class="json-diff-modal">
+          <div class="json-diff-inputs">
+            <div>
+              <label class="tab-group-field"><span>原版本（当前文档纯文本）</span>
+                <textarea id="wcmp-left" class="json-diff-ta" spellcheck="false">${escapeXml(currentText)}</textarea>
+              </label>
+            </div>
+            <div>
+              <label class="tab-group-field"><span>新版本（粘贴修订后内容进行对比）</span>
+                <textarea id="wcmp-right" class="json-diff-ta" spellcheck="false" placeholder="在此粘贴修改后的新版本文本...">${escapeXml(currentText)}</textarea>
+              </label>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0;">
+            <span id="wcmp-summary" style="font-size:12px;color:var(--ink-secondary);">点击「生成红线对比」高亮所有新增与删改段落</span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn btn-sm btn-primary" id="wcmp-run">生成红线对比</button>
+              <button type="button" class="btn btn-sm" id="wcmp-apply-rev" style="display:none;">以修订标记导入正文</button>
+            </div>
+          </div>
+          <div class="word-compare-preview" id="wcmp-results"></div>
+        </div>
+      `,
+      onMount: (body, closeModal) => {
+        let lastDiffHtml = "";
+        const applyBtn = body.querySelector("#wcmp-apply-rev");
+        body.querySelector("#wcmp-run")?.addEventListener("click", () => {
+          const left = body.querySelector("#wcmp-left").value;
+          const right = body.querySelector("#wcmp-right").value;
+          const res = computeTextWordDiff(left, right);
+          lastDiffHtml = res.html;
+          body.querySelector("#wcmp-summary").textContent = res.summary.totalChanges === 0
+            ? "✓ 两份文档内容完全一致（0 处差异）"
+            : `共检出 ${res.summary.totalChanges} 处变更：+${res.summary.added} 段新增 · -${res.summary.removed} 段删除 · ${res.summary.unchanged} 段未变`;
+          body.querySelector("#wcmp-results").innerHTML = res.html || `<div style="color:var(--ink-tertiary);font-size:12px;">空内容</div>`;
+          if (applyBtn) applyBtn.style.display = res.summary.totalChanges > 0 ? "" : "none";
+        });
+        applyBtn?.addEventListener("click", () => {
+          if (!lastDiffHtml) return;
+          this.editor.innerHTML = lastDiffHtml;
+          this.syncFromWysiwyg();
+          closeModal();
+          showToast("已将红线差异以标准修订标记（<ins>/<del>）导入正文，可在「审阅」中逐条接受或拒绝");
+        });
+      }
+    });
+  },
+
+  openMailMergeModal() {
+    const html = this.editor?.innerHTML || "";
+    const vars = extractTemplateVariables(html);
+    if (vars.length === 0) {
+      openModal({
+        title: "邮件合并 / 模板变量批量填充",
+        bodyHtml: `<p style="font-size:13px;color:var(--ink-secondary);line-height:1.6;">当前文档尚未包含 <code>{{变量名}}</code> 占位符。<br/>点击下方按钮立即插入示例变量（如 <code>{{客户姓名}}</code>、<code>{{公司名称}}</code>、<code>{{签约金额}}</code>），随后即可一键批量替换生成定制文档！</p>`,
+        confirmText: "插入示例模板变量",
+        onConfirm: () => {
+          this.insertHtmlAtEndOrSelection(`<p>致 <span class="word-tpl-var">{{客户姓名}}</span>（<span class="word-tpl-var">{{公司名称}}</span>）：感谢贵司确认本项目合作，本次签约总金额为 <span class="word-tpl-var">{{签约金额}}</span>。</p>`);
+          setTimeout(() => this.openMailMergeModal(), 60);
+        }
+      });
+      return;
+    }
+    const fieldsHtml = vars.map((v, i) => `
+      <div class="dialog-field">
+        <label>{{${escapeXml(v)}}}</label>
+        <input type="text" class="dialog-input wmm-val-input" data-wmm-var="${escapeXml(v)}" id="wmm-in-${i}" placeholder="输入 ${escapeXml(v)} 的实际填充值..." />
+      </div>
+    `).join("");
+
+    openModal({
+      title: `邮件合并 · 检测到 ${vars.length} 个模板变量`,
+      bodyHtml: `<div class="wmm-fields">${fieldsHtml}</div>`,
+      confirmText: "一键批量填充到正文",
+      onConfirm: () => {
+        const map = {};
+        document.querySelectorAll(".wmm-val-input").forEach(inp => {
+          map[inp.getAttribute("data-wmm-var")] = inp.value;
+        });
+        const filled = applyMailMergeVariables(this.editor.innerHTML, map);
+        this.editor.innerHTML = filled;
+        this.editor.querySelectorAll(".word-tpl-var").forEach(sp => {
+          if (!/\{\{.*\}\}/.test(sp.textContent || "")) sp.classList.remove("word-tpl-var");
+        });
+        this.syncFromWysiwyg();
+        showToast(`已完成 ${vars.length} 个模板变量的邮件合并批量填充`);
+      }
+    });
+  },
+
+  /* ---------- AirJSON Complete Toolkit (JSON Crack Graph, Table, Schema, DevTools) ---------- */
+  renderJsonGraphView(data, subKind = "json") {
+    const layout = buildJsonGraphLayout(data, { maxNodes: 64 });
+    const nodeMap = new Map(layout.nodes.map(n => [n.id, n]));
+    const edgesSvg = layout.edges.map(e => {
+      const a = nodeMap.get(e.from);
+      const b = nodeMap.get(e.to);
+      if (!a || !b) return "";
+      const x1 = a.x + a.w;
+      const y1 = a.y + Math.min(26, a.h / 2);
+      const x2 = b.x;
+      const y2 = b.y + Math.min(26, b.h / 2);
+      const cx = Math.round((x1 + x2) / 2);
+      return `<path d="M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}" fill="none" stroke="var(--border-strong)" stroke-width="1.6"/>`;
+    }).join("");
+
+    const nodesHtml = layout.nodes.map(n => {
+      const rowsHtml = n.rows.map(r => `
+        <div class="jg-row">
+          <span class="jg-k">${escapeXml(r.k)}</span>
+          <span class="jg-v ${r.isRef ? "is-ref" : ""}">${escapeXml(String(r.v).slice(0, 36))}</span>
+        </div>
+      `).join("");
+      return `<div class="json-graph-node kind-${n.kind}" data-json-path="${escapeXml(n.path)}" style="left:${n.x}px;top:${n.y}px;width:${n.w}px;" title="点击复制 JSONPath: ${escapeXml(n.path)}">
+        <div class="jg-head">
+          <span class="jg-title">${escapeXml(n.label)}</span>
+          <span class="jg-kind">${n.kind === "array" ? "[]" : n.kind === "object" ? "{}" : "val"}</span>
+        </div>
+        <div class="jg-body">${rowsHtml}</div>
+      </div>`;
+    }).join("");
+
+    const pct = Math.round((this.state.jsonGraphZoom || 1) * 100);
+    return `<div class="json-graph-wrap" contenteditable="false">
+      <div class="json-graph-toolbar">
+        <span style="font-size:11.5px;color:var(--ink-secondary);">节点关系图 · ${layout.nodes.length} 节点${layout.truncated ? "（大文件显示前 64 个核心节点）" : ""} · 点击任意卡片即复制 JSONPath</span>
+        <div style="display:flex;align-items:center;gap:4px;">
+          <button type="button" class="struct-pill-btn" data-json-graph-zoom="out">−</button>
+          <span id="json-graph-zoom-pct" style="font-family:var(--font-mono);font-size:11px;min-width:38px;text-align:center;">${pct}%</span>
+          <button type="button" class="struct-pill-btn" data-json-graph-zoom="in">+</button>
+          <button type="button" class="struct-pill-btn" data-json-graph-zoom="reset">重置</button>
+        </div>
+      </div>
+      <div class="json-graph-viewport">
+        <div class="json-graph-stage" style="width:${layout.width}px;height:${layout.height}px;transform:scale(${this.state.jsonGraphZoom || 1});">
+          <svg class="json-graph-svg" width="${layout.width}" height="${layout.height}">${edgesSvg}</svg>
+          ${nodesHtml}
+        </div>
+      </div>
+    </div>`;
+  },
+
+  renderJsonTableView(data) {
+    const tbl = extractJsonTableData(data);
+    let rows = [...tbl.rows];
+    const col = this.state.jsonTableSortCol;
+    if (col >= 0 && col < tbl.columns.length) {
+      const asc = this.state.jsonTableSortAsc ? 1 : -1;
+      rows.sort((a, b) => {
+        const va = a[col], vb = b[col];
+        const na = Number(va), nb = Number(vb);
+        if (Number.isFinite(na) && Number.isFinite(nb) && String(va) !== "" && String(vb) !== "") return (na - nb) * asc;
+        return String(va ?? "").localeCompare(String(vb ?? ""), "zh-CN") * asc;
+      });
+    }
+    const q = (this.state.jsonTableSearch || "").trim().toLowerCase();
+    const theadHtml = tbl.columns.map((c, idx) => {
+      const arrow = col === idx ? (this.state.jsonTableSortAsc ? " ▲" : " ▼") : "";
+      return `<th data-json-table-sort="${idx}" title="点击按此列排序">${escapeXml(c)}${arrow}</th>`;
+    }).join("");
+    const tbodyHtml = rows.map(r => {
+      const textJoin = r.join(" ").toLowerCase();
+      const hidden = q && !textJoin.includes(q) ? ' style="display:none;"' : "";
+      return `<tr${hidden}>${r.map(v => `<td>${escapeXml(String(v ?? ""))}</td>`).join("")}</tr>`;
+    }).join("");
+
+    return `<div class="json-table-wrap" contenteditable="false">
+      <div class="json-table-toolbar">
+        <span style="font-size:11.5px;color:var(--ink-secondary);">数据源 <code>${escapeXml(tbl.sourcePath)}</code> · ${rows.length} 行 × ${tbl.columns.length} 列</span>
+        <input type="search" id="json-table-search" class="json-tree-filter-input" placeholder="筛选表格行..." value="${escapeXml(this.state.jsonTableSearch || "")}" />
+        <button type="button" class="struct-pill-btn active" data-json-table-excel="1">导入 AirSheet 编辑</button>
+      </div>
+      <div class="json-table-scroll">
+        <table class="json-data-table">
+          <thead><tr>${theadHtml}</tr></thead>
+          <tbody>${tbodyHtml}</tbody>
+        </table>
+      </div>
+    </div>`;
+  },
+
   _parseCurrentJsonForTools() {
     const raw = this.state.mode === "json" ? (this.mdTextarea?.value || "") : (this.state.jsonSource || "");
     try {
@@ -4102,6 +4847,20 @@ export const WordStudio = {
     } catch (_) {
       return repairBrokenJson(raw).value;
     }
+  },
+
+  _applyTransformedJsonText(nextText, nextKind = "json", toastMsg = "") {
+    this.mdTextarea.value = nextText;
+    this.state.jsonSource = nextText;
+    this.state.structuredKind = nextKind;
+    this.state.sourceDirty = nextText !== this.state.originalSource;
+    const kindSel = document.getElementById("struct-kind-select");
+    if (kindSel) kindSel.value = nextKind;
+    this._sourceVersion++;
+    this._parsedCache = null;
+    this.renderStructuredPreview(nextText, { applyToTextarea: false });
+    this.notifyChanged();
+    if (toastMsg) showToast(toastMsg);
   },
 
   runJsonPathQuery(queryStr) {
@@ -4142,17 +4901,7 @@ export const WordStudio = {
     const raw = this.mdTextarea?.value || "";
     try {
       const { formatted, repaired } = repairBrokenJson(raw);
-      this.mdTextarea.value = formatted;
-      this.state.jsonSource = formatted;
-      this.state.structuredKind = "json";
-      const kindSel = document.getElementById("struct-kind-select");
-      if (kindSel) kindSel.value = "json";
-      this.state.sourceDirty = formatted !== this.state.originalSource;
-      this._sourceVersion++;
-      this._parsedCache = null;
-      this.renderStructuredPreview(formatted, { applyToTextarea: false });
-      this.notifyChanged();
-      showToast(repaired ? "已智能修复残缺 JSON 并完成 2 空格整理" : "JSON 语法已完全合法，已完成格式化");
+      this._applyTransformedJsonText(formatted, "json", repaired ? "已智能修复残缺 JSON 并完成 2 空格整理" : "JSON 语法已完全合法，已完成格式化");
     } catch (err) {
       showToast(`无法自动修复该 JSON：${err.message}`, "!");
     }
@@ -4171,6 +4920,26 @@ export const WordStudio = {
         out = unescapeJsonString(raw);
         nextKind = "json";
         label = "已反转义并还原为标准 JSON";
+      } else if (target === "from-yaml") {
+        out = JSON.stringify(parseYamlToJson(raw), null, 2);
+        nextKind = "json";
+        label = "已将 YAML 解析转换为标准 JSON";
+      } else if (target === "from-xml") {
+        out = JSON.stringify(parseXmlToJson(raw), null, 2);
+        nextKind = "json";
+        label = "已将 XML 解析转换为标准 JSON";
+      } else if (target === "from-toml") {
+        out = JSON.stringify(parseTomlToJson(raw), null, 2);
+        nextKind = "json";
+        label = "已将 TOML/INI 解析转换为标准 JSON";
+      } else if (target === "from-query") {
+        out = JSON.stringify(parseQueryStringToJson(raw), null, 2);
+        nextKind = "json";
+        label = "已将 URL Query 参数解析为 JSON";
+      } else if (target === "from-jwt") {
+        out = JSON.stringify(decodeJwtToken(raw), null, 2);
+        nextKind = "json";
+        label = "已离线解码 JWT Header / Payload（零上传）";
       } else {
         const data = this._parseCurrentJsonForTools();
         if (target === "yaml") { out = jsonToYaml(data); nextKind = "yaml"; label = "已转换为 YAML 格式"; }
@@ -4178,19 +4947,125 @@ export const WordStudio = {
         else if (target === "toml") { out = jsonToToml(data); nextKind = "conf"; label = "已转换为 TOML 配置格式"; }
       }
       if (!out) return;
-      this.mdTextarea.value = out;
-      this.state.jsonSource = out;
-      this.state.structuredKind = nextKind;
-      this.state.sourceDirty = out !== this.state.originalSource;
-      const kindSel = document.getElementById("struct-kind-select");
-      if (kindSel) kindSel.value = nextKind;
-      this._sourceVersion++;
-      this._parsedCache = null;
-      this.renderStructuredPreview(out, { applyToTextarea: false });
-      this.notifyChanged();
-      showToast(label);
+      this._applyTransformedJsonText(out, nextKind, label);
     } catch (err) {
       showToast(`格式转换失败：${err.message}`, "!");
+    }
+  },
+
+  transformCurrentJson(action) {
+    try {
+      const data = this._parseCurrentJsonForTools();
+      let next = data;
+      let msg = "";
+      if (action === "flatten") {
+        next = flattenJsonObject(data);
+        msg = "已将嵌套 JSON 扁平化为单层点分键（可随时「反扁平化」或「还原原文」）";
+      } else if (action === "unflatten") {
+        next = unflattenJsonObject(data);
+        msg = "已将扁平键值对还原为嵌套 JSON 结构";
+      } else if (action === "clean-nulls") {
+        next = cleanJsonNullsAndEmpty(data);
+        msg = "已一键清理所有 null、空字符串与空对象字段";
+      } else if (action === "dedup-array") {
+        const dedup = (v) => {
+          if (Array.isArray(v)) {
+            const seen = new Set();
+            return v.map(dedup).filter(item => {
+              const sig = JSON.stringify(item);
+              if (seen.has(sig)) return false;
+              seen.add(sig);
+              return true;
+            });
+          }
+          if (v && typeof v === "object") {
+            const o = {};
+            for (const [k, val] of Object.entries(v)) o[k] = dedup(val);
+            return o;
+          }
+          return v;
+        };
+        next = dedup(data);
+        msg = "已对 JSON 中所有数组执行深度去重";
+      }
+      this._applyTransformedJsonText(JSON.stringify(next, null, 2), "json", msg);
+    } catch (err) {
+      showToast(`JSON 转换失败：${err.message}`, "!");
+    }
+  },
+
+  openJsonSchemaValidatorModal() {
+    let draftSchema = "";
+    try {
+      draftSchema = generateCodeFromJson(this._parseCurrentJsonForTools(), "schema", this.state.title || "RootData");
+    } catch (_) {
+      draftSchema = JSON.stringify({ type: "object", required: [], properties: {} }, null, 2);
+    }
+    openModal({
+      title: "JSON Schema 实时校验器",
+      hideFooter: true,
+      bodyHtml: `
+        <div class="json-diff-modal">
+          <label class="tab-group-field"><span>JSON Schema 规则（已基于当前数据自动推导模板，可直接编辑或粘贴自定义 Schema）</span>
+            <textarea id="jval-schema" class="json-diff-ta" style="height:200px;" spellcheck="false">${escapeXml(draftSchema)}</textarea>
+          </label>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin:10px 0;">
+            <span id="jval-summary" style="font-size:12px;color:var(--ink-secondary);">点击「立即校验」检查当前 JSON 是否符合 Schema 约束</span>
+            <button type="button" class="btn btn-sm btn-primary" id="jval-run">立即校验</button>
+          </div>
+          <div class="json-diff-results" id="jval-results"></div>
+        </div>
+      `,
+      onMount: (body) => {
+        const runValidate = () => {
+          const sumEl = body.querySelector("#jval-summary");
+          const resEl = body.querySelector("#jval-results");
+          try {
+            const data = this._parseCurrentJsonForTools();
+            const schema = JSON.parse(body.querySelector("#jval-schema").value);
+            const { valid, errors } = validateJsonAgainstSchema(data, schema);
+            if (valid) {
+              sumEl.textContent = "✓ 校验通过：当前 JSON 完全符合 Schema 定义（0 处错误）";
+              resEl.innerHTML = `<div class="jdiff-zero">✓ Schema 校验 100% 通过</div>`;
+            } else {
+              sumEl.textContent = `✕ 检出 ${errors.length} 处 Schema 不匹配项`;
+              resEl.innerHTML = errors.map(e => `
+                <div class="jdiff-row is-removed"><span class="jdiff-badge">✕ 错误</span><span class="jdiff-path">${escapeXml(e.path)}</span><span class="jdiff-val">${escapeXml(e.message)}</span></div>
+              `).join("");
+            }
+          } catch (err) {
+            sumEl.textContent = `解析错误：${err.message}`;
+            resEl.innerHTML = "";
+          }
+        };
+        body.querySelector("#jval-run")?.addEventListener("click", runValidate);
+        runValidate();
+      }
+    });
+  },
+
+  openJsonStatsModal() {
+    try {
+      const data = this._parseCurrentJsonForTools();
+      const s = computeJsonStats(data);
+      const kb = (s.byteSize / 1024).toFixed(2);
+      openModal({
+        title: "JSON 结构统计分析",
+        hideFooter: true,
+        bodyHtml: `
+          <div class="stats-kpi-grid">
+            <div class="stats-kpi-card"><div class="stats-kpi-v">${s.totalKeys.toLocaleString()}</div><div class="stats-kpi-l">总字段键数</div></div>
+            <div class="stats-kpi-card"><div class="stats-kpi-v">${s.maxDepth}</div><div class="stats-kpi-l">最大嵌套深度</div></div>
+            <div class="stats-kpi-card"><div class="stats-kpi-v">${s.objects}</div><div class="stats-kpi-l">对象数 {}</div></div>
+            <div class="stats-kpi-card"><div class="stats-kpi-v">${s.arrays}</div><div class="stats-kpi-l">数组数 []</div></div>
+            <div class="stats-kpi-card"><div class="stats-kpi-v">${s.primitives}</div><div class="stats-kpi-l">基础值数量</div></div>
+            <div class="stats-kpi-card"><div class="stats-kpi-v">${s.nulls}</div><div class="stats-kpi-l">Null 空值数</div></div>
+            <div class="stats-kpi-card"><div class="stats-kpi-v">${kb} KB</div><div class="stats-kpi-l">压缩体积 (UTF-8)</div></div>
+          </div>
+        `
+      });
+    } catch (err) {
+      showToast(`无法统计（请先修复 JSON 语法）：${err.message}`, "!");
     }
   },
 
@@ -4320,9 +5195,15 @@ export const WordStudio = {
       { id: "callout-note", label: "蓝色信息提示卡片 (Callout)", kw: "callout note card 提示 卡片", badge: "💡" },
       { id: "callout-tip", label: "翡翠要点提示卡片 (Tip)", kw: "callout tip 技巧 卡片", badge: "✓" },
       { id: "callout-warn", label: "琥珀风险提醒卡片 (Warning)", kw: "callout warn warning 提醒 警示", badge: "!" },
+      { id: "toggle", label: "折叠详情块 (Notion Toggle)", kw: "toggle details collapse 折叠 展开", badge: "▸" },
+      { id: "cols2", label: "双栏内容卡片 (2 Columns)", kw: "columns cols 2栏 双栏 卡片", badge: "▯▯" },
+      { id: "cols3", label: "三栏内容卡片 (3 Columns)", kw: "columns cols 3栏 三栏 卡片", badge: "▯▯▯" },
+      { id: "status", label: "可点击状态徽章胶囊", kw: "status pill badge 状态 标签", badge: "●" },
       { id: "table", label: "插入商业表格", kw: "table tbl 表格", badge: "⊞" },
       { id: "threeline", label: "插入学术三线表", kw: "threeline table 三线表", badge: "≡" },
       { id: "checklist", label: "插入待办清单 (Checklist)", kw: "todo check list 待办 清单", badge: "☑" },
+      { id: "toc", label: "插入自动同步目录 (TOC)", kw: "toc outline 目录", badge: "§" },
+      { id: "var", label: "插入模板变量 {{变量}}", kw: "var merge template 变量 邮件合并", badge: "{}" },
       { id: "code", label: "插入代码块", kw: "code 代码", badge: "</>" },
       { id: "quote", label: "插入引文块", kw: "quote blockquote 引文", badge: "❝" },
       { id: "hr", label: "插入水平分隔线", kw: "hr divider line 分隔线", badge: "—" },
@@ -4397,6 +5278,12 @@ export const WordStudio = {
     else if (cmdId === "callout-note") this.insertWordCallout("note");
     else if (cmdId === "callout-tip") this.insertWordCallout("tip");
     else if (cmdId === "callout-warn") this.insertWordCallout("warning");
+    else if (cmdId === "toggle") this.insertWordToggleBlock();
+    else if (cmdId === "cols2") this.insertWordColumnCards(2);
+    else if (cmdId === "cols3") this.insertWordColumnCards(3);
+    else if (cmdId === "status") this.insertWordStatusPill();
+    else if (cmdId === "toc") this.insertOrUpdatePrintableToc(true);
+    else if (cmdId === "var") this.insertTemplateVariable();
     else if (cmdId === "table") this.insertTable(false);
     else if (cmdId === "threeline") this.insertTable(true);
     else if (cmdId === "checklist") document.getElementById("word-btn-checklist")?.click();
