@@ -12,6 +12,18 @@ import { PdfStudio } from "./modules/pdf.js";
 import { Vault, RecentFileStore, showToast, openModal } from "./core/vault.js";
 import { escapeXml } from "./core/codecs.js";
 import { detectAdaptiveFileType } from "./core/formats.js";
+import {
+  TAB_GROUP_COLORS,
+  TAB_PIN_SVG,
+  normalizeGroupColor,
+  computeTabDisambiguationLabels,
+  touchMruTab,
+  getTabsInMruOrder,
+  normalizeTabOrderWithGroups,
+  sortTabsSmart,
+  extractTabHoverPreviewData,
+  renderSplitPaneContentHtml
+} from "./core/tab_manager_helpers.js";
 
 const MODULE_META = {
   templates: { label: "首页", cls: "templates" },
@@ -24,6 +36,7 @@ const MODULE_META = {
 const RECENT_FILES_KEY = "airoffice_recent_files_v1";
 const WORKSPACE_STATE_KEY = "airoffice_workspace_state_v1";
 const SKIPPED_UPDATE_KEY = "airoffice_skipped_update_v1";
+const TAB_LAYOUT_KEY = "airoffice_tab_layout_v1";
 
 const DEFAULT_SQL_STARTER = `-- AirOffice SQL 工作台 · 100% 本地离线解析
 CREATE TABLE orders (
@@ -98,13 +111,32 @@ export const AirOfficeApp = {
   _lastUpdateStatus: null,
   _promptedUpdateKey: null,
   tabs: [],
+  tabGroups: [],
   activeTabId: null,
   closedTabs: [],
+  mruTabIds: [],
   _tabSeq: 0,
+  _groupSeq: 0,
   _loadedTabByModule: { word: null, excel: null, ppt: null, pdf: null },
   _dragTabId: null,
   _contextTabId: null,
+  _contextGroupId: null,
   _restoringTab: false,
+  tabBarLayout: "horizontal",
+  tabVerticalWidth: 232,
+  _verticalTabQuery: "",
+  _overviewFilter: "all",
+  splitTabId: null,
+  splitRatio: 46,
+  splitSyncScroll: false,
+  _splitSheetIdx: null,
+  _splitSlideIdx: null,
+  _splitSyncLock: false,
+  _hoverTimer: null,
+  _hoverTabId: null,
+  _switcherOpen: false,
+  _switcherIdx: 0,
+  _switcherItems: [],
   _boundFiles: {
     word:  { path: "", filename: "", format: "", dirty: false },
     excel: { path: "", filename: "", format: "", dirty: false },
@@ -167,9 +199,19 @@ export const AirOfficeApp = {
     PptStudio.loadTemplatePayload(DESIGNER_TEMPLATES.find(t => t.id === "p_obsidian_pitch").payload);
     PdfStudio.loadTemplatePayload(DESIGNER_TEMPLATES.find(t => t.id === "f_nda_contract").payload);
 
+    try {
+      const savedLayout = localStorage.getItem(TAB_LAYOUT_KEY);
+      if (savedLayout === "vertical" || savedLayout === "horizontal") {
+        this.tabBarLayout = savedLayout;
+      }
+    } catch (_) {}
+
     this.initNativeDesktopBridge();
     this.bindShellControls();
     this.bindTabBarControls();
+    this.bindSplitViewControls();
+    this.bindTabSwitcherControls();
+    this.applyTabBarLayout();
     this.renderRecentFilesMenu();
     this.renderHomeRecentHub();
     this.renderGallery();
@@ -337,7 +379,7 @@ export const AirOfficeApp = {
     }
   },
 
-  registerLoadedDocumentAsTab(mod, { bound = {}, title = "", format = "", activate = true, insertAfterId = null, recentId = "", templateId = "" } = {}) {
+  registerLoadedDocumentAsTab(mod, { bound = {}, title = "", format = "", activate = true, insertAfterId = null, recentId = "", templateId = "", groupId = "" } = {}) {
     const studio = this.getStudio(mod);
     if (!studio) return null;
     const resolvedFormat = this.inferTabFormat(mod, format || bound.format);
@@ -348,12 +390,14 @@ export const AirOfficeApp = {
       format: bound.format || resolvedFormat,
       dirty: !!bound.dirty
     };
+    const validGroup = groupId && this.tabGroups.some(g => g.id === groupId) ? groupId : "";
     const tab = {
       id: `tab_${++this._tabSeq}`,
       module: mod,
       title: resolvedTitle,
       format: resolvedFormat,
       pinned: false,
+      groupId: validGroup,
       dirty: !!boundCopy.dirty,
       userEdited: false,
       zoomPct: 100,
@@ -371,18 +415,23 @@ export const AirOfficeApp = {
     } else {
       this.tabs.push(tab);
     }
+    this.tabs = normalizeTabOrderWithGroups(this.tabs, this.tabGroups);
 
     this._loadedTabByModule[mod] = tab.id;
     this._boundFiles[mod] = { ...boundCopy };
 
     if (activate) {
       this.activeTabId = tab.id;
+      this.mruTabIds = touchMruTab(this.mruTabIds, tab.id, this.tabs.map(t => t.id));
       this.applyStudioView(mod);
       this.setZoom(100);
       this.pushNavHistory({ kind: "tab", tabId: tab.id, title: tab.title });
+    } else {
+      this.mruTabIds = touchMruTab(this.mruTabIds, this.activeTabId, this.tabs.map(t => t.id));
     }
     this.renderTabBar({ scrollToActive: activate });
     this.renderHomeRecentHub();
+    if (this.splitTabId) this.refreshSplitView();
     this.scheduleWorkspaceSave();
     return tab;
   },
@@ -390,8 +439,22 @@ export const AirOfficeApp = {
   activateTab(tabId, { pulse = false } = {}) {
     const tab = this.tabs.find(t => t.id === tabId);
     if (!tab) return;
+    this.hideTabHoverPreview();
+
+    // Auto-expand collapsed group when jumping into one of its tabs
+    let expandedGroup = false;
+    if (tab.groupId) {
+      const grp = this.getTabGroup(tab.groupId);
+      if (grp && grp.collapsed) {
+        grp.collapsed = false;
+        expandedGroup = true;
+      }
+    }
+
     if (this.activeTabId === tab.id && this.activeModule === tab.module) {
-      this.renderTabBar({ scrollToActive: true, pulseTabId: pulse ? tab.id : null });
+      if (expandedGroup || pulse) {
+        this.renderTabBar({ scrollToActive: true, pulseTabId: pulse ? tab.id : null });
+      }
       return;
     }
 
@@ -415,17 +478,20 @@ export const AirOfficeApp = {
 
     this.activeTabId = tab.id;
     tab.lastActiveAt = Date.now();
+    this.mruTabIds = touchMruTab(this.mruTabIds, tab.id, this.tabs.map(t => t.id));
     this.applyStudioView(tab.module);
     this.setZoom(tab.zoomPct || 100);
     this.pushNavHistory({ kind: "tab", tabId: tab.id, title: tab.title });
     this.renderTabBar({ scrollToActive: true, pulseTabId: pulse ? tab.id : null });
+    if (this.splitTabId) this.refreshSplitView();
     this.scheduleWorkspaceSave();
   },
 
-  closeTab(tabId, { force = false } = {}) {
+  closeTab(tabId, { force = false, silent = false } = {}) {
     const idx = this.tabs.findIndex(t => t.id === tabId);
     if (idx === -1) return;
     const tab = this.tabs[idx];
+    this.hideTabHoverPreview();
 
     if (!force && tab.dirty && tab.userEdited) {
       openModal({
@@ -464,48 +530,76 @@ export const AirOfficeApp = {
     if (tab.recentId && tab.snapshot && !tab.bound?.path) {
       this.persistTabSnapshotToRecent(tab);
     }
-    this.closedTabs.push({ ...tab, pinned: false, closedAt: Date.now() });
-    if (this.closedTabs.length > 12) this.closedTabs.shift();
+    this.closedTabs.push({ ...tab, pinned: false, groupId: "", closedAt: Date.now() });
+    if (this.closedTabs.length > 16) this.closedTabs.shift();
 
     this.tabs.splice(idx, 1);
+    this.mruTabIds = this.mruTabIds.filter(id => id !== tabId);
     if (this._loadedTabByModule[tab.module] === tabId) {
       this._loadedTabByModule[tab.module] = null;
+    }
+    this.pruneEmptyTabGroups();
+
+    if (this.splitTabId === tabId) {
+      const alt = this.tabs.find(t => t.id !== this.activeTabId);
+      if (alt) {
+        this.splitTabId = alt.id;
+        this._splitSheetIdx = null;
+        this._splitSlideIdx = null;
+      } else {
+        this.closeSplitView({ silent: true });
+      }
     }
 
     if (this.activeTabId === tabId) {
       if (this.tabs.length > 0) {
-        const nextTab = this.tabs[Math.min(idx, this.tabs.length - 1)];
+        // Smart MRU-first fallback when switching back, falling back to adjacent tab
+        const prevMru = this.mruTabIds.find(id => this.tabs.some(t => t.id === id));
+        const nextTab = (prevMru && this.tabs.find(t => t.id === prevMru)) || this.tabs[Math.min(idx, this.tabs.length - 1)];
         this.activeTabId = null;
         this.activateTab(nextTab.id);
       } else {
         this.activeTabId = null;
+        this.closeSplitView({ silent: true });
         this.applyStudioView("templates");
         this.pushNavHistory({ kind: "home" });
         this.renderTabBar();
       }
     } else {
       this.renderTabBar();
+      if (this.splitTabId) this.refreshSplitView();
     }
-    this.renderHomeRecentHub();
-    this.syncNavHistoryButtons();
-    this.scheduleWorkspaceSave();
+    if (!silent) {
+      this.renderHomeRecentHub();
+      this.syncNavHistoryButtons();
+      this.scheduleWorkspaceSave();
+    }
   },
 
-  reopenClosedTab() {
-    const last = this.closedTabs.pop();
-    if (!last) {
+  reopenClosedTabAt(closedIdx = -1) {
+    if (!this.closedTabs.length) {
       showToast("没有可恢复的已关闭页签", "i");
       return;
     }
+    const targetIdx = closedIdx >= 0 && closedIdx < this.closedTabs.length
+      ? closedIdx
+      : this.closedTabs.length - 1;
+    const [picked] = this.closedTabs.splice(targetIdx, 1);
+    if (!picked) return;
     this.captureActiveTabState();
     const restored = {
-      ...last,
+      ...picked,
       id: `tab_${++this._tabSeq}`,
+      groupId: "",
       lastActiveAt: Date.now()
     };
     this.tabs.push(restored);
     this.activateTab(restored.id, { pulse: true });
     showToast(`已恢复页签：${restored.title}`);
+  },
+
+  reopenClosedTab() {
+    this.reopenClosedTabAt(-1);
   },
 
   duplicateTab(tabId) {
@@ -518,7 +612,7 @@ export const AirOfficeApp = {
     const copyTitle = src.title.endsWith("副本") ? src.title : `${src.title} 副本`;
     let clonedSnap = src.snapshot;
     if (src.snapshot) {
-      const hasBig = !!(src.snapshot._bigText || (src.snapshot.state?.sheets || []).some(s => s?.isBig));
+      const hasBig = !!(src.snapshot._bigText || src.snapshot.bigText || (src.snapshot.state?.sheets || []).some(s => s?.isBig));
       if (!hasBig) {
         try {
           clonedSnap = JSON.parse(JSON.stringify(src.snapshot));
@@ -537,6 +631,7 @@ export const AirOfficeApp = {
       title: copyTitle,
       format: src.format,
       pinned: false,
+      groupId: src.pinned ? "" : (src.groupId || ""),
       dirty: false,
       userEdited: false,
       zoomPct: src.zoomPct || 100,
@@ -546,21 +641,318 @@ export const AirOfficeApp = {
     };
     const idx = this.tabs.findIndex(t => t.id === src.id);
     this.tabs.splice(idx + 1, 0, dup);
+    this.tabs = normalizeTabOrderWithGroups(this.tabs, this.tabGroups);
     this.activateTab(dup.id, { pulse: true });
     showToast(`已复制页签：${copyTitle}`);
+  },
+
+  renameTab(tabId, newTitle) {
+    const tab = this.tabs.find(t => t.id === tabId);
+    const clean = String(newTitle || "").trim();
+    if (!tab || !clean || clean === tab.title) return false;
+    tab.title = clean;
+    if (tab.snapshot?.state) tab.snapshot.state.title = clean;
+    if (this.activeTabId === tab.id) {
+      const studio = this.getStudio(tab.module);
+      if (studio?.state) studio.state.title = clean;
+      const headerInp = document.getElementById("doc-title-input");
+      if (headerInp) headerInp.value = clean;
+    }
+    this.renderTabBar();
+    this.renderHomeRecentHub();
+    if (this.splitTabId) this.refreshSplitView();
+    this.scheduleWorkspaceSave();
+    return true;
+  },
+
+  startInlineTabRename(tabId) {
+    const tab = this.tabs.find(t => t.id === tabId);
+    const tabEl = document.querySelector(`.doc-tab[data-tab-id="${tabId}"]`);
+    const titleEl = tabEl?.querySelector(".doc-tab-title");
+    if (!tab || !titleEl) {
+      this.activateTab(tabId);
+      const inp = document.getElementById("doc-title-input");
+      inp?.focus();
+      inp?.select();
+      return;
+    }
+    this.hideTabHoverPreview();
+    const prevText = tab.title;
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "doc-tab-rename-input";
+    input.value = prevText;
+    input.setAttribute("aria-label", "重命名页签");
+    titleEl.textContent = "";
+    titleEl.appendChild(input);
+    tabEl.setAttribute("draggable", "false");
+    input.focus();
+    input.select();
+
+    let done = false;
+    const finish = (commit) => {
+      if (done) return;
+      done = true;
+      const val = input.value.trim();
+      tabEl.setAttribute("draggable", "true");
+      if (commit && val && val !== prevText) {
+        this.renameTab(tabId, val);
+        showToast(`已重命名页签：${val}`);
+      } else {
+        this.renderTabBar();
+      }
+    };
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") { e.preventDefault(); finish(true); }
+      else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener("click", (e) => e.stopPropagation());
+    input.addEventListener("blur", () => finish(true));
   },
 
   togglePinTab(tabId) {
     const tab = this.tabs.find(t => t.id === tabId);
     if (!tab) return;
     tab.pinned = !tab.pinned;
-    // Keep pinned tabs neatly clustered at the left
-    const pinnedList = this.tabs.filter(t => t.pinned);
-    const unpinnedList = this.tabs.filter(t => !t.pinned);
-    this.tabs = [...pinnedList, ...unpinnedList];
+    if (tab.pinned) tab.groupId = "";
+    this.pruneEmptyTabGroups();
+    this.tabs = normalizeTabOrderWithGroups(this.tabs, this.tabGroups);
     this.renderTabBar({ scrollToActive: true });
     this.scheduleWorkspaceSave();
     showToast(tab.pinned ? `已固定页签：${tab.title}` : `已取消固定：${tab.title}`);
+  },
+
+  /* ---------- Collapsible Color Tab Groups (Chrome / Edge / Brave Pattern) ---------- */
+  getTabGroup(groupId) {
+    if (!groupId) return null;
+    return this.tabGroups.find(g => g.id === groupId) || null;
+  },
+
+  pruneEmptyTabGroups() {
+    const used = new Set(this.tabs.map(t => t.groupId).filter(Boolean));
+    this.tabGroups = this.tabGroups.filter(g => used.has(g.id));
+  },
+
+  createTabGroup({ name = "新分组", color = "blue", tabIds = [] } = {}) {
+    const cleanName = String(name || "新分组").trim().slice(0, 18) || "新分组";
+    const grp = {
+      id: `grp_${++this._groupSeq}`,
+      name: cleanName,
+      color: normalizeGroupColor(color),
+      collapsed: false
+    };
+    this.tabGroups.push(grp);
+    for (const id of tabIds) {
+      const t = this.tabs.find(x => x.id === id);
+      if (t) {
+        t.pinned = false;
+        t.groupId = grp.id;
+      }
+    }
+    this.tabs = normalizeTabOrderWithGroups(this.tabs, this.tabGroups);
+    this.renderTabBar({ scrollToActive: true });
+    this.scheduleWorkspaceSave();
+    showToast(`已创建页签分组「${grp.name}」`);
+    return grp;
+  },
+
+  addTabToGroup(tabId, groupId) {
+    const tab = this.tabs.find(t => t.id === tabId);
+    if (!tab) return;
+    if (!groupId) {
+      tab.groupId = "";
+      this.pruneEmptyTabGroups();
+      this.tabs = normalizeTabOrderWithGroups(this.tabs, this.tabGroups);
+      this.renderTabBar();
+      this.scheduleWorkspaceSave();
+      showToast(`已将「${tab.title}」移出分组`);
+      return;
+    }
+    const grp = this.getTabGroup(groupId);
+    if (!grp) return;
+    tab.pinned = false;
+    tab.groupId = grp.id;
+    grp.collapsed = false;
+    this.pruneEmptyTabGroups();
+    this.tabs = normalizeTabOrderWithGroups(this.tabs, this.tabGroups);
+    this.renderTabBar({ scrollToActive: true });
+    this.scheduleWorkspaceSave();
+    showToast(`已加入分组「${grp.name}」`);
+  },
+
+  toggleTabGroupCollapsed(groupId) {
+    const grp = this.getTabGroup(groupId);
+    if (!grp) return;
+    grp.collapsed = !grp.collapsed;
+    this.hideTabHoverPreview();
+    this.renderTabBar();
+    this.scheduleWorkspaceSave();
+  },
+
+  ungroupTabs(groupId) {
+    const grp = this.getTabGroup(groupId);
+    if (!grp) return;
+    const name = grp.name;
+    for (const t of this.tabs) {
+      if (t.groupId === groupId) t.groupId = "";
+    }
+    this.tabGroups = this.tabGroups.filter(g => g.id !== groupId);
+    this.renderTabBar();
+    this.scheduleWorkspaceSave();
+    showToast(`已解散分组「${name}」（保留全部页签）`);
+  },
+
+  closeTabGroup(groupId) {
+    const grp = this.getTabGroup(groupId);
+    if (!grp) return;
+    const ids = this.tabs.filter(t => t.groupId === groupId).map(t => t.id);
+    this.closeTabsBatch(ids, { label: `分组「${grp.name}」内的 ${ids.length} 个页签` });
+  },
+
+  openTabGroupModal({ mode = "create", tabId = null, groupId = null } = {}) {
+    const existing = mode === "edit" ? this.getTabGroup(groupId) : null;
+    const initName = existing ? existing.name : (this.tabGroups.length === 0 ? "项目文档" : `分组 ${this.tabGroups.length + 1}`);
+    let selectedColor = existing ? existing.color : TAB_GROUP_COLORS[this.tabGroups.length % TAB_GROUP_COLORS.length].id;
+
+    openModal({
+      title: existing ? "编辑页签分组" : "新建彩色页签分组",
+      confirmText: existing ? "保存分组" : "创建并加入",
+      bodyHtml: `
+        <div class="tab-group-modal-form">
+          <label class="tab-group-field">
+            <span>分组名称</span>
+            <input type="text" id="tab-group-name-input" class="tab-overview-search" maxlength="18" value="${escapeXml(initName)}" placeholder="例如：Q4 财报、合同审阅..." />
+          </label>
+          <div class="tab-group-field">
+            <span>分组色标</span>
+            <div class="tab-group-swatches" id="tab-group-swatches">
+              ${TAB_GROUP_COLORS.map(c => `
+                <button type="button" class="tab-group-swatch ${c.id === selectedColor ? "active" : ""}" data-swatch-color="${c.id}" title="${c.label}" style="--swatch:${c.hex};">
+                  <span class="swatch-dot"></span>
+                  <span class="swatch-name">${c.label}</span>
+                </button>
+              `).join("")}
+            </div>
+          </div>
+        </div>
+      `,
+      onMount: (body) => {
+        const nameInp = body.querySelector("#tab-group-name-input");
+        setTimeout(() => { nameInp?.focus(); nameInp?.select(); }, 30);
+        body.querySelectorAll("[data-swatch-color]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            selectedColor = btn.getAttribute("data-swatch-color");
+            body.querySelectorAll("[data-swatch-color]").forEach(b => b.classList.toggle("active", b === btn));
+          });
+        });
+      },
+      onConfirm: (body) => {
+        const val = (body.querySelector("#tab-group-name-input")?.value || "").trim() || "新分组";
+        if (existing) {
+          existing.name = val.slice(0, 18);
+          existing.color = normalizeGroupColor(selectedColor);
+          this.renderTabBar();
+          this.scheduleWorkspaceSave();
+          showToast(`已更新分组「${existing.name}」`);
+        } else {
+          const ids = tabId ? [tabId] : (this.activeTabId ? [this.activeTabId] : []);
+          this.createTabGroup({ name: val, color: selectedColor, tabIds: ids });
+        }
+      }
+    });
+  },
+
+  /* ---------- Safe Bulk Close & Save All Dirty Tabs ---------- */
+  async saveTabsList(tabIds = []) {
+    const ids = (tabIds || []).filter(id => this.tabs.some(t => t.id === id));
+    if (ids.length === 0) return 0;
+    const origActive = this.activeTabId;
+    let savedCount = 0;
+    for (const id of ids) {
+      const t = this.tabs.find(x => x.id === id);
+      if (!t) continue;
+      if (this.activeTabId !== id) this.activateTab(id);
+      try {
+        await this.saveCurrentDocument({ saveAs: false });
+        savedCount++;
+      } catch (_) {}
+    }
+    if (origActive && this.tabs.some(t => t.id === origActive)) {
+      this.activateTab(origActive);
+    }
+    return savedCount;
+  },
+
+  async saveAllDirtyTabs() {
+    const dirtyIds = this.tabs.filter(t => t.dirty).map(t => t.id);
+    if (dirtyIds.length === 0) {
+      showToast("全部页签均为已保存状态", "i");
+      return;
+    }
+    const n = await this.saveTabsList(dirtyIds);
+    this.renderTabBar();
+    showToast(`已完成保存 ${n} 个未保存页签`);
+  },
+
+  closeTabsBatch(tabIds = [], { label = "选中的页签", keepId = null } = {}) {
+    const targets = (tabIds || [])
+      .map(id => this.tabs.find(t => t.id === id))
+      .filter(Boolean);
+    if (targets.length === 0) return;
+
+    const dirtyTargets = targets.filter(t => t.dirty && t.userEdited);
+    const cleanTargets = targets.filter(t => !(t.dirty && t.userEdited));
+
+    const finishClose = (idsToClose) => {
+      for (const id of idsToClose) this.closeTab(id, { force: true, silent: true });
+      if (keepId && this.tabs.some(t => t.id === keepId)) this.activateTab(keepId);
+      this.renderTabBar();
+      this.renderHomeRecentHub();
+      this.syncNavHistoryButtons();
+      this.scheduleWorkspaceSave();
+      showToast(`已关闭 ${idsToClose.length} 个页签（可通过 ⌘⇧T 恢复）`);
+    };
+
+    if (dirtyTargets.length === 0) {
+      finishClose(targets.map(t => t.id));
+      return;
+    }
+
+    const previewNames = dirtyTargets.slice(0, 3).map(t => `「${escapeXml(t.title)}」`).join("、");
+    const extra = dirtyTargets.length > 3 ? ` 等 ${dirtyTargets.length} 个文件` : "";
+
+    openModal({
+      title: `关闭包含未保存修改的页签`,
+      hideFooter: true,
+      bodyHtml: `
+        <p style="margin:0 0 14px;font-size:13px;color:var(--ink-secondary);line-height:1.6;">
+          即将关闭${escapeXml(label)}，其中 ${previewNames}${extra} 包含未保存修改：
+        </p>
+        <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" id="batch-close-cancel">取消</button>
+          ${cleanTargets.length > 0 ? `<button type="button" class="btn btn-sm" id="batch-close-clean">仅关闭已保存 (${cleanTargets.length})</button>` : ""}
+          <button type="button" class="btn btn-sm" id="batch-close-discard" style="color:var(--status-danger);border-color:var(--status-danger-bg);">不保存全部关闭</button>
+          <button type="button" class="btn btn-sm btn-primary" id="batch-close-save">全部保存并关闭</button>
+        </div>
+      `,
+      onMount: (body, close) => {
+        body.querySelector("#batch-close-cancel")?.addEventListener("click", () => close());
+        body.querySelector("#batch-close-clean")?.addEventListener("click", () => {
+          close();
+          finishClose(cleanTargets.map(t => t.id));
+        });
+        body.querySelector("#batch-close-discard")?.addEventListener("click", () => {
+          close();
+          finishClose(targets.map(t => t.id));
+        });
+        body.querySelector("#batch-close-save")?.addEventListener("click", async () => {
+          close();
+          await this.saveTabsList(dirtyTargets.map(t => t.id));
+          finishClose(targets.map(t => t.id));
+        });
+      }
+    });
   },
 
   closeOtherTabs(keepTabId) {
@@ -570,9 +962,7 @@ export const AirOfficeApp = {
       showToast("没有其他可关闭的未固定页签", "i");
       return;
     }
-    for (const id of toClose) this.closeTab(id, { force: true });
-    if (keepId && this.tabs.some(t => t.id === keepId)) this.activateTab(keepId);
-    showToast(`已关闭 ${toClose.length} 个其他页签（可通过 ⌘⇧T 恢复）`);
+    this.closeTabsBatch(toClose, { label: `其他 ${toClose.length} 个页签`, keepId });
   },
 
   closeTabsToRight(tabId) {
@@ -583,8 +973,27 @@ export const AirOfficeApp = {
       showToast("右侧没有可关闭的未固定页签", "i");
       return;
     }
-    for (const id of toClose) this.closeTab(id, { force: true });
-    showToast(`已关闭右侧 ${toClose.length} 个页签`);
+    this.closeTabsBatch(toClose, { label: `右侧 ${toClose.length} 个页签`, keepId: tabId });
+  },
+
+  closeTabsToLeft(tabId) {
+    const idx = this.tabs.findIndex(t => t.id === tabId);
+    if (idx === -1) return;
+    const toClose = this.tabs.slice(0, idx).filter(t => !t.pinned).map(t => t.id);
+    if (toClose.length === 0) {
+      showToast("左侧没有可关闭的未固定页签", "i");
+      return;
+    }
+    this.closeTabsBatch(toClose, { label: `左侧 ${toClose.length} 个页签`, keepId: tabId });
+  },
+
+  closeAllTabs() {
+    const toClose = this.tabs.filter(t => !t.pinned).map(t => t.id);
+    if (toClose.length === 0) {
+      showToast("没有可关闭的未固定页签", "i");
+      return;
+    }
+    this.closeTabsBatch(toClose, { label: `全部 ${toClose.length} 个未固定页签` });
   },
 
   closeSavedTabs() {
@@ -593,8 +1002,60 @@ export const AirOfficeApp = {
       showToast("没有可关闭的已保存页签", "i");
       return;
     }
-    for (const id of toClose) this.closeTab(id, { force: true });
+    for (const id of toClose) this.closeTab(id, { force: true, silent: true });
+    this.renderTabBar();
+    this.renderHomeRecentHub();
+    this.syncNavHistoryButtons();
+    this.scheduleWorkspaceSave();
     showToast(`已清理 ${toClose.length} 个已保存页签`);
+  },
+
+  sortTabs(mode = "type") {
+    if (this.tabs.length < 2) return;
+    this.tabs = sortTabsSmart(this.tabs, this.tabGroups, mode);
+    this.renderTabBar({ scrollToActive: true });
+    this.scheduleWorkspaceSave();
+    const labels = { type: "文档类型", title: "标题名称", recent: "最近使用" };
+    showToast(`已按${labels[mode] || "文档类型"}整理全部页签`);
+  },
+
+  async copyTabPathOrTitle(tabId) {
+    const tab = this.tabs.find(t => t.id === tabId);
+    if (!tab) return;
+    const text = tab.bound?.path || tab.title;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(tab.bound?.path ? `已复制路径：${text}` : `已复制标题：${text}`);
+    } catch (_) {
+      showToast(`路径：${text}`, "i");
+    }
+  },
+
+  async revealTabInFolder(tabId) {
+    const tab = this.tabs.find(t => t.id === tabId);
+    if (!tab?.bound?.path) {
+      showToast("该页签尚未保存到本地磁盘，请先保存 (⌘S)", "i");
+      return;
+    }
+    if (!window.__airNativeDesktop) {
+      await this.copyTabPathOrTitle(tabId);
+      return;
+    }
+    try {
+      const resp = await fetch("/api/native-reveal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: tab.bound.path })
+      });
+      const data = await resp.json();
+      if (data?.ok) {
+        showToast("已在系统文件夹中定位该文档");
+      } else {
+        showToast(data?.error || "无法定位本地文件", "w");
+      }
+    } catch (_) {
+      showToast("定位文件失败，请确认磁盘文件存在", "w");
+    }
   },
 
   reorderTab(dragId, targetId, placeAfter = false) {
@@ -604,13 +1065,517 @@ export const AirOfficeApp = {
     if (fromIdx === -1 || targetIdx === -1) return;
     const dragged = this.tabs[fromIdx];
     const target = this.tabs[targetIdx];
-    if (dragged.pinned !== target.pinned) return; // keep pinned zone separated
+    if (dragged.pinned !== target.pinned) return; // keep pinned zone cleanly separated
+
+    // Adopt target's group membership when dragged onto a grouped/ungrouped neighbor
+    if (!dragged.pinned) {
+      dragged.groupId = target.groupId || "";
+    }
+
     this.tabs.splice(fromIdx, 1);
     let insertIdx = this.tabs.findIndex(t => t.id === targetId);
     if (placeAfter) insertIdx += 1;
     this.tabs.splice(insertIdx, 0, dragged);
+    this.pruneEmptyTabGroups();
+    this.tabs = normalizeTabOrderWithGroups(this.tabs, this.tabGroups);
     this.renderTabBar();
     this.scheduleWorkspaceSave();
+  },
+
+  /* ---------- Horizontal Top Strip <-> Vertical Left Rail Toggle (Arc / Edge / VS Code) ---------- */
+  applyTabBarLayout() {
+    const stage = document.getElementById("workspace-stage");
+    const btn = document.getElementById("tab-btn-layout");
+    const isVert = this.tabBarLayout === "vertical";
+    if (stage) {
+      stage.classList.toggle("tabs-vertical", isVert);
+      stage.style.setProperty("--vtab-width", `${this.tabVerticalWidth || 232}px`);
+    }
+    if (btn) {
+      btn.classList.toggle("active", isVert);
+      btn.title = isVert ? "切回顶部水平页签栏 (Alt+V)" : "切换为左侧垂直页签栏 (Alt+V)";
+    }
+    requestAnimationFrame(() => this.updateTabOverflowMasks());
+  },
+
+  setTabBarLayout(mode) {
+    const next = mode === "vertical" ? "vertical" : "horizontal";
+    if (this.tabBarLayout === next) return;
+    this.tabBarLayout = next;
+    this._verticalTabQuery = "";
+    const vs = document.getElementById("doc-tab-vertical-search");
+    if (vs) vs.value = "";
+    try { localStorage.setItem(TAB_LAYOUT_KEY, next); } catch (_) {}
+    this.hideTabHoverPreview();
+    this.applyTabBarLayout();
+    this.renderTabBar({ scrollToActive: true });
+    this.scheduleWorkspaceSave();
+    showToast(next === "vertical" ? "已切换为左侧垂直页签栏（适合长文件名与多文件）" : "已切换为顶部水平胶囊页签栏");
+  },
+
+  toggleTabBarLayout() {
+    this.setTabBarLayout(this.tabBarLayout === "vertical" ? "horizontal" : "vertical");
+  },
+
+  /* ---------- Rich Live Tab Hover Preview Card (Chrome / Safari / Edge Pattern) ---------- */
+  scheduleTabHoverPreview(tabId, anchorEl) {
+    clearTimeout(this._hoverTimer);
+    if (!tabId || !anchorEl) return;
+    const card = document.getElementById("tab-hover-preview");
+    const alreadyVisible = card?.classList.contains("open");
+    this._hoverTimer = setTimeout(() => {
+      this.showTabHoverPreview(tabId, anchorEl);
+    }, alreadyVisible ? 60 : 280);
+  },
+
+  showTabHoverPreview(tabId, anchorEl) {
+    const card = document.getElementById("tab-hover-preview");
+    const tab = this.tabs.find(t => t.id === tabId);
+    if (!card || !tab || !anchorEl || !document.body.contains(anchorEl)) return;
+    if (this._dragTabId || this._switcherOpen) return;
+
+    // Gently refresh snapshot for active tab so live edits reflect in preview
+    if (tab.id === this.activeTabId && this.activeModule !== "templates") {
+      const studio = this.getStudio(tab.module);
+      if (studio && typeof studio.captureTabState === "function") {
+        try { tab.snapshot = studio.captureTabState(); } catch (_) {}
+      }
+    }
+
+    this._hoverTabId = tabId;
+    const vis = this.getTabVisualMeta(tab);
+    const grp = this.getTabGroup(tab.groupId);
+    const preview = extractTabHoverPreviewData(tab);
+    const tabIdx = this.tabs.findIndex(t => t.id === tabId);
+    const shortcutHint = tabIdx >= 0 && tabIdx < 8 ? `Alt+${tabIdx + 1}` : (tabIdx === this.tabs.length - 1 ? "Alt+9" : "");
+    const pathText = tab.bound?.path || (tab.templateId ? "模板新建文档" : "本地未保存草稿");
+    const relTime = formatRelativeTimeZh(tab.lastActiveAt);
+
+    let snippetHtml = "";
+    if (preview.miniTable) {
+      const ths = preview.miniTable.headers.map(h => `<th>${escapeXml(h)}</th>`).join("");
+      const trs = preview.miniTable.rows.map(row => `<tr>${row.map(v => `<td>${escapeXml(v)}</td>`).join("")}</tr>`).join("");
+      snippetHtml = `<table class="thp-mini-table"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`;
+    } else if (preview.lines.length > 0) {
+      snippetHtml = `<div class="thp-lines">${preview.lines.map(l => `<div class="thp-line">${escapeXml(l)}</div>`).join("")}</div>`;
+    }
+
+    card.innerHTML = `
+      <div class="thp-head">
+        <span class="doc-tab-icon" data-tab-kind="${vis.kind}" style="background:var(--tab-accent-soft,var(--bg-subtle));color:var(--tab-accent,var(--ink-secondary));">${vis.icon}</span>
+        <div class="thp-title-wrap">
+          <div class="thp-title">${escapeXml(tab.title)}</div>
+          <div class="thp-path" title="${escapeXml(pathText)}">${escapeXml(pathText)}</div>
+        </div>
+        <span class="thp-badge">${escapeXml(vis.badge)}</span>
+      </div>
+      <div class="thp-meta-row">
+        <span class="thp-summary">${escapeXml(preview.summary)}</span>
+        ${grp ? `<span class="thp-group-tag" data-group-color="${escapeXml(grp.color)}">${escapeXml(grp.name)}</span>` : ""}
+        ${tab.dirty ? `<span class="thp-dirty-tag">未保存</span>` : `<span class="thp-saved-tag">已保存</span>`}
+      </div>
+      ${snippetHtml ? `<div class="thp-preview-box">${snippetHtml}</div>` : ""}
+      <div class="thp-foot">
+        <span>${preview.stats ? `${escapeXml(preview.stats)} · ` : ""}${relTime ? `最近访问：${relTime}` : ""}</span>
+        ${shortcutHint ? `<kbd>${shortcutHint}</kbd>` : ""}
+      </div>
+    `;
+
+    card.classList.add("open");
+    card.setAttribute("aria-hidden", "false");
+    const rect = anchorEl.getBoundingClientRect();
+    const cw = card.offsetWidth || 304;
+    const ch = card.offsetHeight || 168;
+    let left;
+    let top;
+    if (this.tabBarLayout === "vertical") {
+      left = Math.min(window.innerWidth - cw - 10, rect.right + 10);
+      top = Math.min(window.innerHeight - ch - 10, Math.max(54, rect.top - 4));
+    } else {
+      left = Math.min(window.innerWidth - cw - 10, Math.max(10, rect.left));
+      top = Math.min(window.innerHeight - ch - 10, rect.bottom + 8);
+    }
+    card.style.left = `${left}px`;
+    card.style.top = `${top}px`;
+  },
+
+  hideTabHoverPreview() {
+    clearTimeout(this._hoverTimer);
+    this._hoverTimer = null;
+    this._hoverTabId = null;
+    const card = document.getElementById("tab-hover-preview");
+    if (card) {
+      card.classList.remove("open");
+      card.setAttribute("aria-hidden", "true");
+    }
+  },
+
+  /* ---------- Side-by-Side Split View Comparison (WPS / VS Code / Obsidian) ---------- */
+  openSplitView(targetTabId = null) {
+    if (this.tabs.length === 0) {
+      showToast("请先打开至少一个文档页签再使用分屏对照", "i");
+      return;
+    }
+    this.captureActiveTabState();
+    let chosen = targetTabId && this.tabs.find(t => t.id === targetTabId);
+    if (!chosen) {
+      // Pick most recently used OTHER tab, or same tab for single-doc top/bottom comparison
+      const otherMru = this.mruTabIds.find(id => id !== this.activeTabId && this.tabs.some(t => t.id === id));
+      chosen = (otherMru && this.tabs.find(t => t.id === otherMru))
+        || this.tabs.find(t => t.id !== this.activeTabId)
+        || this.tabs[0];
+    }
+    if (!chosen) return;
+    this.splitTabId = chosen.id;
+    this._splitSheetIdx = null;
+    this._splitSlideIdx = null;
+    if (this.activeModule === "templates" && this.tabs.length > 0) {
+      const leftTarget = this.tabs.find(t => t.id !== chosen.id) || chosen;
+      this.activateTab(leftTarget.id);
+    }
+    this.refreshSplitView();
+    showToast(`已开启分屏对照：${chosen.title}`);
+  },
+
+  closeSplitView({ silent = false } = {}) {
+    const wasOpen = !!this.splitTabId;
+    this.splitTabId = null;
+    this._splitSheetIdx = null;
+    this._splitSlideIdx = null;
+    const body = document.getElementById("workspace-body");
+    const btn = document.getElementById("tab-btn-split");
+    body?.classList.remove("split-open");
+    btn?.classList.remove("active");
+    if (wasOpen && !silent) {
+      showToast("已关闭分屏对照视图", "i");
+    }
+  },
+
+  toggleSplitView() {
+    if (this.splitTabId) this.closeSplitView();
+    else this.openSplitView();
+  },
+
+  swapSplitView() {
+    if (!this.splitTabId) return;
+    const prevLeftId = this.activeTabId;
+    const prevRightId = this.splitTabId;
+    if (!prevRightId || prevLeftId === prevRightId) return;
+    this.captureActiveTabState();
+    this.splitTabId = prevLeftId;
+    this._splitSheetIdx = null;
+    this._splitSlideIdx = null;
+    this.activateTab(prevRightId, { pulse: true });
+    this.refreshSplitView();
+    showToast("已左右交换文档，现在可直接编辑左侧主窗口");
+  },
+
+  refreshSplitView() {
+    const body = document.getElementById("workspace-body");
+    const selectEl = document.getElementById("tab-split-select");
+    const contentEl = document.getElementById("tab-split-body");
+    const btn = document.getElementById("tab-btn-split");
+    const syncBtn = document.getElementById("tab-split-sync-scroll");
+    if (!body || !selectEl || !contentEl) return;
+
+    const splitTab = this.splitTabId ? this.tabs.find(t => t.id === this.splitTabId) : null;
+    if (!splitTab || this.activeModule === "templates") {
+      body.classList.remove("split-open");
+      btn?.classList.toggle("active", !!splitTab);
+      return;
+    }
+
+    if (splitTab.id === this.activeTabId) {
+      const studio = this.getStudio(splitTab.module);
+      if (studio && typeof studio.captureTabState === "function") {
+        try { splitTab.snapshot = studio.captureTabState(); } catch (_) {}
+      }
+    }
+
+    body.style.setProperty("--split-width", `${this.splitRatio || 46}%`);
+    body.classList.add("split-open");
+    btn?.classList.add("active");
+    syncBtn?.classList.toggle("active", !!this.splitSyncScroll);
+
+    selectEl.innerHTML = this.tabs.map(t => {
+      const vis = this.getTabVisualMeta(t);
+      const suffix = t.id === this.activeTabId ? "（当前同文档）" : "";
+      return `<option value="${t.id}" ${t.id === splitTab.id ? "selected" : ""}>[${vis.badge}] ${escapeXml(t.title)}${suffix}</option>`;
+    }).join("");
+
+    const prevScroll = contentEl.scrollTop;
+    contentEl.innerHTML = renderSplitPaneContentHtml(splitTab, {
+      sheetIndex: this._splitSheetIdx,
+      slideIndex: this._splitSlideIdx
+    });
+    if (prevScroll > 0) contentEl.scrollTop = prevScroll;
+  },
+
+  _getPrimaryScrollContainer() {
+    if (this.activeModule === "word") return document.querySelector("#studio-word .word-canvas-scroll, #word-canvas-scroll");
+    if (this.activeModule === "excel") return document.getElementById("excel-grid-scroll");
+    if (this.activeModule === "pdf") return document.querySelector("#studio-pdf .pdf-stage-scroll, #pdf-canvas-scroll");
+    return null;
+  },
+
+  bindSplitViewControls() {
+    const selectEl = document.getElementById("tab-split-select");
+    const contentEl = document.getElementById("tab-split-body");
+    const resizer = document.getElementById("tab-split-resizer");
+    const bodyEl = document.getElementById("workspace-body");
+
+    selectEl?.addEventListener("change", () => {
+      const nextId = selectEl.value;
+      if (nextId && this.tabs.some(t => t.id === nextId)) {
+        this.splitTabId = nextId;
+        this._splitSheetIdx = null;
+        this._splitSlideIdx = null;
+        this.refreshSplitView();
+      }
+    });
+
+    document.getElementById("tab-split-swap")?.addEventListener("click", () => this.swapSplitView());
+    document.getElementById("tab-split-close")?.addEventListener("click", () => this.closeSplitView());
+    document.getElementById("tab-split-sync-scroll")?.addEventListener("click", () => {
+      this.splitSyncScroll = !this.splitSyncScroll;
+      document.getElementById("tab-split-sync-scroll")?.classList.toggle("active", this.splitSyncScroll);
+      showToast(this.splitSyncScroll ? "已开启左右文档同步滚动" : "已关闭同步滚动", "i");
+    });
+
+    // Interactive Excel sheet tabs & PPT slide pager inside the split companion pane
+    contentEl?.addEventListener("click", (e) => {
+      const shBtn = e.target.closest?.("[data-split-sheet]");
+      if (shBtn) {
+        this._splitSheetIdx = Number(shBtn.getAttribute("data-split-sheet")) || 0;
+        this.refreshSplitView();
+        return;
+      }
+      const slBtn = e.target.closest?.("[data-split-slide]");
+      if (slBtn && !slBtn.disabled) {
+        this._splitSlideIdx = Number(slBtn.getAttribute("data-split-slide")) || 0;
+        this.refreshSplitView();
+      }
+    });
+
+    // Synchronized scrolling (right -> left)
+    contentEl?.addEventListener("scroll", () => {
+      if (!this.splitSyncScroll || this._splitSyncLock || !this.splitTabId) return;
+      const primary = this._getPrimaryScrollContainer();
+      if (!primary) return;
+      const maxR = Math.max(1, contentEl.scrollHeight - contentEl.clientHeight);
+      const maxL = Math.max(1, primary.scrollHeight - primary.clientHeight);
+      this._splitSyncLock = true;
+      primary.scrollTop = (contentEl.scrollTop / maxR) * maxL;
+      requestAnimationFrame(() => { this._splitSyncLock = false; });
+    }, { passive: true });
+
+    // Synchronized scrolling (left -> right) via capture listener on primary pane
+    document.getElementById("workspace-primary-pane")?.addEventListener("scroll", (e) => {
+      if (!this.splitSyncScroll || this._splitSyncLock || !this.splitTabId || !contentEl) return;
+      const target = e.target;
+      if (!target || target.scrollHeight <= target.clientHeight + 8) return;
+      const maxL = Math.max(1, target.scrollHeight - target.clientHeight);
+      const maxR = Math.max(1, contentEl.scrollHeight - contentEl.clientHeight);
+      this._splitSyncLock = true;
+      contentEl.scrollTop = (target.scrollTop / maxL) * maxR;
+      requestAnimationFrame(() => { this._splitSyncLock = false; });
+    }, { capture: true, passive: true });
+
+    // Smooth pointer drag resizer for split width
+    resizer?.addEventListener("mousedown", (e) => {
+      if (!bodyEl || !this.splitTabId) return;
+      e.preventDefault();
+      resizer.classList.add("dragging");
+      const rect = bodyEl.getBoundingClientRect();
+      const onMove = (ev) => {
+        const rightPx = rect.right - ev.clientX;
+        const pct = Math.max(26, Math.min(72, Math.round((rightPx / Math.max(320, rect.width)) * 100)));
+        this.splitRatio = pct;
+        bodyEl.style.setProperty("--split-width", `${pct}%`);
+      };
+      const onUp = () => {
+        resizer.classList.remove("dragging");
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    });
+  },
+
+  /* ---------- MRU Quick Tab Switcher HUD (VS Code / JetBrains ⌘E / Alt+`) ---------- */
+  switchToPreviousMruTab() {
+    const ordered = getTabsInMruOrder(this.tabs, this.mruTabIds);
+    const prev = ordered.find(t => t.id !== this.activeTabId);
+    if (!prev) {
+      showToast("当前仅打开 1 个页签，无上一个页签可切换", "i");
+      return;
+    }
+    this.activateTab(prev.id, { pulse: true });
+  },
+
+  openTabSwitcher() {
+    const modal = document.getElementById("tab-switcher-modal");
+    const inp = document.getElementById("tab-switcher-input");
+    if (!modal || !inp) return;
+    this.hideTabHoverPreview();
+    this.closeAllDropdowns();
+    this.closeTabContextMenu();
+    this._switcherOpen = true;
+    inp.value = "";
+    const ordered = getTabsInMruOrder(this.tabs, this.mruTabIds);
+    // Pre-highlight the previous MRU tab (index 1) so ⌘E + Enter instantly bounces back!
+    this._switcherIdx = ordered.length >= 2 ? 1 : 0;
+    this.renderTabSwitcher("");
+    modal.classList.add("open");
+    setTimeout(() => inp.focus(), 20);
+  },
+
+  closeTabSwitcher() {
+    this._switcherOpen = false;
+    document.getElementById("tab-switcher-modal")?.classList.remove("open");
+  },
+
+  renderTabSwitcher(query = "") {
+    const listEl = document.getElementById("tab-switcher-list");
+    if (!listEl) return;
+    const q = String(query || "").trim().toLowerCase();
+    const disambig = computeTabDisambiguationLabels(this.tabs);
+    const orderedOpen = getTabsInMruOrder(this.tabs, this.mruTabIds).filter(t => {
+      if (!q) return true;
+      const grp = this.getTabGroup(t.groupId);
+      return `${t.title} ${t.format} ${t.bound?.path || ""} ${grp?.name || ""}`.toLowerCase().includes(q);
+    });
+    const closedMatches = [...this.closedTabs]
+      .map((ct, origIdx) => ({ ct, origIdx }))
+      .reverse()
+      .filter(({ ct }) => !q || `${ct.title} ${ct.format} ${ct.bound?.path || ""}`.toLowerCase().includes(q))
+      .slice(0, 8);
+
+    const items = [];
+    for (const t of orderedOpen) items.push({ kind: "open", tab: t });
+    for (const entry of closedMatches) items.push({ kind: "closed", tab: entry.ct, closedIdx: entry.origIdx });
+    this._switcherItems = items;
+
+    if (items.length === 0) {
+      this._switcherIdx = 0;
+      listEl.innerHTML = `<div class="tab-switcher-empty">未找到匹配的已打开或最近关闭页签</div>`;
+      return;
+    }
+    this._switcherIdx = Math.max(0, Math.min(items.length - 1, this._switcherIdx));
+
+    let html = "";
+    let idx = 0;
+    if (orderedOpen.length > 0) {
+      html += `<div class="tab-switcher-section">已打开页签 · 按最近使用排序 (${orderedOpen.length})</div>`;
+      for (const t of orderedOpen) {
+        const vis = this.getTabVisualMeta(t);
+        const grp = this.getTabGroup(t.groupId);
+        const sub = disambig.get(t.id) || (t.bound?.path ? t.bound.path : "");
+        const isCurrent = t.id === this.activeTabId && this.activeModule !== "templates";
+        html += `
+          <div class="tab-switcher-row ${idx === this._switcherIdx ? "selected" : ""} ${isCurrent ? "is-current" : ""}" data-sw-idx="${idx}" role="option">
+            <span class="tab-menu-dot ${vis.kind === "code" || vis.kind === "md" ? "word" : vis.kind}"></span>
+            <div class="tab-switcher-main">
+              <div class="tab-switcher-title">
+                ${t.pinned ? `<span class="tab-sw-pin">${TAB_PIN_SVG}</span>` : ""}
+                <span>${escapeXml(t.title)}</span>
+                ${t.dirty ? `<span class="tab-sw-dirty">• 未保存</span>` : ""}
+                ${grp ? `<span class="thp-group-tag" data-group-color="${escapeXml(grp.color)}">${escapeXml(grp.name)}</span>` : ""}
+              </div>
+              ${sub ? `<div class="tab-switcher-sub">${escapeXml(sub)}</div>` : ""}
+            </div>
+            <span class="tab-overview-badge">${escapeXml(vis.badge)}</span>
+            ${isCurrent ? `<span class="tab-sw-cur-pill">当前</span>` : `<span class="tab-sw-time">${formatRelativeTimeZh(t.lastActiveAt)}</span>`}
+            ${t.pinned ? "" : `<button type="button" class="tab-overview-close" data-sw-close="${t.id}" title="关闭此页签">✕</button>`}
+          </div>
+        `;
+        idx++;
+      }
+    }
+
+    if (closedMatches.length > 0) {
+      html += `<div class="tab-switcher-section">最近关闭 · 点击恢复 (${closedMatches.length})</div>`;
+      for (const { ct } of closedMatches) {
+        const vis = this.getTabVisualMeta(ct);
+        html += `
+          <div class="tab-switcher-row is-closed ${idx === this._switcherIdx ? "selected" : ""}" data-sw-idx="${idx}" role="option">
+            <span class="tab-menu-dot ${vis.kind === "code" || vis.kind === "md" ? "word" : vis.kind}" style="opacity:.55;"></span>
+            <div class="tab-switcher-main">
+              <div class="tab-switcher-title"><span>${escapeXml(ct.title)}</span></div>
+              <div class="tab-switcher-sub">关闭于 ${formatRelativeTimeZh(ct.closedAt)} · 点击恢复</div>
+            </div>
+            <span class="tab-overview-badge">${escapeXml(vis.badge)}</span>
+          </div>
+        `;
+        idx++;
+      }
+    }
+
+    listEl.innerHTML = html;
+    listEl.querySelector(`.tab-switcher-row[data-sw-idx="${this._switcherIdx}"]`)?.scrollIntoView({ block: "nearest" });
+  },
+
+  commitTabSwitcherSelection(index) {
+    const item = this._switcherItems[index ?? this._switcherIdx];
+    this.closeTabSwitcher();
+    if (!item) return;
+    if (item.kind === "open") {
+      this.activateTab(item.tab.id, { pulse: true });
+    } else if (item.kind === "closed") {
+      this.reopenClosedTabAt(item.closedIdx);
+    }
+  },
+
+  bindTabSwitcherControls() {
+    const modal = document.getElementById("tab-switcher-modal");
+    const inp = document.getElementById("tab-switcher-input");
+    const listEl = document.getElementById("tab-switcher-list");
+
+    modal?.addEventListener("click", (e) => {
+      if (e.target === modal) this.closeTabSwitcher();
+    });
+
+    inp?.addEventListener("input", () => {
+      this._switcherIdx = 0;
+      this.renderTabSwitcher(inp.value);
+    });
+
+    inp?.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (this._switcherItems.length) {
+          this._switcherIdx = (this._switcherIdx + 1) % this._switcherItems.length;
+          this.renderTabSwitcher(inp.value);
+        }
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (this._switcherItems.length) {
+          this._switcherIdx = (this._switcherIdx - 1 + this._switcherItems.length) % this._switcherItems.length;
+          this.renderTabSwitcher(inp.value);
+        }
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        this.commitTabSwitcherSelection(this._switcherIdx);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        this.closeTabSwitcher();
+      }
+    });
+
+    listEl?.addEventListener("click", (e) => {
+      const closeBtn = e.target.closest?.("[data-sw-close]");
+      if (closeBtn) {
+        e.stopPropagation();
+        this.closeTab(closeBtn.getAttribute("data-sw-close"));
+        this.renderTabSwitcher(inp?.value || "");
+        return;
+      }
+      const row = e.target.closest?.("[data-sw-idx]");
+      if (row) {
+        this.commitTabSwitcherSelection(Number(row.getAttribute("data-sw-idx")));
+      }
+    });
   },
 
   syncActiveTabVisualInPlace() {
@@ -619,19 +1584,58 @@ export const AirOfficeApp = {
     const el = document.querySelector(`.doc-tab[data-tab-id="${tab.id}"]`);
     if (!el) return;
     const titleEl = el.querySelector(".doc-tab-title");
-    if (titleEl) titleEl.textContent = tab.title;
+    if (titleEl && !titleEl.querySelector("input")) titleEl.textContent = tab.title;
     el.classList.toggle("is-dirty", !!tab.dirty);
-    el.title = tab.bound?.path ? `${tab.title}\n${tab.bound.path}` : tab.title;
+    const disambig = computeTabDisambiguationLabels(this.tabs);
+    document.querySelectorAll("#doc-tab-list .doc-tab[data-tab-id]").forEach(node => {
+      const tid = node.getAttribute("data-tab-id");
+      const group = node.querySelector(".doc-tab-title-group");
+      if (!group) return;
+      const lbl = disambig.get(tid) || "";
+      let span = group.querySelector(".doc-tab-disambig");
+      if (lbl) {
+        if (!span) {
+          span = document.createElement("span");
+          span.className = "doc-tab-disambig";
+          group.appendChild(span);
+        }
+        span.textContent = lbl;
+      } else if (span) {
+        span.remove();
+      }
+    });
+    this._syncTabDirtyBadge();
+  },
+
+  _syncTabDirtyBadge() {
+    const dirtyCount = this.tabs.filter(t => t.dirty).length;
+    const badge = document.getElementById("tab-dirty-badge");
+    const saveAllBtn = document.getElementById("tab-action-save-all");
+    if (badge) badge.textContent = dirtyCount > 0 ? `${dirtyCount} 个` : "";
+    if (saveAllBtn) saveAllBtn.disabled = dirtyCount === 0;
   },
 
   updateTabOverflowMasks() {
     const wrap = document.getElementById("doc-tab-scroll-wrap");
     const list = document.getElementById("doc-tab-list");
+    const leftBtn = document.getElementById("tab-scroll-left");
+    const rightBtn = document.getElementById("tab-scroll-right");
     if (!wrap || !list) return;
-    const hasLeft = list.scrollLeft > 4;
-    const hasRight = list.scrollWidth - list.clientWidth - list.scrollLeft > 4;
+    if (this.tabBarLayout === "vertical") {
+      wrap.classList.remove("fade-left", "fade-right");
+      leftBtn?.classList.remove("visible");
+      rightBtn?.classList.remove("visible");
+      return;
+    }
+    const overflow = list.scrollWidth - list.clientWidth > 6;
+    const hasLeft = overflow && list.scrollLeft > 4;
+    const hasRight = overflow && (list.scrollWidth - list.clientWidth - list.scrollLeft > 4);
     wrap.classList.toggle("fade-left", hasLeft);
     wrap.classList.toggle("fade-right", hasRight);
+    leftBtn?.classList.toggle("visible", overflow);
+    rightBtn?.classList.toggle("visible", overflow);
+    if (leftBtn) leftBtn.disabled = !hasLeft;
+    if (rightBtn) rightBtn.disabled = !hasRight;
   },
 
   renderTabBar({ scrollToActive = false, pulseTabId = null } = {}) {
@@ -651,25 +1655,69 @@ export const AirOfficeApp = {
     if (!hasTabs) {
       listEl.innerHTML = "";
       this.renderTabOverview();
+      this._syncTabDirtyBadge();
       return;
     }
 
-    listEl.innerHTML = this.tabs.map(tab => {
+    const disambig = computeTabDisambiguationLabels(this.tabs);
+    const vq = this.tabBarLayout === "vertical" ? String(this._verticalTabQuery || "").trim().toLowerCase() : "";
+    const parts = [];
+    const renderedGroupHeaders = new Set();
+    let pinnedDividerRendered = false;
+    const hasPinned = this.tabs.some(t => t.pinned);
+
+    for (const tab of this.tabs) {
+      const grp = this.getTabGroup(tab.groupId);
+      if (vq) {
+        const hay = `${tab.title} ${tab.format} ${tab.bound?.path || ""} ${grp?.name || ""}`.toLowerCase();
+        if (!hay.includes(vq)) continue;
+      }
+
+      if (hasPinned && !tab.pinned && !pinnedDividerRendered && this.tabBarLayout === "vertical") {
+        pinnedDividerRendered = true;
+        parts.push(`<div class="doc-tab-v-divider"><span>打开的文档</span></div>`);
+      }
+
+      if (grp && !renderedGroupHeaders.has(grp.id)) {
+        renderedGroupHeaders.add(grp.id);
+        const members = this.tabs.filter(t => t.groupId === grp.id);
+        const hasActiveMember = members.some(t => t.id === this.activeTabId);
+        const hasDirtyMember = members.some(t => t.dirty);
+        parts.push(`
+          <button type="button" class="doc-tab-group-pill ${grp.collapsed ? "collapsed" : "expanded"} ${hasActiveMember ? "has-active" : ""}" data-group-id="${grp.id}" data-group-color="${escapeXml(grp.color)}" title="左键折叠/展开分组「${escapeXml(grp.name)}」 · 右键管理分组">
+            <span class="doc-tab-group-dot"></span>
+            <span class="doc-tab-group-name">${escapeXml(grp.name)}</span>
+            <span class="doc-tab-group-count">${members.length}${hasDirtyMember ? "•" : ""}</span>
+            <svg class="doc-tab-group-chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5L6 7.5L9 4.5"/></svg>
+          </button>
+        `);
+      }
+
+      if (grp && grp.collapsed && !vq) continue;
+
       const vis = this.getTabVisualMeta(tab);
       const isActive = tab.id === this.activeTabId && this.activeModule !== "templates";
+      const isSplitTarget = tab.id === this.splitTabId;
+      const disambigText = disambig.get(tab.id) || "";
       const cls = [
         "doc-tab",
         isActive ? "active" : "",
         tab.dirty ? "is-dirty" : "",
         tab.pinned ? "pinned" : "",
+        grp ? "in-group" : "",
+        isSplitTarget ? "is-split-target" : "",
         pulseTabId === tab.id ? "pulse-locate" : ""
       ].filter(Boolean).join(" ");
-      const tooltip = tab.bound?.path ? `${tab.title} — ${tab.bound.path}` : `${tab.title} (${vis.badge})`;
-      return `
-        <div class="${cls}" role="tab" tabindex="${isActive ? "0" : "-1"}" aria-selected="${isActive ? "true" : "false"}" draggable="true" data-tab-id="${tab.id}" data-tab-kind="${vis.kind}" title="${escapeXml(tooltip)}">
+
+      parts.push(`
+        <div class="${cls}" role="tab" tabindex="${isActive ? "0" : "-1"}" aria-selected="${isActive ? "true" : "false"}" draggable="true" data-tab-id="${tab.id}" data-tab-kind="${vis.kind}" ${grp ? `data-group-color="${escapeXml(grp.color)}"` : ""}>
           <span class="doc-tab-icon" aria-hidden="true">${vis.icon}</span>
-          <span class="doc-tab-title">${escapeXml(tab.title)}</span>
-          ${tab.pinned ? `<span class="doc-tab-pin-glyph" title="已固定页签">📌</span>` : ""}
+          <span class="doc-tab-title-group">
+            <span class="doc-tab-title">${escapeXml(tab.title)}</span>
+            ${disambigText ? `<span class="doc-tab-disambig">${escapeXml(disambigText)}</span>` : ""}
+          </span>
+          ${isSplitTarget ? `<span class="doc-tab-split-dot" title="当前在右侧分屏对照中">对照</span>` : ""}
+          ${tab.pinned ? `<span class="doc-tab-pin-glyph" title="已固定页签">${TAB_PIN_SVG}</span>` : ""}
           <span class="doc-tab-close-slot">
             <span class="doc-tab-dirty-dot" title="有未保存更改"></span>
             <button type="button" class="doc-tab-close" data-tab-close="${tab.id}" aria-label="关闭页签 ${escapeXml(tab.title)}" title="关闭页签 (中键 / Alt+W)">
@@ -677,8 +1725,10 @@ export const AirOfficeApp = {
             </button>
           </span>
         </div>
-      `;
-    }).join("");
+      `);
+    }
+
+    listEl.innerHTML = parts.join("");
 
     if (scrollToActive && this.activeTabId) {
       const activeEl = listEl.querySelector(`.doc-tab[data-tab-id="${this.activeTabId}"]`);
@@ -686,58 +1736,161 @@ export const AirOfficeApp = {
     }
     requestAnimationFrame(() => this.updateTabOverflowMasks());
     this.renderTabOverview();
+    this._syncTabDirtyBadge();
   },
 
   renderTabOverview(query = "") {
     const host = document.getElementById("tab-overview-list");
+    const closedWrap = document.getElementById("tab-overview-closed-wrap");
+    const closedList = document.getElementById("tab-overview-closed-list");
     if (!host) return;
     const q = String(query || document.getElementById("tab-overview-search")?.value || "").trim().toLowerCase();
-    const filtered = this.tabs.filter(t => !q || `${t.title} ${t.format} ${t.bound?.path || ""}`.toLowerCase().includes(q));
+    const modFilter = this._overviewFilter || "all";
+    const disambig = computeTabDisambiguationLabels(this.tabs);
+
+    const filtered = this.tabs.filter(t => {
+      if (modFilter !== "all" && t.module !== modFilter) return false;
+      if (!q) return true;
+      const grp = this.getTabGroup(t.groupId);
+      return `${t.title} ${t.format} ${t.bound?.path || ""} ${grp?.name || ""}`.toLowerCase().includes(q);
+    });
+
     if (filtered.length === 0) {
       host.innerHTML = `<div style="padding:10px 8px;text-align:center;font-size:11.5px;color:var(--ink-tertiary);">${this.tabs.length ? "未找到匹配页签" : "暂无已打开的页签"}</div>`;
     } else {
       host.innerHTML = filtered.map(tab => {
         const vis = this.getTabVisualMeta(tab);
+        const grp = this.getTabGroup(tab.groupId);
+        const sub = disambig.get(tab.id) || "";
         const isActive = tab.id === this.activeTabId && this.activeModule !== "templates";
         return `
           <div class="tab-overview-item ${isActive ? "active" : ""}" data-overview-tab="${tab.id}" role="button" tabindex="0">
-            <span class="tab-menu-dot ${vis.kind === "code" ? "word" : (vis.kind === "md" ? "word" : vis.kind)}"></span>
-            <span class="tab-overview-title">${tab.pinned ? "📌 " : ""}${escapeXml(tab.title)}${tab.dirty ? " •" : ""}</span>
+            <span class="tab-menu-dot ${vis.kind === "code" || vis.kind === "md" ? "word" : vis.kind}"></span>
+            <span class="tab-overview-title">
+              ${tab.pinned ? `<span class="tab-ov-pin">${TAB_PIN_SVG}</span>` : ""}
+              ${escapeXml(tab.title)}${sub ? ` <em class="tab-ov-sub">${escapeXml(sub)}</em>` : ""}${tab.dirty ? " •" : ""}
+            </span>
+            ${grp ? `<span class="thp-group-tag compact" data-group-color="${escapeXml(grp.color)}">${escapeXml(grp.name)}</span>` : ""}
             <span class="tab-overview-badge">${escapeXml(vis.badge)}</span>
             ${tab.pinned ? "" : `<button type="button" class="tab-overview-close" data-overview-close="${tab.id}" title="关闭">✕</button>`}
           </div>
         `;
       }).join("");
     }
+
+    // Render Recently Closed tabs section (selective reopen — Chrome Tab Search / Figma Desktop pattern)
+    if (closedWrap && closedList) {
+      const closedFiltered = [...this.closedTabs]
+        .map((ct, origIdx) => ({ ct, origIdx }))
+        .reverse()
+        .filter(({ ct }) => {
+          if (modFilter !== "all" && ct.module !== modFilter) return false;
+          if (!q) return true;
+          return `${ct.title} ${ct.format} ${ct.bound?.path || ""}`.toLowerCase().includes(q);
+        })
+        .slice(0, 6);
+      if (closedFiltered.length > 0) {
+        closedWrap.style.display = "block";
+        closedList.innerHTML = closedFiltered.map(({ ct, origIdx }) => {
+          const vis = this.getTabVisualMeta(ct);
+          return `
+            <button type="button" class="tab-overview-item is-closed-item" data-overview-reopen-idx="${origIdx}">
+              <span class="tab-menu-dot ${vis.kind === "code" || vis.kind === "md" ? "word" : vis.kind}" style="opacity:.55;"></span>
+              <span class="tab-overview-title">${escapeXml(ct.title)}</span>
+              <span class="tab-ov-time">${formatRelativeTimeZh(ct.closedAt)}</span>
+              <span class="tab-overview-badge">${escapeXml(vis.badge)}</span>
+            </button>
+          `;
+        }).join("");
+      } else {
+        closedWrap.style.display = "none";
+        closedList.innerHTML = "";
+      }
+    }
+
     const reopenBtn = document.getElementById("tab-action-reopen");
     if (reopenBtn) reopenBtn.disabled = this.closedTabs.length === 0;
+    this._syncTabDirtyBadge();
   },
 
   openTabContextMenu(tabId, x, y) {
     const menu = document.getElementById("tab-context-menu");
     const tab = this.tabs.find(t => t.id === tabId);
     if (!menu || !tab) return;
+    this.hideTabHoverPreview();
     this._contextTabId = tabId;
+    this._contextGroupId = null;
     const idx = this.tabs.findIndex(t => t.id === tabId);
+    const hasLeftUnpinned = this.tabs.slice(0, idx).some(t => !t.pinned);
     const hasRightUnpinned = this.tabs.slice(idx + 1).some(t => !t.pinned);
     const hasOtherUnpinned = this.tabs.some(t => t.id !== tabId && !t.pinned);
+    const hasAnyUnpinned = this.tabs.some(t => !t.pinned);
+    const hasDirty = this.tabs.some(t => t.dirty);
+    const curGrp = this.getTabGroup(tab.groupId);
+    const existingGroupBtns = this.tabGroups
+      .filter(g => g.id !== tab.groupId)
+      .slice(0, 5)
+      .map(g => `<button type="button" data-ctx-act="add-to-group" data-ctx-group="${g.id}"><span class="ctx-grp-row"><span class="ctx-grp-dot" data-group-color="${escapeXml(g.color)}"></span><span>加入「${escapeXml(g.name)}」</span></span></button>`)
+      .join("");
 
     menu.innerHTML = `
-      <button type="button" data-ctx-act="rename"><span>重命名标题</span></button>
+      <button type="button" data-ctx-act="rename"><span>重命名页签</span><span class="tb-menu-kbd">双击</span></button>
       <button type="button" data-ctx-act="pin"><span>${tab.pinned ? "取消固定页签" : "固定页签"}</span></button>
-      <button type="button" data-ctx-act="duplicate"><span>复制当前页签</span></button>
+      <button type="button" data-ctx-act="split"><span>${this.splitTabId === tabId ? "关闭右侧分屏对照" : "右侧分屏对照打开"}</span><span class="tb-menu-kbd">Alt+\\</span></button>
+      <button type="button" data-ctx-act="duplicate"><span>复制页签为副本</span></button>
+      <div class="tb-menu-sep"></div>
+      <button type="button" data-ctx-act="new-group"><span>加入新建彩色分组…</span></button>
+      ${existingGroupBtns}
+      ${curGrp ? `<button type="button" data-ctx-act="remove-group"><span>移出分组「${escapeXml(curGrp.name)}」</span></button>` : ""}
+      <div class="tb-menu-sep"></div>
       <button type="button" data-ctx-act="save"><span>保存此页签</span><span class="tb-menu-kbd">⌘S</span></button>
+      <button type="button" data-ctx-act="save-all" ${hasDirty ? "" : "disabled"}><span>保存全部未保存页签</span><span class="tb-menu-kbd">⌘⌥S</span></button>
+      <button type="button" data-ctx-act="copy-path"><span>${tab.bound?.path ? "复制文件路径" : "复制文档标题"}</span></button>
+      ${tab.bound?.path && window.__airNativeDesktop ? `<button type="button" data-ctx-act="reveal"><span>在文件夹中显示</span></button>` : ""}
+      <div class="tb-menu-sep"></div>
+      <button type="button" data-ctx-act="sort-type"><span>按类型整理全部页签</span></button>
+      <button type="button" data-ctx-act="sort-title"><span>按标题 A-Z 排序页签</span></button>
       <div class="tb-menu-sep"></div>
       <button type="button" data-ctx-act="close" class="danger"><span>关闭页签</span><span class="tb-menu-kbd">Alt+W</span></button>
-      <button type="button" data-ctx-act="close-others" ${hasOtherUnpinned ? "" : "disabled"}><span>关闭其他页签</span></button>
+      <button type="button" data-ctx-act="close-left" ${hasLeftUnpinned ? "" : "disabled"}><span>关闭左侧页签</span></button>
       <button type="button" data-ctx-act="close-right" ${hasRightUnpinned ? "" : "disabled"}><span>关闭右侧页签</span></button>
+      <button type="button" data-ctx-act="close-others" ${hasOtherUnpinned ? "" : "disabled"}><span>关闭其他页签</span></button>
+      <button type="button" data-ctx-act="close-all" ${hasAnyUnpinned ? "" : "disabled"} class="danger"><span>关闭全部未固定页签</span></button>
       <div class="tb-menu-sep"></div>
       <button type="button" data-ctx-act="reopen" ${this.closedTabs.length ? "" : "disabled"}><span>恢复刚关闭的页签</span><span class="tb-menu-kbd">⌘⇧T</span></button>
     `;
 
+    this._positionContextMenu(menu, x, y);
+  },
+
+  openGroupContextMenu(groupId, x, y) {
+    const menu = document.getElementById("tab-context-menu");
+    const grp = this.getTabGroup(groupId);
+    if (!menu || !grp) return;
+    this.hideTabHoverPreview();
+    this._contextTabId = null;
+    this._contextGroupId = groupId;
+    const members = this.tabs.filter(t => t.groupId === groupId);
+    const hasDirty = members.some(t => t.dirty);
+
+    menu.innerHTML = `
+      <div class="tb-menu-section-title">分组：${escapeXml(grp.name)} (${members.length})</div>
+      <button type="button" data-ctx-act="group-edit"><span>重命名与更换颜色…</span></button>
+      <button type="button" data-ctx-act="group-toggle"><span>${grp.collapsed ? "展开组内页签" : "折叠组内页签"}</span></button>
+      <button type="button" data-ctx-act="group-new-doc"><span>在组内新建空白文字文档</span></button>
+      <button type="button" data-ctx-act="group-save-all" ${hasDirty ? "" : "disabled"}><span>保存组内未保存页签</span></button>
+      <div class="tb-menu-sep"></div>
+      <button type="button" data-ctx-act="group-ungroup"><span>取消分组（保留页签）</span></button>
+      <button type="button" data-ctx-act="group-close" class="danger"><span>关闭整组页签</span></button>
+    `;
+
+    this._positionContextMenu(menu, x, y);
+  },
+
+  _positionContextMenu(menu, x, y) {
     menu.classList.add("open");
-    const mw = menu.offsetWidth || 200;
-    const mh = menu.offsetHeight || 240;
+    const mw = menu.offsetWidth || 218;
+    const mh = menu.offsetHeight || 320;
     const left = Math.min(window.innerWidth - mw - 10, Math.max(8, x));
     const top = Math.min(window.innerHeight - mh - 10, Math.max(8, y));
     menu.style.left = `${left}px`;
@@ -748,18 +1901,23 @@ export const AirOfficeApp = {
     const menu = document.getElementById("tab-context-menu");
     if (menu) menu.classList.remove("open");
     this._contextTabId = null;
+    this._contextGroupId = null;
   },
 
   bindTabBarControls() {
     const listEl = document.getElementById("doc-tab-list");
     const ctxMenu = document.getElementById("tab-context-menu");
     const overviewList = document.getElementById("tab-overview-list");
+    const overviewClosedList = document.getElementById("tab-overview-closed-list");
     const overviewSearch = document.getElementById("tab-overview-search");
+    const vSearch = document.getElementById("doc-tab-vertical-search");
+    const vResizer = document.getElementById("doc-tab-v-resizer");
 
     if (listEl) {
-      // Smooth horizontal scroll via mouse wheel
+      // Smooth horizontal scroll via mouse wheel (in horizontal mode)
       listEl.addEventListener("wheel", (e) => {
-        if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && listEl.scrollWidth > listEl.clientWidth) {
+        this.hideTabHoverPreview();
+        if (this.tabBarLayout === "horizontal" && Math.abs(e.deltaY) > Math.abs(e.deltaX) && listEl.scrollWidth > listEl.clientWidth) {
           e.preventDefault();
           listEl.scrollLeft += e.deltaY;
         }
@@ -770,8 +1928,29 @@ export const AirOfficeApp = {
         new ResizeObserver(() => this.updateTabOverflowMasks()).observe(listEl);
       }
 
-      // Click to activate or close
+      // Hover live preview card
+      listEl.addEventListener("mouseover", (e) => {
+        const tabEl = e.target.closest?.(".doc-tab[data-tab-id]");
+        if (!tabEl) {
+          this.hideTabHoverPreview();
+          return;
+        }
+        const tabId = tabEl.getAttribute("data-tab-id");
+        if (tabId && tabId !== this._hoverTabId) {
+          this.scheduleTabHoverPreview(tabId, tabEl);
+        }
+      });
+      listEl.addEventListener("mouseleave", () => this.hideTabHoverPreview());
+      listEl.addEventListener("mousedown", () => this.hideTabHoverPreview());
+
+      // Click to toggle group, close tab, or activate tab
       listEl.addEventListener("click", (e) => {
+        const groupPill = e.target.closest?.(".doc-tab-group-pill[data-group-id]");
+        if (groupPill) {
+          e.stopPropagation();
+          this.toggleTabGroupCollapsed(groupPill.getAttribute("data-group-id"));
+          return;
+        }
         const closeBtn = e.target.closest?.("[data-tab-close]");
         if (closeBtn) {
           e.stopPropagation();
@@ -794,16 +1973,29 @@ export const AirOfficeApp = {
         }
       });
 
-      // Double-click empty area of tab strip opens new blank doc of active module (or Word)
+      // Double-click tab title -> inline rename; double-click empty strip -> new blank tab
       listEl.addEventListener("dblclick", (e) => {
+        const tabEl = e.target.closest?.(".doc-tab[data-tab-id]");
+        if (tabEl && !e.target.closest?.("[data-tab-close]")) {
+          e.stopPropagation();
+          this.startInlineTabRename(tabEl.getAttribute("data-tab-id"));
+          return;
+        }
         if (e.target === listEl) {
           const mod = this.activeModule === "templates" ? "word" : this.activeModule;
           this.createBlankDocument(mod);
         }
       });
 
-      // Right-click context menu on tab
+      // Right-click context menu on tab OR group pill
       listEl.addEventListener("contextmenu", (e) => {
+        const groupPill = e.target.closest?.(".doc-tab-group-pill[data-group-id]");
+        if (groupPill) {
+          e.preventDefault();
+          this.closeAllDropdowns();
+          this.openGroupContextMenu(groupPill.getAttribute("data-group-id"), e.clientX, e.clientY);
+          return;
+        }
         const tabEl = e.target.closest?.(".doc-tab[data-tab-id]");
         if (!tabEl) return;
         e.preventDefault();
@@ -811,10 +2003,11 @@ export const AirOfficeApp = {
         this.openTabContextMenu(tabEl.getAttribute("data-tab-id"), e.clientX, e.clientY);
       });
 
-      // Drag-and-drop tab reordering
+      // Drag-and-drop tab reordering & dropping onto group pills
       listEl.addEventListener("dragstart", (e) => {
         const tabEl = e.target.closest?.(".doc-tab[data-tab-id]");
         if (!tabEl) return;
+        this.hideTabHoverPreview();
         this._dragTabId = tabEl.getAttribute("data-tab-id");
         tabEl.classList.add("dragging");
         if (e.dataTransfer) {
@@ -825,72 +2018,150 @@ export const AirOfficeApp = {
 
       listEl.addEventListener("dragover", (e) => {
         if (!this._dragTabId) return;
+        const groupPill = e.target.closest?.(".doc-tab-group-pill[data-group-id]");
+        if (groupPill) {
+          e.preventDefault();
+          listEl.querySelectorAll(".drop-before, .drop-after, .drop-into-group").forEach(el => el.classList.remove("drop-before", "drop-after", "drop-into-group"));
+          groupPill.classList.add("drop-into-group");
+          return;
+        }
         const tabEl = e.target.closest?.(".doc-tab[data-tab-id]");
         if (!tabEl) return;
         const targetId = tabEl.getAttribute("data-tab-id");
         if (targetId === this._dragTabId) return;
         e.preventDefault();
-        listEl.querySelectorAll(".drop-before, .drop-after").forEach(el => el.classList.remove("drop-before", "drop-after"));
+        listEl.querySelectorAll(".drop-before, .drop-after, .drop-into-group").forEach(el => el.classList.remove("drop-before", "drop-after", "drop-into-group"));
         const rect = tabEl.getBoundingClientRect();
-        const after = (e.clientX - rect.left) > rect.width / 2;
+        const after = this.tabBarLayout === "vertical"
+          ? (e.clientY - rect.top) > rect.height / 2
+          : (e.clientX - rect.left) > rect.width / 2;
         tabEl.classList.add(after ? "drop-after" : "drop-before");
       });
 
       listEl.addEventListener("dragleave", (e) => {
-        const tabEl = e.target.closest?.(".doc-tab[data-tab-id]");
-        tabEl?.classList.remove("drop-before", "drop-after");
+        e.target.closest?.(".doc-tab[data-tab-id]")?.classList.remove("drop-before", "drop-after");
+        e.target.closest?.(".doc-tab-group-pill[data-group-id]")?.classList.remove("drop-into-group");
       });
 
       listEl.addEventListener("drop", (e) => {
         if (!this._dragTabId) return;
+        const dragId = this._dragTabId;
+        this._dragTabId = null;
+        listEl.querySelectorAll(".dragging, .drop-before, .drop-after, .drop-into-group").forEach(el => el.classList.remove("dragging", "drop-before", "drop-after", "drop-into-group"));
+
+        const groupPill = e.target.closest?.(".doc-tab-group-pill[data-group-id]");
+        if (groupPill) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.addTabToGroup(dragId, groupPill.getAttribute("data-group-id"));
+          return;
+        }
         const tabEl = e.target.closest?.(".doc-tab[data-tab-id]");
         if (!tabEl) return;
         e.preventDefault();
         e.stopPropagation();
         const targetId = tabEl.getAttribute("data-tab-id");
         const rect = tabEl.getBoundingClientRect();
-        const after = (e.clientX - rect.left) > rect.width / 2;
-        const dragId = this._dragTabId;
-        this._dragTabId = null;
-        listEl.querySelectorAll(".dragging, .drop-before, .drop-after").forEach(el => el.classList.remove("dragging", "drop-before", "drop-after"));
+        const after = this.tabBarLayout === "vertical"
+          ? (e.clientY - rect.top) > rect.height / 2
+          : (e.clientX - rect.left) > rect.width / 2;
         this.reorderTab(dragId, targetId, after);
       });
 
       listEl.addEventListener("dragend", () => {
         this._dragTabId = null;
-        listEl.querySelectorAll(".dragging, .drop-before, .drop-after").forEach(el => el.classList.remove("dragging", "drop-before", "drop-after"));
+        listEl.querySelectorAll(".dragging, .drop-before, .drop-after, .drop-into-group").forEach(el => el.classList.remove("dragging", "drop-before", "drop-after", "drop-into-group"));
       });
     }
 
+    // Left/Right horizontal overflow scroll arrows
+    document.getElementById("tab-scroll-left")?.addEventListener("click", () => {
+      listEl?.scrollBy({ left: -240, behavior: "smooth" });
+    });
+    document.getElementById("tab-scroll-right")?.addEventListener("click", () => {
+      listEl?.scrollBy({ left: 240, behavior: "smooth" });
+    });
+
+    // Split View & Vertical Layout utility buttons
+    document.getElementById("tab-btn-split")?.addEventListener("click", () => this.toggleSplitView());
+    document.getElementById("tab-btn-layout")?.addEventListener("click", () => this.toggleTabBarLayout());
+
+    // Vertical sidebar search filter & drag resizer
+    vSearch?.addEventListener("input", () => {
+      this._verticalTabQuery = vSearch.value || "";
+      this.renderTabBar();
+    });
+    vResizer?.addEventListener("mousedown", (e) => {
+      if (this.tabBarLayout !== "vertical") return;
+      e.preventDefault();
+      vResizer.classList.add("dragging");
+      const startX = e.clientX;
+      const startW = this.tabVerticalWidth || 232;
+      const onMove = (ev) => {
+        const nextW = Math.max(180, Math.min(340, startW + (ev.clientX - startX)));
+        this.tabVerticalWidth = nextW;
+        document.getElementById("workspace-stage")?.style.setProperty("--vtab-width", `${nextW}px`);
+      };
+      const onUp = () => {
+        vResizer.classList.remove("dragging");
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+        this.scheduleWorkspaceSave();
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    });
+
+    // Context menu handler (Tab & Group actions)
     if (ctxMenu) {
       ctxMenu.addEventListener("click", async (e) => {
         const btn = e.target.closest?.("[data-ctx-act]");
         if (!btn || btn.disabled) return;
         const act = btn.getAttribute("data-ctx-act");
+        const targetGroup = btn.getAttribute("data-ctx-group") || "";
         const tabId = this._contextTabId;
+        const groupId = this._contextGroupId;
         this.closeTabContextMenu();
+
+        if (groupId) {
+          if (act === "group-edit") this.openTabGroupModal({ mode: "edit", groupId });
+          else if (act === "group-toggle") this.toggleTabGroupCollapsed(groupId);
+          else if (act === "group-new-doc") {
+            this.createBlankDocument("word");
+            if (this.activeTabId) this.addTabToGroup(this.activeTabId, groupId);
+          } else if (act === "group-save-all") {
+            const ids = this.tabs.filter(t => t.groupId === groupId && t.dirty).map(t => t.id);
+            const n = await this.saveTabsList(ids);
+            showToast(`已保存组内 ${n} 个未保存页签`);
+          } else if (act === "group-ungroup") this.ungroupTabs(groupId);
+          else if (act === "group-close") this.closeTabGroup(groupId);
+          return;
+        }
+
         if (!tabId) return;
-        if (act === "rename") {
-          this.activateTab(tabId);
-          const inp = document.getElementById("doc-title-input");
-          inp?.focus();
-          inp?.select();
-        } else if (act === "pin") {
-          this.togglePinTab(tabId);
-        } else if (act === "duplicate") {
-          this.duplicateTab(tabId);
-        } else if (act === "save") {
+        if (act === "rename") this.startInlineTabRename(tabId);
+        else if (act === "pin") this.togglePinTab(tabId);
+        else if (act === "split") {
+          if (this.splitTabId === tabId) this.closeSplitView();
+          else this.openSplitView(tabId);
+        } else if (act === "duplicate") this.duplicateTab(tabId);
+        else if (act === "new-group") this.openTabGroupModal({ mode: "create", tabId });
+        else if (act === "add-to-group" && targetGroup) this.addTabToGroup(tabId, targetGroup);
+        else if (act === "remove-group") this.addTabToGroup(tabId, "");
+        else if (act === "save") {
           this.activateTab(tabId);
           await this.saveCurrentDocument({ saveAs: false });
-        } else if (act === "close") {
-          this.closeTab(tabId);
-        } else if (act === "close-others") {
-          this.closeOtherTabs(tabId);
-        } else if (act === "close-right") {
-          this.closeTabsToRight(tabId);
-        } else if (act === "reopen") {
-          this.reopenClosedTab();
-        }
+        } else if (act === "save-all") await this.saveAllDirtyTabs();
+        else if (act === "copy-path") await this.copyTabPathOrTitle(tabId);
+        else if (act === "reveal") await this.revealTabInFolder(tabId);
+        else if (act === "sort-type") this.sortTabs("type");
+        else if (act === "sort-title") this.sortTabs("title");
+        else if (act === "close") this.closeTab(tabId);
+        else if (act === "close-left") this.closeTabsToLeft(tabId);
+        else if (act === "close-right") this.closeTabsToRight(tabId);
+        else if (act === "close-others") this.closeOtherTabs(tabId);
+        else if (act === "close-all") this.closeAllTabs();
+        else if (act === "reopen") this.reopenClosedTab();
       });
     }
 
@@ -901,6 +2172,14 @@ export const AirOfficeApp = {
     if (overviewSearch) {
       overviewSearch.addEventListener("input", () => this.renderTabOverview(overviewSearch.value));
     }
+    document.getElementById("tab-overview-filters")?.addEventListener("click", (e) => {
+      const pill = e.target.closest?.("[data-ov-filter]");
+      if (!pill) return;
+      this._overviewFilter = pill.getAttribute("data-ov-filter") || "all";
+      document.querySelectorAll("#tab-overview-filters [data-ov-filter]").forEach(el => el.classList.toggle("active", el === pill));
+      this.renderTabOverview();
+    });
+
     if (overviewList) {
       overviewList.addEventListener("click", (e) => {
         const closeBtn = e.target.closest?.("[data-overview-close]");
@@ -918,8 +2197,21 @@ export const AirOfficeApp = {
       });
     }
 
+    if (overviewClosedList) {
+      overviewClosedList.addEventListener("click", (e) => {
+        const btn = e.target.closest?.("[data-overview-reopen-idx]");
+        if (!btn) return;
+        const idx = Number(btn.getAttribute("data-overview-reopen-idx"));
+        this.closeAllDropdowns();
+        this.reopenClosedTabAt(idx);
+      });
+    }
+
     document.getElementById("tab-menu-open-files")?.addEventListener("click", () => this.triggerOpenFile());
     document.getElementById("tab-menu-gallery")?.addEventListener("click", () => this.switchModule("templates"));
+    document.getElementById("tab-action-mru")?.addEventListener("click", () => { this.closeAllDropdowns(); this.openTabSwitcher(); });
+    document.getElementById("tab-action-save-all")?.addEventListener("click", () => { this.closeAllDropdowns(); this.saveAllDirtyTabs(); });
+    document.getElementById("tab-action-sort-type")?.addEventListener("click", () => { this.closeAllDropdowns(); this.sortTabs("type"); });
     document.getElementById("tab-action-reopen")?.addEventListener("click", () => this.reopenClosedTab());
     document.getElementById("tab-action-close-others")?.addEventListener("click", () => this.closeOtherTabs(this.activeTabId));
     document.getElementById("tab-action-close-saved")?.addEventListener("click", () => this.closeSavedTabs());
@@ -1206,6 +2498,7 @@ export const AirOfficeApp = {
         title: t.title || "未命名文档",
         format: t.format || "",
         pinned: !!t.pinned,
+        groupId: t.groupId || "",
         dirty: !!t.dirty,
         userEdited: !!t.userEdited,
         zoomPct: t.zoomPct || 100,
@@ -1243,6 +2536,14 @@ export const AirOfficeApp = {
       activeModule: this.activeModule || "templates",
       activeTabId: this.activeTabId || "",
       theme: document.documentElement.getAttribute("data-theme") || "ivory",
+      tabBarLayout: this.tabBarLayout || "horizontal",
+      tabVerticalWidth: this.tabVerticalWidth || 232,
+      tabGroups: (this.tabGroups || []).map(g => ({
+        id: g.id,
+        name: g.name,
+        color: g.color,
+        collapsed: !!g.collapsed
+      })),
       recentFiles: this.getRecentFiles().slice(0, 30),
       openTabs
     };
@@ -1471,6 +2772,7 @@ export const AirOfficeApp = {
 
           if (restoredTab) {
             restoredTab.pinned = !!st.pinned;
+            if (st.groupId && !restoredTab.pinned) restoredTab.groupId = st.groupId;
             restoredTab.dirty = !!st.dirty;
             if (restoredTab.bound) restoredTab.bound.dirty = !!st.dirty;
             restoredTab.userEdited = !!st.userEdited;
@@ -1480,6 +2782,28 @@ export const AirOfficeApp = {
             if (st.id) idMap.set(st.id, restoredTab.id);
             restoredTabCount++;
           }
+        }
+
+        // Restore persisted collapsible color tab groups & vertical layout
+        if (Array.isArray(savedState?.tabGroups) && savedState.tabGroups.length > 0) {
+          this.tabGroups = savedState.tabGroups
+            .filter(g => g && g.id)
+            .map(g => ({
+              id: String(g.id),
+              name: String(g.name || "分组").slice(0, 18),
+              color: normalizeGroupColor(g.color),
+              collapsed: !!g.collapsed
+            }));
+          this._groupSeq = Math.max(this._groupSeq, this.tabGroups.length + 1);
+          this.pruneEmptyTabGroups();
+          this.tabs = normalizeTabOrderWithGroups(this.tabs, this.tabGroups);
+        }
+        if (savedState?.tabBarLayout === "vertical" || savedState?.tabBarLayout === "horizontal") {
+          this.tabBarLayout = savedState.tabBarLayout;
+          if (Number(savedState.tabVerticalWidth) >= 180) {
+            this.tabVerticalWidth = Math.min(340, Number(savedState.tabVerticalWidth));
+          }
+          this.applyTabBarLayout();
         }
 
         const targetActiveId = (savedState?.activeTabId && idMap.get(savedState.activeTabId)) || "";
@@ -1971,9 +3295,9 @@ export const AirOfficeApp = {
   async fetchStandaloneUpdateStatus() {
     const rawText = (document.getElementById("btn-cloud-update")?.dataset?.localVersion
       || document.getElementById("btn-cloud-update")?.textContent
-      || "1.9.0");
+      || "1.10.0");
     const verMatch = rawText.match(/(\d+\.\d+\.\d+)/);
-    const localVer = verMatch ? verMatch[1] : "1.9.0";
+    const localVer = verMatch ? verMatch[1] : "1.10.0";
     const mirrors = [
       "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json",
       "https://zhifuxue.github.io/airoffice/manifest.json",
@@ -2094,7 +3418,7 @@ export const AirOfficeApp = {
         btn.style.color = "var(--status-ok)";
         btn.style.fontWeight = "600";
       } else {
-        btn.textContent = `v${st.localVersion || "1.9.0"}`;
+        btn.textContent = `v${st.localVersion || "1.10.0"}`;
         btn.style.background = "";
         btn.style.borderColor = "";
         btn.style.color = "";
@@ -2105,7 +3429,7 @@ export const AirOfficeApp = {
     const brandVer = document.getElementById("brand-menu-ver");
     const brandUpdItem = document.getElementById("btn-brand-update");
     const brandUpdPill = document.getElementById("brand-update-pill");
-    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.9.0"}`;
+    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.10.0"}`;
     if (brandBtn) brandBtn.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdItem) brandUpdItem.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdPill) {
@@ -2164,7 +3488,7 @@ export const AirOfficeApp = {
       });
     }
 
-    const localVer = st?.localVersion || "1.9.0";
+    const localVer = st?.localVersion || "1.10.0";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;
@@ -2667,6 +3991,12 @@ export const AirOfficeApp = {
       } else if ((e.metaKey || e.ctrlKey) && key === "o") {
         e.preventDefault();
         this.triggerOpenFile();
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && key === "e") {
+        e.preventDefault();
+        this.openTabSwitcher();
+      } else if ((e.metaKey || e.ctrlKey) && e.altKey && key === "s") {
+        e.preventDefault();
+        this.saveAllDirtyTabs();
       } else if ((e.metaKey || e.ctrlKey) && key === "s") {
         e.preventDefault();
         if (e.shiftKey) {
@@ -2677,12 +4007,32 @@ export const AirOfficeApp = {
       } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && key === "t") {
         e.preventDefault();
         this.reopenClosedTab();
+      } else if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === "Tab") {
+        if (this.tabs.length > 1) {
+          e.preventDefault();
+          const curIdx = this.tabs.findIndex(t => t.id === this.activeTabId);
+          const delta = e.shiftKey ? -1 : 1;
+          const nextIdx = curIdx === -1 ? 0 : (curIdx + delta + this.tabs.length) % this.tabs.length;
+          this.activateTab(this.tabs[nextIdx].id);
+        }
       } else if (e.altKey && !e.metaKey && !e.ctrlKey && e.key === "ArrowLeft") {
         e.preventDefault();
         this.navigateBack();
       } else if (e.altKey && !e.metaKey && !e.ctrlKey && e.key === "ArrowRight") {
         e.preventDefault();
         this.navigateForward();
+      } else if (e.altKey && !e.metaKey && !e.ctrlKey && (key === "`" || e.code === "Backquote")) {
+        e.preventDefault();
+        this.switchToPreviousMruTab();
+      } else if (e.altKey && !e.metaKey && !e.ctrlKey && key === "q") {
+        e.preventDefault();
+        this.openTabSwitcher();
+      } else if (e.altKey && !e.metaKey && !e.ctrlKey && (key === "\\" || e.code === "Backslash")) {
+        e.preventDefault();
+        this.toggleSplitView();
+      } else if (e.altKey && !e.metaKey && !e.ctrlKey && key === "v") {
+        e.preventDefault();
+        this.toggleTabBarLayout();
       } else if (e.altKey && !e.metaKey && !e.ctrlKey && key === "w") {
         if (this.activeTabId) {
           e.preventDefault();
@@ -2728,6 +4078,8 @@ export const AirOfficeApp = {
       } else if (e.key === "Escape") {
         this.closeAllDropdowns();
         this.closeTabContextMenu();
+        this.hideTabHoverPreview();
+        this.closeTabSwitcher();
         this.closeCommandPalette();
         document.getElementById("universal-modal")?.classList.remove("open");
         document.getElementById("app-shell")?.classList.remove("zen-mode");
@@ -2769,6 +4121,7 @@ export const AirOfficeApp = {
     if (!MODULE_META[mod]) return;
     this.closeAllDropdowns();
     this.closeTabContextMenu();
+    this.hideTabHoverPreview();
     if (mod !== "word" && WordStudio.state?.structuredFullscreen) {
       WordStudio.toggleStructuredFullscreen(false);
     }
@@ -2780,6 +4133,7 @@ export const AirOfficeApp = {
     document.querySelectorAll(".studio-view").forEach(v => {
       v.classList.toggle("active", v.id === `studio-${mod}`);
     });
+    if (this.splitTabId) this.refreshSplitView();
 
     const zoomWrap = document.getElementById("status-zoom-wrap");
     if (zoomWrap) zoomWrap.style.display = mod === "templates" ? "none" : "inline-flex";
@@ -3059,6 +4413,9 @@ export const AirOfficeApp = {
       }
       this.updateStorageTelemetry();
       this.scheduleWorkspaceSave();
+      if (this.splitTabId && this.splitTabId === this.activeTabId) {
+        this.refreshSplitView();
+      }
     });
   },
 
@@ -3147,11 +4504,24 @@ export const AirOfficeApp = {
       run: () => this.activateTab(t.id, { pulse: true })
     }));
     const tabActionCmds = [
+      { cat: "页签", label: "快速切换页签 MRU 面板 (⌘E / Alt+Q)", run: () => this.openTabSwitcher() },
+      { cat: "页签", label: "秒切回上一个使用页签 (Alt+`)", run: () => this.switchToPreviousMruTab() },
+      { cat: "页签", label: "开启 / 关闭双文档左右分屏对照 (Alt+\\)", run: () => this.toggleSplitView() },
+      { cat: "页签", label: "交换分屏左右文档并编辑", run: () => this.swapSplitView() },
+      { cat: "页签", label: "切换左侧垂直页签栏 / 顶部水平页签栏 (Alt+V)", run: () => this.toggleTabBarLayout() },
+      { cat: "页签", label: "将当前页签加入新建彩色分组…", run: () => { if (this.activeTabId) this.openTabGroupModal({ mode: "create", tabId: this.activeTabId }); } },
+      { cat: "页签", label: "原地重命名当前页签", run: () => { if (this.activeTabId) this.startInlineTabRename(this.activeTabId); } },
+      { cat: "页签", label: "保存全部未保存页签 (⌘⌥S)", run: () => this.saveAllDirtyTabs() },
+      { cat: "页签", label: "按文档类型整理全部页签", run: () => this.sortTabs("type") },
+      { cat: "页签", label: "按标题 A-Z 排序全部页签", run: () => this.sortTabs("title") },
       { cat: "页签", label: "关闭当前页签 (Alt+W)", run: () => { if (this.activeTabId) this.closeTab(this.activeTabId); } },
       { cat: "页签", label: "恢复刚关闭的页签 (⌘⇧T)", run: () => this.reopenClosedTab() },
       { cat: "页签", label: "固定 / 取消固定当前页签", run: () => { if (this.activeTabId) this.togglePinTab(this.activeTabId); } },
       { cat: "页签", label: "复制当前页签为独立副本", run: () => { if (this.activeTabId) this.duplicateTab(this.activeTabId); } },
-      { cat: "页签", label: "关闭其他未固定页签", run: () => this.closeOtherTabs(this.activeTabId) }
+      { cat: "页签", label: "关闭左侧未固定页签", run: () => { if (this.activeTabId) this.closeTabsToLeft(this.activeTabId); } },
+      { cat: "页签", label: "关闭右侧未固定页签", run: () => { if (this.activeTabId) this.closeTabsToRight(this.activeTabId); } },
+      { cat: "页签", label: "关闭其他未固定页签", run: () => this.closeOtherTabs(this.activeTabId) },
+      { cat: "页签", label: "关闭全部未固定页签", run: () => this.closeAllTabs() }
     ];
     return [
       ...openTabCmds,

@@ -1,5 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {
+  TAB_GROUP_COLORS,
+  normalizeGroupColor,
+  computeTabDisambiguationLabels,
+  touchMruTab,
+  getTabsInMruOrder,
+  normalizeTabOrderWithGroups,
+  sortTabsSmart,
+  extractTabHoverPreviewData,
+  renderSplitPaneContentHtml
+} from "../web/js/core/tab_manager_helpers.js";
 
 import {
   exportDocxFromBlocks,
@@ -1711,6 +1722,114 @@ test("18. v1.9.0 Excel 115+ Formula Engine (Cross-Sheet Refs, Whole-Col Ranges, 
   assert.equal(summarySheet.cells["2,6"].value, "B");
   assert.equal(summarySheet.cells["3,4"].value, 0.097);
 });
+
+test("19. v1.10.0 World-Class Multi-Tab Engine (Color Groups, MRU, Disambiguation, Smart Sort, Hover Preview & Split Renderer)", () => {
+  // 19A: Curated 8-color group palette & normalization
+  assert.equal(TAB_GROUP_COLORS.length, 8);
+  assert.equal(normalizeGroupColor("emerald"), "emerald");
+  assert.equal(normalizeGroupColor("UNKNOWN"), "blue");
+
+  // 19B: VS Code / JetBrains duplicate-name disambiguation
+  const dupTabs = [
+    { id: "t1", title: "年度报告", module: "word", format: "docx", bound: { path: "/Users/alice/2025/年度报告.docx" } },
+    { id: "t2", title: "年度报告", module: "word", format: "docx", bound: { path: "/Users/alice/2026/年度报告.docx" } },
+    { id: "t3", title: "预算汇总", module: "word", format: "docx", bound: { path: "" } },
+    { id: "t4", title: "预算汇总", module: "excel", format: "xlsx", bound: { path: "" } },
+    { id: "t5", title: "唯一文档", module: "ppt", format: "pptx", bound: { path: "" } }
+  ];
+  const disambig = computeTabDisambiguationLabels(dupTabs);
+  assert.equal(disambig.get("t1"), "2025/");
+  assert.equal(disambig.get("t2"), "2026/");
+  assert.equal(disambig.get("t3"), "DOCX");
+  assert.equal(disambig.get("t4"), "XLSX");
+  assert.equal(disambig.has("t5"), false);
+
+  // 19C: MRU stack tracking & ordering
+  let mru = [];
+  mru = touchMruTab(mru, "t1", ["t1", "t2", "t3"]);
+  mru = touchMruTab(mru, "t3", ["t1", "t2", "t3"]);
+  mru = touchMruTab(mru, "t2", ["t1", "t2", "t3"]);
+  assert.deepEqual(mru, ["t2", "t3", "t1"]);
+  const ordered = getTabsInMruOrder(
+    [{ id: "t1", lastActiveAt: 10 }, { id: "t2", lastActiveAt: 30 }, { id: "t3", lastActiveAt: 20 }, { id: "t4", lastActiveAt: 5 }],
+    mru
+  );
+  assert.deepEqual(ordered.map(t => t.id), ["t2", "t3", "t1", "t4"]);
+
+  // 19D: Group clustering + pinned isolation + smart sort
+  const groups = [{ id: "g1", name: "Q4 财报", color: "emerald", collapsed: false }];
+  const mixedTabs = [
+    { id: "a", title: "Z 文档", module: "word", format: "docx", pinned: false, groupId: "g1", lastActiveAt: 100 },
+    { id: "b", title: "A 表格", module: "excel", format: "xlsx", pinned: false, groupId: "", lastActiveAt: 300 },
+    { id: "c", title: "固定表", module: "excel", format: "xlsx", pinned: true, groupId: "g1", lastActiveAt: 50 },
+    { id: "d", title: "B 文档", module: "word", format: "docx", pinned: false, groupId: "g1", lastActiveAt: 200 },
+    { id: "e", title: "孤立组", module: "pdf", format: "pdf", pinned: false, groupId: "nonexistent", lastActiveAt: 400 }
+  ];
+  const norm = normalizeTabOrderWithGroups(mixedTabs, groups);
+  assert.equal(norm[0].id, "c", "Pinned tab must stay at far left");
+  assert.equal(norm[0].groupId, "", "Pinned tab must clear groupId");
+  // a and d share g1 so must be contiguous
+  const idxA = norm.findIndex(t => t.id === "a");
+  const idxD = norm.findIndex(t => t.id === "d");
+  assert.equal(Math.abs(idxA - idxD), 1, "Tabs in the same group must be clustered contiguously");
+  assert.equal(norm.find(t => t.id === "e").groupId, "", "Invalid groupId must be cleared");
+
+  const sortedByType = sortTabsSmart(norm, groups, "type");
+  assert.equal(sortedByType[0].id, "c", "Pinned tab remains first after sort");
+  assert.equal(sortedByType[sortedByType.length - 1].module, "pdf", "PDF sorts after Word and Excel in type sort");
+
+  // 19E: Hover Preview live content extraction (Word & Excel mini table)
+  const wordTab = {
+    id: "w1",
+    title: "战略方案",
+    module: "word",
+    format: "docx",
+    snapshot: { state: { mode: "rich" }, editorHtml: "<h1>2026 年度规划</h1><p>核心指标增长 35%</p><script>alert(1)</script>" }
+  };
+  const wp = extractTabHoverPreviewData(wordTab);
+  assert.match(wp.lines.join(" "), /2026 年度规划/);
+  assert.match(wp.lines.join(" "), /核心指标增长 35%/);
+  assert.doesNotMatch(wp.lines.join(" "), /alert/);
+
+  const excelTab = {
+    id: "x1",
+    title: "财务报表",
+    module: "excel",
+    format: "xlsx",
+    snapshot: {
+      state: {
+        activeSheet: 0,
+        sheets: [
+          {
+            name: "利润表",
+            cells: {
+              "0,0": { raw: "项目", v: "项目" },
+              "0,1": { raw: "金额", v: "金额" },
+              "1,0": { raw: "营收", v: "营收" },
+              "1,1": { raw: "980000", v: 980000 }
+            }
+          },
+          { name: "现金流", cells: { "0,0": { raw: "现金", v: "现金" } } }
+        ]
+      }
+    }
+  };
+  const xp = extractTabHoverPreviewData(excelTab);
+  assert.ok(xp.miniTable, "Excel hover preview must produce miniTable");
+  assert.deepEqual(xp.miniTable.headers, ["A", "B"]);
+  assert.equal(xp.miniTable.rows[1][0], "营收");
+  assert.equal(xp.miniTable.rows[1][1], "980000");
+
+  // 19F: Side-by-Side Split View Renderer (XSS-stripped Word paper + multi-sheet Excel grid)
+  const splitWordHtml = renderSplitPaneContentHtml(wordTab);
+  assert.match(splitWordHtml, /2026 年度规划/);
+  assert.doesNotMatch(splitWordHtml, /<script/i, "Split renderer must sanitize scripts");
+
+  const splitExcelHtml = renderSplitPaneContentHtml(excelTab, { sheetIndex: 1 });
+  assert.match(splitExcelHtml, /data-split-sheet="1"/);
+  assert.match(splitExcelHtml, /现金/);
+});
+
 
 
 

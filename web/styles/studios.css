@@ -388,7 +388,9 @@ body.resizing-split {
 /* Fullscreen Right Structured Preview */
 .app-shell.struct-fs-active .nav-rail,
 .app-shell.struct-fs-active .top-header,
-.app-shell.struct-fs-active .doc-tab-bar {
+.app-shell.struct-fs-active .doc-tab-bar,
+.app-shell.struct-fs-active .tab-split-pane,
+.app-shell.struct-fs-active .tab-split-resizer {
   display: none !important;
 }
 #studio-word.struct-preview-fullscreen .precision-toolbar,

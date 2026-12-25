@@ -1360,11 +1360,126 @@ async function run() {
   await page.waitForSelector("#word-context-menu .air-ctx-item");
   await page.keyboard.press("Escape");
 
+  // 16. v1.10.0 World-Class Multi-Tab System (Groups, Hover Preview, Split View, Vertical Rail, MRU Switcher, Inline Rename, Selective Reopen, Safe Bulk Close)
+  console.log("[E2E] 16/16 Testing v1.10.0 Multi-Tab Best Practices (Color Groups, Hover Card, Split View, Vertical Sidebar, MRU Switcher, Inline Rename, Disambiguation & Bulk Close Guard)...");
+
+  // Create 2 fresh tabs with distinct content + 1 duplicate title to verify disambiguation
+  await clickMenu(page, "dd-tab-new", '[data-blank-module="word"]');
+  await page.waitForSelector("#studio-word.active");
+  await page.fill("#doc-title-input", "对比合同A");
+  await page.dispatchEvent("#doc-title-input", "input");
+  await page.click("#word-editor");
+  await page.keyboard.type("甲方合同核心条款v1.10");
+
+  await clickMenu(page, "dd-tab-new", '[data-blank-module="excel"]');
+  await page.waitForSelector("#studio-excel.active");
+  await page.fill("#doc-title-input", "对比合同A"); // duplicate title -> triggers disambiguation suffix!
+  await page.dispatchEvent("#doc-title-input", "input");
+  // Verify duplicate-name disambiguation rendered on the tab strip
+  assert.ok((await page.locator("#doc-tab-list .doc-tab-disambig").count()) >= 2, "Duplicate-titled tabs must show automatic disambiguation suffixes");
+
+  // Inline Double-Click Tab Rename
+  const activeTabEl = page.locator("#doc-tab-list .doc-tab.active");
+  await activeTabEl.dblclick();
+  await page.waitForSelector("#doc-tab-list .doc-tab-rename-input");
+  await page.fill("#doc-tab-list .doc-tab-rename-input", "财务预算表B");
+  await page.keyboard.press("Enter");
+  assert.match(await page.locator("#doc-tab-list .doc-tab.active .doc-tab-title").innerText(), /财务预算表B/);
+  assert.equal(await page.locator("#doc-title-input").inputValue(), "财务预算表B");
+
+  // Collapsible Color Tab Group via right-click context menu
+  await page.locator("#doc-tab-list .doc-tab.active").click({ button: "right" });
+  await page.waitForSelector('#tab-context-menu.open [data-ctx-act="new-group"]');
+  await page.click('#tab-context-menu [data-ctx-act="new-group"]');
+  await page.waitForSelector("#universal-modal.open #tab-group-name-input");
+  await page.fill("#tab-group-name-input", "Q4 审阅组");
+  await page.click('.tab-group-swatch[data-swatch-color="emerald"]');
+  await page.click("#universal-modal-confirm");
+  assert.equal(await page.locator('#doc-tab-list .doc-tab-group-pill[data-group-color="emerald"]').count(), 1, "Emerald color group pill must appear");
+  assert.ok((await page.locator("#doc-tab-list .doc-tab.in-group").count()) >= 1, "Grouped tab must carry .in-group styling");
+
+  // Collapse & Expand Group Pill
+  await page.click('#doc-tab-list .doc-tab-group-pill[data-group-color="emerald"]');
+  assert.equal(await page.locator('#doc-tab-list .doc-tab-group-pill.collapsed').count(), 1, "Clicking group pill must collapse group");
+  assert.equal(await page.locator("#doc-tab-list .doc-tab.in-group").count(), 0, "Collapsed group must hide member tabs from strip");
+  await page.click('#doc-tab-list .doc-tab-group-pill.collapsed');
+  assert.ok((await page.locator("#doc-tab-list .doc-tab.in-group").count()) >= 1, "Clicking collapsed pill again must expand group");
+
+  // Rich Live Hover Preview Card
+  const firstTabEl = page.locator("#doc-tab-list .doc-tab").first();
+  await firstTabEl.hover();
+  await page.waitForSelector("#tab-hover-preview.open", { timeout: 2500 });
+  assert.ok((await page.locator("#tab-hover-preview .thp-title").innerText()).trim().length > 0, "Hover preview card must show full tab title");
+  await page.mouse.move(10, 10);
+  await page.waitForFunction(() => !document.getElementById("tab-hover-preview")?.classList.contains("open"));
+
+  // Side-by-Side Split View Comparison + Sync Scroll + Swap + Close
+  await page.click("#tab-btn-split");
+  await page.waitForSelector("#workspace-body.split-open #tab-split-body");
+  assert.equal(await page.locator("#tab-btn-split.active").count(), 1, "Split button must highlight active");
+  await page.click("#tab-split-sync-scroll");
+  assert.equal(await page.locator("#tab-split-sync-scroll.active").count(), 1, "Sync scroll toggle must activate");
+  const titleBeforeSwap = await page.locator("#doc-title-input").inputValue();
+  await page.click("#tab-split-swap");
+  await page.waitForTimeout(100);
+  const titleAfterSwap = await page.locator("#doc-title-input").inputValue();
+  assert.notEqual(titleAfterSwap, titleBeforeSwap, "Swap button must switch right comparison tab into active editable left studio");
+  await page.click("#tab-split-close");
+  assert.equal(await page.locator("#workspace-body.split-open").count(), 0, "Close split button must close companion pane");
+
+  // Switch Horizontal Top Strip <-> Vertical Left Sidebar Rail + Inline Filter
+  await page.click("#tab-btn-layout");
+  assert.equal(await page.locator("#workspace-stage.tabs-vertical").count(), 1, "Layout toggle must enable Arc/Edge vertical sidebar tab mode");
+  await page.fill("#doc-tab-vertical-search", "财务预算表B");
+  assert.equal(await page.locator("#doc-tab-list .doc-tab").count(), 1, "Vertical tab search must live-filter tabs");
+  await page.fill("#doc-tab-vertical-search", "");
+  await page.click("#tab-btn-layout");
+  assert.equal(await page.locator("#workspace-stage.tabs-vertical").count(), 0, "Clicking layout toggle again must restore horizontal capsule strip");
+
+  // MRU Quick Tab Switcher (Alt+Q) + Instant Previous-Tab Bounce (Alt+`)
+  const titleBeforeMru = await page.locator("#doc-title-input").inputValue();
+  await page.keyboard.press("Alt+q");
+  await page.waitForSelector("#tab-switcher-modal.open .tab-switcher-row.selected");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(80);
+  const titleAfterMru = await page.locator("#doc-title-input").inputValue();
+  assert.notEqual(titleAfterMru, titleBeforeMru, "MRU switcher pre-selected Enter must jump to previous MRU tab");
+  await page.keyboard.press("Alt+Backquote");
+  await page.waitForTimeout(80);
+  assert.equal(await page.locator("#doc-title-input").inputValue(), titleBeforeMru, "Alt+` must bounce back to immediately previous tab");
+
+  // Group Right-Click -> Ungroup (keeps tabs intact)
+  await page.locator('#doc-tab-list .doc-tab-group-pill').first().click({ button: "right" });
+  await page.waitForSelector('#tab-context-menu.open [data-ctx-act="group-ungroup"]');
+  await page.click('#tab-context-menu [data-ctx-act="group-ungroup"]');
+  assert.equal(await page.locator("#doc-tab-list .doc-tab-group-pill").count(), 0, "Ungrouping must remove group pill while preserving tabs");
+
+  // Selective Closed-Tab Restore via Enhanced Overview Menu
+  const countBeforeClose = await page.locator("#doc-tab-list .doc-tab").count();
+  await page.click("#doc-tab-list .doc-tab.active .doc-tab-close");
+  // If dirty modal popped up, discard cleanly
+  if (await page.locator("#universal-modal.open #tab-close-discard").count()) {
+    await page.click("#tab-close-discard");
+  }
+  assert.equal(await page.locator("#doc-tab-list .doc-tab").count(), countBeforeClose - 1);
+  await page.click("#tab-btn-list");
+  await page.waitForSelector("#dd-tab-list.open #tab-overview-closed-list .is-closed-item");
+  await page.click("#tab-overview-closed-list .is-closed-item >> nth=0");
+  assert.equal(await page.locator("#doc-tab-list .doc-tab").count(), countBeforeClose, "Clicking a specific recently closed tab in Overview must restore it");
+
+  // Safe Bulk Close Unsaved-Changes Guard
+  await page.locator("#doc-tab-list .doc-tab.active").click({ button: "right" });
+  await page.waitForSelector('#tab-context-menu.open [data-ctx-act="close-others"]');
+  await page.click('#tab-context-menu [data-ctx-act="close-others"]');
+  if (await page.locator("#universal-modal.open #batch-close-cancel").count()) {
+    await page.click("#batch-close-cancel");
+  }
+
   assert.deepEqual(pageErrors, [], `Expected 0 pageerrors, got: ${pageErrors.join("; ")}`);
   assert.deepEqual(consoleErrors, [], `Expected 0 console errors, got: ${consoleErrors.join("; ")}`);
 
   await browser.close();
-  console.log("✅ ALL 240+ SIMULATED UI CLICKS, EXCEL 115+ FORMULAS, WORD FULL PARITY, OOXML FIDELITY & ANTI-GARBLE TESTS PASSED!");
+  console.log("✅ ALL 265+ SIMULATED UI CLICKS, MULTI-TAB BEST PRACTICES, EXCEL 115+ FORMULAS, WORD FULL PARITY & OOXML FIDELITY TESTS PASSED!");
 }
 
 run().catch((err) => {

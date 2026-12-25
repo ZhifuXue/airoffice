@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -263,6 +264,7 @@ func main() {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"isNativeDesktop":   true,
 			"workspaceApi":      true,
+			"revealApi":         true,
 			"os":                runtime.GOOS,
 			"arch":              runtime.GOARCH,
 			"version":           AppVersion,
@@ -630,6 +632,49 @@ func main() {
 		saveRecentLocked()
 		allowedMu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	})
+
+	// Reveal an authorized local document in macOS Finder / Windows Explorer / Linux file manager
+	mux.HandleFunc("/api/native-reveal", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Path string `json:"path"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		cleanPath, ok := isPathAllowed(req.Path)
+		if !ok {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "仅支持定位已打开或已授权的本地文件"})
+			return
+		}
+		if _, err := os.Stat(cleanPath); err != nil {
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "磁盘文件不存在或已被移动"})
+			return
+		}
+		var cmd *exec.Cmd
+		switch runtime.GOOS {
+		case "darwin":
+			cmd = exec.Command("open", "-R", cleanPath)
+		case "windows":
+			cmd = exec.Command("explorer", "/select,"+cleanPath)
+		default:
+			cmd = exec.Command("xdg-open", filepath.Dir(cleanPath))
+		}
+		if err := cmd.Start(); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": cleanPath})
 	})
 
 	// Multi-million-line streaming text/SQL/log page & search endpoint

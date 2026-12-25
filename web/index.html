@@ -20,7 +20,7 @@
         <div class="tb-menu brand-menu-pop" style="min-width:238px;">
           <div class="brand-menu-head">
             <div class="brand-menu-title">AirOffice 轻氧办公</div>
-            <span class="brand-menu-ver" id="brand-menu-ver">v1.9.0</span>
+            <span class="brand-menu-ver" id="brand-menu-ver">v1.10.0</span>
           </div>
           <button type="button" class="tool-chip brand-update-item" id="btn-brand-update">
             <span>检查版本更新…</span>
@@ -152,23 +152,35 @@
     </header>
 
     <!-- Main Studio Stage -->
-    <main class="workspace-stage">
+    <main class="workspace-stage" id="workspace-stage">
 
-      <!-- Multi-Document Floating Capsule Tab Bar -->
+      <!-- Multi-Document Floating Capsule Tab Bar (Supports Horizontal Top Strip & Vertical Left Rail) -->
       <div class="doc-tab-bar" id="doc-tab-bar" role="tablist" aria-label="已打开的文档页签">
-        <button type="button" class="doc-tab-home-btn" id="tab-btn-home" title="返回首页与最近打开文件">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 7.2L8 2.4l5.8 4.8"/><path d="M4 6.5v6.2a.8.8 0 0 0 .8.8h2.4v-3.6h1.6v3.6h2.4a.8.8 0 0 0 .8-.8V6.5"/></svg>
-          <span>首页</span>
-        </button>
+        <div class="doc-tab-leading">
+          <button type="button" class="doc-tab-home-btn" id="tab-btn-home" title="返回首页与最近打开文件 (⌘0)">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 7.2L8 2.4l5.8 4.8"/><path d="M4 6.5v6.2a.8.8 0 0 0 .8.8h2.4v-3.6h1.6v3.6h2.4a.8.8 0 0 0 .8-.8V6.5"/></svg>
+            <span>首页</span>
+          </button>
+          <button type="button" class="doc-tab-scroll-btn" id="tab-scroll-left" title="向左滚动页签" aria-label="向左滚动页签">
+            <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 2.5L4 6l3.5 3.5"/></svg>
+          </button>
+        </div>
+        <div class="doc-tab-vsearch-wrap" id="doc-tab-vsearch-wrap">
+          <input type="search" class="doc-tab-vsearch" id="doc-tab-vertical-search" placeholder="筛选打开的页签..." aria-label="筛选垂直页签" />
+        </div>
         <div class="doc-tab-scroll-wrap" id="doc-tab-scroll-wrap">
           <div class="doc-tab-list" id="doc-tab-list"></div>
         </div>
         <div class="doc-tab-controls">
+          <button type="button" class="doc-tab-scroll-btn" id="tab-scroll-right" title="向右滚动页签" aria-label="向右滚动页签">
+            <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5L8 6l-3.5 3.5"/></svg>
+          </button>
+
           <div class="tb-dropdown align-right" id="dd-tab-new">
             <button type="button" class="doc-tab-add-btn" id="tab-btn-new" data-dropdown-toggle="dd-tab-new" title="新建或打开页签 (支持多选)">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>
             </button>
-            <div class="tb-menu" style="min-width:210px;">
+            <div class="tb-menu" style="min-width:216px;">
               <div class="tb-menu-section-title">新建空白页签</div>
               <button type="button" class="tool-chip" data-blank-module="word"><span class="tab-menu-dot word"></span><span>新建文字文档</span></button>
               <button type="button" class="tool-chip" data-blank-module="excel"><span class="tab-menu-dot excel"></span><span>新建数据表格</span></button>
@@ -181,18 +193,41 @@
             </div>
           </div>
 
+          <button type="button" class="doc-tab-util-btn" id="tab-btn-split" title="双文档左右分屏对照 (Alt+\)" aria-label="双文档分屏对照">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.8" width="12" height="10.4" rx="1.8"/><path d="M8 2.8v10.4"/></svg>
+          </button>
+
+          <button type="button" class="doc-tab-util-btn" id="tab-btn-layout" title="切换左侧垂直页签 / 顶部水平页签 (Alt+V)" aria-label="切换页签栏布局">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.8" width="12" height="10.4" rx="1.8"/><path d="M5.6 2.8v10.4"/></svg>
+          </button>
+
           <div class="tb-dropdown align-right" id="dd-tab-list">
-            <button type="button" class="doc-tab-overview-btn" id="tab-btn-list" data-dropdown-toggle="dd-tab-list" title="查看全部已打开页签与批量管理">
+            <button type="button" class="doc-tab-overview-btn" id="tab-btn-list" data-dropdown-toggle="dd-tab-list" title="搜索页签、最近关闭与批量管理 (⌘E)">
               <span class="doc-tab-count" id="doc-tab-count">0</span>
               <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5L6 7.5L9 4.5"/></svg>
             </button>
-            <div class="tb-menu tab-overview-menu" style="min-width:276px;">
+            <div class="tb-menu tab-overview-menu" style="min-width:308px;">
               <div class="tab-overview-head">
-                <input type="search" class="tab-overview-search" id="tab-overview-search" placeholder="筛选已打开的页签..." />
+                <input type="search" class="tab-overview-search" id="tab-overview-search" placeholder="搜索已打开或最近关闭的页签..." />
+                <div class="tab-overview-filters" id="tab-overview-filters">
+                  <button type="button" class="tab-ov-pill active" data-ov-filter="all">全部</button>
+                  <button type="button" class="tab-ov-pill" data-ov-filter="word">文字</button>
+                  <button type="button" class="tab-ov-pill" data-ov-filter="excel">表格</button>
+                  <button type="button" class="tab-ov-pill" data-ov-filter="ppt">演示</button>
+                  <button type="button" class="tab-ov-pill" data-ov-filter="pdf">PDF</button>
+                </div>
               </div>
               <div class="tab-overview-list" id="tab-overview-list"></div>
+              <div class="tab-overview-closed-wrap" id="tab-overview-closed-wrap" style="display:none;">
+                <div class="tb-menu-sep"></div>
+                <div class="tb-menu-section-title">最近关闭的页签（点击任意恢复）</div>
+                <div class="tab-overview-closed-list" id="tab-overview-closed-list"></div>
+              </div>
               <div class="tb-menu-sep"></div>
               <div class="tab-overview-footer">
+                <button type="button" class="tool-chip" id="tab-action-mru"><span>快速切换器 (MRU)</span><span class="tb-menu-kbd">⌘E</span></button>
+                <button type="button" class="tool-chip" id="tab-action-save-all"><span>保存全部未保存页签</span><span class="tb-menu-kbd" id="tab-dirty-badge"></span></button>
+                <button type="button" class="tool-chip" id="tab-action-sort-type"><span>按类型智能整理页签</span></button>
                 <button type="button" class="tool-chip" id="tab-action-reopen"><span>恢复刚关闭的页签</span><span class="tb-menu-kbd">⌘⇧T</span></button>
                 <button type="button" class="tool-chip" id="tab-action-close-others"><span>关闭其他未固定页签</span></button>
                 <button type="button" class="tool-chip" id="tab-action-close-saved"><span>关闭全部已保存页签</span></button>
@@ -200,7 +235,12 @@
             </div>
           </div>
         </div>
+        <div class="doc-tab-v-resizer" id="doc-tab-v-resizer" title="拖拽调整垂直页签栏宽度"></div>
       </div>
+
+      <!-- Workspace Body: Primary Active Studio + Optional Side-by-Side Split Comparison Pane -->
+      <div class="workspace-body" id="workspace-body">
+        <div class="workspace-primary-pane" id="workspace-primary-pane">
 
       <!-- ==================== 0. HOME HUB & TEMPLATE GALLERY ==================== -->
       <section class="studio-view active" id="studio-templates" aria-label="首页与模板馆">
@@ -1063,6 +1103,26 @@
         </div>
       </section>
 
+        </div><!-- /.workspace-primary-pane -->
+
+        <!-- Side-by-Side Split View Resizer & Live Companion Pane -->
+        <div class="tab-split-resizer" id="tab-split-resizer" title="拖拽调整左右分屏比例" role="separator" aria-orientation="vertical"></div>
+        <aside class="tab-split-pane" id="tab-split-pane" aria-label="双文档分屏对照视图">
+          <div class="tab-split-header">
+            <div class="tab-split-select-wrap">
+              <span class="tab-split-badge">分屏对照</span>
+              <select id="tab-split-select" class="tab-split-select" aria-label="选择右侧对照页签"></select>
+            </div>
+            <div class="tab-split-actions">
+              <button type="button" class="tab-split-act-btn" id="tab-split-sync-scroll" title="同步滚动（适合双文档逐段核对）">同步滚动</button>
+              <button type="button" class="tab-split-act-btn" id="tab-split-swap" title="左右互换，将右侧文档切到左侧编辑">⇄ 交换编辑</button>
+              <button type="button" class="tab-split-act-btn icon-only" id="tab-split-close" title="关闭分屏对照 (Alt+\)" aria-label="关闭分屏">✕</button>
+            </div>
+          </div>
+          <div class="tab-split-body" id="tab-split-body"></div>
+        </aside>
+      </div><!-- /.workspace-body -->
+
     </main>
 
     <!-- Bottom Minimal Status Bar (Zero Self-Promo / Zero Cache Clutter) -->
@@ -1076,7 +1136,7 @@
           <button type="button" class="status-zoom-val" id="btn-zoom-reset" title="重置缩放">100%</button>
           <button type="button" class="status-zoom-btn" id="btn-zoom-in" title="放大">+</button>
         </div>
-        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.9.0</button>
+        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.10.0</button>
       </div>
     </footer>
   </div>
@@ -1091,6 +1151,25 @@
 
   <!-- Tab Bar Right-Click Context Menu -->
   <div class="tab-context-menu" id="tab-context-menu" role="menu" aria-label="页签快捷菜单"></div>
+
+  <!-- Rich Live Tab Hover Preview Card (Chrome / Safari / Edge Pattern) -->
+  <div class="tab-hover-preview" id="tab-hover-preview" role="tooltip" aria-hidden="true"></div>
+
+  <!-- MRU Quick Tab Switcher Overlay (VS Code / JetBrains / Arc ⌘E Pattern) -->
+  <div class="modal-backdrop" id="tab-switcher-modal" aria-label="快速切换页签">
+    <div class="modal-panel tab-switcher-panel">
+      <div class="tab-switcher-head">
+        <input type="text" class="cmd-input tab-switcher-input" id="tab-switcher-input" placeholder="搜索已打开或最近关闭的页签（按最近使用排序）..." />
+      </div>
+      <div class="tab-switcher-list" id="tab-switcher-list"></div>
+      <div class="tab-switcher-foot">
+        <span><kbd>↑↓</kbd> 选择</span>
+        <span><kbd>Enter</kbd> 跳转 / 恢复</span>
+        <span><kbd>Alt+`</kbd> 秒切上一页签</span>
+        <span><kbd>Esc</kbd> 关闭</span>
+      </div>
+    </div>
+  </div>
 
   <!-- Fullscreen Presentation Theatre & Laser Pointer -->
   <div class="presenter-overlay" id="ppt-presenter-overlay">

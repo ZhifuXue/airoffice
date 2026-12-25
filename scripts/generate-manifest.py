@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.9.0"
+VERSION = "1.10.0"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "Excel 与 Word 核心功能全面对齐 Microsoft Office！1) 字体库扩展至 65+ 款 Office/WPS/GB/T 9704 公文方正字体，支持任意外部字体原样保留与光标实时同步；2) Excel 升级至 115+ 函数引擎（跨表引用/整列区域/通配符/公式自动补全与 fx 函数库）、智能拖拽填充柄、行列宽拖拽、列头 AutoFilter 筛选、条件格式、数据验证下拉、批注、超链接、多列排序、格式刷与右键菜单；3) Word 升级主工具栏直选字体字号与 A+/A-、GB/T 9704 公文红头/正文样式集、段落详细设置、多栏分栏、厘米标尺、格式标记 ¶、表格合并拆分/底纹/对齐、修订追踪模式（接受/拒绝）、自动脚注、书签、特殊符号公式、自定义水印、文本框与右键菜单，全项支持 .docx/.xlsx 双向无损兼容。",
+        "notes": "全网顶级多页签最佳实践全面落地！集齐 Chrome/Edge/Arc/Safari/VS Code/JetBrains/WPS/Obsidian/Figma 多页签精华：1) 8 色可折叠彩色页签分组（拖拽入组/折叠省空间/右键整组管理与跨重启持久化）；2) 悬停实时内容预览卡片（Word 摘要/Excel 4×4 迷你数据表/PPT 页数与路径快捷键）；3) 双文档左右分屏对照视图（Alt+\\，支持拖拽调宽、同步滚动核对、Excel 切表、一键左右交换编辑）；4) MRU 快速页签切换器（⌘E / Alt+Q）与一秒切回上一页签（Alt+`）；5) 顶部水平胶囊 ↔ 左侧垂直页签栏一键切换（Alt+V，完整显示长中文文件名 + 实时筛选 + 拖拽调宽）；6) 同名文档自动路径/格式消歧、双击页签原地重命名、横向溢出滚动箭头、最近关闭列表指定恢复、一键保存全部未保存页签（⌘⌥S）、批量关闭防丢改动安全确认与原生「在访达/文件夹中显示」。",
         "packages": packages,
     }
 
