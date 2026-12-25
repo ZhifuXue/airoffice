@@ -1971,9 +1971,9 @@ export const AirOfficeApp = {
   async fetchStandaloneUpdateStatus() {
     const rawText = (document.getElementById("btn-cloud-update")?.dataset?.localVersion
       || document.getElementById("btn-cloud-update")?.textContent
-      || "1.8.4");
+      || "1.9.0");
     const verMatch = rawText.match(/(\d+\.\d+\.\d+)/);
-    const localVer = verMatch ? verMatch[1] : "1.8.4";
+    const localVer = verMatch ? verMatch[1] : "1.9.0";
     const mirrors = [
       "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json",
       "https://zhifuxue.github.io/airoffice/manifest.json",
@@ -2094,7 +2094,7 @@ export const AirOfficeApp = {
         btn.style.color = "var(--status-ok)";
         btn.style.fontWeight = "600";
       } else {
-        btn.textContent = `v${st.localVersion || "1.8.4"}`;
+        btn.textContent = `v${st.localVersion || "1.9.0"}`;
         btn.style.background = "";
         btn.style.borderColor = "";
         btn.style.color = "";
@@ -2105,7 +2105,7 @@ export const AirOfficeApp = {
     const brandVer = document.getElementById("brand-menu-ver");
     const brandUpdItem = document.getElementById("btn-brand-update");
     const brandUpdPill = document.getElementById("brand-update-pill");
-    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.8.4"}`;
+    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.9.0"}`;
     if (brandBtn) brandBtn.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdItem) brandUpdItem.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdPill) {
@@ -2164,7 +2164,7 @@ export const AirOfficeApp = {
       });
     }
 
-    const localVer = st?.localVersion || "1.8.4";
+    const localVer = st?.localVersion || "1.9.0";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;
@@ -3178,9 +3178,27 @@ export const AirOfficeApp = {
       { cat: "文字", label: "结构化预览 (JSON / SQL / YAML / XML / CONF)", run: () => { this.switchModule("word"); WordStudio.setMode("json"); } },
       { cat: "文字", label: "结构化预览全屏切换", run: () => { this.switchModule("word"); if (WordStudio.state.mode !== "json") WordStudio.setMode("json", { silent: true }); WordStudio.toggleStructuredFullscreen(); } },
       { cat: "文字", label: "一键净排 + 中英文留白", run: () => { this.switchModule("word"); WordStudio.oneClickCleanTypography(); } },
+      { cat: "文字", label: "段落详细设置（段距 / 缩进 / 行距 / 边框）", run: () => { this.switchModule("word"); WordStudio.openParagraphSetupModal(); } },
+      { cat: "文字", label: "一键套用 GB/T 9704 国标公文正文排版", run: () => { this.switchModule("word"); WordStudio.applyStylePreset("gbt9704-body"); } },
+      { cat: "文字", label: "插入自定义行列表格", run: () => { this.switchModule("word"); WordStudio.openCustomTableModal(); } },
       { cat: "文字", label: "插入三线表", run: () => { this.switchModule("word"); WordStudio.insertTable(true); } },
+      { cat: "文字", label: "插入自动编号脚注 [1]", run: () => { this.switchModule("word"); WordStudio.insertFootnote(); } },
+      { cat: "文字", label: "插入特殊符号 / 数学公式符号", run: () => { this.switchModule("word"); WordStudio.openSymbolModal(); } },
+      { cat: "文字", label: "开启 / 关闭修订追踪模式 (Track Changes)", run: () => { this.switchModule("word"); WordStudio.toggleTrackChanges(); } },
+      { cat: "文字", label: "显示 / 隐藏厘米排版标尺", run: () => { this.switchModule("word"); WordStudio.toggleRuler(); } },
+      { cat: "文字", label: "显示 / 隐藏格式标记 ¶", run: () => { this.switchModule("word"); WordStudio.togglePilcrow(); } },
+      { cat: "文字", label: "自定义防伪水印", run: () => { this.switchModule("word"); WordStudio.openCustomWatermarkModal(); } },
       { cat: "文字", label: "打印当前文档", run: () => { this.switchModule("word"); window.print(); } },
       { cat: "表格", label: "查找与替换单元格 (⌘F / ⌘H)", run: () => { this.switchModule("excel"); ExcelStudio.openFindBar({ showReplace: true }); } },
+      { cat: "表格", label: "插入 Excel 函数库 (fx · 115+ 函数)", run: () => { this.switchModule("excel"); ExcelStudio.openFunctionCatalogModal(); } },
+      { cat: "表格", label: "开启 / 关闭列头自动筛选 (AutoFilter)", run: () => { this.switchModule("excel"); ExcelStudio.toggleAutoFilter(); } },
+      { cat: "表格", label: "条件格式高亮规则（大于/小于/重复值/高于均值）", run: () => { this.switchModule("excel"); ExcelStudio.openConditionalFormatModal(); } },
+      { cat: "表格", label: "数据验证 / 下拉列表", run: () => { this.switchModule("excel"); ExcelStudio.openDataValidationModal(); } },
+      { cat: "表格", label: "多列自定义排序", run: () => { this.switchModule("excel"); ExcelStudio.openMultiLevelSortModal(); } },
+      { cat: "表格", label: "插入单元格批注", run: () => { this.switchModule("excel"); ExcelStudio.openCellCommentModal(); } },
+      { cat: "表格", label: "插入单元格超链接", run: () => { this.switchModule("excel"); ExcelStudio.openCellHyperlinkModal(); } },
+      { cat: "表格", label: "切换「显示公式」模式 (Ctrl+`)", run: () => { this.switchModule("excel"); ExcelStudio.toggleShowFormulas(); } },
+      { cat: "表格", label: "自定义数字格式代码", run: () => { this.switchModule("excel"); ExcelStudio.openCustomNumFmtModal(); } },
       { cat: "表格", label: "上方插入行 / 左侧插入列", run: () => { this.switchModule("excel"); ExcelStudio.insertRowAtActive(); } },
       { cat: "表格", label: "数据分列（按分隔符拆分为多列）", run: () => { this.switchModule("excel"); ExcelStudio.openTextToColumnsModal(); } },
       { cat: "表格", label: "行列转置", run: () => { this.switchModule("excel"); ExcelStudio.transposeCurrentSheet(); } },

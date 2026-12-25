@@ -860,17 +860,24 @@ body.resizing-split {
 }
 
 .cell-coord-box {
-  width: 68px;
+  width: 78px;
   height: 28px;
   border-radius: 6px;
   background: var(--bg-subtle);
   border: 1px solid var(--border-hairline);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  color: var(--ink-primary);
+  text-align: center;
+  padding: 0 6px;
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
+  outline: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.cell-coord-box:focus {
+  border-color: var(--mod-excel);
+  background: var(--bg-surface);
 }
 
 .fx-badge {
@@ -878,16 +885,40 @@ body.resizing-split {
   font-style: italic;
   font-weight: 700;
   color: var(--mod-excel);
-  padding: 0 4px;
+  padding: 0 7px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.fx-badge:hover {
+  background: var(--bg-subtle);
+  border-color: var(--border-hairline);
+}
+
+.excel-formula-wrap {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 140px;
 }
 
 .formula-input {
   flex: 1;
+  width: 100%;
   height: 28px;
   padding: 0 10px;
   border-radius: 6px;
   border: 1px solid var(--border-hairline);
   background: var(--bg-elevated);
+  color: var(--ink-primary);
   font-family: var(--font-mono);
   font-size: 12.5px;
   outline: none;
@@ -2193,3 +2224,518 @@ mark.pdf-find-hit.active {
   word-break: break-word;
   outline: none;
 }
+
+/* ==========================================================================
+   v1.9.0 Full Office Core Features: Excel & Word Precision Controls
+   ========================================================================== */
+
+/* Excel Formula Autocomplete Dropdown */
+.excel-fn-autocomplete {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 340px;
+  max-width: 480px;
+  max-height: 280px;
+  overflow-y: auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  padding: 4px;
+  z-index: 60;
+}
+
+.excel-fn-autocomplete.open {
+  display: block;
+}
+
+.excel-fn-ac-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.excel-fn-ac-item:hover,
+.excel-fn-ac-item.active {
+  background: var(--bg-subtle);
+}
+
+.excel-fn-ac-name {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--mod-excel);
+  min-width: 84px;
+}
+
+.excel-fn-ac-cat {
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  color: var(--ink-tertiary);
+}
+
+.excel-fn-ac-desc {
+  flex: 1;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fn-catalog-row:hover,
+.fn-catalog-row.active {
+  background: var(--bg-subtle);
+}
+
+/* Excel Smart Fill Handle, Fill Preview & Copy/Cut Borders */
+.excel-table td {
+  position: relative;
+}
+
+.excel-fill-handle {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 8px;
+  height: 8px;
+  background: var(--mod-excel);
+  border: 1.5px solid #ffffff;
+  border-radius: 1.5px;
+  cursor: crosshair;
+  z-index: 12;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+.excel-table td.fill-preview {
+  background: rgba(30, 107, 75, 0.12) !important;
+  outline: 1.5px dashed var(--mod-excel);
+  outline-offset: -1.5px;
+}
+
+.excel-table td.copy-source {
+  outline: 1.5px dashed var(--mod-excel);
+  outline-offset: -1.5px;
+}
+
+.excel-table td.cut-source {
+  outline: 1.5px dashed #d97706;
+  outline-offset: -1.5px;
+  opacity: 0.72;
+}
+
+.excel-table.excel-painter-cursor td {
+  cursor: cell;
+}
+
+/* Excel Column & Row Interactive Resizers */
+.excel-table thead th[data-col-hdr] {
+  position: relative;
+}
+
+.excel-col-resizer {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 8;
+}
+
+.excel-col-resizer:hover {
+  background: var(--mod-excel);
+  opacity: 0.55;
+}
+
+.excel-table th.row-hdr {
+  position: relative;
+}
+
+.excel-row-resizer {
+  position: absolute;
+  left: 0;
+  bottom: -3px;
+  width: 100%;
+  height: 6px;
+  cursor: row-resize;
+  z-index: 8;
+}
+
+.excel-row-resizer:hover {
+  background: var(--mod-excel);
+  opacity: 0.55;
+}
+
+body.excel-resizing-col,
+body.excel-resizing-col * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+body.excel-resizing-row,
+body.excel-resizing-row * {
+  cursor: row-resize !important;
+  user-select: none !important;
+}
+
+/* Excel Gridlines Toggle, AutoFilter, Data Validation, Comments & Hyperlinks */
+.excel-table.no-gridlines td {
+  border-color: transparent;
+}
+
+.excel-af-btn {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 9px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 5;
+  padding: 0;
+}
+
+.excel-af-btn:hover {
+  border-color: var(--mod-excel);
+  color: var(--mod-excel);
+}
+
+.excel-af-btn.filtered {
+  background: var(--mod-excel);
+  border-color: var(--mod-excel);
+  color: #ffffff;
+}
+
+.excel-dv-btn {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 15px;
+  height: 16px;
+  border-radius: 3px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.85;
+  z-index: 5;
+  padding: 0;
+}
+
+.excel-dv-btn:hover {
+  background: var(--mod-excel);
+  color: #ffffff;
+}
+
+.excel-comment-mark {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0;
+  height: 0;
+  border-top: 7px solid #ef4444;
+  border-left: 7px solid transparent;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.excel-table td.cell-shrink .cell-text-layer {
+  font-size: 0.86em;
+  letter-spacing: -0.2px;
+}
+
+.excel-table a.cell-hyperlink {
+  color: #2563eb;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+[data-theme="obsidian"] .excel-table a.cell-hyperlink {
+  color: #60a5fa;
+}
+
+/* Excel AutoFilter & Validation Popover */
+.excel-filter-popover {
+  position: fixed;
+  width: 248px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  padding: 10px;
+  z-index: 95;
+  font-size: 12px;
+}
+
+.af-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 700;
+  color: var(--ink-primary);
+  margin-bottom: 4px;
+}
+
+.af-val-list {
+  max-height: 170px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0;
+}
+
+.af-check-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 5px;
+  border-radius: 5px;
+  cursor: pointer;
+  color: var(--ink-primary);
+}
+
+.af-check-row:hover {
+  background: var(--bg-subtle);
+}
+
+.af-pop-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.dv-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.dv-picker-item {
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.dv-picker-item:hover {
+  background: var(--bg-subtle);
+  color: var(--mod-excel);
+}
+
+/* Shared Precision Context Menu (Excel Cells / Sheet Tabs / Word Editor) */
+.air-context-menu {
+  position: fixed;
+  min-width: 188px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  padding: 5px;
+  z-index: 110;
+}
+
+.air-ctx-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.air-ctx-item:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+
+.air-ctx-item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.air-ctx-sep {
+  height: 1px;
+  background: var(--border-hairline);
+  margin: 4px 6px;
+}
+
+/* Word v1.9.0 Precision Controls: Ruler, GB/T 9704 Margins, Columns, Pilcrow, Track Changes, Footnotes & Tables */
+.word-paper.margin-gbt9704 {
+  padding: 96px 72px 90px 78px;
+}
+
+.word-ruler-bar {
+  width: 794px;
+  max-width: calc(100% - 24px);
+  height: 24px;
+  margin: 0 auto 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  align-items: flex-end;
+  padding: 0 12px;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.ruler-track {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+
+.ruler-cm {
+  flex: 1;
+  height: 10px;
+  border-left: 1px solid var(--border-strong);
+  position: relative;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--ink-tertiary);
+}
+
+.ruler-cm span {
+  position: absolute;
+  top: -11px;
+  left: -4px;
+}
+
+.word-editor.word-columns-2 {
+  column-count: 2;
+  column-gap: 28px;
+  column-rule: 1px solid var(--border-hairline);
+}
+
+.word-editor.word-columns-3 {
+  column-count: 3;
+  column-gap: 22px;
+  column-rule: 1px solid var(--border-hairline);
+}
+
+.word-editor.show-pilcrow p::after,
+.word-editor.show-pilcrow h1::after,
+.word-editor.show-pilcrow h2::after,
+.word-editor.show-pilcrow h3::after,
+.word-editor.show-pilcrow h4::after,
+.word-editor.show-pilcrow li::after,
+.word-editor.show-pilcrow blockquote::after {
+  content: "¶";
+  color: rgba(59, 130, 246, 0.55);
+  font-size: 0.8em;
+  margin-left: 3px;
+  font-weight: 400;
+  user-select: none;
+}
+
+.word-rev-ins,
+.word-editor ins {
+  color: #b91c1c;
+  text-decoration: underline;
+  text-decoration-color: #dc2626;
+  background: rgba(239, 68, 68, 0.08);
+  padding: 0 1px;
+  border-radius: 2px;
+}
+
+.word-rev-del,
+.word-editor del {
+  color: #991b1b;
+  text-decoration: line-through;
+  text-decoration-color: #dc2626;
+  background: rgba(239, 68, 68, 0.06);
+  opacity: 0.78;
+}
+
+.word-fn-ref a {
+  color: var(--mod-word);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 0.82em;
+  padding: 0 1px;
+}
+
+.word-footnotes {
+  margin-top: 28px;
+  padding-top: 10px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.word-fn-sep {
+  width: 34%;
+  border: none;
+  border-top: 1px solid var(--border-strong);
+  margin: 0 0 8px 0;
+}
+
+.word-fn-list {
+  margin: 0;
+  padding-left: 18px;
+  line-height: 1.65;
+}
+
+.word-bookmark {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--mod-word);
+  font-size: 0.88em;
+  font-weight: 600;
+}
+
+.word-editor table.executive-table th {
+  background: #1e3a5f !important;
+  color: #ffffff !important;
+  border-color: #1e3a5f !important;
+}
+
+.word-editor table.executive-table td {
+  border-color: #cbd5e1;
+}
+
+.word-editor table.borderless-table,
+.word-editor table.borderless-table th,
+.word-editor table.borderless-table td {
+  border: none !important;
+  background: transparent !important;
+}
+

@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.8.4"
+VERSION = "1.9.0"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "彻底消除更新后弹出“127.0.0.1 拒绝了我们的连接请求”打不开的 Chrome 空白窗口！1) 修复更新脚本、安装脚本与实例交接的进程终止顺序（先结束旧 AirOffice 主进程再清理遗留 osascript，杜绝旧版退出竞态误拉 Chrome 兜底）；2) 为 macOS / Windows / Linux 全平台新增关闭防兜底原子锁与独立 --user-data-dir 兜底配置，防止已运行的 Chrome 抢先退出导致本地服务关闭；3) 完善 macOS Cocoa applicationWillTerminate 钩子，⌘Q 或关闭窗口时同样稳定触发静默退出升级，并完整保留 v1.8.3 全部打开记录与工作区永久零丢失能力。",
+        "notes": "Excel 与 Word 核心功能全面对齐 Microsoft Office！1) 字体库扩展至 65+ 款 Office/WPS/GB/T 9704 公文方正字体，支持任意外部字体原样保留与光标实时同步；2) Excel 升级至 115+ 函数引擎（跨表引用/整列区域/通配符/公式自动补全与 fx 函数库）、智能拖拽填充柄、行列宽拖拽、列头 AutoFilter 筛选、条件格式、数据验证下拉、批注、超链接、多列排序、格式刷与右键菜单；3) Word 升级主工具栏直选字体字号与 A+/A-、GB/T 9704 公文红头/正文样式集、段落详细设置、多栏分栏、厘米标尺、格式标记 ¶、表格合并拆分/底纹/对齐、修订追踪模式（接受/拒绝）、自动脚注、书签、特殊符号公式、自定义水印、文本框与右键菜单，全项支持 .docx/.xlsx 双向无损兼容。",
         "packages": packages,
     }
 

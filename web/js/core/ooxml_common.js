@@ -996,32 +996,96 @@ export function formatExcelNumber(value, numFmtCode = "", numFmtId = 0, date1904
     active = sections[2];
   }
 
-  // Date & time formatting
+  // Date & time formatting (supports yyyy/yy/mmmm/mmm/mm/m/dddd/ddd/dd/d/aaaa/aaa/hh/h/mm/ss/AM/PM & Chinese)
   if (isExcelDateFormat(active, numFmtId)) {
     const p = excelSerialToDateParts(num, date1904);
     if (!p) return String(num);
     const pad2 = n => String(n).padStart(2, "0");
-    const hasYear = /y/i.test(stripExcelFmtLiterals(active));
-    const hasMonth = /m/i.test(stripExcelFmtLiterals(active));
-    const hasDay = /d/i.test(stripExcelFmtLiterals(active));
-    const hasTime = /[hHsS]/.test(stripExcelFmtLiterals(active));
+    const cleanedDate = stripExcelFmtLiterals(active);
+    const hasYear = /y/i.test(cleanedDate);
+    const hasMonth = /m/i.test(cleanedDate);
+    const hasDay = /d/i.test(cleanedDate);
+    const hasTime = /[hHsS]/.test(cleanedDate);
     const isChinese = /年|月|日|时|分/.test(active);
     const useSlash = active.includes("/");
     const isAmPm = /AM\/PM|A\/P/i.test(active);
+    const MONTH_SHORT = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    const MONTH_LONG = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+    const WEEK_SHORT = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+    const WEEK_LONG = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+    const WEEK_ZH = ["星期日","星期一","星期二","星期三","星期四","星期五","星期六"];
+    const dow = new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay();
+
+    if (/(?:mmmm|dddd|ddd|aaaa|aaa)/i.test(cleanedDate)) {
+      const cleanRaw = String(active)
+        .replace(/\[[^\]]*\]/g, "")
+        .replace(/_./g, " ")
+        .replace(/\*./g, "");
+      let out = "";
+      let i = 0;
+      let prevWasHour = false;
+      while (i < cleanRaw.length) {
+        const ch = cleanRaw[i];
+        if (ch === '"') {
+          const endQ = cleanRaw.indexOf('"', i + 1);
+          if (endQ > i) { out += cleanRaw.slice(i + 1, endQ); i = endQ + 1; continue; }
+        }
+        if (ch === "\\" && i + 1 < cleanRaw.length) { out += cleanRaw[i + 1]; i += 2; continue; }
+        const rest = cleanRaw.slice(i);
+        const m = rest.match(/^(yyyy|yy|mmmm|mmm|mm|m|dddd|ddd|dd|d|aaaa|aaa|hh|h|ss|s|AM\/PM|A\/P)/i);
+        if (m) {
+          const tok = m[1].toLowerCase();
+          if (tok === "yyyy") { out += String(p.year); prevWasHour = false; }
+          else if (tok === "yy") { out += String(p.year).slice(-2); prevWasHour = false; }
+          else if (tok === "mmmm") { out += MONTH_LONG[p.month - 1] || String(p.month); prevWasHour = false; }
+          else if (tok === "mmm") { out += MONTH_SHORT[p.month - 1] || String(p.month); prevWasHour = false; }
+          else if (tok === "mm") {
+            const nextLooksSec = /^\s*:?\s*s/i.test(rest.slice(2));
+            out += (prevWasHour || nextLooksSec) ? pad2(p.minute) : pad2(p.month);
+            prevWasHour = false;
+          } else if (tok === "m") {
+            const nextLooksSec = /^\s*:?\s*s/i.test(rest.slice(1));
+            out += (prevWasHour || nextLooksSec) ? String(p.minute) : String(p.month);
+            prevWasHour = false;
+          } else if (tok === "dddd") { out += WEEK_LONG[dow]; prevWasHour = false; }
+          else if (tok === "ddd") { out += WEEK_SHORT[dow]; prevWasHour = false; }
+          else if (tok === "dd") { out += pad2(p.day); prevWasHour = false; }
+          else if (tok === "d") { out += String(p.day); prevWasHour = false; }
+          else if (tok === "aaaa") { out += WEEK_ZH[dow]; prevWasHour = false; }
+          else if (tok === "aaa") { out += WEEK_ZH[dow].slice(2); prevWasHour = false; }
+          else if (tok === "hh") { out += pad2(isAmPm ? (p.hour % 12 || 12) : p.hour); prevWasHour = true; }
+          else if (tok === "h") { out += String(isAmPm ? (p.hour % 12 || 12) : p.hour); prevWasHour = true; }
+          else if (tok === "ss") { out += pad2(p.second); prevWasHour = false; }
+          else if (tok === "s") { out += String(p.second); prevWasHour = false; }
+          else if (tok === "am/pm") { out += p.hour >= 12 ? "PM" : "AM"; prevWasHour = false; }
+          else if (tok === "a/p") { out += p.hour >= 12 ? "P" : "A"; prevWasHour = false; }
+          i += m[1].length;
+          continue;
+        }
+        out += ch;
+        i++;
+      }
+      return out.trim();
+    }
 
     const parts = [];
     if (hasYear && hasMonth && hasDay) {
       if (isChinese) parts.push(`${p.year}年${p.month}月${p.day}日`);
+      else if (/mmm/i.test(cleanedDate)) parts.push(`${p.day}-${MONTH_SHORT[p.month - 1]}-${String(p.year).slice(-2)}`);
       else if (useSlash) parts.push(`${p.year}/${pad2(p.month)}/${pad2(p.day)}`);
       else parts.push(`${p.year}-${pad2(p.month)}-${pad2(p.day)}`);
     } else if (hasYear && hasMonth) {
-      parts.push(isChinese ? `${p.year}年${p.month}月` : `${p.year}-${pad2(p.month)}`);
+      if (isChinese) parts.push(`${p.year}年${p.month}月`);
+      else if (/mmm/i.test(cleanedDate)) parts.push(`${MONTH_SHORT[p.month - 1]}-${String(p.year).slice(-2)}`);
+      else parts.push(`${p.year}-${pad2(p.month)}`);
     } else if (hasMonth && hasDay) {
-      parts.push(isChinese ? `${p.month}月${p.day}日` : `${pad2(p.month)}-${pad2(p.day)}`);
+      if (isChinese) parts.push(`${p.month}月${p.day}日`);
+      else if (/mmm/i.test(cleanedDate)) parts.push(`${p.day}-${MONTH_SHORT[p.month - 1]}`);
+      else parts.push(`${pad2(p.month)}-${pad2(p.day)}`);
     }
 
     if (hasTime) {
-      const hasSec = /s/i.test(stripExcelFmtLiterals(active));
+      const hasSec = /s/i.test(cleanedDate);
       if (isAmPm) {
         const ampm = p.hour >= 12 ? "PM" : "AM";
         const h12 = p.hour % 12 || 12;
@@ -1042,6 +1106,25 @@ export function formatExcelNumber(value, numFmtCode = "", numFmtId = 0, date1904
   }
 
   const stripped = stripExcelFmtLiterals(active);
+
+  // Fraction notation (# ?/? or # ??/??)
+  if (/\?+\/\?+/.test(stripped)) {
+    const sign = num < 0 ? "-" : "";
+    const absV = Math.abs(num);
+    const whole = Math.floor(absV);
+    const frac = absV - whole;
+    if (frac < 1e-6) return `${sign}${whole}`;
+    const maxDen = /\?\?\/\?\?/.test(stripped) ? 99 : 9;
+    let bestN = 1, bestD = 1, bestErr = Infinity;
+    for (let d = 1; d <= maxDen; d++) {
+      const n = Math.round(frac * d);
+      const err = Math.abs(frac - n / d);
+      if (err < bestErr) { bestErr = err; bestN = n; bestD = d; }
+    }
+    if (bestN === 0) return `${sign}${whole}`;
+    if (bestN === bestD) return `${sign}${whole + 1}`;
+    return whole > 0 ? `${sign}${whole} ${bestN}/${bestD}` : `${sign}${bestN}/${bestD}`;
+  }
 
   // Scientific notation
   if (/E[+-]0/i.test(stripped)) {
@@ -1089,18 +1172,22 @@ export function formatExcelNumber(value, numFmtCode = "", numFmtId = 0, date1904
 }
 
 /* ---------- 7. Unified Microsoft Office / WPS Canonical Font Alignment Engine ---------- */
-// Aligns 100% with Microsoft Office (Word / Excel / PowerPoint 2016–365) & WPS Office:
-// - Full Chinese standard Office & GB/T 9704 official document fonts (等线, 微软雅黑, 宋体, 黑体, 楷体, 仿宋, 仿宋_GB2312, 华文中宋...)
-// - Full Latin standard Office fonts (Calibri, Aptos, Times New Roman, Arial, Cambria, Georgia, Consolas...)
-// - Cross-platform metric-compatible CSS stacks (Windows <-> macOS <-> Linux zero-distortion substitution)
-// - Bidirectional OOXML Latin (w:ascii/w:hAnsi/a:latin) + EastAsia (w:eastAsia/a:ea) + fontTable.xml builder
+// Aligns 100% with Microsoft Office (Word / Excel / PowerPoint 2007–365), WPS Office,
+// GB/T 9704 official Chinese document fonts, Traditional Chinese / Japanese / Korean Office fonts,
+// and modern design/code typefaces — with zero-distortion cross-platform metric-compatible stacks.
 export const OFFICE_FONT_CATALOG = [
   // Chinese MS Office / WPS / GB/T 9704 Standard Fonts
   {
     id: "DengXian", label: "等线 (Office 默认)", group: "zh", isCjk: true,
     ascii: "Calibri", eastAsia: "DengXian", altName: "等线", charset: "86", family: "swiss",
-    aliases: ["等线", "dengxian", "dengxian light", "等线 light", "sans"],
+    aliases: ["等线", "dengxian", "sans"],
     css: "'Calibri', 'DengXian', '等线', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', sans-serif"
+  },
+  {
+    id: "DengXian Light", label: "等线 Light", group: "zh", isCjk: true,
+    ascii: "Calibri Light", eastAsia: "DengXian Light", altName: "等线 Light", charset: "86", family: "swiss",
+    aliases: ["等线 light", "dengxian light"],
+    css: "'Calibri Light', 'DengXian Light', '等线 Light', 'DengXian', 'PingFang SC', 'Microsoft YaHei', sans-serif"
   },
   {
     id: "Microsoft YaHei", label: "微软雅黑", group: "zh", isCjk: true,
@@ -1109,10 +1196,22 @@ export const OFFICE_FONT_CATALOG = [
     css: "'Microsoft YaHei', '微软雅黑', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', sans-serif"
   },
   {
+    id: "Microsoft YaHei Light", label: "微软雅黑 Light", group: "zh", isCjk: true,
+    ascii: "Microsoft YaHei Light", eastAsia: "Microsoft YaHei Light", altName: "微软雅黑 Light", charset: "86", family: "swiss",
+    aliases: ["微软雅黑 light", "microsoft yahei light", "msyhl"],
+    css: "'Microsoft YaHei Light', '微软雅黑 Light', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif"
+  },
+  {
     id: "SimSun", label: "宋体", group: "zh", isCjk: true,
     ascii: "SimSun", eastAsia: "SimSun", altName: "宋体", charset: "86", family: "auto",
-    aliases: ["宋体", "simsun", "nsimsun", "新宋体", "songti sc", "stsong", "serif"],
+    aliases: ["宋体", "simsun", "songti sc", "serif"],
     css: "'SimSun', '宋体', 'NSimSun', 'Songti SC', 'STSong', 'Noto Serif CJK SC', serif"
+  },
+  {
+    id: "NSimSun", label: "新宋体", group: "zh", isCjk: true,
+    ascii: "NSimSun", eastAsia: "NSimSun", altName: "新宋体", charset: "86", family: "modern",
+    aliases: ["新宋体", "nsimsun"],
+    css: "'NSimSun', '新宋体', 'SimSun', '宋体', 'Songti SC', 'Noto Serif CJK SC', serif"
   },
   {
     id: "SimHei", label: "黑体", group: "zh", isCjk: true,
@@ -1123,13 +1222,13 @@ export const OFFICE_FONT_CATALOG = [
   {
     id: "KaiTi", label: "楷体", group: "zh", isCjk: true,
     ascii: "KaiTi", eastAsia: "KaiTi", altName: "楷体", charset: "86", family: "script",
-    aliases: ["楷体", "kaiti", "kaiti sc", "stkaiti", "标楷体", "dfkai-sb"],
+    aliases: ["楷体", "kaiti", "kaiti sc"],
     css: "'KaiTi', '楷体', 'KaiTi_GB2312', 'Kaiti SC', 'STKaiti', 'AR PL UKai CN', serif"
   },
   {
     id: "FangSong", label: "仿宋", group: "zh", isCjk: true,
     ascii: "FangSong", eastAsia: "FangSong", altName: "仿宋", charset: "86", family: "roman",
-    aliases: ["仿宋", "fangsong", "stfangsong"],
+    aliases: ["仿宋", "fangsong"],
     css: "'FangSong', '仿宋', 'FangSong_GB2312', 'STFangsong', 'Songti SC', 'Noto Serif CJK SC', serif"
   },
   {
@@ -1145,9 +1244,39 @@ export const OFFICE_FONT_CATALOG = [
     css: "'KaiTi_GB2312', '楷体_GB2312', 'KaiTi', '楷体', 'Kaiti SC', 'STKaiti', serif"
   },
   {
+    id: "FZXiaoBiaoSong-B05S", label: "方正小标宋简体 (红头标准)", group: "zh", isCjk: true,
+    ascii: "FZXiaoBiaoSong-B05S", eastAsia: "方正小标宋简体", altName: "方正小标宋简体", charset: "86", family: "roman",
+    aliases: ["方正小标宋简体", "方正小标宋", "fzxbsjw--gb1-0", "fzxiaobiaosong-b05s"],
+    css: "'方正小标宋简体', 'FZXiaoBiaoSong-B05S', 'STZhongsong', '华文中宋', 'Songti SC', 'SimSun', serif"
+  },
+  {
+    id: "FZFangSong-Z02S", label: "方正仿宋_GBK", group: "zh", isCjk: true,
+    ascii: "FZFangSong-Z02S", eastAsia: "方正仿宋_GBK", altName: "方正仿宋_GBK", charset: "86", family: "roman",
+    aliases: ["方正仿宋_gbk", "方正仿宋简体", "fzfangsong-z02s", "fzfsjw--gb1-0"],
+    css: "'方正仿宋_GBK', 'FZFangSong-Z02S', 'FangSong_GB2312', 'FangSong', 'STFangsong', serif"
+  },
+  {
+    id: "FZKai-Z03S", label: "方正楷体_GBK", group: "zh", isCjk: true,
+    ascii: "FZKai-Z03S", eastAsia: "方正楷体_GBK", altName: "方正楷体_GBK", charset: "86", family: "script",
+    aliases: ["方正楷体_gbk", "方正楷体简体", "fzkai-z03s", "fzktjw--gb1-0"],
+    css: "'方正楷体_GBK', 'FZKai-Z03S', 'KaiTi_GB2312', 'KaiTi', 'STKaiti', serif"
+  },
+  {
+    id: "FZHei-B01S", label: "方正黑体_GBK", group: "zh", isCjk: true,
+    ascii: "FZHei-B01S", eastAsia: "方正黑体_GBK", altName: "方正黑体_GBK", charset: "86", family: "swiss",
+    aliases: ["方正黑体_gbk", "方正黑体简体", "fzhei-b01s", "fzhtjw--gb1-0"],
+    css: "'方正黑体_GBK', 'FZHei-B01S', 'SimHei', 'Heiti SC', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "FZShuSong-Z01S", label: "方正书宋简体", group: "zh", isCjk: true,
+    ascii: "FZShuSong-Z01S", eastAsia: "方正书宋简体", altName: "方正书宋简体", charset: "86", family: "roman",
+    aliases: ["方正书宋简体", "方正书宋_gbk", "fzshusong-z01s", "fzssjw--gb1-0"],
+    css: "'方正书宋简体', 'FZShuSong-Z01S', 'SimSun', 'Songti SC', 'Noto Serif CJK SC', serif"
+  },
+  {
     id: "STZhongsong", label: "华文中宋 (红头标题)", group: "zh", isCjk: true,
     ascii: "STZhongsong", eastAsia: "STZhongsong", altName: "华文中宋", charset: "86", family: "roman",
-    aliases: ["华文中宋", "stzhongsong", "方正小标宋简体", "fzxbsjw--gb1-0"],
+    aliases: ["华文中宋", "stzhongsong"],
     css: "'STZhongsong', '华文中宋', 'Songti SC', 'STSong', 'SimSun', 'Noto Serif CJK SC', serif"
   },
   {
@@ -1181,6 +1310,30 @@ export const OFFICE_FONT_CATALOG = [
     css: "'STXingkai', '华文行楷', 'Xingkai SC', 'KaiTi', serif"
   },
   {
+    id: "STXinwei", label: "华文新魏", group: "zh", isCjk: true,
+    ascii: "STXinwei", eastAsia: "STXinwei", altName: "华文新魏", charset: "86", family: "roman",
+    aliases: ["华文新魏", "stxinwei"],
+    css: "'STXinwei', '华文新魏', 'Weibei SC', 'KaiTi', serif"
+  },
+  {
+    id: "STLiti", label: "华文隶书", group: "zh", isCjk: true,
+    ascii: "STLiti", eastAsia: "STLiti", altName: "华文隶书", charset: "86", family: "roman",
+    aliases: ["华文隶书", "stliti"],
+    css: "'STLiti', '华文隶书', 'LiSu', 'Baoli SC', serif"
+  },
+  {
+    id: "STCaiyun", label: "华文彩云", group: "zh", isCjk: true,
+    ascii: "STCaiyun", eastAsia: "STCaiyun", altName: "华文彩云", charset: "86", family: "decorative",
+    aliases: ["华文彩云", "stcaiyun"],
+    css: "'STCaiyun', '华文彩云', 'SimHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "STHupo", label: "华文琥珀", group: "zh", isCjk: true,
+    ascii: "STHupo", eastAsia: "STHupo", altName: "华文琥珀", charset: "86", family: "decorative",
+    aliases: ["华文琥珀", "sthupo"],
+    css: "'STHupo', '华文琥珀', 'SimHei', 'PingFang SC', sans-serif"
+  },
+  {
     id: "LiSu", label: "隶书", group: "zh", isCjk: true,
     ascii: "LiSu", eastAsia: "LiSu", altName: "隶书", charset: "86", family: "roman",
     aliases: ["隶书", "lisu"],
@@ -1189,14 +1342,26 @@ export const OFFICE_FONT_CATALOG = [
   {
     id: "YouYuan", label: "幼圆", group: "zh", isCjk: true,
     ascii: "YouYuan", eastAsia: "YouYuan", altName: "幼圆", charset: "86", family: "swiss",
-    aliases: ["幼圆", "youyuan"],
+    aliases: ["幼圆", "youyuan", "yuanti sc"],
     css: "'YouYuan', '幼圆', 'Yuanti SC', 'PingFang SC', 'Microsoft YaHei', sans-serif"
   },
   {
-    id: "PingFang SC", label: "苹方 (macOS)", group: "zh", isCjk: true,
+    id: "PingFang SC", label: "苹方-简 (macOS)", group: "zh", isCjk: true,
     ascii: "PingFang SC", eastAsia: "PingFang SC", altName: "苹方-简", charset: "86", family: "swiss",
-    aliases: ["苹方", "苹方-简", "pingfang sc", "pingfang tc", "hiragino sans gb"],
+    aliases: ["苹方", "苹方-简", "pingfang sc"],
     css: "'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif"
+  },
+  {
+    id: "PingFang TC", label: "苹方-繁 (macOS)", group: "zh", isCjk: true,
+    ascii: "PingFang TC", eastAsia: "PingFang TC", altName: "苹方-繁", charset: "88", family: "swiss",
+    aliases: ["苹方-繁", "pingfang tc"],
+    css: "'PingFang TC', 'Microsoft JhengHei', 'PingFang SC', 'Noto Sans CJK TC', sans-serif"
+  },
+  {
+    id: "Hiragino Sans GB", label: "冬青黑体 (macOS)", group: "zh", isCjk: true,
+    ascii: "Hiragino Sans GB", eastAsia: "Hiragino Sans GB", altName: "冬青黑体简体中文", charset: "86", family: "swiss",
+    aliases: ["冬青黑体", "冬青黑体简体中文", "hiragino sans gb"],
+    css: "'Hiragino Sans GB', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif"
   },
   {
     id: "Noto Sans SC", label: "思源黑体", group: "zh", isCjk: true,
@@ -1210,19 +1375,79 @@ export const OFFICE_FONT_CATALOG = [
     aliases: ["思源宋体", "noto serif sc", "noto serif cjk sc", "source han serif sc", "source han serif cn"],
     css: "'Noto Serif SC', 'Noto Serif CJK SC', 'Source Han Serif SC', 'SimSun', 'Songti SC', serif"
   },
+  {
+    id: "Microsoft JhengHei", label: "微软正黑体 (繁)", group: "zh", isCjk: true,
+    ascii: "Microsoft JhengHei", eastAsia: "Microsoft JhengHei", altName: "微軟正黑體", charset: "88", family: "swiss",
+    aliases: ["微软正黑体", "微軟正黑體", "microsoft jhenghei", "msjh"],
+    css: "'Microsoft JhengHei', '微軟正黑體', 'PingFang TC', 'Microsoft YaHei', 'Noto Sans CJK TC', sans-serif"
+  },
+  {
+    id: "PMingLiU", label: "新细明体 (繁)", group: "zh", isCjk: true,
+    ascii: "PMingLiU", eastAsia: "PMingLiU", altName: "新細明體", charset: "88", family: "roman",
+    aliases: ["新细明体", "新細明體", "pmingliu", "mingliu", "细明体"],
+    css: "'PMingLiU', '新細明體', 'MingLiU', 'Songti TC', 'SimSun', serif"
+  },
+  {
+    id: "DFKai-SB", label: "标楷体 (繁)", group: "zh", isCjk: true,
+    ascii: "DFKai-SB", eastAsia: "DFKai-SB", altName: "標楷體", charset: "88", family: "script",
+    aliases: ["标楷体", "標楷體", "dfkai-sb", "biaukai"],
+    css: "'DFKai-SB', '標楷體', 'BiauKai', 'Kaiti TC', 'KaiTi', serif"
+  },
+  {
+    id: "Meiryo", label: "Meiryo (日文 Office)", group: "zh", isCjk: true,
+    ascii: "Meiryo", eastAsia: "Meiryo", altName: "メイリオ", charset: "80", family: "swiss",
+    aliases: ["meiryo", "メイリオ", "meiryo ui"],
+    css: "'Meiryo', 'Yu Gothic', 'Hiragino Kaku Gothic ProN', 'Noto Sans CJK JP', sans-serif"
+  },
+  {
+    id: "Yu Gothic", label: "Yu Gothic (日文默认)", group: "zh", isCjk: true,
+    ascii: "Yu Gothic", eastAsia: "Yu Gothic", altName: "游ゴシック", charset: "80", family: "swiss",
+    aliases: ["yu gothic", "游ゴシック", "yu gothic ui", "yugothic"],
+    css: "'Yu Gothic', 'YuGothic', 'Meiryo', 'Hiragino Sans', 'Noto Sans CJK JP', sans-serif"
+  },
+  {
+    id: "Malgun Gothic", label: "Malgun Gothic (韩文)", group: "zh", isCjk: true,
+    ascii: "Malgun Gothic", eastAsia: "Malgun Gothic", altName: "맑은 고딕", charset: "81", family: "swiss",
+    aliases: ["malgun gothic", "맑은 고딕", "apple sd gothic neo"],
+    css: "'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans CJK KR', sans-serif"
+  },
 
-  // Latin MS Office Standard Fonts (Office 2007–365)
+  // Latin MS Office Standard Fonts (Office 2007–365 & Design / Code)
   {
     id: "Calibri", label: "Calibri (Office 经典默认)", group: "en", isCjk: false,
     ascii: "Calibri", eastAsia: "DengXian", altName: "", charset: "00", family: "swiss",
-    aliases: ["calibri", "calibri light", "carlito"],
+    aliases: ["calibri", "carlito"],
     css: "'Calibri', 'Carlito', 'DengXian', '等线', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Calibri Light", label: "Calibri Light", group: "en", isCjk: false,
+    ascii: "Calibri Light", eastAsia: "DengXian Light", altName: "", charset: "00", family: "swiss",
+    aliases: ["calibri light"],
+    css: "'Calibri Light', 'Calibri', 'Carlito', 'DengXian Light', 'PingFang SC', sans-serif"
   },
   {
     id: "Aptos", label: "Aptos (Office 365 默认)", group: "en", isCjk: false,
     ascii: "Aptos", eastAsia: "DengXian", altName: "", charset: "00", family: "swiss",
-    aliases: ["aptos", "aptos display", "aptos narrow", "bierstadt"],
+    aliases: ["aptos", "bierstadt"],
     css: "'Aptos', 'Calibri', 'Segoe UI', 'DengXian', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Aptos Display", label: "Aptos Display", group: "en", isCjk: false,
+    ascii: "Aptos Display", eastAsia: "DengXian", altName: "", charset: "00", family: "swiss",
+    aliases: ["aptos display"],
+    css: "'Aptos Display', 'Aptos', 'Calibri', 'Segoe UI', 'DengXian', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Aptos Narrow", label: "Aptos Narrow", group: "en", isCjk: false,
+    ascii: "Aptos Narrow", eastAsia: "DengXian", altName: "", charset: "00", family: "swiss",
+    aliases: ["aptos narrow"],
+    css: "'Aptos Narrow', 'Arial Narrow', 'Aptos', 'Calibri', 'DengXian', sans-serif"
+  },
+  {
+    id: "Aptos Serif", label: "Aptos Serif", group: "en", isCjk: false,
+    ascii: "Aptos Serif", eastAsia: "SimSun", altName: "", charset: "00", family: "roman",
+    aliases: ["aptos serif"],
+    css: "'Aptos Serif', 'Cambria', 'Georgia', 'SimSun', 'Songti SC', serif"
   },
   {
     id: "Times New Roman", label: "Times New Roman", group: "en", isCjk: false,
@@ -1233,8 +1458,20 @@ export const OFFICE_FONT_CATALOG = [
   {
     id: "Arial", label: "Arial", group: "en", isCjk: false,
     ascii: "Arial", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "swiss",
-    aliases: ["arial", "arial narrow", "liberation sans", "helvetica"],
+    aliases: ["arial", "liberation sans", "helvetica"],
     css: "'Arial', 'Helvetica Neue', 'Liberation Sans', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Arial Narrow", label: "Arial Narrow", group: "en", isCjk: false,
+    ascii: "Arial Narrow", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "swiss",
+    aliases: ["arial narrow"],
+    css: "'Arial Narrow', 'Arial', 'Helvetica Neue', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Arial Black", label: "Arial Black", group: "en", isCjk: false,
+    ascii: "Arial Black", eastAsia: "SimHei", altName: "", charset: "00", family: "swiss",
+    aliases: ["arial black"],
+    css: "'Arial Black', 'Arial', 'SimHei', 'PingFang SC', sans-serif"
   },
   {
     id: "Cambria", label: "Cambria", group: "en", isCjk: false,
@@ -1249,10 +1486,34 @@ export const OFFICE_FONT_CATALOG = [
     css: "'Georgia', 'Times New Roman', 'SimSun', 'Songti SC', serif"
   },
   {
+    id: "Garamond", label: "Garamond", group: "en", isCjk: false,
+    ascii: "Garamond", eastAsia: "SimSun", altName: "", charset: "00", family: "roman",
+    aliases: ["garamond", "eb garamond"],
+    css: "'Garamond', 'EB Garamond', 'Georgia', 'Times New Roman', 'SimSun', serif"
+  },
+  {
+    id: "Palatino Linotype", label: "Palatino Linotype", group: "en", isCjk: false,
+    ascii: "Palatino Linotype", eastAsia: "SimSun", altName: "", charset: "00", family: "roman",
+    aliases: ["palatino linotype", "palatino", "book antiqua"],
+    css: "'Palatino Linotype', 'Book Antiqua', 'Palatino', 'Georgia', 'SimSun', serif"
+  },
+  {
+    id: "Century Gothic", label: "Century Gothic", group: "en", isCjk: false,
+    ascii: "Century Gothic", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "swiss",
+    aliases: ["century gothic", "futura"],
+    css: "'Century Gothic', 'Futura', 'Avenir', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
     id: "Segoe UI", label: "Segoe UI", group: "en", isCjk: false,
     ascii: "Segoe UI", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "swiss",
-    aliases: ["segoe ui", "segoe ui semibold"],
+    aliases: ["segoe ui"],
     css: "'Segoe UI', 'Microsoft YaHei', 'PingFang SC', -apple-system, sans-serif"
+  },
+  {
+    id: "Segoe UI Semibold", label: "Segoe UI Semibold", group: "en", isCjk: false,
+    ascii: "Segoe UI Semibold", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "swiss",
+    aliases: ["segoe ui semibold"],
+    css: "'Segoe UI Semibold', 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif"
   },
   {
     id: "Verdana", label: "Verdana", group: "en", isCjk: false,
@@ -1267,16 +1528,58 @@ export const OFFICE_FONT_CATALOG = [
     css: "'Tahoma', 'Geneva', 'Microsoft YaHei', 'PingFang SC', sans-serif"
   },
   {
+    id: "Trebuchet MS", label: "Trebuchet MS", group: "en", isCjk: false,
+    ascii: "Trebuchet MS", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "swiss",
+    aliases: ["trebuchet ms", "trebuchet"],
+    css: "'Trebuchet MS', 'Helvetica Neue', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+  },
+  {
+    id: "Franklin Gothic Medium", label: "Franklin Gothic Medium", group: "en", isCjk: false,
+    ascii: "Franklin Gothic Medium", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "swiss",
+    aliases: ["franklin gothic medium", "franklin gothic"],
+    css: "'Franklin Gothic Medium', 'Arial Narrow', 'Arial', 'Microsoft YaHei', sans-serif"
+  },
+  {
+    id: "Impact", label: "Impact", group: "en", isCjk: false,
+    ascii: "Impact", eastAsia: "SimHei", altName: "", charset: "00", family: "swiss",
+    aliases: ["impact"],
+    css: "'Impact', 'Haettenschweiler', 'Arial Black', 'SimHei', sans-serif"
+  },
+  {
+    id: "Comic Sans MS", label: "Comic Sans MS", group: "en", isCjk: false,
+    ascii: "Comic Sans MS", eastAsia: "YouYuan", altName: "", charset: "00", family: "script",
+    aliases: ["comic sans ms", "comic sans"],
+    css: "'Comic Sans MS', 'Chalkboard SE', 'YouYuan', 'PingFang SC', cursive, sans-serif"
+  },
+  {
     id: "Helvetica Neue", label: "Helvetica Neue", group: "en", isCjk: false,
     ascii: "Helvetica Neue", eastAsia: "PingFang SC", altName: "", charset: "00", family: "swiss",
     aliases: ["helvetica neue"],
     css: "'Helvetica Neue', 'Arial', 'PingFang SC', 'Microsoft YaHei', sans-serif"
   },
   {
+    id: "Inter", label: "Inter (现代无衬线)", group: "en", isCjk: false,
+    ascii: "Inter", eastAsia: "PingFang SC", altName: "", charset: "00", family: "swiss",
+    aliases: ["inter", "roboto"],
+    css: "'Inter', 'Roboto', 'PingFang SC', 'Microsoft YaHei', -apple-system, sans-serif"
+  },
+  {
     id: "Consolas", label: "Consolas (等宽代码)", group: "en", isCjk: false,
     ascii: "Consolas", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "modern",
-    aliases: ["consolas", "sf mono", "menlo", "jetbrains mono", "mono", "monospace"],
+    aliases: ["consolas", "sf mono", "menlo", "mono", "monospace"],
     css: "'Consolas', 'SF Mono', 'Menlo', 'Liberation Mono', 'Courier New', monospace"
+  },
+  {
+    id: "Cascadia Code", label: "Cascadia Code", group: "en", isCjk: false,
+    ascii: "Cascadia Code", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "modern",
+    aliases: ["cascadia code", "cascadia mono", "fira code"],
+    css: "'Cascadia Code', 'Fira Code', 'Consolas', 'SF Mono', 'Menlo', monospace"
+  },
+  {
+    id: "JetBrains Mono", label: "JetBrains Mono", group: "en", isCjk: false,
+    ascii: "JetBrains Mono", eastAsia: "Microsoft YaHei", altName: "", charset: "00", family: "modern",
+    aliases: ["jetbrains mono"],
+    css: "'JetBrains Mono', 'SF Mono', 'Consolas', 'Menlo', monospace"
   },
   {
     id: "Courier New", label: "Courier New", group: "en", isCjk: false,
@@ -1338,21 +1641,71 @@ export function lookupOfficeFont(rawName) {
   if (!clean) return null;
   const exact = OFFICE_FONT_LOOKUP.get(clean.toLowerCase());
   if (exact) return exact;
-  // Strip localized weight suffixes like "等线 Light" or "Microsoft YaHei Bold"
-  const stripped = clean.replace(/\s+(light|regular|medium|semibold|bold|thin|normal|gb2312)$/i, "").trim().toLowerCase();
+  // Strip localized weight suffixes like "Microsoft YaHei Bold" or "SimSun Regular"
+  const stripped = clean.replace(/\s+(regular|medium|bold|thin|normal|gb2312)$/i, "").trim().toLowerCase();
   return OFFICE_FONT_LOOKUP.get(stripped) || null;
 }
 
 /**
- * Resolve one or more Office font names (e.g. "SimSun", "宋体", "Calibri, 微软雅黑", "仿宋_GB2312")
- * into a cross-platform CSS font-family stack (single-quoted, HTML-attribute safe) so documents render
- * identically on Windows, macOS, and Linux!
+ * Extract the clean primary font name from a CSS font-family stack or raw Office font name.
+ * Used for syncing toolbar dropdowns accurately when clicking inside any imported document.
+ */
+export function extractPrimaryFontName(fontSpec) {
+  const parts = String(fontSpec || "")
+    .split(",")
+    .map(p => p.replace(/['"]/g, "").trim())
+    .filter(p => p && !/^(var\(|inherit|initial|unset|sans-serif|serif|monospace|cursive|system-ui|-apple-system|blinkmacsystemfont)$/i.test(p));
+  if (parts.length === 0) return "";
+  const first = parts[0];
+  const entry = lookupOfficeFont(first);
+  return entry ? entry.id : first;
+}
+
+/**
+ * Ensure a font select dropdown contains and selects any font name — including custom/brand
+ * fonts imported from external MS Office / WPS documents so they are never lost or misdisplayed.
+ */
+export function ensureFontOptionInSelect(selectEl, fontSpec, defaultValue = "") {
+  if (!selectEl) return "";
+  const primary = extractPrimaryFontName(fontSpec);
+  const target = primary || defaultValue;
+  if (!target) {
+    selectEl.value = "";
+    return "";
+  }
+  const low = target.toLowerCase();
+  for (const opt of Array.from(selectEl.options || [])) {
+    if (opt.value.toLowerCase() === low) {
+      selectEl.value = opt.value;
+      return opt.value;
+    }
+  }
+  let customGrp = selectEl.querySelector('optgroup[data-custom-fonts="1"]');
+  if (!customGrp) {
+    customGrp = document.createElement("optgroup");
+    customGrp.label = "文档自定义字体";
+    customGrp.dataset.customFonts = "1";
+    selectEl.appendChild(customGrp);
+  }
+  const opt = document.createElement("option");
+  opt.value = target;
+  opt.textContent = `${target} (文档字体)`;
+  opt.dataset.customFont = "1";
+  customGrp.appendChild(opt);
+  selectEl.value = target;
+  return target;
+}
+
+/**
+ * Resolve one or more Office font names (e.g. "SimSun", "宋体", "Calibri, 微软雅黑", "仿宋_GB2312",
+ * or any custom corporate font) into a cross-platform CSS font-family stack (single-quoted, HTML-attribute safe)
+ * so documents render identically on Windows, macOS, and Linux!
  */
 export function resolveOfficeFontCss(fontInput, extraEastAsia = "") {
   const rawList = [];
   for (const part of String(fontInput || "").split(",")) {
     const c = part.replace(/['"]/g, "").trim();
-    if (c && !/^(var\(|inherit|initial|unset|sans-serif|serif|monospace|system-ui|-apple-system|blinkmacsystemfont)$/i.test(c)) {
+    if (c && !/^(var\(|inherit|initial|unset|sans-serif|serif|monospace|cursive|system-ui|-apple-system|blinkmacsystemfont)$/i.test(c)) {
       rawList.push(c);
     }
   }
@@ -1365,11 +1718,12 @@ export function resolveOfficeFontCss(fontInput, extraEastAsia = "") {
   const out = [];
   const seen = new Set();
   let generic = "sans-serif";
+  let matchedKnown = false;
   const addTok = (tok) => {
     const bare = tok.replace(/['"]/g, "").trim();
     if (!bare) return;
     const low = bare.toLowerCase();
-    if (low === "serif" || low === "sans-serif" || low === "monospace") {
+    if (low === "serif" || low === "sans-serif" || low === "monospace" || low === "cursive") {
       generic = low;
       return;
     }
@@ -1381,11 +1735,26 @@ export function resolveOfficeFontCss(fontInput, extraEastAsia = "") {
   for (const name of rawList) {
     const entry = lookupOfficeFont(name);
     if (entry) {
+      matchedKnown = true;
       // Preserve explicit font first, then canonical ID & cross-platform metric-compatible stack
       addTok(name);
       for (const tok of entry.css.split(",")) addTok(tok);
     } else {
       addTok(name);
+    }
+  }
+  // Smart metric-compatible fallback for arbitrary external fonts (e.g. corporate / third-party fonts)
+  if (!matchedKnown && rawList.length > 0) {
+    const joined = rawList.join(" ");
+    if (/mono|code|courier|consolas|menlo|fixed/i.test(joined)) {
+      addTok("Consolas"); addTok("SF Mono"); addTok("Menlo");
+      generic = "monospace";
+    } else if (/serif|song|kai|fang|ming|times|garamond|georgia|cambria|palatino|宋|楷|仿|明|隶/i.test(joined)) {
+      addTok("SimSun"); addTok("Songti SC"); addTok("Noto Serif CJK SC");
+      generic = "serif";
+    } else {
+      addTok("Microsoft YaHei"); addTok("PingFang SC"); addTok("Noto Sans CJK SC");
+      generic = "sans-serif";
     }
   }
   out.push(generic);
@@ -1400,7 +1769,7 @@ export function resolveOfficeFontPair(fontSpec, fallbackLatin = "Calibri", fallb
   const parts = String(fontSpec || "")
     .split(",")
     .map(p => p.replace(/['"]/g, "").trim())
-    .filter(p => p && !/^(var\(|inherit|initial|unset|sans-serif|serif|monospace|system-ui|-apple-system|blinkmacsystemfont)$/i.test(p));
+    .filter(p => p && !/^(var\(|inherit|initial|unset|sans-serif|serif|monospace|cursive|system-ui|-apple-system|blinkmacsystemfont)$/i.test(p));
 
   if (parts.length === 0) {
     return { ascii: fallbackLatin, hAnsi: fallbackLatin, eastAsia: fallbackEa, cs: fallbackLatin, primary: fallbackEa };
@@ -1422,7 +1791,7 @@ export function resolveOfficeFontPair(fontSpec, fallbackLatin = "Calibri", fallb
         if (!eastAsia && parts.length === 1) eastAsia = entry.eastAsia;
       }
     } else {
-      const isCjkRaw = /[\u4e00-\u9fff]|song|hei|kai|fang|yahei|pingfang|dengxian|lisu|youyuan|noto.*cjk|han/i.test(p);
+      const isCjkRaw = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]|song|hei|kai|fang|yahei|jhenghei|pingfang|dengxian|lisu|youyuan|mingliu|meiryo|gothic|malgun|noto.*cjk|han|fz/i.test(p);
       if (!firstPrimary) firstPrimary = p;
       if (isCjkRaw && !eastAsia) eastAsia = p;
       else if (!isCjkRaw && !latin) latin = p;
@@ -1482,7 +1851,7 @@ export function buildOfficeFontOptionsHtml(selectedId = "DengXian", includeDefau
     `<option value="${ooxmlEscape(f.id)}"${f.id.toLowerCase() === selNorm ? " selected" : ""}>${ooxmlEscape(f.label)}</option>`
   ).join("");
   const defOpt = includeDefaultOpt ? `<option value=""${!selNorm ? " selected" : ""}>默认 (Calibri / 等线)</option>` : "";
-  return `${defOpt}<optgroup label="中文字体（Office 标准）">${zhOpts}</optgroup><optgroup label="西文字体（Office 标准）">${enOpts}</optgroup>`;
+  return `${defOpt}<optgroup label="中文与 CJK 字体（Office / 公文标准）">${zhOpts}</optgroup><optgroup label="西文字体（Office 2007–365）">${enOpts}</optgroup>`;
 }
 
 export function buildOfficeFontSizeOptionsHtml(selectedPt = 10.5, unit = "pt", includeChinese = true) {
@@ -1500,4 +1869,5 @@ export function buildOfficeFontSizeOptionsHtml(selectedPt = 10.5, unit = "pt", i
   const numHtml = `<optgroup label="磅值字号 (pt)">${OFFICE_FONT_SIZES.filter(s => s.group === "num").map(mkOpt).join("")}</optgroup>`;
   return zhHtml + numHtml;
 }
+
 

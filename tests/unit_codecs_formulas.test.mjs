@@ -29,7 +29,8 @@ import {
   OFFICE_FONT_SIZES,
   resolveOfficeFontCss,
   resolveOfficeFontPair,
-  buildOfficeFontTableXml
+  buildOfficeFontTableXml,
+  extractPrimaryFontName
 } from "../web/js/core/ooxml_common.js";
 
 import {
@@ -69,7 +70,9 @@ import {
   isProtectedLongId,
   autoBalanceFormulaParens,
   parseLiteralCellValue,
-  recalcSheetCells
+  recalcSheetCells,
+  shiftFormulaRefs,
+  EXCEL_FUNCTION_CATALOG
 } from "../web/js/modules/excel.js";
 
 import { DESIGNER_TEMPLATES } from "../web/js/templates/gallery.js";
@@ -1519,6 +1522,196 @@ test("16. v1.8.1 Excel Hidden Cols/Rows Round-Trip, applyFont=0 Bold, Rich-Text 
   assert.equal(rtParsed[0].hiddenCols[8], true, "Exported XLSX must preserve hidden column I");
   assert.equal(rtParsed[0].hiddenRows[2], true, "Exported XLSX must preserve hidden row 3");
 });
+
+test("17. v1.9.0 65+ Office Font Catalog, Unknown Font Fallback & Full Word/Excel OOXML Round-Trip", async () => {
+  // 17a. 65+ Office fonts including GB/T 9704 Founder fonts + unknown custom font fallback
+  assert.ok(OFFICE_FONT_CATALOG.length >= 60, `Expected >=60 Office fonts, got ${OFFICE_FONT_CATALOG.length}`);
+  assert.ok(OFFICE_FONT_CATALOG.some(f => f.id === "FZXiaoBiaoSong-B05S" && f.eastAsia === "方正小标宋简体"), "Founder 小标宋 must be in catalog");
+  assert.ok(OFFICE_FONT_CATALOG.some(f => f.id === "FZFangSong-Z02S" && f.eastAsia === "方正仿宋_GBK"), "Founder 仿宋 must be in catalog");
+  assert.ok(OFFICE_FONT_CATALOG.some(f => f.id === "Aptos Display"), "Aptos Display must be in catalog");
+  assert.ok(OFFICE_FONT_CATALOG.some(f => f.id === "JetBrains Mono"), "JetBrains Mono must be in catalog");
+
+  const customSerif = resolveOfficeFontCss("自定义明朝宋体");
+  assert.match(customSerif, /'自定义明朝宋体'.*serif/i, "Unknown serif font must keep primary name + serif fallback");
+  const customSans = resolveOfficeFontCss("BrandGroteskPro");
+  assert.match(customSans, /'BrandGroteskPro'.*sans-serif/i, "Unknown sans font must keep primary name + sans-serif fallback");
+  assert.equal(extractPrimaryFontName(`"方正小标宋简体", "SimSun", serif`), "FZXiaoBiaoSong-B05S");
+  assert.equal(extractPrimaryFontName(`"BrandGroteskPro", sans-serif`), "BrandGroteskPro");
+
+  // Enhanced Excel custom number formats (date tokens, fraction, accounting zero)
+  assert.match(formatExcelNumber(45658, "yyyy mmmm dddd"), /2025.*January.*Wednesday/);
+  assert.match(formatExcelNumber(45658, "yyyy-mm-dd aaaa"), /2025-01-01.*星期三/);
+  assert.equal(formatExcelNumber(2.5, "# ?/?"), "2 1/2");
+  assert.equal(formatExcelNumber(0, '_-* #,##0.00_-;-* #,##0.00_-;_-* "-"??_-;_-@_-'), "-");
+
+  // 17b. Word v1.9.0 DOCX Round-Trip: <hr> is NOT page-break, GB/T 9704 margins, A3, 2 columns, double underline, smallCaps, letter-spacing, footnotes, Track Changes <ins>/<del>
+  const blocks = [
+    {
+      type: "h1",
+      align: "center",
+      runs: [{ text: "红头公文标题", bold: true, fontFamily: "方正小标宋简体", fontSize: 22, color: "#C81E1E" }]
+    },
+    { type: "hr" },
+    {
+      type: "p",
+      marginTop: 12,
+      marginBottom: 8,
+      lineHeight: "28pt",
+      runs: [
+        { text: "核心条款", underline: true, underlineStyle: "double", letterSpacingPt: 1.5, fontFamily: "仿宋_GB2312", fontSize: 16 },
+        { text: "SmallCaps", smallCaps: true },
+        { text: "新增修订", revType: "ins", revAuthor: "AirOffice" },
+        { text: "删除修订", revType: "del", revAuthor: "AirOffice" },
+        { footnoteId: "1" }
+      ]
+    },
+    { type: "pagebreak" },
+    { type: "p", runs: [{ text: "第二页正文" }] },
+    { type: "footnotes", items: [{ id: "1", text: "参见 GB/T 9704-2012 党政机关公文格式标准" }] }
+  ];
+  const docxBytes = exportDocxFromBlocks(blocks, {
+    title: "公文测试",
+    defaultFont: "仿宋_GB2312",
+    pageSetup: { paperSize: "A3", orientation: "portrait", margin: "gbt9704", columns: 2 }
+  });
+  const docxZip = await readZip(docxBytes);
+  const docXml = docxZip.getText("word/document.xml");
+  assert.ok(docxZip.has("word/footnotes.xml"), "DOCX must emit word/footnotes.xml");
+  assert.match(docXml, /<w:cols\s+w:num="2"/, "DOCX must emit 2-column sectPr");
+  assert.match(docXml, /<w:u\s+w:val="double"/, "DOCX must emit double underline");
+  assert.match(docXml, /<w:smallCaps\/>/, "DOCX must emit smallCaps");
+  assert.match(docXml, /<w:ins\b/, "DOCX must emit Track Changes <w:ins>");
+  assert.match(docXml, /<w:del\b/, "DOCX must emit Track Changes <w:del>");
+  // Only 1 page break (<w:br w:type="page"/>) — <hr> must NOT emit a page break!
+  const brCount = (docXml.match(/<w:br\s+w:type="page"\s*\/>/g) || []).length;
+  assert.equal(brCount, 1, `<hr> must export bottom-border rule, not page break (found ${brCount} breaks)`);
+
+  const reimported = await importDocxWithMeta(docxBytes);
+  assert.equal(reimported.pageSetup.columns, 2, "Re-imported DOCX must preserve 2 columns");
+  assert.match(reimported.html, /<ins\b[^>]*>[\s\S]*新增修订[\s\S]*<\/ins>/, "Re-imported DOCX must preserve <ins> revision");
+  assert.match(reimported.html, /<del\b[^>]*>[\s\S]*删除修订[\s\S]*<\/del>/, "Re-imported DOCX must preserve <del> revision");
+  assert.match(reimported.html, /GB\/T 9704-2012/, "Re-imported DOCX must preserve footnote text");
+
+  // 17c. Excel v1.9.0 XLSX Round-Trip: richRuns, double underline, textRotation, shrinkToFit, autoFilter, dataValidations, comments, hyperlinks, hideGridLines, activeTab
+  const sheets = [
+    {
+      name: "封面页",
+      isActiveTab: false,
+      merges: [],
+      cells: { "0,0": { raw: "封面" } }
+    },
+    {
+      name: "业务明细",
+      isActiveTab: true,
+      hideGridLines: true,
+      autoFilter: { r1: 0, c1: 0, r2: 2, c2: 2, ref: "A1:C3" },
+      validations: [{ sqref: "C2:C5", type: "list", allowBlank: true, formula1: '"已完成,进行中,待开始"', options: ["已完成", "进行中", "待开始"] }],
+      merges: [],
+      cells: {
+        "0,0": { raw: "项目", bold: true, textRotation: 45, shrinkToFit: true },
+        "0,1": { raw: "金额", bold: true, underline: true, underlineStyle: "double" },
+        "0,2": { raw: "状态", bold: true },
+        "1,0": {
+          raw: "重点A",
+          richRuns: [{ text: "重点", bold: true, color: "#DC2626" }, { text: "A", italic: true }],
+          comment: "财务已复核",
+          hyperlink: "https://airoffice.example/a"
+        },
+        "1,1": { raw: "12800", value: 12800 },
+        "1,2": { raw: "已完成" }
+      }
+    }
+  ];
+  const xlsxBytes = exportXlsx(sheets);
+  const parsedSheets = await importXlsxBuffer(xlsxBytes);
+  assert.equal(parsedSheets.length, 2);
+  const s2 = parsedSheets[1];
+  assert.equal(s2.isActiveTab, true, "Active tab index 1 must round-trip via activeTab='1'");
+  assert.equal(s2.hideGridLines, true, "showGridLines='0' must round-trip");
+  assert.equal(s2.autoFilter?.ref, "A1:C3", "autoFilter ref must round-trip");
+  assert.deepEqual(s2.validations?.[0]?.options, ["已完成", "进行中", "待开始"], "List dataValidation must round-trip");
+  assert.equal(s2.cells["0,0"].textRotation, 45, "textRotation=45 must round-trip");
+  assert.equal(s2.cells["0,0"].shrinkToFit, true, "shrinkToFit must round-trip");
+  assert.equal(s2.cells["0,1"].underlineStyle, "double", "Double underline must round-trip");
+  assert.equal(s2.cells["1,0"].comment, "财务已复核", "Cell comment must round-trip via xl/comments2.xml");
+  assert.equal(s2.cells["1,0"].hyperlink, "https://airoffice.example/a", "Cell hyperlink must round-trip");
+  assert.ok(Array.isArray(s2.cells["1,0"].richRuns) && s2.cells["1,0"].richRuns.length === 2, "Inline rich-text runs must round-trip");
+});
+
+test("18. v1.9.0 Excel 115+ Formula Engine (Cross-Sheet Refs, Whole-Col Ranges, Wildcards, Stat/Date/Text/Financial & shiftFormulaRefs)", () => {
+  assert.ok(EXCEL_FUNCTION_CATALOG.length >= 100, `Expected >=100 Excel functions in catalog, got ${EXCEL_FUNCTION_CATALOG.length}`);
+
+  // shiftFormulaRefs respects $A$1, $A1, A$1, A1 locks and ignores string literals & sheet names
+  assert.equal(shiftFormulaRefs("=SUM($A$1:B2)+$C3+D$4", 2, 1), "=SUM($A$1:C4)+$C5+E$4");
+  assert.equal(shiftFormulaRefs(`='Sales 2026'!B2+"B2"`, 3, 2), `='Sales 2026'!D5+"B2"`);
+
+  const detailSheet = {
+    name: "销售 明细",
+    cells: {
+      "0,0": { raw: "产品" }, "0,1": { raw: "区域" }, "0,2": { raw: "销量" }, "0,3": { raw: "单价" },
+      "1,0": { raw: "AirDoc" }, "1,1": { raw: "华东" }, "1,2": { raw: "10" }, "1,3": { raw: "100" },
+      "2,0": { raw: "AirSheet" }, "2,1": { raw: "华北" }, "2,2": { raw: "20" }, "2,3": { raw: "150" },
+      "3,0": { raw: "AirSlide" }, "3,1": { raw: "华东" }, "3,2": { raw: "30" }, "3,3": { raw: "200" },
+      "4,0": { raw: "AirPDF" }, "4,1": { raw: "华南" }, "4,2": { raw: "40" }, "4,3": { raw: "250" }
+    }
+  };
+  const summarySheet = {
+    name: "汇总",
+    cells: {
+      "0,0": { raw: `=SUM('销售 明细'!C:C)` }, // Whole-column cross-sheet SUM => 100
+      "0,1": { raw: `=SUMPRODUCT('销售 明细'!C2:C5,'销售 明细'!D2:D5)` }, // 1000+3000+6000+10000 = 20000
+      "0,2": { raw: `=COUNTIF('销售 明细'!A2:A5,"Air*")` }, // Wildcard => 4
+      "0,3": { raw: `=SUMIFS('销售 明细'!C2:C5,'销售 明细'!B2:B5,"华东",'销售 明细'!A2:A5,"Air*")` }, // 10+30 = 40
+      "0,4": { raw: `=AVERAGEIFS('销售 明细'!D2:D5,'销售 明细'!B2:B5,"华东")` }, // (100+200)/2 = 150
+      "0,5": { raw: `=MAXIFS('销售 明细'!C2:C5,'销售 明细'!B2:B5,"华东")` }, // 30
+      "0,6": { raw: `=MINIFS('销售 明细'!C2:C5,'销售 明细'!B2:B5,"华东")` }, // 10
+      "1,0": { raw: `=LARGE('销售 明细'!C2:C5,2)` }, // 30
+      "1,1": { raw: `=SMALL('销售 明细'!C2:C5,2)` }, // 20
+      "1,2": { raw: `=MEDIAN('销售 明细'!C2:C5)` }, // 25
+      "1,3": { raw: `=ROUND(STDEV.S('销售 明细'!C2:C5),2)` }, // 12.91
+      "1,4": { raw: `=TEXTJOIN(" / ",TRUE,'销售 明细'!A2:A4)` }, // "AirDoc / AirSheet / AirSlide"
+      "1,5": { raw: `=TEXT(1234.5,"#,##0.00")` }, // "1,234.50"
+      "1,6": { raw: `=SWITCH(2,1,"一",2,"二","其他")` }, // "二"
+      "2,0": { raw: `=DATEDIF("2025-01-01","2026-01-01","Y")` }, // 1
+      "2,1": { raw: `=NETWORKDAYS("2026-01-05","2026-01-09")` }, // 5 (Mon-Fri)
+      "2,2": { raw: `=ROUND(FV(0.05,10,0,-1000),2)` }, // 1628.89
+      "2,3": { raw: `=ROUND(PV(0.05,10,0,-1628.8946),2)` }, // 1000
+      "2,4": { raw: `=CHOOSE(3,"红","黄","绿")` }, // "绿"
+      "2,5": { raw: `=VLOOKUP("AirSheet",'销售 明细'!A2:D5,4,0)` }, // 150
+      "2,6": { raw: `=IFS(1>2,"A",5>3,"B",TRUE,"C")` }, // "B"
+      "3,0": { raw: "-1000" }, "3,1": { raw: "400" }, "3,2": { raw: "400" }, "3,3": { raw: "400" },
+      "3,4": { raw: `=ROUND(IRR(A4:D4),3)` } // ~0.097
+    }
+  };
+  const allSheets = [detailSheet, summarySheet];
+  recalcSheetCells(detailSheet.cells, allSheets);
+  const diags = recalcSheetCells(summarySheet.cells, allSheets);
+  assert.equal(diags.length, 0, `Expected 0 formula errors, got: ${diags.join("; ")}`);
+
+  assert.equal(summarySheet.cells["0,0"].value, 100);
+  assert.equal(summarySheet.cells["0,1"].value, 20000);
+  assert.equal(summarySheet.cells["0,2"].value, 4);
+  assert.equal(summarySheet.cells["0,3"].value, 40);
+  assert.equal(summarySheet.cells["0,4"].value, 150);
+  assert.equal(summarySheet.cells["0,5"].value, 30);
+  assert.equal(summarySheet.cells["0,6"].value, 10);
+  assert.equal(summarySheet.cells["1,0"].value, 30);
+  assert.equal(summarySheet.cells["1,1"].value, 20);
+  assert.equal(summarySheet.cells["1,2"].value, 25);
+  assert.equal(summarySheet.cells["1,3"].value, 12.91);
+  assert.equal(summarySheet.cells["1,4"].value, "AirDoc / AirSheet / AirSlide");
+  assert.equal(summarySheet.cells["1,5"].value, "1,234.50");
+  assert.equal(summarySheet.cells["1,6"].value, "二");
+  assert.equal(summarySheet.cells["2,0"].value, 1);
+  assert.equal(summarySheet.cells["2,1"].value, 5);
+  assert.equal(summarySheet.cells["2,2"].value, 1628.89);
+  assert.equal(summarySheet.cells["2,3"].value, 1000);
+  assert.equal(summarySheet.cells["2,4"].value, "绿");
+  assert.equal(summarySheet.cells["2,5"].value, 150);
+  assert.equal(summarySheet.cells["2,6"].value, "B");
+  assert.equal(summarySheet.cells["3,4"].value, 0.097);
+});
+
 
 
 

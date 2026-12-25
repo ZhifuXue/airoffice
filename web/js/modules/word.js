@@ -33,7 +33,9 @@ import {
   resolveOfficeFontCss,
   lookupOfficeFont,
   buildOfficeFontOptionsHtml,
-  buildOfficeFontSizeOptionsHtml
+  buildOfficeFontSizeOptionsHtml,
+  ensureFontOptionInSelect,
+  extractPrimaryFontName
 } from "../core/ooxml_common.js";
 import { showToast, openModal } from "../core/vault.js";
 
@@ -45,12 +47,14 @@ export const WordStudio = {
     indent2em: false,
     coverSkipPageNum: false,
     autoNumbered: false,
-    lockedFont: "sans",
+    lockedFont: "DengXian",
     watermark: "",
+    watermarkStyle: { color: "#64748b", opacity: 0.08, angle: -28, fontSize: 28 },
     headerLeft: "AIROFFICE · AIRDOC",
     headerRight: "2027 EDITION",
     comments: [],
     painterStyle: null,
+    painterLocked: false,
     jsonSource: "",
     structuredKind: "json", // 'json' | 'sql' | 'yaml' | 'xml' | 'conf'
     structuredExt: ".json",
@@ -59,8 +63,14 @@ export const WordStudio = {
     originalSource: "",
     sourceDirty: false,
     splitWidthPx: 0,
+    pageSize: "A4",
     pageOrientation: "portrait",
-    pageMargin: "standard"
+    pageMargin: "standard",
+    pageColumns: 1,
+    pageBgColor: "",
+    showRuler: false,
+    showPilcrow: false,
+    trackChanges: false
   },
 
   findState: {
@@ -106,6 +116,8 @@ export const WordStudio = {
     this.tableBarEl = document.getElementById("word-table-quickbar");
     this.jsonBarEl = document.getElementById("word-json-quickbar");
     this.bigTextBarEl = document.getElementById("word-bigtext-bar");
+    this.rulerEl = document.getElementById("word-ruler-bar");
+    this.ctxMenuEl = document.getElementById("word-context-menu");
 
     this.bindToolbar();
     this.bindEditorEvents();
@@ -166,9 +178,41 @@ export const WordStudio = {
     if (lhSel) {
       lhSel.onchange = () => {
         this.editor.style.lineHeight = lhSel.value;
-        showToast(`行距已调整为 ${lhSel.value} 倍`);
+        showToast(`行距已调整为 ${lhSel.value === "28pt" ? "公文固定值 28磅" : `${lhSel.value} 倍`}`);
       };
     }
+
+    document.getElementById("word-btn-font-inc")?.addEventListener("click", () => this.stepSelectionFontSize(1));
+    document.getElementById("word-btn-font-dec")?.addEventListener("click", () => this.stepSelectionFontSize(-1));
+
+    const stylePresetSel = document.getElementById("word-style-preset-select");
+    if (stylePresetSel) {
+      stylePresetSel.onchange = () => {
+        if (!stylePresetSel.value) return;
+        this.applyStylePreset(stylePresetSel.value);
+        stylePresetSel.value = "";
+      };
+    }
+
+    document.getElementById("word-btn-indent-inc")?.addEventListener("click", () => this.adjustParagraphIndent(1));
+    document.getElementById("word-btn-indent-dec")?.addEventListener("click", () => this.adjustParagraphIndent(-1));
+    document.getElementById("word-btn-double-u")?.addEventListener("click", () => {
+      this.applyInlineStyleObj({ textDecoration: "underline double" });
+      showToast("已应用双下划线（支持 DOCX 导出）");
+    });
+    document.getElementById("word-btn-smallcaps")?.addEventListener("click", () => {
+      this.applyInlineStyleObj({ fontVariant: "small-caps" });
+      showToast("已应用小型大写字母（支持 DOCX 导出）");
+    });
+
+    const colSel = document.getElementById("word-columns-select");
+    if (colSel) {
+      colSel.onchange = () => this.setColumns(Number(colSel.value) || 1);
+    }
+    document.getElementById("word-page-bg-color")?.addEventListener("input", (e) => this.setPageBgColor(e.target.value));
+    document.getElementById("word-btn-para-setup")?.addEventListener("click", () => this.openParagraphSetupModal());
+    document.getElementById("word-btn-ruler")?.addEventListener("click", () => this.toggleRuler());
+    document.getElementById("word-btn-pilcrow")?.addEventListener("click", () => this.togglePilcrow());
 
     document.querySelectorAll("[data-word-cmd]").forEach(btn => {
       btn.onclick = () => {
@@ -176,6 +220,7 @@ export const WordStudio = {
         this.editor.focus();
         document.execCommand(cmd, false, null);
         this.syncFromWysiwyg();
+        this.syncToolbarToCursor();
       };
     });
 
@@ -190,10 +235,17 @@ export const WordStudio = {
       this.syncFromWysiwyg();
     });
 
-    // Format Painter (格式刷 — copies exact Office fontFamily too!)
+    // Format Painter (格式刷 — click once for single use, double-click for continuous lock!)
     const painterBtn = document.getElementById("word-btn-painter");
     if (painterBtn) {
-      painterBtn.onclick = () => {
+      const samplePainter = (locked = false) => {
+        if (this.state.painterStyle && !locked) {
+          this.state.painterStyle = null;
+          this.state.painterLocked = false;
+          painterBtn.classList.remove("active");
+          showToast("已退出格式刷");
+          return;
+        }
         const sel = window.getSelection();
         const node = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : null;
         if (node && this.editor.contains(node)) {
@@ -207,14 +259,18 @@ export const WordStudio = {
             fontSize: cs.fontSize,
             textDecoration: cs.textDecorationLine
           };
+          this.state.painterLocked = locked;
           painterBtn.classList.add("active");
-          showToast("格式刷已取样（含字体/字号/颜色）：框选目标文字即可刷入样式");
+          showToast(locked ? "格式刷已锁定（连续刷取，按 Esc 退出）" : "格式刷已取样（含字体/字号/颜色）：框选目标文字即可刷入样式");
         } else {
           this.state.painterStyle = { fontWeight: "700", color: "#1f4b8f" };
+          this.state.painterLocked = locked;
           painterBtn.classList.add("active");
           showToast("格式刷已就绪：框选文字即可应用重点样式");
         }
       };
+      painterBtn.onclick = () => samplePainter(false);
+      painterBtn.ondblclick = () => samplePainter(true);
     }
 
     document.querySelectorAll("[data-word-mode]").forEach(btn => {
@@ -233,14 +289,23 @@ export const WordStudio = {
       };
     }
 
-    // Tables & Contextual Smart Table Quick-Bar (Solves Rant: "Tables in Word are awful!")
+    // Tables & Full Contextual Word Table Quick-Bar
     document.getElementById("word-btn-table")?.addEventListener("click", () => this.insertTable(false));
     document.getElementById("word-btn-threeline-table")?.addEventListener("click", () => this.insertTable(true));
+    document.getElementById("word-btn-custom-table")?.addEventListener("click", () => this.openCustomTableModal());
+    document.getElementById("word-tbl-add-row-above")?.addEventListener("click", () => this.modifyActiveTable("add-row-above"));
     document.getElementById("word-tbl-add-row")?.addEventListener("click", () => this.modifyActiveTable("add-row"));
+    document.getElementById("word-tbl-add-col-left")?.addEventListener("click", () => this.modifyActiveTable("add-col-left"));
     document.getElementById("word-tbl-add-col")?.addEventListener("click", () => this.modifyActiveTable("add-col"));
     document.getElementById("word-tbl-del-row")?.addEventListener("click", () => this.modifyActiveTable("del-row"));
+    document.getElementById("word-tbl-del-col")?.addEventListener("click", () => this.modifyActiveTable("del-col"));
+    document.getElementById("word-tbl-merge")?.addEventListener("click", () => this.modifyActiveTable("merge"));
+    document.getElementById("word-tbl-split")?.addEventListener("click", () => this.modifyActiveTable("split"));
+    document.getElementById("word-tbl-bg")?.addEventListener("input", (e) => this.modifyActiveTable("cell-bg", e.target.value));
+    document.getElementById("word-tbl-align")?.addEventListener("click", () => this.modifyActiveTable("cell-align"));
     document.getElementById("word-tbl-autofit")?.addEventListener("click", () => this.modifyActiveTable("autofit"));
     document.getElementById("word-tbl-style")?.addEventListener("click", () => this.modifyActiveTable("toggle-style"));
+    document.getElementById("word-tbl-del-tbl")?.addEventListener("click", () => this.modifyActiveTable("del-table"));
     document.getElementById("word-tbl-close")?.addEventListener("click", () => this.tableBarEl?.classList.remove("open"));
 
     document.getElementById("word-btn-checklist")?.addEventListener("click", () => {
@@ -379,6 +444,14 @@ export const WordStudio = {
     // New practical Office insert & tools actions
     document.getElementById("word-btn-page-setup")?.addEventListener("click", () => this.openPageSetupModal());
     document.getElementById("word-btn-link")?.addEventListener("click", () => this.openLinkModal());
+    document.getElementById("word-btn-textbox")?.addEventListener("click", () => this.insertTextBox());
+    document.getElementById("word-btn-symbol")?.addEventListener("click", () => this.openSymbolModal());
+    document.getElementById("word-btn-footnote")?.addEventListener("click", () => this.insertFootnote());
+    document.getElementById("word-btn-bookmark")?.addEventListener("click", () => this.insertBookmark());
+    document.getElementById("word-btn-watermark-custom")?.addEventListener("click", () => this.openCustomWatermarkModal());
+    document.getElementById("word-btn-track-changes")?.addEventListener("click", () => this.toggleTrackChanges());
+    document.getElementById("word-btn-accept-all")?.addEventListener("click", () => this.acceptAllRevisions());
+    document.getElementById("word-btn-reject-all")?.addEventListener("click", () => this.rejectAllRevisions());
     document.getElementById("word-btn-codeblock")?.addEventListener("click", () => {
       this.insertHtmlAtEndOrSelection(`<pre class="word-code-block"><code>// 代码示例\nconsole.log("AirOffice");</code></pre><p></p>`);
     });
@@ -689,6 +762,15 @@ export const WordStudio = {
         return;
       }
 
+      const fnLink = e.target.closest(".word-fn-ref a");
+      if (fnLink) {
+        e.preventDefault();
+        const targetId = (fnLink.getAttribute("href") || "").replace(/^#/, "");
+        const targetEl = targetId ? document.getElementById(targetId) : null;
+        targetEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+
       const cell = e.target.closest("td, th");
       const tbl = e.target.closest("table");
       if (tbl && !tbl.classList.contains("bigtext-viewer-table")) {
@@ -713,10 +795,117 @@ export const WordStudio = {
         showToast(`图卡宽度已精确设为 ${widthAttr}`);
         this.notifyChanged();
       }
+      this.syncToolbarToCursor();
     });
 
-    // Fix UX loophole: Tab/Shift+Tab inside editor navigates table cells or inserts clean 2-space indent instead of jumping focus away
+    // Live toolbar sync on selection change / keyup (shows exact Office font, size, B/I/U/align at cursor!)
+    let selSyncRaf = 0;
+    const scheduleToolbarSync = () => {
+      if (selSyncRaf) return;
+      selSyncRaf = requestAnimationFrame(() => {
+        selSyncRaf = 0;
+        if (document.getElementById("studio-word")?.classList.contains("active")) {
+          this.syncToolbarToCursor();
+        }
+      });
+    };
+    document.addEventListener("selectionchange", scheduleToolbarSync);
+    this.editor.addEventListener("keyup", scheduleToolbarSync);
+
+    // Close Word right-click context menu on outside mousedown
+    document.addEventListener("mousedown", (e) => {
+      if (this.ctxMenuEl && this.ctxMenuEl.style.display !== "none" && !this.ctxMenuEl.contains(e.target)) {
+        this.ctxMenuEl.style.display = "none";
+      }
+    });
+
+    // Word Right-Click Context Menu (text formatting, tables, revisions)
+    this.editor.addEventListener("contextmenu", (e) => {
+      if (this.state.mode === "json" || this._bigText) return;
+      e.preventDefault();
+      this.openWordContextMenu(e.clientX, e.clientY, e.target);
+    });
+
+    // Track Changes Revision Mode (wraps insertions in <ins> and deletions in <del>, 100% DOCX compatible!)
+    this.editor.addEventListener("beforeinput", (e) => {
+      if (!this.state.trackChanges || this.state.mode === "json" || this._bigText) return;
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return;
+      const nowIso = new Date().toISOString().slice(0, 19) + "Z";
+
+      if (e.inputType === "insertText" && e.data) {
+        const range = sel.getRangeAt(0);
+        const anchorEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+        if (anchorEl?.closest?.("ins.word-rev-ins") && range.collapsed) return; // already typing inside <ins>
+        e.preventDefault();
+        if (!range.collapsed) {
+          const del = document.createElement("del");
+          del.className = "word-rev-del";
+          del.setAttribute("data-author", "AirOffice");
+          del.setAttribute("data-date", nowIso);
+          del.appendChild(range.extractContents());
+          range.insertNode(del);
+          range.setStartAfter(del);
+          range.collapse(true);
+        }
+        const ins = document.createElement("ins");
+        ins.className = "word-rev-ins";
+        ins.setAttribute("data-author", "AirOffice");
+        ins.setAttribute("data-date", nowIso);
+        ins.textContent = e.data;
+        range.insertNode(ins);
+        range.setStart(ins.firstChild, ins.textContent.length);
+        range.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        this.syncFromWysiwyg();
+        return;
+      }
+
+      if (e.inputType === "deleteContentBackward" || e.inputType === "deleteContentForward" || e.inputType === "deleteByCut") {
+        const range = sel.getRangeAt(0);
+        const anchorEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+        if (anchorEl?.closest?.("ins.word-rev-ins")) return; // deleting own uncommitted insertion normally
+        if (anchorEl?.closest?.("del.word-rev-del")) { e.preventDefault(); return; }
+        e.preventDefault();
+        if (range.collapsed && range.startContainer.nodeType === 3) {
+          const txtNode = range.startContainer;
+          const off = range.startOffset;
+          if (e.inputType === "deleteContentBackward" && off > 0) {
+            range.setStart(txtNode, off - 1);
+            range.setEnd(txtNode, off);
+          } else if (e.inputType === "deleteContentForward" && off < txtNode.length) {
+            range.setStart(txtNode, off);
+            range.setEnd(txtNode, off + 1);
+          } else return;
+        }
+        if (range.collapsed) return;
+        const del = document.createElement("del");
+        del.className = "word-rev-del";
+        del.setAttribute("data-author", "AirOffice");
+        del.setAttribute("data-date", nowIso);
+        del.appendChild(range.extractContents());
+        range.insertNode(del);
+        range.setStartBefore(del);
+        range.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        this.syncFromWysiwyg();
+      }
+    });
+
+    // Fix UX loophole: Tab/Shift+Tab inside editor navigates table cells or indents lists/paragraphs
     this.editor.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (this.ctxMenuEl) this.ctxMenuEl.style.display = "none";
+        if (this.state.painterStyle) {
+          this.state.painterStyle = null;
+          this.state.painterLocked = false;
+          document.getElementById("word-btn-painter")?.classList.remove("active");
+          showToast("已退出格式刷");
+        }
+        return;
+      }
       if (e.key !== "Tab" || this.state.mode === "json" || this._bigText) return;
       e.preventDefault();
       const sel = window.getSelection();
@@ -743,6 +932,15 @@ export const WordStudio = {
           sel.removeAllRanges();
           sel.addRange(range);
         }
+        return;
+      }
+      if (anchorEl?.closest?.("li")) {
+        document.execCommand(e.shiftKey ? "outdent" : "indent", false, null);
+        this.syncFromWysiwyg();
+        return;
+      }
+      if (e.shiftKey) {
+        this.adjustParagraphIndent(-1);
         return;
       }
       document.execCommand("insertText", false, "  ");
@@ -782,8 +980,10 @@ export const WordStudio = {
 
       if (this.state.painterStyle) {
         this.applyInlineStyleObj(this.state.painterStyle);
-        this.state.painterStyle = null;
-        document.getElementById("word-btn-painter")?.classList.remove("active");
+        if (!this.state.painterLocked) {
+          this.state.painterStyle = null;
+          document.getElementById("word-btn-painter")?.classList.remove("active");
+        }
         showToast("格式刷样式已精准应用");
         return;
       }
@@ -1011,20 +1211,21 @@ export const WordStudio = {
       : "已无损还原原始标题文字");
   },
 
-  /* Solves Rant #19: Effortless 1-click Table Row/Col/AutoFit/Style manipulation! */
-  modifyActiveTable(action) {
+  /* Full Microsoft Word Table Manipulation: Row/Col Above/Below/Left/Right, Merge/Split, Shading, Align, AutoFit, Style Cycle */
+  modifyActiveTable(action, extraVal = "") {
     const tbl = (this.activeTableEl && this.editor.contains(this.activeTableEl))
       ? this.activeTableEl
       : this.editor.querySelector("table");
     if (!tbl) {
-      showToast("当前文档暂无表格，请先点击「商业表」或「学术三线表」插入", "i");
+      showToast("当前文档暂无表格，请先插入表格", "i");
       return;
     }
     this.activeTableEl = tbl;
     const firstRow = tbl.querySelector("tr");
-    const colCount = firstRow ? firstRow.children.length : 3;
+    const colCount = firstRow ? Array.from(firstRow.children).reduce((s, c) => s + (parseInt(c.getAttribute("colspan") || "1", 10) || 1), 0) : 3;
+    const cell = (this.activeCellEl && tbl.contains(this.activeCellEl)) ? this.activeCellEl : tbl.querySelector("td, th");
 
-    if (action === "add-row") {
+    if (action === "add-row" || action === "add-row-above") {
       const tbody = tbl.querySelector("tbody") || tbl;
       const tr = document.createElement("tr");
       for (let i = 0; i < colCount; i++) {
@@ -1032,32 +1233,124 @@ export const WordStudio = {
         td.textContent = `新增单元格 ${i + 1}`;
         tr.appendChild(td);
       }
-      const refRow = this.activeCellEl?.closest("tr");
-      if (refRow && refRow.parentElement === tbody) refRow.insertAdjacentElement("afterend", tr);
-      else tbody.appendChild(tr);
-      showToast("已在下方插入新行");
-    } else if (action === "add-col") {
-      const targetIdx = this.activeCellEl ? Array.from(this.activeCellEl.parentElement.children).indexOf(this.activeCellEl) : colCount - 1;
+      const refRow = cell?.closest("tr");
+      if (refRow && refRow.parentElement === tbody) {
+        refRow.insertAdjacentElement(action === "add-row-above" ? "beforebegin" : "afterend", tr);
+      } else if (action === "add-row-above" && tbody.firstElementChild) {
+        tbody.firstElementChild.insertAdjacentElement("beforebegin", tr);
+      } else {
+        tbody.appendChild(tr);
+      }
+      showToast(action === "add-row-above" ? "已在上方插入新行" : "已在下方插入新行");
+    } else if (action === "add-col" || action === "add-col-left") {
+      const targetIdx = cell ? Array.from(cell.parentElement.children).indexOf(cell) : colCount - 1;
       tbl.querySelectorAll("tr").forEach((tr, rIdx) => {
         const isHdr = tr.parentElement?.tagName === "THEAD" || (rIdx === 0 && tr.querySelector("th"));
-        const cell = document.createElement(isHdr ? "th" : "td");
-        cell.textContent = isHdr ? "新增列" : "—";
-        const ref = tr.children[Math.max(0, targetIdx)];
-        if (ref) ref.insertAdjacentElement("afterend", cell);
-        else tr.appendChild(cell);
+        const newCell = document.createElement(isHdr ? "th" : "td");
+        newCell.textContent = isHdr ? "新增列" : "—";
+        const ref = tr.children[Math.max(0, Math.min(targetIdx, tr.children.length - 1))];
+        if (ref) ref.insertAdjacentElement(action === "add-col-left" ? "beforebegin" : "afterend", newCell);
+        else tr.appendChild(newCell);
       });
-      showToast("已在右侧插入新列");
+      showToast(action === "add-col-left" ? "已在左侧插入新列" : "已在右侧插入新列");
     } else if (action === "del-row") {
       const bodyRows = tbl.querySelectorAll("tbody tr");
-      if (bodyRows.length <= 1) {
+      const allRows = bodyRows.length > 0 ? bodyRows : tbl.querySelectorAll("tr");
+      if (allRows.length <= 1) {
         showToast("至少保留一行数据行", "i");
         return;
       }
-      const targetTr = (this.activeCellEl?.closest("tbody tr")) || bodyRows[bodyRows.length - 1];
+      const targetTr = (cell?.closest("tbody tr")) || cell?.closest("tr") || allRows[allRows.length - 1];
       targetTr.remove();
-      showToast("已删除当前数据行");
+      showToast("已删除当前行");
+    } else if (action === "del-col") {
+      if (colCount <= 1) {
+        showToast("至少保留一列", "i");
+        return;
+      }
+      const targetIdx = cell ? Array.from(cell.parentElement.children).indexOf(cell) : colCount - 1;
+      tbl.querySelectorAll("tr").forEach(tr => {
+        const ref = tr.children[Math.max(0, Math.min(targetIdx, tr.children.length - 1))];
+        if (ref && tr.children.length > 1) ref.remove();
+      });
+      showToast("已删除当前列");
+    } else if (action === "merge") {
+      if (!cell) return;
+      const nextSib = cell.nextElementSibling;
+      if (nextSib && (nextSib.tagName === "TD" || nextSib.tagName === "TH")) {
+        const cs1 = parseInt(cell.getAttribute("colspan") || "1", 10) || 1;
+        const cs2 = parseInt(nextSib.getAttribute("colspan") || "1", 10) || 1;
+        const extraTxt = (nextSib.textContent || "").trim();
+        if (extraTxt && extraTxt !== "—") cell.textContent = `${(cell.textContent || "").trim()} ${extraTxt}`.trim();
+        cell.setAttribute("colspan", String(cs1 + cs2));
+        nextSib.remove();
+        showToast("已与右侧单元格横向合并");
+      } else {
+        // Try merging downward with cell in same position on next row
+        const tr = cell.closest("tr");
+        const nextTr = tr?.nextElementSibling;
+        const idx = Array.from(tr?.children || []).indexOf(cell);
+        const below = nextTr?.children?.[idx];
+        if (below && (below.tagName === "TD" || below.tagName === "TH")) {
+          const rs1 = parseInt(cell.getAttribute("rowspan") || "1", 10) || 1;
+          const rs2 = parseInt(below.getAttribute("rowspan") || "1", 10) || 1;
+          const extraTxt = (below.textContent || "").trim();
+          if (extraTxt && extraTxt !== "—") cell.textContent = `${(cell.textContent || "").trim()} ${extraTxt}`.trim();
+          cell.setAttribute("rowspan", String(rs1 + rs2));
+          below.remove();
+          showToast("已与下方单元格纵向合并");
+        } else {
+          showToast("右侧与下方均无可合并的相邻单元格", "i");
+          return;
+        }
+      }
+    } else if (action === "split") {
+      if (!cell) return;
+      const cs = parseInt(cell.getAttribute("colspan") || "1", 10) || 1;
+      const rs = parseInt(cell.getAttribute("rowspan") || "1", 10) || 1;
+      if (cs <= 1 && rs <= 1) {
+        showToast("当前单元格未合并，无需拆分", "i");
+        return;
+      }
+      cell.removeAttribute("colspan");
+      cell.removeAttribute("rowspan");
+      for (let i = 1; i < cs; i++) {
+        const nc = document.createElement(cell.tagName);
+        nc.textContent = "";
+        cell.insertAdjacentElement("afterend", nc);
+      }
+      if (rs > 1) {
+        let curTr = cell.closest("tr")?.nextElementSibling;
+        for (let r = 1; r < rs && curTr; r++) {
+          for (let c = 0; c < cs; c++) {
+            const nc = document.createElement("td");
+            nc.textContent = "";
+            curTr.appendChild(nc);
+          }
+          curTr = curTr.nextElementSibling;
+        }
+      }
+      showToast("已拆分合并单元格");
+    } else if (action === "cell-bg") {
+      if (cell && extraVal) {
+        cell.style.backgroundColor = extraVal;
+        showToast("已设置当前单元格底纹");
+      }
+    } else if (action === "cell-align") {
+      if (cell) {
+        const cur = cell.style.textAlign || "left";
+        const next = cur === "left" ? "center" : (cur === "center" ? "right" : "left");
+        cell.style.textAlign = next;
+        showToast(`单元格对齐已切换为：${next === "center" ? "居中" : next === "right" ? "右对齐" : "左对齐"}`);
+      }
+    } else if (action === "del-table") {
+      tbl.remove();
+      this.activeTableEl = null;
+      this.activeCellEl = null;
+      this.tableBarEl?.classList.remove("open");
+      showToast("已删除整个表格");
     } else if (action === "autofit") {
-      const pct = (100 / Math.max(1, tbl.querySelector("tr")?.children.length || 1)).toFixed(2) + "%";
+      const pct = (100 / Math.max(1, colCount)).toFixed(2) + "%";
       tbl.style.tableLayout = "fixed";
       tbl.style.width = "100%";
       tbl.querySelectorAll("th, td").forEach(c => {
@@ -1067,11 +1360,19 @@ export const WordStudio = {
       showToast("已一键均分自适应列宽（长文本与网址自动折行，绝不撑爆页边距！）");
     } else if (action === "toggle-style") {
       if (tbl.classList.contains("three-line-table")) {
-        tbl.classList.remove("three-line-table");
+        tbl.classList.remove("three-line-table", "executive-table", "borderless-table");
         tbl.classList.add("zebra-table");
         showToast("已切换为「斑马纹现代商业表」");
+      } else if (tbl.classList.contains("zebra-table")) {
+        tbl.classList.remove("zebra-table", "three-line-table", "borderless-table");
+        tbl.classList.add("executive-table");
+        showToast("已切换为「深蓝高管报告表」");
+      } else if (tbl.classList.contains("executive-table")) {
+        tbl.classList.remove("executive-table", "zebra-table", "three-line-table");
+        tbl.classList.add("borderless-table");
+        showToast("已切换为「极简无框排列表」");
       } else {
-        tbl.classList.remove("zebra-table");
+        tbl.classList.remove("zebra-table", "executive-table", "borderless-table");
         tbl.classList.add("three-line-table");
         showToast("已切换为「国标学术三线表」（跨页打印自动重复表头）");
       }
@@ -1976,34 +2277,81 @@ export const WordStudio = {
   /* ---------- Practical Office Word Tools: Page Setup, Hyperlink, Word Count, Case Convert ---------- */
   openPageSetupModal() {
     openModal({
-      title: "页面设置",
+      title: "页面设置（纸型 / 方向 / 页边距 / 分栏）",
       bodyHtml: `
-        <div class="dialog-field">
-          <label>纸张方向</label>
-          <select id="ps-orient" class="dialog-input">
-            <option value="portrait" ${this.state.pageOrientation === "portrait" ? "selected" : ""}>A4 纵向（标准文档）</option>
-            <option value="landscape" ${this.state.pageOrientation === "landscape" ? "selected" : ""}>A4 横向（宽表格 / 报表）</option>
-          </select>
+        <div class="dialog-row">
+          <div class="dialog-field">
+            <label>纸张规格</label>
+            <select id="ps-size" class="dialog-input">
+              <option value="A4" ${this.state.pageSize === "A4" ? "selected" : ""}>A4 (210 × 297 mm)</option>
+              <option value="Letter" ${this.state.pageSize === "Letter" ? "selected" : ""}>Letter (8.5 × 11 in)</option>
+              <option value="A3" ${this.state.pageSize === "A3" ? "selected" : ""}>A3 (297 × 420 mm)</option>
+              <option value="B5" ${this.state.pageSize === "B5" ? "selected" : ""}>B5 (176 × 250 mm)</option>
+            </select>
+          </div>
+          <div class="dialog-field">
+            <label>纸张方向</label>
+            <select id="ps-orient" class="dialog-input">
+              <option value="portrait" ${this.state.pageOrientation === "portrait" ? "selected" : ""}>纵向（标准文档）</option>
+              <option value="landscape" ${this.state.pageOrientation === "landscape" ? "selected" : ""}>横向（宽表格 / 报表）</option>
+            </select>
+          </div>
+        </div>
+        <div class="dialog-row">
+          <div class="dialog-field">
+            <label>页边距</label>
+            <select id="ps-margin" class="dialog-input">
+              <option value="standard" ${this.state.pageMargin === "standard" ? "selected" : ""}>标准边距 (上下2.54cm / 左右3.18cm)</option>
+              <option value="narrow" ${this.state.pageMargin === "narrow" ? "selected" : ""}>窄边距 (1.27cm，容纳更多内容)</option>
+              <option value="wide" ${this.state.pageMargin === "wide" ? "selected" : ""}>宽边距 (阅读 / 批注友好)</option>
+              <option value="gbt9704" ${this.state.pageMargin === "gbt9704" ? "selected" : ""}>国标公文边距 GB/T 9704 (上37/下35/左28/右26mm)</option>
+            </select>
+          </div>
+          <div class="dialog-field">
+            <label>正文分栏</label>
+            <select id="ps-cols" class="dialog-input">
+              <option value="1" ${(this.state.pageColumns || 1) === 1 ? "selected" : ""}>单栏</option>
+              <option value="2" ${this.state.pageColumns === 2 ? "selected" : ""}>两栏</option>
+              <option value="3" ${this.state.pageColumns === 3 ? "selected" : ""}>三栏</option>
+            </select>
+          </div>
         </div>
         <div class="dialog-field">
-          <label>页边距</label>
-          <select id="ps-margin" class="dialog-input">
-            <option value="standard" ${this.state.pageMargin === "standard" ? "selected" : ""}>标准边距</option>
-            <option value="narrow" ${this.state.pageMargin === "narrow" ? "selected" : ""}>窄边距（容纳更多内容）</option>
-            <option value="wide" ${this.state.pageMargin === "wide" ? "selected" : ""}>宽边距（阅读 / 批注友好）</option>
-          </select>
+          <label>纸张背景色（支持护眼纸色）</label>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="color" id="ps-bg" value="${escapeXml(this.state.pageBgColor || "#ffffff")}" style="width:38px;height:30px;border:1px solid var(--border-subtle);border-radius:6px;cursor:pointer;" />
+            <button type="button" class="btn btn-sm ps-bg-chip" data-bg="#ffffff">纯白</button>
+            <button type="button" class="btn btn-sm ps-bg-chip" data-bg="#faf6ec">羊皮纸</button>
+            <button type="button" class="btn btn-sm ps-bg-chip" data-bg="#eef7f1">护眼豆沙绿</button>
+            <button type="button" class="btn btn-sm ps-bg-chip" data-bg="#f1f5f9">冷灰蓝</button>
+          </div>
         </div>
       `,
       confirmText: "应用设置",
+      onMount: (body) => {
+        const bgInp = body.querySelector("#ps-bg");
+        body.querySelectorAll(".ps-bg-chip").forEach(btn => {
+          btn.onclick = () => { bgInp.value = btn.getAttribute("data-bg"); };
+        });
+      },
       onConfirm: () => {
+        const size = document.getElementById("ps-size")?.value || "A4";
         const orient = document.getElementById("ps-orient")?.value || "portrait";
         const margin = document.getElementById("ps-margin")?.value || "standard";
+        const cols = Number(document.getElementById("ps-cols")?.value || "1") || 1;
+        const bg = document.getElementById("ps-bg")?.value || "#ffffff";
+        this.state.pageSize = size;
         this.state.pageOrientation = orient;
         this.state.pageMargin = margin;
         this.paperEl.classList.toggle("page-landscape", orient === "landscape");
         this.paperEl.classList.toggle("margin-narrow", margin === "narrow");
         this.paperEl.classList.toggle("margin-wide", margin === "wide");
-        showToast(`页面已设为：${orient === "landscape" ? "横向" : "纵向"} · ${margin === "narrow" ? "窄边距" : margin === "wide" ? "宽边距" : "标准边距"}`);
+        this.paperEl.classList.toggle("margin-gbt9704", margin === "gbt9704");
+        this.setColumns(cols, { silent: true });
+        this.setPageBgColor(bg === "#ffffff" ? "" : bg, { silent: true });
+        if (this.state.showRuler) this.renderRuler();
+        const mLabel = margin === "narrow" ? "窄边距" : margin === "wide" ? "宽边距" : margin === "gbt9704" ? "国标公文边距" : "标准边距";
+        showToast(`页面已设为：${size} ${orient === "landscape" ? "横向" : "纵向"} · ${mLabel}${cols > 1 ? ` · ${cols}栏` : ""}`);
         this.notifyChanged();
       }
     });
@@ -2045,7 +2393,7 @@ export const WordStudio = {
     }
     const words = cjk + latinWords;
     const paras = this.editor ? this.editor.querySelectorAll("p, li, blockquote").length : 0;
-    const headings = this.editor ? this.editor.querySelectorAll("h1, h2, h3").length : 0;
+    const headings = this.editor ? this.editor.querySelectorAll("h1, h2, h3, h4").length : 0;
     const tables = this.editor ? this.editor.querySelectorAll("table").length : 0;
     const readMin = Math.max(1, Math.ceil(words / 350));
 
@@ -2118,10 +2466,13 @@ export const WordStudio = {
     });
   },
 
-  setWatermark(text) {
+  setWatermark(text, styleOpts = null) {
     this.state.watermark = text;
+    if (styleOpts) this.state.watermarkStyle = { ...(this.state.watermarkStyle || {}), ...styleOpts };
     if (!this.watermarkEl) return;
-    this.watermarkEl.innerHTML = text ? Array(12).fill(`<span>${escapeXml(text)}</span>`).join("") : "";
+    const st = this.state.watermarkStyle || { color: "#64748b", opacity: 0.08, angle: -28, fontSize: 28 };
+    const spanStyle = `color:${escapeXml(st.color || "#64748b")};opacity:${st.opacity ?? 0.08};transform:rotate(${st.angle ?? -28}deg);font-size:${st.fontSize || 28}px;`;
+    this.watermarkEl.innerHTML = text ? Array(12).fill(`<span style="${spanStyle}">${escapeXml(text)}</span>`).join("") : "";
     this.notifyChanged();
   },
 
@@ -2522,9 +2873,11 @@ export const WordStudio = {
   getDocxExportOptions(titleOverride = "") {
     const paper = document.getElementById("word-paper");
     const orientation = paper?.classList?.contains("page-landscape") ? "landscape" : "portrait";
-    const margin = paper?.classList?.contains("margin-narrow")
-      ? "narrow"
-      : (paper?.classList?.contains("margin-wide") ? "wide" : "normal");
+    const margin = paper?.classList?.contains("margin-gbt9704")
+      ? "gbt9704"
+      : (paper?.classList?.contains("margin-narrow")
+        ? "narrow"
+        : (paper?.classList?.contains("margin-wide") ? "wide" : "normal"));
     const hdrEl = this.editor?.querySelector(".docx-running-header");
     const ftrEl = this.editor?.querySelector(".docx-running-footer");
     const headerText = (hdrEl?.textContent || [this.state.headerLeft, this.state.headerRight].filter(Boolean).join("  ·  ") || "").trim();
@@ -2532,7 +2885,12 @@ export const WordStudio = {
     return {
       title: titleOverride || this.state.title || "未命名文档",
       defaultFont: this.state.lockedFont || "DengXian",
-      pageSetup: { orientation, margin },
+      pageSetup: {
+        paperSize: this.state.pageSize || "A4",
+        orientation,
+        margin,
+        columns: this.state.pageColumns || 1
+      },
       headerText,
       footerText,
       coverSkipPageNum: !!this.state.coverSkipPageNum
@@ -2670,15 +3028,26 @@ export const WordStudio = {
     const headerBandEl = hlEl?.closest(".word-paper-header");
     if (headerBandEl) headerBandEl.style.display = "none";
     const paperEl = document.getElementById("word-paper");
-    if (paperEl) paperEl.classList.remove("page-landscape", "margin-narrow", "margin-wide");
+    if (paperEl) paperEl.classList.remove("page-landscape", "margin-narrow", "margin-wide", "margin-gbt9704");
+    this.setColumns(1, { silent: true });
 
     if (kind === "docx" || name.endsWith(".docx")) {
       const docxRes = await importDocxWithMeta(detected?.buffer ?? await file.arrayBuffer());
       this.editor.innerHTML = docxRes.html;
       if (paperEl && docxRes.pageSetup) {
+        this.state.pageSize = docxRes.pageSetup.paperSize || "A4";
+        this.state.pageOrientation = docxRes.pageSetup.orientation || "portrait";
+        this.state.pageMargin = docxRes.pageSetup.margin || "standard";
         paperEl.classList.toggle("page-landscape", docxRes.pageSetup.orientation === "landscape");
         if (docxRes.pageSetup.margin === "narrow") paperEl.classList.add("margin-narrow");
         else if (docxRes.pageSetup.margin === "wide") paperEl.classList.add("margin-wide");
+        else if (docxRes.pageSetup.margin === "gbt9704") paperEl.classList.add("margin-gbt9704");
+        if (docxRes.pageSetup.columns > 1) this.setColumns(docxRes.pageSetup.columns, { silent: true });
+      }
+      if (docxRes.defaultFont) {
+        this.state.lockedFont = docxRes.defaultFont;
+        const fontSel = document.getElementById("word-font-select");
+        if (fontSel) ensureFontOptionInSelect(fontSel, docxRes.defaultFont);
       }
     } else if (kind === "odt" || name.endsWith(".odt")) {
       this.editor.innerHTML = await importOdtBuffer(detected?.buffer ?? await file.arrayBuffer());
@@ -2733,7 +3102,8 @@ export const WordStudio = {
       state: {
         ...this.state,
         comments: Array.isArray(this.state.comments) ? this.state.comments.map(c => ({ ...c })) : [],
-        painterStyle: this.state.painterStyle ? { ...this.state.painterStyle } : null
+        painterStyle: this.state.painterStyle ? { ...this.state.painterStyle } : null,
+        watermarkStyle: this.state.watermarkStyle ? { ...this.state.watermarkStyle } : null
       },
       html: (isStruct || isBig) ? "" : (this.editor ? this.editor.innerHTML : ""),
       mdValue: this.mdTextarea ? this.mdTextarea.value : "",
@@ -2742,6 +3112,7 @@ export const WordStudio = {
       paperLandscape: this.paperEl?.classList?.contains("page-landscape") || false,
       paperMarginNarrow: this.paperEl?.classList?.contains("margin-narrow") || false,
       paperMarginWide: this.paperEl?.classList?.contains("margin-wide") || false,
+      paperMarginGbt: this.paperEl?.classList?.contains("margin-gbt9704") || false,
       _largeDocState: this._largeDocState || null,
       _bigText: this._bigText ? { ...this._bigText } : null,
       _bigTextPageCache: this._bigText ? new Map(this._bigTextPageCache) : null,
@@ -2764,6 +3135,7 @@ export const WordStudio = {
       ...snap.state,
       comments: Array.isArray(snap.state.comments) ? snap.state.comments.map(c => ({ ...c })) : [],
       painterStyle: snap.state.painterStyle ? { ...snap.state.painterStyle } : null,
+      watermarkStyle: snap.state.watermarkStyle ? { ...snap.state.watermarkStyle } : { color: "#64748b", opacity: 0.08, angle: -28, fontSize: 28 },
       structuredFullscreen: false
     };
 
@@ -2771,21 +3143,36 @@ export const WordStudio = {
       this.paperEl.classList.toggle("page-landscape", !!snap.paperLandscape);
       this.paperEl.classList.toggle("margin-narrow", !!snap.paperMarginNarrow);
       this.paperEl.classList.toggle("margin-wide", !!snap.paperMarginWide);
+      this.paperEl.classList.toggle("margin-gbt9704", !!snap.paperMarginGbt);
       this.paperEl.classList.toggle("fluid-layout", !!this.state.fluidLayout);
     }
     if (this.editor) {
       this.editor.style.fontFamily = snap.editorFontFamily || "";
       this.editor.style.fontSize = snap.editorFontSize || "";
       this.editor.classList.toggle("indent-2em", !!this.state.indent2em);
+      this.editor.classList.toggle("show-pilcrow", !!this.state.showPilcrow);
     }
+    this.setColumns(this.state.pageColumns || 1, { silent: true });
+    this.setPageBgColor(this.state.pageBgColor || "", { silent: true });
 
     const fontSel = document.getElementById("word-font-select");
-    if (fontSel && this.state.lockedFont && Array.from(fontSel.options).some(o => o.value === this.state.lockedFont)) {
-      fontSel.value = this.state.lockedFont;
+    if (fontSel && this.state.lockedFont) {
+      ensureFontOptionInSelect(fontSel, this.state.lockedFont);
     }
     document.getElementById("word-btn-indent2em")?.classList.toggle("active", !!this.state.indent2em);
     document.getElementById("word-btn-cover-skip")?.classList.toggle("active", !!this.state.coverSkipPageNum);
     document.getElementById("word-btn-auto-number")?.classList.toggle("active", !!this.state.autoNumbered);
+    document.getElementById("word-btn-pilcrow")?.classList.toggle("active", !!this.state.showPilcrow);
+    document.getElementById("word-btn-ruler")?.classList.toggle("active", !!this.state.showRuler);
+    const tcBtn = document.getElementById("word-btn-track-changes");
+    if (tcBtn) {
+      tcBtn.classList.toggle("active", !!this.state.trackChanges);
+      tcBtn.textContent = this.state.trackChanges ? "修订追踪模式 (开 ●)" : "修订追踪模式 (关)";
+    }
+    if (this.rulerEl) {
+      this.rulerEl.style.display = this.state.showRuler ? "flex" : "none";
+      if (this.state.showRuler) this.renderRuler();
+    }
     const hl = document.getElementById("word-header-left");
     const hr = document.getElementById("word-header-right");
     if (hl) hl.textContent = this.state.headerLeft || "";
@@ -2824,6 +3211,622 @@ export const WordStudio = {
     requestAnimationFrame(() => {
       if (this.paperEl?.parentElement) this.paperEl.parentElement.scrollTop = snap.scrollTop || 0;
       if (this.mdTextarea) this.mdTextarea.scrollTop = snap.mdScrollTop || 0;
+    });
+  },
+
+  /* ---------- Word v1.9.0 Full Core Capabilities ---------- */
+  _getActiveBlockElement() {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !this.editor) return null;
+    let node = sel.anchorNode;
+    if (!node || !this.editor.contains(node)) return null;
+    let el = node.nodeType === 1 ? node : node.parentElement;
+    while (el && el !== this.editor) {
+      if (/^(P|H1|H2|H3|H4|H5|H6|BLOCKQUOTE|LI|DIV|TD|TH)$/.test(el.tagName)) return el;
+      el = el.parentElement;
+    }
+    return this.editor.querySelector("p, h1, h2, h3, div") || null;
+  },
+
+  syncToolbarToCursor() {
+    if (!this.editor || this.state.mode === "json" || this._bigText) return;
+    const sel = window.getSelection();
+    if (!sel || !sel.anchorNode || !this.editor.contains(sel.anchorNode)) return;
+    const el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+    if (!el) return;
+    const cs = window.getComputedStyle(el);
+
+    const fontSel = document.getElementById("word-font-select");
+    if (fontSel && document.activeElement !== fontSel) {
+      const primary = extractPrimaryFontName(el.style?.fontFamily || cs.fontFamily || this.state.lockedFont || "DengXian");
+      ensureFontOptionInSelect(fontSel, primary);
+    }
+
+    const sizeSel = document.getElementById("word-fontsize-select");
+    if (sizeSel && document.activeElement !== sizeSel) {
+      const px = parseFloat(cs.fontSize || "14");
+      const pt = Math.round((px * 0.75) * 2) / 2; // round to nearest 0.5pt
+      const ptVal = `${pt}pt`;
+      if ([...sizeSel.options].some(o => o.value === ptVal)) {
+        sizeSel.value = ptVal;
+      } else {
+        let bestOpt = null, bestDiff = Infinity;
+        for (const o of sizeSel.options) {
+          const ov = parseFloat(o.value);
+          if (Number.isFinite(ov) && Math.abs(ov - pt) < bestDiff) {
+            bestDiff = Math.abs(ov - pt);
+            bestOpt = o;
+          }
+        }
+        if (bestOpt && bestDiff <= 0.6) sizeSel.value = bestOpt.value;
+      }
+    }
+
+    const blockSel = document.getElementById("word-block-select");
+    const blk = this._getActiveBlockElement();
+    if (blockSel && blk && document.activeElement !== blockSel) {
+      const tag = blk.tagName.toLowerCase();
+      if ([...blockSel.options].some(o => o.value === tag)) blockSel.value = tag;
+      else blockSel.value = "p";
+    }
+
+    const safeState = (cmd) => { try { return document.queryCommandState(cmd); } catch { return false; } };
+    document.getElementById("word-cmd-bold")?.classList.toggle("active", safeState("bold") || parseInt(cs.fontWeight, 10) >= 600);
+    document.getElementById("word-cmd-italic")?.classList.toggle("active", safeState("italic") || cs.fontStyle === "italic");
+    document.getElementById("word-cmd-underline")?.classList.toggle("active", safeState("underline") || cs.textDecorationLine.includes("underline"));
+    document.getElementById("word-cmd-strike")?.classList.toggle("active", safeState("strikeThrough") || cs.textDecorationLine.includes("line-through"));
+    document.getElementById("word-cmd-sup")?.classList.toggle("active", safeState("superscript"));
+    document.getElementById("word-cmd-sub")?.classList.toggle("active", safeState("subscript"));
+
+    const ta = cs.textAlign || "left";
+    document.getElementById("word-align-left")?.classList.toggle("active", ta === "left" || ta === "start");
+    document.getElementById("word-align-center")?.classList.toggle("active", ta === "center");
+    document.getElementById("word-align-right")?.classList.toggle("active", ta === "right" || ta === "end");
+    document.getElementById("word-align-full")?.classList.toggle("active", ta === "justify");
+  },
+
+  stepSelectionFontSize(delta) {
+    const scale = [8, 9, 10, 10.5, 11, 12, 14, 15, 16, 18, 20, 22, 24, 26, 28, 36, 42, 48, 72];
+    const sel = window.getSelection();
+    const hasSelection = sel && sel.rangeCount > 0 && !sel.isCollapsed && this.editor.contains(sel.getRangeAt(0).commonAncestorContainer);
+    const refEl = hasSelection
+      ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement)
+      : this.editor;
+    const curPx = parseFloat(window.getComputedStyle(refEl).fontSize || "14");
+    const curPt = curPx * 0.75;
+    let idx = scale.findIndex(v => v >= curPt - 0.3);
+    if (idx < 0) idx = scale.length - 1;
+    const nextIdx = Math.max(0, Math.min(scale.length - 1, idx + delta));
+    const nextPt = `${scale[nextIdx]}pt`;
+    if (hasSelection) this.applyInlineStyle("fontSize", nextPt);
+    else this.editor.style.fontSize = nextPt;
+    const sizeSel = document.getElementById("word-fontsize-select");
+    if (sizeSel && [...sizeSel.options].some(o => o.value === nextPt)) sizeSel.value = nextPt;
+    this.syncFromWysiwyg();
+    showToast(`字号已调整为 ${nextPt}`);
+  },
+
+  applyStylePreset(preset) {
+    this.editor.focus();
+    const blk = this._getActiveBlockElement();
+    if (preset === "body") {
+      document.execCommand("formatBlock", false, "P");
+      const target = this._getActiveBlockElement();
+      if (target) {
+        target.style.fontFamily = resolveOfficeFontCss("DengXian");
+        target.style.fontSize = "10.5pt";
+        target.style.lineHeight = "1.5";
+        target.style.color = "";
+        target.style.textAlign = "left";
+      }
+      showToast("已应用「标准正文」样式");
+    } else if (preset === "h1" || preset === "h2" || preset === "h3") {
+      document.execCommand("formatBlock", false, preset.toUpperCase());
+      showToast(`已应用「标题 ${preset.slice(1)}」样式`);
+    } else if (preset === "subtitle") {
+      document.execCommand("formatBlock", false, "P");
+      const target = this._getActiveBlockElement();
+      if (target) {
+        target.style.fontSize = "14pt";
+        target.style.color = "#475569";
+        target.style.letterSpacing = "0.6px";
+        target.style.marginBottom = "14pt";
+      }
+      showToast("已应用「优雅副标题」样式");
+    } else if (preset === "quote") {
+      document.execCommand("formatBlock", false, "BLOCKQUOTE");
+      showToast("已应用「现代引文块」样式");
+    } else if (preset === "callout") {
+      const selTxt = window.getSelection()?.toString().trim() || "核心要点：在此输入需要重点强调的结论、风险提示或行动摘要。";
+      this.insertHtmlAtEndOrSelection(`<div class="word-callout-box" style="padding:12px 16px;border-left:4px solid var(--mod-word);background:var(--bg-subtle);border-radius:0 8px 8px 0;margin:12px 0;">${escapeXml(selTxt)}</div><p></p>`);
+      showToast("已插入重点提示卡片");
+    } else if (preset === "gbt9704-title") {
+      const txt = window.getSelection()?.toString().trim() || (blk?.textContent?.trim()) || "关于全面推进数字化办公提质增效的通知";
+      const html = `<h1 style="text-align:center;color:#c81e1e;font-family:${resolveOfficeFontCss("方正小标宋简体")};font-size:22pt;font-weight:700;line-height:1.4;margin-bottom:10pt;">${escapeXml(txt)}</h1><hr style="border:none;border-top:2px solid #c81e1e;margin:6px 0 18px;"/><p></p>`;
+      this.insertHtmlAtEndOrSelection(html);
+      showToast("已插入「国标红头公文标题」(方正小标宋 22pt + 红线)");
+    } else if (preset === "gbt9704-body") {
+      this.state.lockedFont = "仿宋_GB2312";
+      this.state.pageMargin = "gbt9704";
+      this.state.indent2em = true;
+      const fsCss = resolveOfficeFontCss("仿宋_GB2312");
+      this.paperEl.style.fontFamily = fsCss;
+      this.editor.style.fontFamily = fsCss;
+      this.editor.style.fontSize = "16pt";
+      this.editor.style.lineHeight = "28pt";
+      this.editor.classList.add("indent-2em");
+      this.paperEl.classList.remove("margin-narrow", "margin-wide");
+      this.paperEl.classList.add("margin-gbt9704");
+      const fontSel = document.getElementById("word-font-select");
+      if (fontSel) ensureFontOptionInSelect(fontSel, "仿宋_GB2312");
+      const szSel = document.getElementById("word-fontsize-select");
+      if (szSel && [...szSel.options].some(o => o.value === "16pt")) szSel.value = "16pt";
+      const lhSel = document.getElementById("word-lineheight-select");
+      if (lhSel) lhSel.value = "28pt";
+      showToast("已一键套用 GB/T 9704 国标公文排版（仿宋三号 16pt · 固定行距 28pt · 国标页边距）");
+    }
+    this.syncFromWysiwyg();
+    this.syncToolbarToCursor();
+  },
+
+  adjustParagraphIndent(delta) {
+    this.editor.focus();
+    const sel = window.getSelection();
+    const anchorEl = sel?.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : null;
+    if (anchorEl?.closest?.("li")) {
+      document.execCommand(delta > 0 ? "indent" : "outdent", false, null);
+      this.syncFromWysiwyg();
+      return;
+    }
+    const blk = this._getActiveBlockElement();
+    if (!blk) return;
+    const curPx = parseFloat(blk.style.marginLeft || "0") || 0;
+    const nextPx = Math.max(0, Math.min(240, curPx + delta * 28));
+    blk.style.marginLeft = nextPx > 0 ? `${nextPx}px` : "";
+    this.syncFromWysiwyg();
+    showToast(delta > 0 ? "已增加段落左缩进" : "已减少段落左缩进");
+  },
+
+  setColumns(n, { silent = false } = {}) {
+    const cols = Math.max(1, Math.min(3, Number(n) || 1));
+    this.state.pageColumns = cols;
+    if (this.editor) {
+      this.editor.classList.toggle("word-columns-2", cols === 2);
+      this.editor.classList.toggle("word-columns-3", cols === 3);
+    }
+    const colSel = document.getElementById("word-columns-select");
+    if (colSel) colSel.value = String(cols);
+    if (!silent) {
+      showToast(cols === 1 ? "已切换为单栏排版" : `已切换为 ${cols} 栏排版（支持 DOCX 导出）`);
+      this.notifyChanged();
+    }
+  },
+
+  setPageBgColor(color, { silent = false } = {}) {
+    this.state.pageBgColor = color || "";
+    if (this.paperEl) {
+      this.paperEl.style.background = color || "";
+    }
+    const inp = document.getElementById("word-page-bg-color");
+    if (inp) inp.value = color || "#ffffff";
+    if (!silent) this.notifyChanged();
+  },
+
+  toggleRuler() {
+    this.state.showRuler = !this.state.showRuler;
+    document.getElementById("word-btn-ruler")?.classList.toggle("active", this.state.showRuler);
+    if (this.rulerEl) {
+      this.rulerEl.style.display = this.state.showRuler ? "flex" : "none";
+      if (this.state.showRuler) this.renderRuler();
+    }
+    showToast(this.state.showRuler ? "已显示厘米排版标尺" : "已隐藏排版标尺");
+  },
+
+  renderRuler() {
+    if (!this.rulerEl) return;
+    const isLand = this.paperEl?.classList?.contains("page-landscape");
+    const totalCm = isLand ? 29 : 21;
+    let ticks = "";
+    for (let cm = 0; cm <= totalCm; cm++) {
+      ticks += `<div class="ruler-cm"><span>${cm > 0 && cm < totalCm ? cm : ""}</span></div>`;
+    }
+    this.rulerEl.innerHTML = `<div class="ruler-track">${ticks}</div>`;
+  },
+
+  togglePilcrow() {
+    this.state.showPilcrow = !this.state.showPilcrow;
+    this.editor?.classList.toggle("show-pilcrow", this.state.showPilcrow);
+    document.getElementById("word-btn-pilcrow")?.classList.toggle("active", this.state.showPilcrow);
+    showToast(this.state.showPilcrow ? "已显示段落格式标记 (¶)" : "已隐藏格式标记");
+  },
+
+  openParagraphSetupModal() {
+    const blk = this._getActiveBlockElement() || this.editor.querySelector("p");
+    const cs = blk ? window.getComputedStyle(blk) : null;
+    const curAlign = blk?.style?.textAlign || cs?.textAlign || "left";
+    const curBefore = Math.round((parseFloat(blk?.style?.marginTop || "0") || 0) * 0.75);
+    const curAfter = Math.round((parseFloat(blk?.style?.marginBottom || "10") || 0) * 0.75);
+    const curLeft = Math.round((parseFloat(blk?.style?.marginLeft || "0") || 0) * 0.75);
+    const curIndent = blk?.style?.textIndent || "0";
+    const curLh = blk?.style?.lineHeight || this.editor?.style?.lineHeight || "1.5";
+    const curLs = parseFloat(blk?.style?.letterSpacing || "0") || 0;
+
+    openModal({
+      title: "段落详细设置（对齐 / 缩进 / 段距 / 边框底纹）",
+      bodyHtml: `
+        <div class="dialog-row">
+          <div class="dialog-field">
+            <label>对齐方式</label>
+            <select class="dialog-input" id="para-align">
+              <option value="left" ${curAlign === "left" || curAlign === "start" ? "selected" : ""}>左对齐</option>
+              <option value="center" ${curAlign === "center" ? "selected" : ""}>居中对齐</option>
+              <option value="right" ${curAlign === "right" ? "selected" : ""}>右对齐</option>
+              <option value="justify" ${curAlign === "justify" ? "selected" : ""}>两端对齐</option>
+            </select>
+          </div>
+          <div class="dialog-field">
+            <label>首行 / 悬挂缩进</label>
+            <select class="dialog-input" id="para-special-indent">
+              <option value="none" ${curIndent === "0" || !curIndent ? "selected" : ""}>无特殊缩进</option>
+              <option value="first2em" ${curIndent === "2em" ? "selected" : ""}>首行缩进 2 字符</option>
+              <option value="hanging" ${curIndent.startsWith("-") ? "selected" : ""}>悬挂缩进 2 字符</option>
+            </select>
+          </div>
+        </div>
+        <div class="dialog-row">
+          <div class="dialog-field"><label>段前间距 (pt)</label><input type="number" class="dialog-input" id="para-before" min="0" max="120" value="${curBefore}" /></div>
+          <div class="dialog-field"><label>段后间距 (pt)</label><input type="number" class="dialog-input" id="para-after" min="0" max="120" value="${curAfter}" /></div>
+          <div class="dialog-field"><label>左缩进 (pt)</label><input type="number" class="dialog-input" id="para-left" min="0" max="200" value="${curLeft}" /></div>
+        </div>
+        <div class="dialog-row">
+          <div class="dialog-field">
+            <label>行距</label>
+            <select class="dialog-input" id="para-lh">
+              <option value="1.0" ${curLh === "1.0" ? "selected" : ""}>单倍 (1.0x)</option>
+              <option value="1.15" ${curLh === "1.15" ? "selected" : ""}>Office 默认 (1.15x)</option>
+              <option value="1.5" ${curLh === "1.5" ? "selected" : ""}>1.5 倍行距</option>
+              <option value="2.0" ${curLh === "2.0" ? "selected" : ""}>2.0 倍行距</option>
+              <option value="28pt" ${curLh === "28pt" ? "selected" : ""}>固定值 28 磅 (公文)</option>
+            </select>
+          </div>
+          <div class="dialog-field"><label>字间距 (px)</label><input type="number" class="dialog-input" id="para-ls" min="-2" max="20" step="0.5" value="${curLs}" /></div>
+          <div class="dialog-field">
+            <label>段落边框</label>
+            <select class="dialog-input" id="para-border">
+              <option value="none">无边框</option>
+              <option value="bottom">底部横线</option>
+              <option value="left">左侧强调竖线</option>
+              <option value="box">四周方框</option>
+            </select>
+          </div>
+        </div>
+      `,
+      confirmText: "应用到当前段落",
+      onConfirm: (body) => {
+        if (!blk) return;
+        blk.style.textAlign = body.querySelector("#para-align").value;
+        blk.style.marginTop = `${Number(body.querySelector("#para-before").value || 0)}pt`;
+        blk.style.marginBottom = `${Number(body.querySelector("#para-after").value || 0)}pt`;
+        const leftPt = Number(body.querySelector("#para-left").value || 0);
+        blk.style.marginLeft = leftPt > 0 ? `${leftPt}pt` : "";
+        const sp = body.querySelector("#para-special-indent").value;
+        if (sp === "first2em") {
+          blk.style.textIndent = "2em";
+          blk.style.paddingLeft = "";
+        } else if (sp === "hanging") {
+          blk.style.paddingLeft = "2em";
+          blk.style.textIndent = "-2em";
+        } else {
+          blk.style.textIndent = "";
+          blk.style.paddingLeft = "";
+        }
+        blk.style.lineHeight = body.querySelector("#para-lh").value;
+        const ls = Number(body.querySelector("#para-ls").value || 0);
+        blk.style.letterSpacing = ls !== 0 ? `${ls}px` : "";
+        const bdr = body.querySelector("#para-border").value;
+        blk.style.border = "";
+        blk.style.borderBottom = "";
+        blk.style.borderLeft = "";
+        if (bdr === "bottom") blk.style.borderBottom = "1.5px solid #334155";
+        else if (bdr === "left") { blk.style.borderLeft = "3px solid var(--mod-word)"; blk.style.paddingLeft = "12px"; }
+        else if (bdr === "box") { blk.style.border = "1px solid #94a3b8"; blk.style.padding = "8px 12px"; }
+        this.syncFromWysiwyg();
+        showToast("已更新当前段落排版属性（支持 DOCX 导出）");
+      }
+    });
+  },
+
+  openCustomTableModal() {
+    openModal({
+      title: "插入自定义行列表格",
+      bodyHtml: `
+        <div class="dialog-row">
+          <div class="dialog-field"><label>行数 (含表头)</label><input type="number" class="dialog-input" id="ctbl-rows" min="1" max="20" value="4" /></div>
+          <div class="dialog-field"><label>列数</label><input type="number" class="dialog-input" id="ctbl-cols" min="1" max="10" value="4" /></div>
+        </div>
+        <div class="dialog-field">
+          <label>表格视觉风格</label>
+          <select class="dialog-input" id="ctbl-style">
+            <option value="zebra-table">斑马纹现代商业表</option>
+            <option value="three-line-table">国标学术三线表</option>
+            <option value="executive-table">深蓝高管报告表</option>
+            <option value="borderless-table">极简无框排列表</option>
+          </select>
+        </div>
+      `,
+      confirmText: "插入表格",
+      onConfirm: (body) => {
+        const rows = Math.max(1, Math.min(20, Number(body.querySelector("#ctbl-rows").value) || 4));
+        const cols = Math.max(1, Math.min(10, Number(body.querySelector("#ctbl-cols").value) || 4));
+        const cls = body.querySelector("#ctbl-style").value || "zebra-table";
+        const ths = Array.from({ length: cols }, (_, c) => `<th>列标题 ${c + 1}</th>`).join("");
+        const trs = Array.from({ length: Math.max(1, rows - 1) }, (_, r) =>
+          `<tr>${Array.from({ length: cols }, (_, c) => `<td>单元格 ${r + 1}-${c + 1}</td>`).join("")}</tr>`
+        ).join("");
+        this.insertHtmlAtEndOrSelection(`<table class="${cls}"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table><p></p>`);
+        const tables = this.editor.querySelectorAll("table");
+        this.activeTableEl = tables[tables.length - 1] || null;
+        this.activeCellEl = this.activeTableEl?.querySelector("td, th") || null;
+        if (this.activeTableEl) this.tableBarEl?.classList.add("open");
+        showToast(`已插入 ${rows} 行 × ${cols} 列精美表格`);
+      }
+    });
+  },
+
+  openCustomWatermarkModal() {
+    const st = this.state.watermarkStyle || { color: "#64748b", opacity: 0.08, angle: -28, fontSize: 28 };
+    openModal({
+      title: "自定义防伪水印",
+      bodyHtml: `
+        <div class="dialog-field"><label>水印文字（留空将移除水印）</label><input type="text" class="dialog-input" id="wm-text" value="${escapeXml(this.state.watermark || "AIROFFICE · 内部机密")}" /></div>
+        <div class="dialog-row">
+          <div class="dialog-field"><label>文字颜色</label><input type="color" class="dialog-input" id="wm-color" value="${escapeXml(st.color || "#64748b")}" style="height:36px;padding:2px;" /></div>
+          <div class="dialog-field"><label>不透明度 (0.04–0.30)</label><input type="number" class="dialog-input" id="wm-opacity" min="0.03" max="0.35" step="0.02" value="${st.opacity ?? 0.08}" /></div>
+        </div>
+        <div class="dialog-row">
+          <div class="dialog-field"><label>旋转角度 (°)</label><input type="number" class="dialog-input" id="wm-angle" min="-60" max="60" value="${st.angle ?? -28}" /></div>
+          <div class="dialog-field"><label>字号 (px)</label><input type="number" class="dialog-input" id="wm-size" min="16" max="64" value="${st.fontSize || 28}" /></div>
+        </div>
+      `,
+      confirmText: "应用水印",
+      onConfirm: (body) => {
+        const txt = (body.querySelector("#wm-text")?.value || "").trim();
+        this.setWatermark(txt, {
+          color: body.querySelector("#wm-color").value || "#64748b",
+          opacity: Math.max(0.03, Math.min(0.35, Number(body.querySelector("#wm-opacity").value) || 0.08)),
+          angle: Number(body.querySelector("#wm-angle").value) || -28,
+          fontSize: Math.max(16, Math.min(64, Number(body.querySelector("#wm-size").value) || 28))
+        });
+        showToast(txt ? `已应用自定义水印「${txt}」` : "已移除文档水印");
+      }
+    });
+  },
+
+  insertFootnote() {
+    openModal({
+      title: "插入自动编号脚注",
+      bodyHtml: `<div class="dialog-field"><label>脚注注释内容（自动编号并支持 DOCX 导出）</label><textarea class="dialog-input" id="fn-text-inp" rows="3" placeholder="输入引文来源、术语说明或数据注脚..."></textarea></div>`,
+      confirmText: "插入脚注",
+      onMount: (body) => setTimeout(() => body.querySelector("#fn-text-inp")?.focus(), 20),
+      onConfirm: (body) => {
+        const noteText = (body.querySelector("#fn-text-inp")?.value || "").trim();
+        if (!noteText) return false;
+        const existingCount = this.editor.querySelectorAll(".word-fn-ref").length;
+        const id = existingCount + 1;
+        this.insertHtmlAtEndOrSelection(`<sup class="word-fn-ref" data-fn-id="${id}"><a href="#word-fn-${id}" title="${escapeXml(noteText)}">[${id}]</a></sup>`);
+        let fnSec = this.editor.querySelector("section.word-footnotes");
+        if (!fnSec) {
+          fnSec = document.createElement("section");
+          fnSec.className = "word-footnotes";
+          fnSec.innerHTML = `<hr class="word-fn-sep"/><ol class="word-fn-list"></ol>`;
+          this.editor.appendChild(fnSec);
+        }
+        const ol = fnSec.querySelector("ol.word-fn-list") || fnSec;
+        const li = document.createElement("li");
+        li.id = `word-fn-${id}`;
+        li.setAttribute("data-fn-id", String(id));
+        li.textContent = noteText;
+        ol.appendChild(li);
+        this.renumberFootnotes();
+        this.syncFromWysiwyg();
+        showToast(`已插入脚注 [${id}]（点击角标可直接跳转文末注脚）`);
+      }
+    });
+  },
+
+  renumberFootnotes() {
+    if (!this.editor) return;
+    const refs = Array.from(this.editor.querySelectorAll(".word-fn-ref"));
+    refs.forEach((ref, i) => {
+      const n = i + 1;
+      const oldId = ref.getAttribute("data-fn-id");
+      ref.setAttribute("data-fn-id", String(n));
+      const a = ref.querySelector("a");
+      if (a) { a.setAttribute("href", `#word-fn-${n}`); a.textContent = `[${n}]`; }
+      if (oldId && oldId !== String(n)) {
+        const li = this.editor.querySelector(`#word-fn-${oldId}`);
+        if (li) { li.id = `word-fn-${n}`; li.setAttribute("data-fn-id", String(n)); }
+      }
+    });
+  },
+
+  insertBookmark() {
+    openModal({
+      title: "插入文档书签锚点",
+      bodyHtml: `<div class="dialog-field"><label>书签名称</label><input type="text" class="dialog-input" id="bm-name-inp" placeholder="如：关键结论、财务附录" /></div>`,
+      confirmText: "插入书签",
+      onMount: (body) => setTimeout(() => body.querySelector("#bm-name-inp")?.focus(), 20),
+      onConfirm: (body) => {
+        const name = (body.querySelector("#bm-name-inp")?.value || "").trim();
+        if (!name) return false;
+        const safeId = `bm-${name.replace(/[^\w\u4e00-\u9fa5-]/g, "_")}`;
+        this.insertHtmlAtEndOrSelection(`<span class="word-bookmark" id="${escapeXml(safeId)}" data-bookmark="${escapeXml(name)}" title="书签：${escapeXml(name)}">🔖${escapeXml(name)}</span> `);
+        this.syncFromWysiwyg();
+        showToast(`已插入书签「${name}」`);
+      }
+    });
+  },
+
+  openSymbolModal() {
+    const groups = [
+      { name: "常用标点与序号", chars: ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩", "「", "」", "『", "』", "【", "】", "§", "※", "℃", "‰", "—", "…", "•", "·"] },
+      { name: "数学与公式符号", chars: ["±", "×", "÷", "≠", "≈", "≤", "≥", "∞", "∑", "∏", "√", "∫", "∂", "∆", "π", "α", "β", "γ", "δ", "λ", "μ", "σ", "ω", "∈", "∉", "⊂", "∪", "∩", "∀", "∃"] },
+      { name: "箭头与标记", chars: ["→", "←", "↑", "↓", "↔", "⇒", "⇐", "⇔", "✓", "✗", "★", "☆", "●", "○", "■", "□", "▲", "△", "◆", "◇"] },
+      { name: "商业与货币", chars: ["¥", "€", "£", "$", "©", "®", "™", "№", "℗", "℠"] }
+    ];
+    openModal({
+      title: "插入特殊符号与数学公式",
+      bodyHtml: groups.map(g => `
+        <div style="margin-bottom:10px;">
+          <div style="font-size:11.5px;font-weight:600;color:var(--ink-tertiary);margin-bottom:6px;">${escapeXml(g.name)}</div>
+          <div style="display:flex;flex-wrap:wrap;gap:5px;">
+            ${g.chars.map(ch => `<button type="button" class="btn btn-sm sym-pick-btn" data-sym="${escapeXml(ch)}" style="min-width:32px;height:30px;padding:0;font-size:14px;">${escapeXml(ch)}</button>`).join("")}
+          </div>
+        </div>
+      `).join(""),
+      hideFooter: true,
+      onMount: (body, close) => {
+        body.querySelectorAll(".sym-pick-btn").forEach(btn => {
+          btn.onclick = () => {
+            const sym = btn.getAttribute("data-sym");
+            this.insertHtmlAtEndOrSelection(escapeXml(sym));
+            close();
+            showToast(`已插入符号 ${sym}`);
+          };
+        });
+      }
+    });
+  },
+
+  insertTextBox() {
+    this.insertHtmlAtEndOrSelection(`<div class="word-textbox" style="border:1.5px solid var(--border-strong);border-radius:8px;padding:12px 16px;margin:12px 0;background:var(--bg-subtle);"><p style="margin:0;font-weight:600;">文本框标题</p><p style="margin:6px 0 0;">在此输入独立文本框正文内容，可自由编辑样式与字体。</p></div><p></p>`);
+    showToast("已插入独立文本框");
+  },
+
+  toggleTrackChanges() {
+    this.state.trackChanges = !this.state.trackChanges;
+    const btn = document.getElementById("word-btn-track-changes");
+    if (btn) {
+      btn.classList.toggle("active", this.state.trackChanges);
+      btn.textContent = this.state.trackChanges ? "修订追踪模式 (开 ●)" : "修订追踪模式 (关)";
+    }
+    this.editor?.classList.toggle("track-changes-active", this.state.trackChanges);
+    showToast(this.state.trackChanges
+      ? "已开启「修订追踪模式」：新增标红下划线、删除标删除线（支持 DOCX 双向修订）"
+      : "已关闭修订追踪模式");
+    this.notifyChanged();
+  },
+
+  acceptAllRevisions() {
+    if (!this.editor) return;
+    let count = 0;
+    this.editor.querySelectorAll("ins.word-rev-ins, ins").forEach(el => {
+      const parent = el.parentNode;
+      while (el.firstChild) parent.insertBefore(el.firstChild, el);
+      el.remove();
+      count++;
+    });
+    this.editor.querySelectorAll("del.word-rev-del, del").forEach(el => {
+      el.remove();
+      count++;
+    });
+    this.syncFromWysiwyg();
+    showToast(count > 0 ? `已接受全部 ${count} 处文档修订` : "当前文档暂无待处理修订");
+  },
+
+  rejectAllRevisions() {
+    if (!this.editor) return;
+    let count = 0;
+    this.editor.querySelectorAll("ins.word-rev-ins, ins").forEach(el => {
+      el.remove();
+      count++;
+    });
+    this.editor.querySelectorAll("del.word-rev-del, del").forEach(el => {
+      const parent = el.parentNode;
+      while (el.firstChild) parent.insertBefore(el.firstChild, el);
+      el.remove();
+      count++;
+    });
+    this.syncFromWysiwyg();
+    showToast(count > 0 ? `已拒绝全部 ${count} 处文档修订` : "当前文档暂无待处理修订");
+  },
+
+  openWordContextMenu(x, y, targetEl) {
+    const menu = this.ctxMenuEl;
+    if (!menu) return;
+    const revEl = targetEl?.closest?.("ins, del");
+    const tbl = targetEl?.closest?.("table");
+    const cell = targetEl?.closest?.("td, th");
+    if (tbl) { this.activeTableEl = tbl; this.activeCellEl = cell; }
+
+    const items = [];
+    if (revEl) {
+      items.push(
+        {
+          label: "✓ 接受此项修订",
+          act: () => {
+            if (revEl.tagName === "INS") {
+              while (revEl.firstChild) revEl.parentNode.insertBefore(revEl.firstChild, revEl);
+            }
+            revEl.remove();
+            this.syncFromWysiwyg();
+            showToast("已接受此项修订");
+          }
+        },
+        {
+          label: "✕ 拒绝此项修订",
+          act: () => {
+            if (revEl.tagName === "DEL") {
+              while (revEl.firstChild) revEl.parentNode.insertBefore(revEl.firstChild, revEl);
+            }
+            revEl.remove();
+            this.syncFromWysiwyg();
+            showToast("已拒绝此项修订");
+          }
+        },
+        { sep: true }
+      );
+    }
+
+    items.push(
+      { label: "加粗 / 取消加粗 (⌘B)", act: () => { this.editor.focus(); document.execCommand("bold"); this.syncFromWysiwyg(); this.syncToolbarToCursor(); } },
+      { label: "斜体 / 取消斜体 (⌘I)", act: () => { this.editor.focus(); document.execCommand("italic"); this.syncFromWysiwyg(); this.syncToolbarToCursor(); } },
+      { label: "清除选中格式", act: () => { this.editor.focus(); document.execCommand("removeFormat"); this.syncFromWysiwyg(); this.syncToolbarToCursor(); } },
+      { sep: true },
+      { label: "段落详细设置...", act: () => this.openParagraphSetupModal() },
+      { label: "插入超链接...", act: () => this.openLinkModal() },
+      { label: "插入批注...", act: () => document.getElementById("word-btn-comment")?.click() },
+      { label: "插入脚注 [1]...", act: () => this.insertFootnote() }
+    );
+
+    if (tbl && !tbl.classList.contains("bigtext-viewer-table")) {
+      items.push(
+        { sep: true },
+        { label: "表格：在上方插入行", act: () => this.modifyActiveTable("add-row-above") },
+        { label: "表格：在下方插入行", act: () => this.modifyActiveTable("add-row") },
+        { label: "表格：在右侧插入列", act: () => this.modifyActiveTable("add-col") },
+        { label: "表格：合并相邻单元格", act: () => this.modifyActiveTable("merge") },
+        { label: "表格：拆分合并单元格", act: () => this.modifyActiveTable("split") },
+        { label: "表格：删除当前行", act: () => this.modifyActiveTable("del-row") },
+        { label: "表格：删除整个表格", act: () => this.modifyActiveTable("del-table") }
+      );
+    }
+
+    menu.innerHTML = items.map((it, i) => it.sep
+      ? `<div class="air-ctx-sep"></div>`
+      : `<button type="button" class="air-ctx-item" data-wctx-idx="${i}">${escapeXml(it.label)}</button>`
+    ).join("");
+    menu.style.display = "block";
+    const mw = menu.offsetWidth || 200;
+    const mh = menu.offsetHeight || 280;
+    menu.style.left = `${Math.min(window.innerWidth - mw - 10, Math.max(8, x))}px`;
+    menu.style.top = `${Math.min(window.innerHeight - mh - 10, Math.max(8, y))}px`;
+    menu.querySelectorAll("[data-wctx-idx]").forEach(btn => {
+      btn.onclick = () => {
+        menu.style.display = "none";
+        const item = items[Number(btn.getAttribute("data-wctx-idx"))];
+        if (item?.act) item.act();
+      };
     });
   },
 

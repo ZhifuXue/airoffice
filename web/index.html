@@ -20,7 +20,7 @@
         <div class="tb-menu brand-menu-pop" style="min-width:238px;">
           <div class="brand-menu-head">
             <div class="brand-menu-title">AirOffice 轻氧办公</div>
-            <span class="brand-menu-ver" id="brand-menu-ver">v1.8.4</span>
+            <span class="brand-menu-ver" id="brand-menu-ver">v1.9.0</span>
           </div>
           <button type="button" class="tool-chip brand-update-item" id="btn-brand-update">
             <span>检查版本更新…</span>
@@ -270,19 +270,29 @@
             </div>
             <button type="button" class="icon-btn" data-word-cmd="undo" id="word-cmd-undo" title="撤销 (⌘Z)">↶</button>
             <button type="button" class="icon-btn" data-word-cmd="redo" id="word-cmd-redo" title="重做 (⌘⇧Z)">↷</button>
+            <button type="button" class="icon-btn" id="word-btn-painter" title="格式刷（单击取样刷一次，双击连续刷）">🖌</button>
           </div>
 
           <div class="tool-cluster">
-            <select class="tool-select" id="word-block-select" aria-label="段落">
+            <select class="tool-select" id="word-block-select" aria-label="段落" style="max-width:74px;">
               <option value="p">正文</option>
               <option value="h1">标题 1</option>
               <option value="h2">标题 2</option>
               <option value="h3">标题 3</option>
+              <option value="h4">标题 4</option>
               <option value="blockquote">引文</option>
             </select>
-            <button type="button" class="icon-btn" data-word-cmd="bold" id="word-cmd-bold" title="加粗"><strong>B</strong></button>
-            <button type="button" class="icon-btn" data-word-cmd="italic" id="word-cmd-italic" title="斜体"><em>I</em></button>
-            <button type="button" class="icon-btn" data-word-cmd="underline" id="word-cmd-underline" title="下划线"><u>U</u></button>
+            <select class="tool-select word-toolbar-font-select" id="word-font-select" aria-label="Office 字体" title="Microsoft Office / WPS 全量中英文字体" style="max-width:128px;">
+              <option value="DengXian" selected>等线 (Office 默认)</option>
+            </select>
+            <select class="tool-select" id="word-fontsize-select" aria-label="Office 字号" title="中文字号与磅值完全对齐 Office" style="max-width:86px;">
+              <option value="10.5pt" selected>五号 (10.5pt)</option>
+            </select>
+            <button type="button" class="icon-btn" id="word-btn-font-inc" title="增大字号" style="font-size:11.5px;font-weight:700;">A+</button>
+            <button type="button" class="icon-btn" id="word-btn-font-dec" title="减小字号" style="font-size:11px;font-weight:700;">A-</button>
+            <button type="button" class="icon-btn" data-word-cmd="bold" id="word-cmd-bold" title="加粗 (⌘B)"><strong>B</strong></button>
+            <button type="button" class="icon-btn" data-word-cmd="italic" id="word-cmd-italic" title="斜体 (⌘I)"><em>I</em></button>
+            <button type="button" class="icon-btn" data-word-cmd="underline" id="word-cmd-underline" title="下划线 (⌘U)"><u>U</u></button>
             <button type="button" class="icon-btn" data-word-cmd="strikeThrough" id="word-cmd-strike" title="删除线"><s>S</s></button>
             <input type="color" class="color-swatch-input" id="word-forecolor" value="#181715" title="文字颜色" />
           </div>
@@ -290,61 +300,83 @@
           <div class="tool-cluster">
             <div class="tb-dropdown" id="dd-word-typo">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-word-typo">排版 <span class="tb-caret">▾</span></button>
-              <div class="tb-menu" style="min-width:252px;">
+              <div class="tb-menu" style="min-width:268px;">
                 <div class="tb-menu-row">
-                  <label>字体</label>
-                  <select class="tool-select" id="word-font-select" aria-label="Office 字体" style="flex:1;min-width:158px;">
-                    <option value="DengXian" selected>等线 (Office 默认)</option>
-                  </select>
-                </div>
-                <div class="tb-menu-row">
-                  <label>字号</label>
-                  <select class="tool-select" id="word-fontsize-select" aria-label="Office 字号" style="flex:1;min-width:158px;">
-                    <option value="10.5pt" selected>五号 (10.5pt)</option>
+                  <label>样式集</label>
+                  <select class="tool-select" id="word-style-preset-select" aria-label="样式库" style="flex:1;min-width:168px;">
+                    <option value="">— 一键应用样式集 —</option>
+                    <option value="body">标准正文 (等线 五号)</option>
+                    <option value="h1">标题 1 (深墨大标题)</option>
+                    <option value="h2">标题 2 (章节副标题)</option>
+                    <option value="h3">标题 3 (小节标题)</option>
+                    <option value="subtitle">优雅副标题</option>
+                    <option value="quote">现代引文块</option>
+                    <option value="callout">重点提示卡片</option>
+                    <option value="gbt9704-title">公文红头标题 (方正小标宋 22pt)</option>
+                    <option value="gbt9704-body">国标公文正文 (仿宋 三号 28pt行距)</option>
                   </select>
                 </div>
                 <div class="tb-menu-row">
                   <label>行距</label>
-                  <select class="tool-select" id="word-lineheight-select" aria-label="行距" style="flex:1;min-width:158px;">
+                  <select class="tool-select" id="word-lineheight-select" aria-label="行距" style="flex:1;min-width:168px;">
                     <option value="1.0">单倍行距 (1.0x)</option>
                     <option value="1.15">Office 默认 (1.15x)</option>
                     <option value="1.5" selected>1.5 倍行距</option>
                     <option value="1.75">1.75 倍行距</option>
                     <option value="2.0">2.0 倍行距</option>
                     <option value="2.5">2.5 倍行距</option>
+                    <option value="28pt">公文固定值 28磅 (GB/T 9704)</option>
                   </select>
                 </div>
                 <div class="tb-menu-row">
                   <label>对齐</label>
-                  <button type="button" class="icon-btn" data-word-cmd="justifyLeft" title="左对齐">⇤</button>
-                  <button type="button" class="icon-btn" data-word-cmd="justifyCenter" title="居中">⇔</button>
-                  <button type="button" class="icon-btn" data-word-cmd="justifyRight" title="右对齐">⇥</button>
-                  <button type="button" class="icon-btn" data-word-cmd="justifyFull" title="两端对齐">≡</button>
+                  <button type="button" class="icon-btn" data-word-cmd="justifyLeft" id="word-align-left" title="左对齐">⇤</button>
+                  <button type="button" class="icon-btn" data-word-cmd="justifyCenter" id="word-align-center" title="居中">⇔</button>
+                  <button type="button" class="icon-btn" data-word-cmd="justifyRight" id="word-align-right" title="右对齐">⇥</button>
+                  <button type="button" class="icon-btn" data-word-cmd="justifyFull" id="word-align-full" title="两端对齐">≡</button>
+                  <button type="button" class="icon-btn" id="word-btn-indent-dec" title="减少缩进">⇤¶</button>
+                  <button type="button" class="icon-btn" id="word-btn-indent-inc" title="增加缩进">¶⇥</button>
                 </div>
                 <div class="tb-menu-row">
-                  <label>样式</label>
+                  <label>修饰</label>
                   <input type="color" class="color-swatch-input" id="word-hilitecolor" value="#fef08a" title="荧光底色" />
                   <button type="button" class="icon-btn" data-word-cmd="superscript" id="word-cmd-sup" title="上标">X²</button>
                   <button type="button" class="icon-btn" data-word-cmd="subscript" id="word-cmd-sub" title="下标">X₂</button>
+                  <button type="button" class="icon-btn" id="word-btn-double-u" title="双下划线" style="text-decoration:underline double;">U</button>
+                  <button type="button" class="icon-btn" id="word-btn-smallcaps" title="小型大写字母" style="font-variant:small-caps;font-size:11px;">Aa</button>
                   <button type="button" class="icon-btn" data-word-cmd="removeFormat" id="word-cmd-clearfmt" title="清除格式">✕</button>
                 </div>
+                <div class="tb-menu-row">
+                  <label>分栏/纸色</label>
+                  <select class="tool-select" id="word-columns-select" aria-label="分栏" style="flex:1;">
+                    <option value="1" selected>单栏排版</option>
+                    <option value="2">两栏分栏</option>
+                    <option value="3">三栏分栏</option>
+                  </select>
+                  <input type="color" class="color-swatch-input" id="word-page-bg-color" value="#ffffff" title="纸张底色（护眼米黄/浅绿等）" />
+                </div>
                 <div class="tb-menu-sep"></div>
-                <button type="button" class="tool-chip" id="word-btn-painter">格式刷</button>
+                <button type="button" class="tool-chip" id="word-btn-para-setup">段落设置（段距/缩进/边框）</button>
                 <button type="button" class="tool-chip highlight-solve" id="word-btn-clean-format">一键净排</button>
                 <button type="button" class="tool-chip highlight-solve" id="word-btn-kill-blanks">清除空白页</button>
                 <button type="button" class="tool-chip highlight-solve" id="word-btn-auto-number">多级编号</button>
                 <button type="button" class="tool-chip" id="word-btn-indent2em">首行缩进</button>
                 <button type="button" class="tool-chip" id="word-btn-cover-skip">首页无页码</button>
-                <button type="button" class="tool-chip" id="word-btn-page-setup">页面设置（方向/边距）</button>
-                <button type="button" class="tool-chip" id="word-btn-fluid">宽幅视图</button>
+                <button type="button" class="tool-chip" id="word-btn-page-setup">页面设置（纸型/方向/边距）</button>
+                <div class="tb-menu-row">
+                  <button type="button" class="btn btn-sm" id="word-btn-ruler" style="flex:1;">标尺</button>
+                  <button type="button" class="btn btn-sm" id="word-btn-pilcrow" style="flex:1;" title="显示/隐藏段落格式标记">标记 ¶</button>
+                  <button type="button" class="btn btn-sm" id="word-btn-fluid" style="flex:1;">宽幅</button>
+                </div>
               </div>
             </div>
 
             <div class="tb-dropdown" id="dd-word-insert">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-word-insert">插入 <span class="tb-caret">▾</span></button>
-              <div class="tb-menu" style="min-width:176px;">
+              <div class="tb-menu" style="min-width:196px;">
                 <button type="button" class="tool-chip" id="word-btn-table">商业表格</button>
                 <button type="button" class="tool-chip" id="word-btn-threeline-table">三线表</button>
+                <button type="button" class="tool-chip" id="word-btn-custom-table">自定义行列表格...</button>
                 <button type="button" class="tool-chip" data-word-cmd="insertUnorderedList">无序列表</button>
                 <button type="button" class="tool-chip" data-word-cmd="insertOrderedList" id="word-btn-ol">有序列表</button>
                 <button type="button" class="tool-chip" id="word-btn-checklist">待办清单</button>
@@ -353,20 +385,29 @@
                 <input type="file" id="word-img-upload" accept="image/*" style="display:none;" />
                 <button type="button" class="tool-chip" onclick="document.getElementById('word-img-upload').click()">本地图片</button>
                 <button type="button" class="tool-chip" id="word-btn-link">超链接</button>
+                <button type="button" class="tool-chip" id="word-btn-textbox">文本框</button>
                 <button type="button" class="tool-chip" id="word-btn-codeblock">代码块</button>
+                <button type="button" class="tool-chip" id="word-btn-symbol">特殊符号 / 公式</button>
                 <div class="tb-menu-sep"></div>
                 <button type="button" class="tool-chip" id="word-btn-hr">水平分隔线</button>
                 <button type="button" class="tool-chip" id="word-btn-pagebreak">分页符</button>
+                <button type="button" class="tool-chip" id="word-btn-footnote">脚注 [1]</button>
+                <button type="button" class="tool-chip" id="word-btn-bookmark">书签锚点</button>
                 <button type="button" class="tool-chip" id="word-btn-datetime">当前日期</button>
                 <button type="button" class="tool-chip" id="word-btn-insert-toc">自动目录</button>
-                <button type="button" class="tool-chip" id="word-btn-watermark">水印</button>
+                <button type="button" class="tool-chip" id="word-btn-watermark">水印开关</button>
+                <button type="button" class="tool-chip" id="word-btn-watermark-custom">自定义水印...</button>
                 <button type="button" class="tool-chip" id="word-btn-comment">批注</button>
               </div>
             </div>
 
             <div class="tb-dropdown" id="dd-word-tools">
-              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-word-tools">工具 <span class="tb-caret">▾</span></button>
-              <div class="tb-menu" style="min-width:178px;">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-word-tools">审阅 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu" style="min-width:196px;">
+                <button type="button" class="tool-chip" id="word-btn-track-changes">修订追踪模式 (关)</button>
+                <button type="button" class="tool-chip" id="word-btn-accept-all">✓ 接受全部修订</button>
+                <button type="button" class="tool-chip" id="word-btn-reject-all">✕ 拒绝全部修订</button>
+                <div class="tb-menu-sep"></div>
                 <button type="button" class="tool-chip" id="word-btn-wordcount">字数与阅读统计</button>
                 <button type="button" class="tool-chip" id="word-btn-case-convert">大小写 / 全半角转换</button>
                 <div class="tb-menu-sep"></div>
@@ -397,11 +438,19 @@
         <!-- Contextual Table Quick-Bar (opens only when clicking inside a table) -->
         <div class="word-table-quickbar" id="word-table-quickbar">
           <span style="font-size:12px;font-weight:600;color:var(--mod-word);">表格</span>
-          <button type="button" class="btn btn-sm" id="word-tbl-add-row">+ 行</button>
-          <button type="button" class="btn btn-sm" id="word-tbl-add-col">+ 列</button>
-          <button type="button" class="btn btn-sm" id="word-tbl-del-row">- 删行</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-add-row-above" title="在上方插入行">↑ 行</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-add-row" title="在下方插入行">+ 行</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-add-col-left" title="在左侧插入列">← 列</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-add-col" title="在右侧插入列">+ 列</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-del-row" title="删除当前行">- 删行</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-del-col" title="删除当前列">- 删列</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-merge" title="与右侧或下方单元格合并">合并</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-split" title="拆分已合并的单元格">拆分</button>
+          <input type="color" class="color-swatch-input" id="word-tbl-bg" value="#f1f5f9" title="当前单元格底纹颜色" />
+          <button type="button" class="btn btn-sm" id="word-tbl-align" title="切换单元格对齐方式">对齐</button>
           <button type="button" class="btn btn-sm" id="word-tbl-autofit">均分列宽</button>
           <button type="button" class="btn btn-sm" id="word-tbl-style">切换样式</button>
+          <button type="button" class="btn btn-sm" id="word-tbl-del-tbl" style="color:var(--status-danger);" title="删除整个表格">删表</button>
           <button type="button" class="btn btn-sm btn-ghost" id="word-tbl-close">收起</button>
         </div>
 
@@ -480,6 +529,7 @@
           <div id="word-split-resizer" class="word-split-resizer" role="separator" aria-orientation="vertical" aria-label="拖动调整宽度" title="拖动调整分屏宽度（双击重置）"></div>
 
           <div class="word-canvas-scroll">
+            <div class="word-ruler-bar" id="word-ruler-bar" style="display:none;" aria-label="Word 厘米标尺"></div>
             <div class="word-paper" id="word-paper">
               <div class="word-Watermark-layer" id="word-watermark-layer"></div>
               <div class="word-header-zone">
@@ -502,6 +552,7 @@
             <div class="pane-content" id="word-comments-list"></div>
           </aside>
         </div>
+        <div class="air-context-menu" id="word-context-menu" style="display:none;"></div>
       </section>
 
       <div class="floating-selection-pill" id="word-floating-pill">
@@ -516,27 +567,35 @@
       <section class="studio-view" id="studio-excel" aria-label="AirSheet 表格">
         <div class="precision-toolbar">
           <div class="tool-cluster">
-            <button type="button" class="icon-btn" id="excel-btn-undo" title="撤销 (Ctrl+Z)">↶</button>
-            <button type="button" class="icon-btn" id="excel-btn-redo" title="重做 (Ctrl+Y)">↷</button>
+            <button type="button" class="icon-btn" id="excel-btn-undo" title="撤销 (⌘Z)">↶</button>
+            <button type="button" class="icon-btn" id="excel-btn-redo" title="重做 (⌘Y)">↷</button>
+            <button type="button" class="icon-btn" id="excel-btn-painter" title="格式刷（点击刷选目标单元格）">刷</button>
           </div>
 
           <div class="tool-cluster">
-            <button type="button" class="icon-btn" id="excel-btn-bold" title="加粗"><strong>B</strong></button>
-            <button type="button" class="icon-btn" id="excel-btn-italic" title="斜体"><em>I</em></button>
+            <button type="button" class="icon-btn" id="excel-btn-bold" title="加粗 (⌘B)"><strong>B</strong></button>
+            <button type="button" class="icon-btn" id="excel-btn-italic" title="斜体 (⌘I)"><em>I</em></button>
+            <button type="button" class="icon-btn" id="excel-btn-underline" title="下划线 (⌘U)"><u>U</u></button>
+            <button type="button" class="icon-btn" id="excel-btn-strike" title="删除线"><s>S</s></button>
             <select class="tool-select" id="excel-numfmt-select" aria-label="数值格式">
               <option value="general">常规</option>
               <option value="currency">货币 ¥</option>
+              <option value="accounting">会计专用</option>
               <option value="thousands">千分位</option>
               <option value="percent">百分比 %</option>
               <option value="integer">整数</option>
               <option value="fixed2">两位小数</option>
+              <option value="date">日期</option>
+              <option value="scientific">科学计数</option>
+              <option value="text">文本 @</option>
+              <option value="custom">自定义格式...</option>
             </select>
           </div>
 
           <div class="tool-cluster">
             <div class="tb-dropdown" id="dd-excel-fn">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-excel-fn">公式 <span class="tb-caret">▾</span></button>
-              <div class="tb-menu" style="min-width:176px;">
+              <div class="tb-menu" style="min-width:196px;">
                 <button type="button" class="tool-chip" data-excel-quickfn="SUM" id="excel-fn-sum">∑ 求和 (SUM)</button>
                 <button type="button" class="tool-chip" data-excel-quickfn="AVERAGE" id="excel-fn-avg">x̄ 均值 (AVERAGE)</button>
                 <button type="button" class="tool-chip" data-excel-quickfn="COUNT" id="excel-fn-count"># 计数 (COUNT)</button>
@@ -545,31 +604,44 @@
                 <div class="tb-menu-sep"></div>
                 <button type="button" class="tool-chip" data-excel-quickfn="IF" id="excel-fn-if">IF 条件判定</button>
                 <button type="button" class="tool-chip" data-excel-quickfn="SUMIF" id="excel-fn-sumif">SUMIF 条件求和</button>
+                <button type="button" class="tool-chip" data-excel-quickfn="SUMIFS" id="excel-fn-sumifs">SUMIFS 多条件求和</button>
                 <button type="button" class="tool-chip" data-excel-quickfn="COUNTIF" id="excel-fn-countif">COUNTIF 条件计数</button>
+                <button type="button" class="tool-chip" data-excel-quickfn="VLOOKUP" id="excel-fn-vlookup">VLOOKUP 纵向查找</button>
                 <button type="button" class="tool-chip highlight-solve" data-excel-quickfn="XLOOKUP" id="excel-fn-xlookup">XLOOKUP 查找匹配</button>
+                <button type="button" class="tool-chip" data-excel-quickfn="IFERROR" id="excel-fn-iferror">IFERROR 容错包裹</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="excel-btn-fn-catalog">fx 全部 115+ 函数库...</button>
               </div>
             </div>
 
             <div class="tb-dropdown" id="dd-excel-fmt">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-excel-fmt">格式 <span class="tb-caret">▾</span></button>
-              <div class="tb-menu" style="min-width:246px;">
+              <div class="tb-menu" style="min-width:264px;">
                 <div class="tb-menu-row">
                   <label>字体</label>
-                  <select class="tool-select" id="excel-font-select" aria-label="单元格字体" style="flex:1;min-width:152px;">
+                  <select class="tool-select" id="excel-font-select" aria-label="单元格字体" style="flex:1;min-width:168px;">
                     <option value="DengXian" selected>等线 (Office 默认)</option>
                   </select>
                 </div>
                 <div class="tb-menu-row">
                   <label>字号</label>
-                  <select class="tool-select" id="excel-fontsize-select" aria-label="单元格字号" style="flex:1;min-width:152px;">
+                  <select class="tool-select" id="excel-fontsize-select" aria-label="单元格字号" style="flex:1;min-width:168px;">
                     <option value="11" selected>11 pt</option>
                   </select>
                 </div>
                 <div class="tb-menu-row">
-                  <label>对齐</label>
+                  <label>水平</label>
                   <button type="button" class="icon-btn" data-excel-align="left" title="左对齐">⇤</button>
                   <button type="button" class="icon-btn" data-excel-align="center" title="居中">⇔</button>
                   <button type="button" class="icon-btn" data-excel-align="right" title="右对齐">⇥</button>
+                  <button type="button" class="icon-btn" id="excel-btn-indent-dec" title="减少缩进">↤</button>
+                  <button type="button" class="icon-btn" id="excel-btn-indent-inc" title="增加缩进">↦</button>
+                </div>
+                <div class="tb-menu-row">
+                  <label>垂直</label>
+                  <button type="button" class="icon-btn" data-excel-valign="top" title="顶端对齐">⤒</button>
+                  <button type="button" class="icon-btn" data-excel-valign="middle" title="垂直居中">↕</button>
+                  <button type="button" class="icon-btn" data-excel-valign="bottom" title="底端对齐">⤓</button>
                 </div>
                 <div class="tb-menu-row">
                   <label>色彩</label>
@@ -578,27 +650,46 @@
                   <button type="button" class="icon-btn" id="excel-btn-dec-inc" title="增加小数位" style="font-size:11px;">.0+</button>
                   <button type="button" class="icon-btn" id="excel-btn-dec-dec" title="减少小数位" style="font-size:11px;">.0-</button>
                 </div>
+                <div class="tb-menu-row">
+                  <label>边框</label>
+                  <button type="button" class="icon-btn" data-excel-bdr="all" id="excel-bdr-all" title="所有框线">⊞</button>
+                  <button type="button" class="icon-btn" data-excel-bdr="outside" id="excel-bdr-out" title="外侧框线">□</button>
+                  <button type="button" class="icon-btn" data-excel-bdr="bottom" id="excel-bdr-bot" title="下框线">▁</button>
+                  <button type="button" class="icon-btn" data-excel-bdr="double-bottom" id="excel-bdr-dbl" title="双底框线（会计汇总）">═</button>
+                  <button type="button" class="icon-btn" data-excel-bdr="none" id="excel-bdr-none" title="无框线">✕</button>
+                </div>
                 <div class="tb-menu-sep"></div>
                 <button type="button" class="tool-chip" id="excel-btn-wrap-text">自动换行</button>
                 <button type="button" class="tool-chip" id="excel-btn-borders">单元格外框线</button>
                 <button type="button" class="tool-chip" id="excel-btn-merge">合并单元格</button>
                 <button type="button" class="tool-chip highlight-solve" id="excel-btn-unmerge-fill">拆解合并并填充</button>
                 <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="excel-btn-condfmt">条件格式规则...</button>
                 <button type="button" class="tool-chip" id="excel-btn-databars">数据条</button>
                 <button type="button" class="tool-chip" id="excel-btn-heatscale">热力色阶</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="excel-btn-clear-fmt">清除格式</button>
+                <button type="button" class="tool-chip" id="excel-btn-clear-all">全部清除（值与格式）</button>
               </div>
             </div>
 
             <div class="tb-dropdown" id="dd-excel-data">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-excel-data">数据 <span class="tb-caret">▾</span></button>
-              <div class="tb-menu" style="min-width:190px;">
+              <div class="tb-menu" style="min-width:204px;">
+                <button type="button" class="tool-chip" id="excel-btn-autofilter">表头自动筛选 (⌘⇧L)</button>
+                <button type="button" class="tool-chip" id="excel-btn-sort-asc">升序 A→Z</button>
+                <button type="button" class="tool-chip" id="excel-btn-sort-desc">降序 Z→A</button>
+                <button type="button" class="tool-chip" id="excel-btn-multi-sort">多条件自定义排序...</button>
+                <div class="tb-menu-sep"></div>
                 <button type="button" class="tool-chip" id="excel-btn-ins-row">+ 上方插入行</button>
                 <button type="button" class="tool-chip" id="excel-btn-del-row">- 删除当前行</button>
                 <button type="button" class="tool-chip" id="excel-btn-ins-col">+ 左侧插入列</button>
                 <button type="button" class="tool-chip" id="excel-btn-del-col">- 删除当前列</button>
                 <div class="tb-menu-sep"></div>
-                <button type="button" class="tool-chip" id="excel-btn-sort-asc">升序 A→Z</button>
-                <button type="button" class="tool-chip" id="excel-btn-sort-desc">降序 Z→A</button>
+                <button type="button" class="tool-chip" id="excel-btn-validation">数据验证 (下拉列表)...</button>
+                <button type="button" class="tool-chip" id="excel-btn-comment">单元格批注...</button>
+                <button type="button" class="tool-chip" id="excel-btn-hyperlink">插入超链接...</button>
+                <div class="tb-menu-sep"></div>
                 <button type="button" class="tool-chip" id="excel-btn-dedupe">数据去重</button>
                 <button type="button" class="tool-chip" id="excel-btn-trim">清除多余空格</button>
                 <button type="button" class="tool-chip" id="excel-btn-text-to-cols">数据分列</button>
@@ -612,8 +703,10 @@
 
             <div class="tb-dropdown" id="dd-excel-view">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-excel-view">视图 <span class="tb-caret">▾</span></button>
-              <div class="tb-menu">
+              <div class="tb-menu" style="min-width:186px;">
                 <button type="button" class="tool-chip active" id="excel-btn-freeze">冻结表头/首列</button>
+                <button type="button" class="tool-chip active" id="excel-btn-gridlines">显示网格线</button>
+                <button type="button" class="tool-chip" id="excel-btn-show-formulas">显示公式 (Ctrl+~)</button>
                 <button type="button" class="tool-chip" id="excel-btn-autofit">自适应列宽</button>
                 <button type="button" class="tool-chip" id="excel-btn-unhide-all">取消隐藏行列</button>
                 <button type="button" class="tool-chip active" id="excel-btn-paste-values">纯值粘贴</button>
@@ -625,7 +718,7 @@
             <button type="button" class="tool-chip sql-accent" id="excel-btn-sql" title="打开本地 SQL 查询台（支持百万行流式聚合）">SQL 查询</button>
           </div>
 
-          <input type="search" class="tool-select" id="excel-filter-input" placeholder="筛选行..." style="width:120px;" />
+          <input type="search" class="tool-select" id="excel-filter-input" placeholder="筛选行..." style="width:116px;" />
 
           <div class="tool-spacer"></div>
 
@@ -665,9 +758,12 @@
         </div>
 
         <div class="excel-formula-strip">
-          <div class="cell-coord-box" id="excel-coord-box">B2</div>
-          <span class="fx-badge">fx</span>
-          <input type="text" class="formula-input" id="excel-formula-input" placeholder="输入内容或 =公式" />
+          <input type="text" class="cell-coord-box" id="excel-coord-box" value="B2" aria-label="名称框" title="名称框：输入单元格地址（如 C20、A1:D10）回车直达" spellcheck="false" />
+          <button type="button" class="fx-badge" id="excel-fx-btn" title="打开 115+ 函数速查库">fx</button>
+          <div class="excel-formula-wrap">
+            <input type="text" class="formula-input" id="excel-formula-input" placeholder="输入内容或 =公式（输入 = 自动提示函数）" autocomplete="off" />
+            <div class="excel-fn-autocomplete" id="excel-fn-autocomplete" role="listbox"></div>
+          </div>
           <span class="excel-diagnostic-pill" id="excel-diag-pill" style="display:none;"></span>
         </div>
 
@@ -735,6 +831,10 @@
           <div class="sheet-tabs" id="excel-sheet-tabs"></div>
           <button type="button" class="btn btn-sm" id="excel-btn-add-sheet">+ 新建表</button>
         </div>
+
+        <!-- Excel Floating Overlays: Column AutoFilter Popover & Right-Click Context Menu -->
+        <div class="air-popover-menu excel-filter-popover" id="excel-filter-popover" style="display:none;"></div>
+        <div class="air-context-menu" id="excel-context-menu" style="display:none;"></div>
       </section>
 
       <!-- ==================== 3. AIRSLIDE STUDIO (SINGLE-ROW COLLAPSIBLE TOOLBAR) ==================== -->
@@ -976,7 +1076,7 @@
           <button type="button" class="status-zoom-val" id="btn-zoom-reset" title="重置缩放">100%</button>
           <button type="button" class="status-zoom-btn" id="btn-zoom-in" title="放大">+</button>
         </div>
-        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.8.4</button>
+        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.9.0</button>
       </div>
     </footer>
   </div>

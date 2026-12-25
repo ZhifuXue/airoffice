@@ -142,9 +142,33 @@ function parseWordRPr(rPrXml, themeOrColors) {
   else if (isWordToggleExplicitOff(rPrXml, "w:b")) out.bold = false;
   if (isWordToggleOn(rPrXml, "w:i")) out.italic = true;
   else if (isWordToggleExplicitOff(rPrXml, "w:i")) out.italic = false;
-  if (isWordToggleOn(rPrXml, "w:u")) out.underline = true;
-  else if (isWordToggleExplicitOff(rPrXml, "w:u")) out.underline = false;
-  if (isWordToggleOn(rPrXml, "w:strike") || isWordToggleOn(rPrXml, "w:dstrike")) out.strike = true;
+  if (isWordToggleOn(rPrXml, "w:u")) {
+    out.underline = true;
+    const uM = rPrXml.match(/<w:u\s+[^>]*w:val="([^"]+)"/i);
+    if (uM) {
+      const uv = uM[1].toLowerCase();
+      if (uv === "double") out.underlineStyle = "double";
+      else if (uv.includes("wave")) out.underlineStyle = "wavy";
+      else if (uv.includes("dot")) out.underlineStyle = "dotted";
+      else if (uv.includes("dash")) out.underlineStyle = "dashed";
+    }
+  } else if (isWordToggleExplicitOff(rPrXml, "w:u")) {
+    out.underline = false;
+  }
+  if (isWordToggleOn(rPrXml, "w:dstrike")) {
+    out.strike = true;
+    out.dstrike = true;
+  } else if (isWordToggleOn(rPrXml, "w:strike")) {
+    out.strike = true;
+  }
+  if (isWordToggleOn(rPrXml, "w:caps")) out.allCaps = true;
+  if (isWordToggleOn(rPrXml, "w:smallCaps")) out.smallCaps = true;
+
+  const spcM = rPrXml.match(/<w:spacing\s+[^>]*w:val="(-?\d+)"/i);
+  if (spcM) {
+    const pt = Math.round((Number(spcM[1]) / 20) * 10) / 10;
+    if (Math.abs(pt) >= 0.2 && Math.abs(pt) <= 30) out.letterSpacingPt = pt;
+  }
 
   const szM = rPrXml.match(/<w:sz\s+[^>]*w:val="(\d+)"/i);
   if (szM) out.fontSizePt = Number(szM[1]) / 2;
@@ -587,13 +611,13 @@ function parseDocxRunHtml(runInner, ctx, inheritedRPr = {}, isHeading = false) {
   const parts = [];
   const children = ooxmlIterDirect(
     runInner,
-    new Set(["w:t", "w:br", "w:cr", "w:tab", "w:drawing", "w:pict", "w:object", "w:sym"]),
+    new Set(["w:t", "w:delText", "w:br", "w:cr", "w:tab", "w:drawing", "w:pict", "w:object", "w:sym", "w:footnoteReference"]),
     new Set(["mc:AlternateContent", "mc:Choice"])
   );
 
   let hasPageBreak = false;
   for (const ch of children) {
-    if (ch.tag === "w:t") {
+    if (ch.tag === "w:t" || ch.tag === "w:delText") {
       parts.push(ooxmlEscape(ooxmlUnescape(ch.inner)));
     } else if (ch.tag === "w:br") {
       const brType = ooxmlGetAttr(ch.openTag, "w:type").toLowerCase();
@@ -609,6 +633,13 @@ function parseDocxRunHtml(runInner, ctx, inheritedRPr = {}, isHeading = false) {
     } else if (ch.tag === "w:sym") {
       const charHex = ooxmlGetAttr(ch.openTag, "w:char");
       if (charHex) parts.push("•");
+    } else if (ch.tag === "w:footnoteReference") {
+      const fnId = ooxmlGetAttr(ch.openTag, "w:id");
+      if (fnId && ctx.footnotes && ctx.footnotes.has(fnId)) {
+        if (!ctx.usedFootnoteIds.includes(fnId)) ctx.usedFootnoteIds.push(fnId);
+        const fnNum = ctx.usedFootnoteIds.indexOf(fnId) + 1;
+        parts.push(`<sup class="word-fn-ref" data-fn-id="${ooxmlEscape(fnId)}">[${fnNum}]</sup>`);
+      }
     } else {
       const dHtml = parseDocxDrawingHtml(ch.inner, ctx);
       if (dHtml) parts.push(dHtml);
@@ -621,8 +652,16 @@ function parseDocxRunHtml(runInner, ctx, inheritedRPr = {}, isHeading = false) {
     if (!isRichBlock) {
       if (eff.bold && !isHeading) out = `<strong>${out}</strong>`;
       if (eff.italic) out = `<em>${out}</em>`;
-      if (eff.underline) out = `<u>${out}</u>`;
-      if (eff.strike) out = `<del>${out}</del>`;
+      if (eff.underline) {
+        out = eff.underlineStyle
+          ? `<u style="text-decoration-style:${eff.underlineStyle};">${out}</u>`
+          : `<u>${out}</u>`;
+      }
+      if (eff.strike) {
+        out = eff.dstrike
+          ? `<del style="text-decoration-style:double;">${out}</del>`
+          : `<del>${out}</del>`;
+      }
       if (eff.vertAlign === "superscript") out = `<sup>${out}</sup>`;
       else if (eff.vertAlign === "subscript") out = `<sub>${out}</sub>`;
 
@@ -633,12 +672,17 @@ function parseDocxRunHtml(runInner, ctx, inheritedRPr = {}, isHeading = false) {
         styles.push(`font-size:${Math.max(8, Math.min(72, eff.fontSizePt))}pt`);
       }
       if (eff.fontFamily) styles.push(`font-family:${eff.fontFamily}`);
+      if (eff.letterSpacingPt) styles.push(`letter-spacing:${eff.letterSpacingPt}pt`);
+      if (eff.allCaps) styles.push("text-transform:uppercase");
+      else if (eff.smallCaps) styles.push("font-variant:small-caps");
       if (styles.length > 0) out = `<span style="${styles.join(";")};">${out}</span>`;
     }
   }
 
   return { html: out, hasPageBreak };
 }
+
+const DOCX_P_UNWRAP = new Set(["w:sdt", "w:sdtContent", "w:smartTag", "w:customXml", "mc:AlternateContent", "mc:Choice"]);
 
 function parseDocxParagraphRich(pInner, ctx) {
   const pPrEl = ooxmlGetChild(pInner, "w:pPr");
@@ -655,12 +699,24 @@ function parseDocxParagraphRich(pInner, ctx) {
   const pieces = [];
   let hasPageBreak = !!effPPr.pageBreakBefore;
 
-  const items = ooxmlIterDirect(pInner, new Set(["w:r", "w:t", "w:hyperlink"]), DOCX_UNWRAP);
+  const items = ooxmlIterDirect(pInner, new Set(["w:r", "w:t", "w:hyperlink", "w:ins", "w:del"]), DOCX_P_UNWRAP);
   for (const it of items) {
     if (it.tag === "w:r") {
       const rRes = parseDocxRunHtml(it.inner, ctx, inheritedRPr, isHeading);
       if (rRes.hasPageBreak) hasPageBreak = true;
       if (rRes.html) pieces.push(rRes.html);
+    } else if (it.tag === "w:ins" || it.tag === "w:del") {
+      const revRuns = ooxmlIterDirect(it.inner, new Set(["w:r"]), DOCX_P_UNWRAP);
+      const revHtml = revRuns.map(rr => parseDocxRunHtml(rr.inner, ctx, inheritedRPr, isHeading).html).join("");
+      if (revHtml) {
+        const author = ooxmlGetAttr(it.openTag, "w:author") || "审阅者";
+        const date = ooxmlGetAttr(it.openTag, "w:date") || "";
+        if (it.tag === "w:ins") {
+          pieces.push(`<ins class="word-rev-ins" data-author="${ooxmlEscape(author)}" data-date="${ooxmlEscape(date)}">${revHtml}</ins>`);
+        } else {
+          pieces.push(`<del class="word-rev-del" data-author="${ooxmlEscape(author)}" data-date="${ooxmlEscape(date)}">${revHtml}</del>`);
+        }
+      }
     } else if (it.tag === "w:hyperlink") {
       const rId = ooxmlGetAttr(it.openTag, "r:id");
       const rel = rId ? ctx.rels.get(rId) : null;
@@ -1070,30 +1126,61 @@ function parseDocxPageSetup(bodyXml) {
   const sect = sectM[1];
   const pgSzM = sect.match(/<w:pgSz\s+([^>]+?)\/?>/i);
   const pgMarM = sect.match(/<w:pgMar\s+([^>]+?)\/?>/i);
+  const colsM = sect.match(/<w:cols\s+([^>]+?)\/?>/i);
   let orientation = "portrait";
+  let paperSize = "a4";
   if (pgSzM) {
     const a = " " + pgSzM[1];
     const w = Number(ooxmlGetAttr(a, "w:w") || "11906");
     const h = Number(ooxmlGetAttr(a, "w:h") || "16838");
     const orient = ooxmlGetAttr(a, "w:orient").toLowerCase();
     if (orient === "landscape" || w > h) orientation = "landscape";
+    const shortEdge = Math.min(w, h);
+    const longEdge = Math.max(w, h);
+    if (shortEdge >= 16000) paperSize = "a3";
+    else if (Math.abs(shortEdge - 12240) < 300 && Math.abs(longEdge - 15840) < 300) paperSize = "letter";
+    else if (shortEdge <= 10800) paperSize = "b5";
   }
   let margin = "normal";
   if (pgMarM) {
-    const left = Number(ooxmlGetAttr(" " + pgMarM[1], "w:left") || "1440");
-    if (left <= 900) margin = "narrow";
+    const a = " " + pgMarM[1];
+    const left = Number(ooxmlGetAttr(a, "w:left") || "1440");
+    const top = Number(ooxmlGetAttr(a, "w:top") || "1440");
+    if (Math.abs(top - 2098) < 120 && Math.abs(left - 1587) < 120) margin = "gbt9704";
+    else if (left <= 900) margin = "narrow";
     else if (left >= 1800) margin = "wide";
   }
+  const columns = colsM ? Math.max(1, Math.min(3, parseInt(ooxmlGetAttr(" " + colsM[1], "w:num") || "1", 10) || 1)) : 1;
   const hdrRef = sect.match(/<w:headerReference\s+[^>]*w:type="default"[^>]*r:id="([^"]+)"/i)
     || sect.match(/<w:headerReference\s+[^>]*r:id="([^"]+)"/i);
   const ftrRef = sect.match(/<w:footerReference\s+[^>]*w:type="default"[^>]*r:id="([^"]+)"/i)
     || sect.match(/<w:footerReference\s+[^>]*r:id="([^"]+)"/i);
   return {
     orientation,
+    paperSize,
     margin,
+    columns,
     headerRId: hdrRef ? hdrRef[1] : "",
     footerRId: ftrRef ? ftrRef[1] : ""
   };
+}
+
+function parseDocxFootnotesXml(fnXml) {
+  const map = new Map();
+  if (!fnXml) return map;
+  const body = fnXml.replace(/^[\s\S]*?<w:footnotes[^>]*>/, "");
+  for (const el of ooxmlIterDirect(body, new Set(["w:footnote"]))) {
+    const id = ooxmlGetAttr(el.openTag, "w:id");
+    const fnType = ooxmlGetAttr(el.openTag, "w:type").toLowerCase();
+    if (!id || Number(id) < 1 || fnType === "separator" || fnType === "continuationseparator") continue;
+    const texts = [];
+    const tRe = /<w:t\b[^>]*>([\s\S]*?)<\/w:t>/gi;
+    let m;
+    while ((m = tRe.exec(el.inner)) !== null) texts.push(ooxmlUnescape(m[1]));
+    const clean = texts.join("").trim();
+    if (clean) map.set(id, clean);
+  }
+  return map;
 }
 
 export async function importDocxRich(zip) {
@@ -1104,6 +1191,7 @@ export async function importDocxRich(zip) {
   const { styles, tableStyles, defaultRPr, defaultPPr } = parseWordStylesXml(zip.getText("word/styles.xml"), theme);
   const numbering = parseWordNumberingXml(zip.getText("word/numbering.xml"));
   const rels = ooxmlParseRels(zip.getText("word/_rels/document.xml.rels"), "word");
+  const footnotes = parseDocxFootnotesXml(zip.getText("word/footnotes.xml"));
 
   const mediaMap = new Map();
   for (const [rId, rel] of rels.entries()) {
@@ -1117,7 +1205,10 @@ export async function importDocxRich(zip) {
     }
   }
 
-  const ctx = { theme, styles, tableStyles, defaultRPr, defaultPPr, numbering, rels, mediaMap, listCounters: new Map() };
+  const ctx = {
+    theme, styles, tableStyles, defaultRPr, defaultPPr, numbering, rels, mediaMap,
+    footnotes, usedFootnoteIds: [], listCounters: new Map()
+  };
   const bodyEl = ooxmlGetChild(xml.replace(/^[\s\S]*?<w:document[^>]*>/, ""), "w:body");
   const bodyXml = bodyEl ? bodyEl.inner : xml;
   const pageSetup = parseDocxPageSetup(bodyXml);
@@ -1145,6 +1236,12 @@ export async function importDocxRich(zip) {
   const parts = [];
   if (headerHtml) parts.push(`<header class="docx-running-header" contenteditable="false">${headerHtml}</header>`);
   parts.push(mainHtml);
+  if (ctx.usedFootnoteIds.length > 0) {
+    const fnLis = ctx.usedFootnoteIds.map((fnId, idx) =>
+      `<li data-fn-id="${ooxmlEscape(fnId)}"><span class="word-fn-num">[${idx + 1}]</span> ${ooxmlEscape(footnotes.get(fnId) || "")}</li>`
+    ).join("");
+    parts.push(`<section class="word-footnotes"><hr class="word-fn-sep"/><ol>${fnLis}</ol></section>`);
+  }
   if (footerHtml) parts.push(`<footer class="docx-running-footer" contenteditable="false">${footerHtml}</footer>`);
 
   return {
@@ -1198,6 +1295,36 @@ function docxParseFontSizePt(fontSizeStr) {
   return 0;
 }
 
+function docxParseLenPt(lenStr) {
+  const s = String(lenStr || "").trim().toLowerCase();
+  if (!s) return 0;
+  const mPt = s.match(/^(-?[\d.]+)pt$/);
+  if (mPt) return Number(mPt[1]);
+  const mPx = s.match(/^(-?[\d.]+)px$/);
+  if (mPx) return Math.round(Number(mPx[1]) * 0.75 * 10) / 10;
+  const mEm = s.match(/^(-?[\d.]+)em$/);
+  if (mEm) return Math.round(Number(mEm[1]) * 12 * 10) / 10;
+  const mCm = s.match(/^(-?[\d.]+)cm$/);
+  if (mCm) return Math.round(Number(mCm[1]) * 28.3465 * 10) / 10;
+  return 0;
+}
+
+function docxParseCssBorder(cssStr) {
+  const s = String(cssStr || "").trim();
+  if (!s || /\bnone\b/i.test(s) || /^0(?:px|pt)?\b/.test(s)) return null;
+  const pxM = s.match(/([\d.]+)px/i);
+  const ptM = s.match(/([\d.]+)pt/i);
+  const pt = ptM ? Number(ptM[1]) : (pxM ? Number(pxM[1]) * 0.75 : 0.75);
+  const sz = Math.max(4, Math.min(48, Math.round(pt * 8)));
+  let val = "single";
+  if (/double/i.test(s)) val = "double";
+  else if (/dotted/i.test(s)) val = "dotted";
+  else if (/dashed/i.test(s)) val = "dashed";
+  const colM = s.match(/#[0-9a-f]{3,6}|rgba?\([^)]+\)/i);
+  const color = docxCssColorToHex(colM ? colM[0] : "") || "CBD5E1";
+  return { val, sz, color };
+}
+
 function docxCollectRunsFromNode(node, inherited = {}, runs = []) {
   if (!node) return runs;
   if (node.nodeType === 3) {
@@ -1211,6 +1338,13 @@ function docxCollectRunsFromNode(node, inherited = {}, runs = []) {
     runs.push({ ...inherited, br: true });
     return runs;
   }
+  if (tag === "sup" && node.classList?.contains("word-fn-ref")) {
+    const fnId = node.getAttribute("data-fn-id") || node.dataset?.fnId || "";
+    if (fnId) {
+      runs.push({ footnoteId: fnId });
+      return runs;
+    }
+  }
   if (tag === "img") {
     const src = node.getAttribute("src") || "";
     if (src.startsWith("data:image/")) {
@@ -1220,15 +1354,24 @@ function docxCollectRunsFromNode(node, inherited = {}, runs = []) {
     }
     return runs;
   }
-  if (tag === "button" || node.classList?.contains("img-card-bar") || node.classList?.contains("docx-list-marker")) {
+  if (tag === "button" || node.classList?.contains("img-card-bar") || node.classList?.contains("docx-list-marker") || node.classList?.contains("word-bookmark-pill")) {
     return runs;
   }
 
   const next = { ...inherited };
+  if (tag === "ins" && node.classList?.contains("word-rev-ins")) {
+    next.revType = "ins";
+    next.revAuthor = node.getAttribute("data-author") || "AirOffice";
+    next.revDate = node.getAttribute("data-date") || "";
+  } else if (tag === "del" && node.classList?.contains("word-rev-del")) {
+    next.revType = "del";
+    next.revAuthor = node.getAttribute("data-author") || "AirOffice";
+    next.revDate = node.getAttribute("data-date") || "";
+  }
   if (tag === "strong" || tag === "b") next.bold = true;
   if (tag === "em" || tag === "i") next.italic = true;
   if (tag === "u") next.underline = true;
-  if (tag === "del" || tag === "s" || tag === "strike") next.strike = true;
+  if ((tag === "del" && !node.classList?.contains("word-rev-del")) || tag === "s" || tag === "strike") next.strike = true;
   if (tag === "sup") next.vertAlign = "superscript";
   if (tag === "sub") next.vertAlign = "subscript";
   if (tag === "code") {
@@ -1248,8 +1391,20 @@ function docxCollectRunsFromNode(node, inherited = {}, runs = []) {
   if (st) {
     if (st.fontWeight === "bold" || Number(st.fontWeight) >= 600) next.bold = true;
     if (st.fontStyle === "italic") next.italic = true;
-    if ((st.textDecoration || "").includes("underline")) next.underline = true;
-    if ((st.textDecoration || "").includes("line-through")) next.strike = true;
+    const td = `${st.textDecoration || ""} ${st.textDecorationLine || ""}`;
+    if (td.includes("underline")) next.underline = true;
+    if (td.includes("line-through")) next.strike = true;
+    const tds = (st.textDecorationStyle || "").toLowerCase();
+    if (tds && tds !== "solid") {
+      if (next.underline) next.underlineStyle = tds;
+      if (next.strike && tds === "double") next.dstrike = true;
+    }
+    if ((st.textTransform || "").toLowerCase() === "uppercase") next.allCaps = true;
+    if ((st.fontVariant || "").toLowerCase() === "small-caps") next.smallCaps = true;
+    if (st.letterSpacing) {
+      const lsPt = docxParseLenPt(st.letterSpacing);
+      if (Math.abs(lsPt) >= 0.2) next.letterSpacingPt = lsPt;
+    }
     const col = docxCssColorToHex(st.color);
     if (col) next.color = col;
     const bg = docxCssColorToHex(st.backgroundColor || st.background);
@@ -1285,6 +1440,12 @@ function docxExtractRichTable(tblEl) {
       const bg = docxCssColorToHex(td.style?.backgroundColor || td.style?.background);
       const align = (td.style?.textAlign || "").toLowerCase();
       const vAlign = (td.style?.verticalAlign || "").toLowerCase();
+      const cellBorders = {};
+      for (const side of ["top", "right", "bottom", "left"]) {
+        const cap = side[0].toUpperCase() + side.slice(1);
+        const parsed = docxParseCssBorder(td.style?.[`border${cap}`]);
+        if (parsed) cellBorders[side] = parsed;
+      }
       const runs = docxCollectRunsFromNode(td, td.tagName.toLowerCase() === "th" ? { bold: true } : {}, []);
       return {
         colspan,
@@ -1292,6 +1453,7 @@ function docxExtractRichTable(tblEl) {
         bg,
         align,
         vAlign,
+        borders: Object.keys(cellBorders).length > 0 ? cellBorders : null,
         text: (td.textContent || "").trim(),
         runs: runs.length > 0 ? runs : [{ text: (td.textContent || "").trim() }]
       };
@@ -1306,14 +1468,32 @@ export function extractRichBlocksFromEditor(editorEl) {
   const blocks = [];
   const pushPara = (el, type, extra = {}) => {
     const runs = docxCollectRunsFromNode(el, type.startsWith("h") ? { bold: true } : {}, []);
-    const hasContent = runs.some(r => r.imgUrl || r.br || (r.text && r.text.length > 0));
+    const hasContent = runs.some(r => r.imgUrl || r.br || r.footnoteId || (r.text && r.text.length > 0));
     if (!hasContent) return;
     const st = el.style || {};
     const align = (st.textAlign || "").toLowerCase();
     const bg = docxCssColorToHex(st.backgroundColor || st.background);
     const bdrBottom = st.borderBottom ? docxCssColorToHex(st.borderBottomColor || (st.borderBottom.match(/#[0-9a-f]{3,6}|rgba?\([^)]+\)/i) || [""])[0]) : "";
-    const indentEm = (st.textIndent || "").match(/^([\d.]+)em$/i);
-    const indentPt = (st.textIndent || "").match(/^([\d.]+)pt$/i);
+    const pBorders = {};
+    for (const side of ["top", "right", "bottom", "left"]) {
+      const cap = side[0].toUpperCase() + side.slice(1);
+      const parsed = docxParseCssBorder(st[`border${cap}`]);
+      if (parsed) pBorders[side] = parsed;
+    }
+    const rawIndent = String(st.textIndent || "").trim();
+    const indentEm = rawIndent.match(/^(-?[\d.]+)em$/i);
+    const indentPt = rawIndent.match(/^(-?[\d.]+)pt$/i);
+    const indentSignedTwips = indentEm ? Math.round(Number(indentEm[1]) * 240) : (indentPt ? Math.round(Number(indentPt[1]) * 20) : 0);
+    const firstLineTwips = indentSignedTwips > 0 ? indentSignedTwips : 0;
+    const hangingTwips = indentSignedTwips < 0 ? Math.abs(indentSignedTwips) : 0;
+    const marginLeftPt = Math.max(0, docxParseLenPt(st.marginLeft || st.paddingLeft));
+    const marginRightPt = Math.max(0, docxParseLenPt(st.marginRight));
+    const marginTopPt = Math.max(0, docxParseLenPt(st.marginTop));
+    const marginBottomPt = Math.max(0, docxParseLenPt(st.marginBottom));
+    const lhStr = String(st.lineHeight || "").trim();
+    let lineHeight = "";
+    if (lhStr && lhStr !== "normal") lineHeight = lhStr;
+
     blocks.push({
       type,
       runs,
@@ -1321,18 +1501,58 @@ export function extractRichBlocksFromEditor(editorEl) {
       align,
       bg,
       borderBottom: bdrBottom,
-      firstLineTwips: indentEm ? Math.round(Number(indentEm[1]) * 240) : (indentPt ? Math.round(Number(indentPt[1]) * 20) : 0),
+      borders: Object.keys(pBorders).length > 0 ? pBorders : null,
+      firstLineTwips,
+      hangingTwips,
+      marginLeftPt,
+      marginRightPt,
+      marginTopPt,
+      marginBottomPt,
+      lineHeight,
       ...extra
     });
   };
 
+  const walkList = (listEl, ilvl = 0) => {
+    const listKind = listEl.tagName.toLowerCase() === "ol" ? "ol" : "ul";
+    for (const li of Array.from(listEl.children || [])) {
+      if (li.tagName?.toLowerCase() !== "li") continue;
+      // Separate direct text/inline content from nested sublists
+      const nestedLists = Array.from(li.children || []).filter(c => c.tagName && /^(ul|ol)$/i.test(c.tagName));
+      if (nestedLists.length === 0) {
+        pushPara(li, "li", { listKind, ilvl: Math.min(3, ilvl) });
+      } else {
+        const clone = li.cloneNode(true);
+        clone.querySelectorAll(":scope > ul, :scope > ol").forEach(n => n.remove());
+        pushPara(clone, "li", { listKind, ilvl: Math.min(3, ilvl) });
+        nestedLists.forEach(nl => walkList(nl, ilvl + 1));
+      }
+    }
+  };
+
   for (const el of Array.from(editorEl.children || [])) {
     if (el.classList?.contains("large-chunk-banner") || el.classList?.contains("docx-running-header") || el.classList?.contains("docx-running-footer")) continue;
-    if (el.classList?.contains("word-page-break") || el.tagName?.toLowerCase() === "hr") {
-      blocks.push({ type: "pagebreak" });
+    if (el.classList?.contains("word-footnotes")) {
+      const items = [];
+      el.querySelectorAll("li").forEach((li, idx) => {
+        const id = li.getAttribute("data-fn-id") || String(idx + 1);
+        const clone = li.cloneNode(true);
+        clone.querySelectorAll(".word-fn-num").forEach(s => s.remove());
+        const text = (clone.textContent || "").trim();
+        if (text) items.push({ id, text });
+      });
+      if (items.length > 0) blocks.push({ type: "footnotes", items });
       continue;
     }
     const tag = (el.tagName || "").toLowerCase();
+    if (el.classList?.contains("word-page-break") || el.dataset?.pageBreak === "1") {
+      blocks.push({ type: "pagebreak" });
+      continue;
+    }
+    if (tag === "hr") {
+      blocks.push({ type: "hr" });
+      continue;
+    }
     if (tag === "h1" || tag === "h2" || tag === "h3" || tag === "h4") {
       pushPara(el, tag);
     } else if (tag === "blockquote") {
@@ -1340,8 +1560,7 @@ export function extractRichBlocksFromEditor(editorEl) {
     } else if (tag === "pre") {
       blocks.push({ type: "code", text: (el.textContent || "").replace(/\r\n/g, "\n") });
     } else if (tag === "ul" || tag === "ol") {
-      const listKind = tag === "ol" ? "ol" : "ul";
-      el.querySelectorAll(":scope > li").forEach(li => pushPara(li, "li", { listKind }));
+      walkList(el, 0);
     } else if (tag === "table" || (el.classList?.contains("docx-table-wrap") && el.querySelector(":scope > table"))) {
       const tbl = tag === "table" ? el : el.querySelector(":scope > table");
       const rt = docxExtractRichTable(tbl);
@@ -1370,7 +1589,9 @@ export function buildRichDocxFiles(blocks, options = {}) {
   const title = typeof options === "string" ? options : (options.title || "AirOffice Document");
   const pageSetup = (typeof options === "object" && options?.pageSetup) ? options.pageSetup : {};
   const orientation = pageSetup.orientation === "landscape" ? "landscape" : "portrait";
+  const paperSize = (pageSetup.paperSize || "a4").toLowerCase();
   const marginMode = pageSetup.margin || "normal";
+  const columns = Math.max(1, Math.min(3, parseInt(pageSetup.columns || 1, 10) || 1));
   const headerText = (typeof options === "object" && options?.headerText) ? String(options.headerText).trim() : "";
   const footerText = (typeof options === "object" && options?.footerText) ? String(options.footerText).trim() : "";
   const coverSkipPageNum = !!(typeof options === "object" && options?.coverSkipPageNum);
@@ -1381,11 +1602,39 @@ export function buildRichDocxFiles(blocks, options = {}) {
   );
   const usedFonts = new Set([defFontPair.ascii, defFontPair.eastAsia]);
 
-  const pgW = orientation === "landscape" ? 16838 : 11906;
-  const pgH = orientation === "landscape" ? 11906 : 16838;
-  const marLR = marginMode === "narrow" ? 720 : (marginMode === "wide" ? 1800 : 1440);
-  const marTB = marginMode === "narrow" ? 720 : 1440;
-  const printableTwips = pgW - marLR * 2;
+  const PAPER_DIMS = {
+    a4: [11906, 16838],
+    letter: [12240, 15840],
+    a3: [16838, 23811],
+    b5: [9979, 14173]
+  };
+  const [baseW, baseH] = PAPER_DIMS[paperSize] || PAPER_DIMS.a4;
+  const pgW = orientation === "landscape" ? baseH : baseW;
+  const pgH = orientation === "landscape" ? baseW : baseH;
+
+  let marTop = 1440, marBottom = 1440, marLeft = 1440, marRight = 1440;
+  if (marginMode === "narrow") {
+    marTop = 720; marBottom = 720; marLeft = 720; marRight = 720;
+  } else if (marginMode === "wide") {
+    marTop = 1440; marBottom = 1440; marLeft = 1800; marRight = 1800;
+  } else if (marginMode === "gbt9704") {
+    // GB/T 9704-2012 Official Chinese Document Margins: Top 37mm, Bottom 35mm, Left 28mm, Right 26mm
+    marTop = 2098; marBottom = 1984; marLeft = 1587; marRight = 1474;
+  }
+  const printableTwips = pgW - marLeft - marRight;
+
+  // Collect footnotes from blocks
+  const footnoteItems = [];
+  const footnoteIdMap = new Map();
+  for (const b of (blocks || [])) {
+    if (b.type === "footnotes" && Array.isArray(b.items)) {
+      for (const it of b.items) {
+        const numId = String(footnoteItems.length + 1);
+        footnoteIdMap.set(String(it.id), numId);
+        footnoteItems.push({ numId, text: it.text || "" });
+      }
+    }
+  }
 
   const files = [];
   const mediaExts = new Set();
@@ -1398,7 +1647,26 @@ export function buildRichDocxFiles(blocks, options = {}) {
   let relSeq = 5;
   let docPrSeq = 1;
   let mediaSeq = 1;
+  let revSeq = 1;
   let extraOverrides = "";
+
+  if (footnoteItems.length > 0) {
+    const fnRelId = `rId${relSeq++}`;
+    docRels.push(`<Relationship Id="${fnRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>`);
+    extraOverrides += `<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>`;
+    const fnEntries = footnoteItems.map(fn =>
+      `  <w:footnote w:id="${fn.numId}"><w:p><w:r><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr><w:footnoteRef/><w:t xml:space="preserve"> ${ooxmlEscape(fn.text)}</w:t></w:r></w:p></w:footnote>`
+    ).join("\n");
+    files.push({
+      name: "word/footnotes.xml",
+      data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>
+  <w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>
+${fnEntries}
+</w:footnotes>`
+    });
+  }
 
   let headerRId = "";
   let footerRId = "";
@@ -1430,8 +1698,14 @@ export function buildRichDocxFiles(blocks, options = {}) {
     return "";
   };
 
-  // Strict ECMA-376 <w:rPr> child ordering: rFonts, b, i, strike, color, sz, szCs, u, shd, vertAlign
+  const nowIso = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+
+  // Strict ECMA-376 <w:rPr> child ordering: rFonts, b, i, caps, smallCaps, strike, dstrike, color, spacing, sz, szCs, u, shd, vertAlign
   const buildRunXml = (run) => {
+    if (run.footnoteId) {
+      const mappedId = footnoteIdMap.get(String(run.footnoteId)) || String(run.footnoteId);
+      return `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${ooxmlEscape(mappedId)}"/></w:r>`;
+    }
     const imgSrc = run.imgUrl || run.src;
     if (imgSrc) {
       const img = docxDataUrlToBytes(imgSrc);
@@ -1453,24 +1727,45 @@ export function buildRichDocxFiles(blocks, options = {}) {
       const fp = resolveOfficeFontPair(run.fontFamily, defFontPair.ascii, defFontPair.eastAsia);
       usedFonts.add(fp.ascii);
       usedFonts.add(fp.eastAsia);
-      rPr += `<w:rFonts w:ascii="${ooxmlEscape(fp.ascii)}" w:hAnsi="${ooxmlEscape(fp.hAnsi)}" w:eastAsia="${ooxmlEscape(fp.eastAsia)}" w:cs="${ooxmlEscape(fp.cs)}"/>`;
+      const hintAttr = /[\u4e00-\u9fff]/.test(run.text || "") ? ' w:hint="eastAsia"' : "";
+      rPr += `<w:rFonts w:ascii="${ooxmlEscape(fp.ascii)}" w:hAnsi="${ooxmlEscape(fp.hAnsi)}" w:eastAsia="${ooxmlEscape(fp.eastAsia)}" w:cs="${ooxmlEscape(fp.cs)}"${hintAttr}/>`;
     }
     if (run.bold) rPr += `<w:b/>`;
     if (run.italic) rPr += `<w:i/>`;
-    if (run.strike) rPr += `<w:strike/>`;
+    if (run.allCaps) rPr += `<w:caps/>`;
+    else if (run.smallCaps) rPr += `<w:smallCaps/>`;
+    if (run.dstrike) rPr += `<w:dstrike/>`;
+    else if (run.strike) rPr += `<w:strike/>`;
     const runColor = normDocxHex(run.color);
     if (runColor) rPr += `<w:color w:val="${runColor}"/>`;
-    if (run.fontSizePt && run.fontSizePt >= 6 && run.fontSizePt <= 96) {
+    if (run.letterSpacingPt && Math.abs(run.letterSpacingPt) >= 0.2) {
+      rPr += `<w:spacing w:val="${Math.round(run.letterSpacingPt * 20)}"/>`;
+    }
+    if (run.fontSizePt && run.fontSizePt >= 5 && run.fontSizePt <= 144) {
       const hp = Math.round(run.fontSizePt * 2);
       rPr += `<w:sz w:val="${hp}"/><w:szCs w:val="${hp}"/>`;
     }
-    if (run.underline) rPr += `<w:u w:val="single"/>`;
+    if (run.underline) {
+      const uMap = { double: "double", wavy: "wave", dotted: "dotted", dashed: "dash" };
+      const uVal = uMap[run.underlineStyle] || "single";
+      rPr += `<w:u w:val="${uVal}"/>`;
+    }
     const runBg = normDocxHex(run.bg);
     if (runBg) rPr += `<w:shd w:val="clear" w:color="auto" w:fill="${runBg}"/>`;
     const va = run.vertAlign || (run.sup ? "superscript" : (run.sub ? "subscript" : ""));
     if (va === "superscript" || va === "subscript") rPr += `<w:vertAlign w:val="${va}"/>`;
 
     const rPrXml = rPr ? `<w:rPr>${rPr}</w:rPr>` : "";
+    if (run.revType === "ins" || run.revType === "del") {
+      const rId = revSeq++;
+      const author = ooxmlEscape(run.revAuthor || "AirOffice");
+      const rDate = ooxmlEscape(run.revDate || nowIso);
+      if (run.revType === "del") {
+        return `<w:del w:id="${rId}" w:author="${author}" w:date="${rDate}"><w:r>${rPrXml}<w:delText xml:space="preserve">${ooxmlEscape(run.text || "")}</w:delText></w:r></w:del>`;
+      }
+      return `<w:ins w:id="${rId}" w:author="${author}" w:date="${rDate}"><w:r>${rPrXml}<w:t xml:space="preserve">${ooxmlEscape(run.text || "")}</w:t></w:r></w:ins>`;
+    }
+
     const runXml = `<w:r>${rPrXml}<w:t xml:space="preserve">${ooxmlEscape(run.text || "")}</w:t></w:r>`;
     if (run.href && /^(?:https?:\/\/|mailto:)/i.test(run.href)) {
       const hRId = `rId${relSeq++}`;
@@ -1492,7 +1787,6 @@ export function buildRichDocxFiles(blocks, options = {}) {
     };
     if (!rich.rows || rich.rows.length === 0) return "";
 
-    // Build occupied matrix so rowspan generates exact OOXML <w:vMerge/> continuation cells
     const grid = [];
     let maxCols = 0;
     for (let r = 0; r < rich.rows.length; r++) {
@@ -1563,6 +1857,14 @@ export function buildRichDocxFiles(blocks, options = {}) {
         let tcPr = `<w:tcW w:w="${spanW}" w:type="dxa"/>`;
         if (slot.cs > 1) tcPr += `<w:gridSpan w:val="${slot.cs}"/>`;
         if (slot.rs > 1) tcPr += `<w:vMerge w:val="restart"/>`;
+        if (cell.borders) {
+          const bParts = [];
+          for (const side of ["top", "left", "bottom", "right"]) {
+            const bd = cell.borders[side];
+            if (bd) bParts.push(`<w:${side} w:val="${bd.val}" w:sz="${bd.sz}" w:space="0" w:color="${bd.color}"/>`);
+          }
+          if (bParts.length > 0) tcPr += `<w:tcBorders>${bParts.join("")}</w:tcBorders>`;
+        }
         const cellBg = normDocxHex(cell.bg);
         if (cellBg) tcPr += `<w:shd w:val="clear" w:color="auto" w:fill="${cellBg}"/>`;
         const vaMap = { top: "top", middle: "center", center: "center", bottom: "bottom" };
@@ -1586,8 +1888,13 @@ export function buildRichDocxFiles(blocks, options = {}) {
   const jcMap = { left: "left", center: "center", right: "right", justify: "both" };
 
   for (const b of (blocks || [])) {
+    if (b.type === "footnotes") continue;
     if (b.type === "pagebreak") {
       bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
+      continue;
+    }
+    if (b.type === "hr") {
+      bodyXml += `<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="CBD5E1"/></w:pBdr><w:spacing w:before="120" w:after="120"/></w:pPr></w:p>`;
       continue;
     }
     if (b.type === "table" || b.type === "rich-table") {
@@ -1617,10 +1924,18 @@ export function buildRichDocxFiles(blocks, options = {}) {
     if (styleMap[b.type]) pPr += `<w:pStyle w:val="${styleMap[b.type]}"/>`;
     if (b.type === "li" || b.type === "ul" || b.type === "ol") {
       const numId = (b.listKind === "ol" || b.type === "ol") ? 2 : 1;
-      pPr += `<w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="${numId}"/></w:numPr>`;
+      const ilvl = Math.max(0, Math.min(3, parseInt(b.ilvl || 0, 10) || 0));
+      pPr += `<w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="${numId}"/></w:numPr>`;
     }
     if (b.type === "textbox") {
       pPr += `<w:pBdr><w:top w:val="single" w:sz="6" w:space="6" w:color="93C5FD"/><w:left w:val="single" w:sz="12" w:space="8" w:color="3B82F6"/><w:bottom w:val="single" w:sz="6" w:space="6" w:color="93C5FD"/><w:right w:val="single" w:sz="6" w:space="6" w:color="93C5FD"/></w:pBdr>`;
+    } else if (b.borders) {
+      const bParts = [];
+      for (const side of ["top", "left", "bottom", "right"]) {
+        const bd = b.borders[side];
+        if (bd) bParts.push(`<w:${side} w:val="${bd.val}" w:sz="${bd.sz}" w:space="4" w:color="${bd.color}"/>`);
+      }
+      if (bParts.length > 0) pPr += `<w:pBdr>${bParts.join("")}</w:pBdr>`;
     } else {
       const bBot = normDocxHex(b.borderBottom);
       if (bBot) pPr += `<w:pBdr><w:bottom w:val="single" w:sz="12" w:space="4" w:color="${bBot}"/></w:pBdr>`;
@@ -1629,10 +1944,30 @@ export function buildRichDocxFiles(blocks, options = {}) {
     if (bBg) {
       pPr += `<w:shd w:val="clear" w:color="auto" w:fill="${bBg}"/>`;
     }
-    const firstLineTwips = b.firstLineTwips || (b.indentFirstLinePt ? Math.round(b.indentFirstLinePt * 20) : 0);
-    if (firstLineTwips > 0) {
-      pPr += `<w:ind w:firstLine="${firstLineTwips}"/>`;
+    // Paragraph spacing (before, after, line height)
+    const spAttrs = [];
+    if (b.marginTopPt > 0) spAttrs.push(`w:before="${Math.round(Math.min(120, b.marginTopPt) * 20)}"`);
+    if (b.marginBottomPt > 0) spAttrs.push(`w:after="${Math.round(Math.min(120, b.marginBottomPt) * 20)}"`);
+    if (b.lineHeight) {
+      const lhPtM = String(b.lineHeight).match(/^([\d.]+)pt$/i);
+      const lhNum = parseFloat(b.lineHeight);
+      if (lhPtM) {
+        spAttrs.push(`w:line="${Math.round(Number(lhPtM[1]) * 20)}"`, `w:lineRule="exact"`);
+      } else if (Number.isFinite(lhNum) && lhNum >= 0.8 && lhNum <= 5) {
+        spAttrs.push(`w:line="${Math.round(lhNum * 240)}"`, `w:lineRule="auto"`);
+      }
     }
+    if (spAttrs.length > 0) pPr += `<w:spacing ${spAttrs.join(" ")}/>`;
+
+    // Paragraph indentation (left, right, firstLine or hanging)
+    const indAttrs = [];
+    if (b.marginLeftPt > 0 && b.type !== "li") indAttrs.push(`w:left="${Math.round(b.marginLeftPt * 20)}"`);
+    if (b.marginRightPt > 0) indAttrs.push(`w:right="${Math.round(b.marginRightPt * 20)}"`);
+    const firstLineTwips = b.firstLineTwips || (b.indentFirstLinePt ? Math.round(b.indentFirstLinePt * 20) : 0);
+    if (firstLineTwips > 0) indAttrs.push(`w:firstLine="${firstLineTwips}"`);
+    else if (b.hangingTwips > 0) indAttrs.push(`w:hanging="${b.hangingTwips}"`);
+    if (indAttrs.length > 0) pPr += `<w:ind ${indAttrs.join(" ")}/>`;
+
     if (jcMap[b.align]) pPr += `<w:jc w:val="${jcMap[b.align]}"/>`;
 
     const pPrXml = pPr ? `<w:pPr>${pPr}</w:pPr>` : "";
@@ -1648,15 +1983,14 @@ export function buildRichDocxFiles(blocks, options = {}) {
   if (headerRId) sectPr += `<w:headerReference w:type="default" r:id="${headerRId}"/>`;
   if (footerRId) sectPr += `<w:footerReference w:type="default" r:id="${footerRId}"/>`;
   sectPr += `<w:pgSz w:w="${pgW}" w:h="${pgH}"${orientation === "landscape" ? ' w:orient="landscape"' : ""}/>`;
-  sectPr += `<w:pgMar w:top="${marTB}" w:right="${marLR}" w:bottom="${marTB}" w:left="${marLR}" w:header="720" w:footer="720" w:gutter="0"/>`;
+  sectPr += `<w:pgMar w:top="${marTop}" w:right="${marRight}" w:bottom="${marBottom}" w:left="${marLeft}" w:header="720" w:footer="720" w:gutter="0"/>`;
+  if (columns > 1) sectPr += `<w:cols w:num="${columns}" w:space="720"/>`;
   if (coverSkipPageNum) sectPr += `<w:titlePg/>`;
 
   const mediaDefaults = Array.from(mediaExts).map(ext => {
     const mime = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
     return `<Default Extension="${ext}" ContentType="${mime}"/>`;
   }).join("\n  ");
-
-  const nowIso = new Date().toISOString().replace(/\.\d+Z$/, "Z");
 
   files.push({
     name: "[Content_Types].xml",
@@ -1711,8 +2045,18 @@ export function buildRichDocxFiles(blocks, options = {}) {
     name: "word/numbering.xml",
     data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-  <w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="420" w:hanging="240"/></w:pPr></w:lvl></w:abstractNum>
-  <w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="420" w:hanging="240"/></w:pPr></w:lvl></w:abstractNum>
+  <w:abstractNum w:abstractNumId="0">
+    <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="420" w:hanging="240"/></w:pPr></w:lvl>
+    <w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="◦"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="840" w:hanging="240"/></w:pPr></w:lvl>
+    <w:lvl w:ilvl="2"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="▪"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="1260" w:hanging="240"/></w:pPr></w:lvl>
+    <w:lvl w:ilvl="3"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="1680" w:hanging="240"/></w:pPr></w:lvl>
+  </w:abstractNum>
+  <w:abstractNum w:abstractNumId="1">
+    <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="420" w:hanging="240"/></w:pPr></w:lvl>
+    <w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2)"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="840" w:hanging="240"/></w:pPr></w:lvl>
+    <w:lvl w:ilvl="2"><w:start w:val="1"/><w:numFmt w:val="lowerRoman"/><w:lvlText w:val="%3."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="1260" w:hanging="240"/></w:pPr></w:lvl>
+    <w:lvl w:ilvl="3"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="(%4)"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="1680" w:hanging="240"/></w:pPr></w:lvl>
+  </w:abstractNum>
   <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>
   <w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>
 </w:numbering>`
