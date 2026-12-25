@@ -34,6 +34,7 @@ import {
   extractPrimaryFontName
 } from "../core/ooxml_common.js";
 import { parseXlsxStylesXml } from "../core/ooxml_excel.js";
+import { computeExcelSelectionSummary } from "../core/office_power_tools.js";
 import { showToast, openModal } from "../core/vault.js";
 
 /* ---------- 1. Smart Long-Number, 18-Digit ID & '123E45' SKU Shield ---------- */
@@ -2404,6 +2405,8 @@ export const ExcelStudio = {
     document.getElementById("excel-btn-text-to-cols")?.addEventListener("click", () => this.openTextToColumnsModal());
     document.getElementById("excel-btn-transpose")?.addEventListener("click", () => this.transposeCurrentSheet());
     document.getElementById("excel-btn-fill-blanks")?.addEventListener("click", () => this.openFillBlanksModal());
+    document.getElementById("excel-btn-drop-empty-rows")?.addEventListener("click", () => this.dropEmptyRows());
+    document.getElementById("excel-btn-copy-md-table")?.addEventListener("click", () => this.copySelectionAsMarkdownTable());
 
     document.getElementById("excel-btn-parse-id")?.addEventListener("click", () => this.oneClickParseIdCards());
     document.getElementById("excel-btn-merge")?.addEventListener("click", () => this.mergeCurrentSelection());
@@ -4889,34 +4892,55 @@ export const ExcelStudio = {
     }
 
     const statEl = document.getElementById("status-metric-primary");
+    const summaryEl = document.getElementById("excel-selection-summary");
+    const excelActive = !!document.getElementById("studio-excel")?.classList.contains("active");
     if (this.isBigSheet(sheet)) {
-      if (statEl && document.getElementById("studio-excel")?.classList.contains("active")) {
+      if (statEl && excelActive) {
         statEl.textContent = `${colIndexToLetter(c)}${r + 1} · ${this.ROWS.toLocaleString()} 行 × ${this.COLS} 列`;
       }
+      if (summaryEl) summaryEl.style.display = "none";
       this.syncToolbarToActiveCell();
       return;
     }
 
-    const nums = [];
-    let nonEmpty = 0;
+    const vals = [];
     for (let rr = r1; rr <= r2; rr++) {
       for (let cc = c1; cc <= c2; cc++) {
         const cell = sheet.cells[`${rr},${cc}`];
         if (cell && cell.value !== "" && cell.value != null) {
-          nonEmpty++;
-          if (!cell.isIdShield && typeof cell.value === "number" && Number.isFinite(cell.value)) nums.push(cell.value);
+          vals.push(cell.isIdShield ? String(cell.value) : cell.value);
         }
       }
     }
-    if (statEl && document.getElementById("studio-excel")?.classList.contains("active")) {
-      if (nums.length > 0) {
-        const sum = nums.reduce((a, b) => a + b, 0);
-        const avg = sum / nums.length;
-        const fmtN = (n) => n.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
-        const extra = nums.length > 1 ? ` · 最小 ${fmtN(Math.min(...nums))} · 最大 ${fmtN(Math.max(...nums))}` : "";
-        statEl.textContent = `计数 ${nonEmpty} · 求和 ${fmtN(sum)} · 均值 ${fmtN(avg)}${extra}`;
+    const summary = computeExcelSelectionSummary(vals);
+    if (statEl && excelActive) {
+      statEl.textContent = `${refLabel} · ${this.ROWS.toLocaleString()} 行 × ${this.COLS} 列`;
+    }
+    if (summaryEl) {
+      if (excelActive && summary.count > 0) {
+        const fmtN = (n) => Number(n).toLocaleString("zh-CN", { maximumFractionDigits: 4 });
+        const pills = [{ label: "计数", val: String(summary.count), disp: String(summary.count) }];
+        if (summary.numCount > 0) {
+          pills.push({ label: "求和", val: String(summary.sum), disp: fmtN(summary.sum) });
+          pills.push({ label: "均值", val: String(summary.avg), disp: fmtN(summary.avg) });
+          if (summary.numCount > 1) {
+            pills.push({ label: "最小", val: String(summary.min), disp: fmtN(summary.min) });
+            pills.push({ label: "最大", val: String(summary.max), disp: fmtN(summary.max) });
+          }
+        }
+        summaryEl.innerHTML = pills.map(p =>
+          `<button type="button" class="xl-sum-pill" data-copy-stat="${escapeXml(p.val)}" title="点击复制${p.label}值 (${escapeXml(p.val)})"><span class="xl-sum-k">${p.label}</span><span class="xl-sum-v">${escapeXml(p.disp)}</span></button>`
+        ).join("");
+        summaryEl.querySelectorAll("[data-copy-stat]").forEach(btn => {
+          btn.onclick = async () => {
+            const v = btn.getAttribute("data-copy-stat") || "";
+            try { await navigator.clipboard.writeText(v); } catch (_) {}
+            showToast(`已复制汇总值：${v}`);
+          };
+        });
+        summaryEl.style.display = "inline-flex";
       } else {
-        statEl.textContent = `${refLabel} · ${this.ROWS.toLocaleString()} 行 × ${this.COLS} 列`;
+        summaryEl.style.display = "none";
       }
     }
     this.syncToolbarToActiveCell();
@@ -6902,6 +6926,123 @@ export const ExcelStudio = {
     sh.tabColor = color;
     this.renderSheetTabs();
     this.notifyChanged();
+  },
+
+  dropEmptyRows() {
+    const sh = this.currentSheet();
+    if (!sh || this.isBigSheet(sh)) {
+      showToast("流式超大表暂不支持直接删空行，请先用 SQL 过滤", "i");
+      return;
+    }
+    let maxR = -1;
+    const rowMap = new Map();
+    for (const [key, cell] of Object.entries(sh.cells || {})) {
+      if (!cell) continue;
+      const [r, c] = key.split(",").map(Number);
+      if (!Number.isFinite(r) || !Number.isFinite(c)) continue;
+      const hasVal = cell.raw !== "" && cell.raw != null && String(cell.raw).trim() !== "";
+      if (!rowMap.has(r)) rowMap.set(r, { hasVal: false, entries: [] });
+      const entry = rowMap.get(r);
+      if (hasVal) {
+        entry.hasVal = true;
+        if (r > maxR) maxR = r;
+      }
+      entry.entries.push([c, cell]);
+    }
+    if (maxR < 0) {
+      showToast("当前工作表暂无数据", "i");
+      return;
+    }
+    const rowRemap = new Map();
+    let newR = 0;
+    let removed = 0;
+    for (let r = 0; r <= maxR; r++) {
+      const info = rowMap.get(r);
+      if (info && info.hasVal) {
+        rowRemap.set(r, newR++);
+      } else {
+        removed++;
+      }
+    }
+    if (removed === 0) {
+      showToast("当前数据区域内没有空白行，无需清理", "i");
+      return;
+    }
+    this.pushUndoSnapshot();
+    const nextCells = {};
+    for (const [oldR, targetR] of rowRemap.entries()) {
+      const info = rowMap.get(oldR);
+      if (!info) continue;
+      for (const [c, cell] of info.entries) {
+        nextCells[`${targetR},${c}`] = cell;
+      }
+    }
+    sh.cells = nextCells;
+    if (Array.isArray(sh.merges) && sh.merges.length > 0) {
+      sh.merges = sh.merges
+        .filter(m => rowRemap.has(m.r1) && rowRemap.has(m.r2))
+        .map(m => ({ ...m, r1: rowRemap.get(m.r1), r2: rowRemap.get(m.r2) }));
+    }
+    if (sh.rowHeights) {
+      const nextH = {};
+      for (const [oldR, targetR] of rowRemap.entries()) {
+        if (sh.rowHeights[oldR] != null) nextH[targetR] = sh.rowHeights[oldR];
+      }
+      sh.rowHeights = nextH;
+    }
+    this.recalcAndRender();
+    this.notifyChanged();
+    showToast(`已一键清理 ${removed} 行空白行，数据行已紧凑上移`);
+  },
+
+  async copySelectionAsMarkdownTable() {
+    const sh = this.currentSheet();
+    if (!sh) return;
+    let { r1, c1, r2, c2 } = this.normalizedSelection();
+    // If only a single cell is selected, smartly export the populated bounding table!
+    if (r1 === r2 && c1 === c2 && !this.isBigSheet(sh)) {
+      let minR = Infinity, maxR = -1, minC = Infinity, maxC = -1;
+      for (const [key, cell] of Object.entries(sh.cells || {})) {
+        if (!cell || (cell.raw === "" && cell.value === "")) continue;
+        const [r, c] = key.split(",").map(Number);
+        if (r < minR) minR = r;
+        if (r > maxR) maxR = r;
+        if (c < minC) minC = c;
+        if (c > maxC) maxC = c;
+      }
+      if (maxR >= 0 && maxC >= 0) {
+        r1 = minR; c1 = minC;
+        r2 = Math.min(maxR, minR + 199);
+        c2 = Math.min(maxC, minC + 39);
+      }
+    }
+    const escCell = (v) => String(v ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, "<br>");
+    const rows = [];
+    for (let r = r1; r <= r2; r++) {
+      const line = [];
+      for (let c = c1; c <= c2; c++) {
+        const val = this.isBigSheet(sh)
+          ? this.getCellRawForSheet(sh, r, c)
+          : (sh.cells[`${r},${c}`]?.value ?? sh.cells[`${r},${c}`]?.raw ?? "");
+        line.push(escCell(val));
+      }
+      rows.push(line);
+    }
+    if (rows.length === 0) {
+      showToast("当前选区无内容可导出为 Markdown 表格", "i");
+      return;
+    }
+    const header = rows[0];
+    const sep = header.map(() => "---");
+    const body = rows.length > 1 ? rows.slice(1) : [header.map(() => "")];
+    const md = [
+      `| ${header.join(" | ")} |`,
+      `| ${sep.join(" | ")} |`,
+      ...body.map(r => `| ${r.join(" | ")} |`)
+    ].join("\n");
+    this._lastCopiedMarkdown = md;
+    try { await navigator.clipboard.writeText(md); } catch (_) {}
+    showToast(`已将 ${rows.length} 行 × ${header.length} 列复制为 Markdown 表格`);
   },
 
   notifyChanged() {

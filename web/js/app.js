@@ -28,6 +28,8 @@ import {
 const MODULE_META = {
   templates: { label: "首页", cls: "templates" },
   word:      { label: "文字", cls: "word" },
+  md:        { label: "MD", cls: "md" },
+  json:      { label: "JSON", cls: "json" },
   excel:     { label: "表格", cls: "excel" },
   ppt:       { label: "演示", cls: "ppt" },
   pdf:       { label: "PDF", cls: "pdf" }
@@ -37,6 +39,53 @@ const RECENT_FILES_KEY = "airoffice_recent_files_v1";
 const WORKSPACE_STATE_KEY = "airoffice_workspace_state_v1";
 const SKIPPED_UPDATE_KEY = "airoffice_skipped_update_v1";
 const TAB_LAYOUT_KEY = "airoffice_tab_layout_v1";
+
+const DEFAULT_MD_STARTER = `---
+title: AirMD 轻氧 Markdown 笔记
+author: AirOffice
+tags: 创作, 知识库, Markdown
+---
+
+# AirMD 独立 Markdown 工作台
+
+> [!TIP]
+> 支持 **Typora 风格实时预览**、**Obsidian 提示卡片**、**可点击任务清单**、一键复制富文本与导出独立美观 HTML！
+
+## 今日待办（点击左侧复选框可直接勾选）
+- [x] 在左侧边栏一键进入独立 Markdown 创作台
+- [ ] 使用顶部快捷栏插入 Callout、表格、代码块或数学公式
+- [ ] 点击「聚焦打字机」沉浸写作
+
+## 核心对比表
+
+| 维度 | AirMD 轻氧版 | 传统编辑器 |
+| :--- | :--- | :--- |
+| 打开速度 | 毫秒级本地启动 | 启动缓慢 |
+| 离线隐私 | 100% 本地零上传 | 依赖云端 |
+| 导出格式 | MD / HTML / DOCX / PDF | 格式受限 |
+
+\`\`\`javascript
+// 代码块高亮展示
+const greeting = "Hello, AirOffice AirMD!";
+console.log(greeting);
+\`\`\`
+`;
+
+const DEFAULT_JSON_STARTER = `{
+  "service": "AirOffice-Gateway",
+  "version": "1.11.0",
+  "offline": true,
+  "features": [
+    { "id": 1, "name": "JSONPath 实时查询", "category": "query", "latencyMs": 0.4 },
+    { "id": 2, "name": "JSON 语义对比 Diff", "category": "compare", "latencyMs": 1.2 },
+    { "id": 3, "name": "一键转 YAML / XML / TOML", "category": "convert", "latencyMs": 0.8 },
+    { "id": 4, "name": "生成 TS / Go / Python 类型", "category": "codegen", "latencyMs": 0.6 }
+  ],
+  "limits": {
+    "maxFileSizeMB": 500,
+    "preserveOriginal": true
+  }
+}`;
 
 const DEFAULT_SQL_STARTER = `-- AirOffice SQL 工作台 · 100% 本地离线解析
 CREATE TABLE orders (
@@ -205,6 +254,8 @@ export const AirOfficeApp = {
         this.tabBarLayout = savedLayout;
       }
     } catch (_) {}
+
+    window.__airSyncRailMode = () => this.syncRailVisualForWordMode();
 
     this.initNativeDesktopBridge();
     this.bindShellControls();
@@ -1428,7 +1479,8 @@ export const AirOfficeApp = {
     this._switcherIdx = ordered.length >= 2 ? 1 : 0;
     this.renderTabSwitcher("");
     modal.classList.add("open");
-    setTimeout(() => inp.focus(), 20);
+    inp.focus();
+    requestAnimationFrame(() => { if (this._switcherOpen) inp.focus(); });
   },
 
   closeTabSwitcher() {
@@ -1475,7 +1527,7 @@ export const AirOfficeApp = {
         const isCurrent = t.id === this.activeTabId && this.activeModule !== "templates";
         html += `
           <div class="tab-switcher-row ${idx === this._switcherIdx ? "selected" : ""} ${isCurrent ? "is-current" : ""}" data-sw-idx="${idx}" role="option">
-            <span class="tab-menu-dot ${vis.kind === "code" || vis.kind === "md" ? "word" : vis.kind}"></span>
+            <span class="tab-menu-dot ${vis.kind}"></span>
             <div class="tab-switcher-main">
               <div class="tab-switcher-title">
                 ${t.pinned ? `<span class="tab-sw-pin">${TAB_PIN_SVG}</span>` : ""}
@@ -1500,7 +1552,7 @@ export const AirOfficeApp = {
         const vis = this.getTabVisualMeta(ct);
         html += `
           <div class="tab-switcher-row is-closed ${idx === this._switcherIdx ? "selected" : ""}" data-sw-idx="${idx}" role="option">
-            <span class="tab-menu-dot ${vis.kind === "code" || vis.kind === "md" ? "word" : vis.kind}" style="opacity:.55;"></span>
+            <span class="tab-menu-dot ${vis.kind}" style="opacity:.55;"></span>
             <div class="tab-switcher-main">
               <div class="tab-switcher-title"><span>${escapeXml(ct.title)}</span></div>
               <div class="tab-switcher-sub">关闭于 ${formatRelativeTimeZh(ct.closedAt)} · 点击恢复</div>
@@ -1541,27 +1593,29 @@ export const AirOfficeApp = {
       this.renderTabSwitcher(inp.value);
     });
 
-    inp?.addEventListener("keydown", (e) => {
+    document.addEventListener("keydown", (e) => {
+      if (!this._switcherOpen) return;
       if (e.key === "ArrowDown") {
         e.preventDefault();
         if (this._switcherItems.length) {
           this._switcherIdx = (this._switcherIdx + 1) % this._switcherItems.length;
-          this.renderTabSwitcher(inp.value);
+          this.renderTabSwitcher(inp?.value || "");
         }
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
         if (this._switcherItems.length) {
           this._switcherIdx = (this._switcherIdx - 1 + this._switcherItems.length) % this._switcherItems.length;
-          this.renderTabSwitcher(inp.value);
+          this.renderTabSwitcher(inp?.value || "");
         }
       } else if (e.key === "Enter") {
         e.preventDefault();
+        e.stopPropagation();
         this.commitTabSwitcherSelection(this._switcherIdx);
       } else if (e.key === "Escape") {
         e.preventDefault();
         this.closeTabSwitcher();
       }
-    });
+    }, true);
 
     listEl?.addEventListener("click", (e) => {
       const closeBtn = e.target.closest?.("[data-sw-close]");
@@ -3295,9 +3349,9 @@ export const AirOfficeApp = {
   async fetchStandaloneUpdateStatus() {
     const rawText = (document.getElementById("btn-cloud-update")?.dataset?.localVersion
       || document.getElementById("btn-cloud-update")?.textContent
-      || "1.10.0");
+      || "1.11.0");
     const verMatch = rawText.match(/(\d+\.\d+\.\d+)/);
-    const localVer = verMatch ? verMatch[1] : "1.10.0";
+    const localVer = verMatch ? verMatch[1] : "1.11.0";
     const mirrors = [
       "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json",
       "https://zhifuxue.github.io/airoffice/manifest.json",
@@ -3418,7 +3472,7 @@ export const AirOfficeApp = {
         btn.style.color = "var(--status-ok)";
         btn.style.fontWeight = "600";
       } else {
-        btn.textContent = `v${st.localVersion || "1.10.0"}`;
+        btn.textContent = `v${st.localVersion || "1.11.0"}`;
         btn.style.background = "";
         btn.style.borderColor = "";
         btn.style.color = "";
@@ -3429,7 +3483,7 @@ export const AirOfficeApp = {
     const brandVer = document.getElementById("brand-menu-ver");
     const brandUpdItem = document.getElementById("btn-brand-update");
     const brandUpdPill = document.getElementById("brand-update-pill");
-    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.10.0"}`;
+    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.11.0"}`;
     if (brandBtn) brandBtn.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdItem) brandUpdItem.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdPill) {
@@ -3488,7 +3542,7 @@ export const AirOfficeApp = {
       });
     }
 
-    const localVer = st?.localVersion || "1.10.0";
+    const localVer = st?.localVersion || "1.11.0";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;
@@ -4084,6 +4138,7 @@ export const AirOfficeApp = {
         document.getElementById("universal-modal")?.classList.remove("open");
         document.getElementById("app-shell")?.classList.remove("zen-mode");
         WordStudio.closeFindBar?.();
+        WordStudio.closeSlashMenu?.();
         ExcelStudio.closeFindBar?.();
         PptStudio.closeFindBar?.();
         PdfStudio.closeFindBar?.();
@@ -4117,57 +4172,115 @@ export const AirOfficeApp = {
     }
   },
 
+  getEffectiveRailModule(mod = this.activeModule) {
+    if (mod !== "word") return mod;
+    const wm = WordStudio.state?.mode || "wysiwyg";
+    if (wm === "json") return "json";
+    if (wm === "split-md" || wm === "raw-md") return "md";
+    return "word";
+  },
+
+  syncRailVisualForWordMode() {
+    if (this.activeModule !== "word") return;
+    const eff = this.getEffectiveRailModule("word");
+    document.querySelectorAll(".rail-btn[data-module]").forEach(b => {
+      b.classList.toggle("active", b.getAttribute("data-module") === eff);
+    });
+    const pill = document.getElementById("active-module-pill");
+    if (pill && MODULE_META[eff]) {
+      pill.textContent = MODULE_META[eff].label;
+      pill.className = `module-pill ${MODULE_META[eff].cls}`;
+    }
+    const wordSec = document.getElementById("studio-word");
+    if (wordSec) {
+      wordSec.classList.toggle("studio-mode-md", eff === "md");
+      wordSec.classList.toggle("studio-mode-json", eff === "json");
+      wordSec.classList.toggle("studio-mode-word", eff === "word");
+    }
+    const activeTab = this.getActiveTab();
+    if (activeTab && activeTab.module === "word") {
+      activeTab.format = this.inferTabFormat("word", activeTab.bound?.format || activeTab.format);
+      this.renderTabBar();
+    }
+  },
+
   applyStudioView(mod) {
-    if (!MODULE_META[mod]) return;
+    const resolvedMod = (mod === "md" || mod === "json") ? "word" : mod;
+    if (!MODULE_META[resolvedMod]) return;
     this.closeAllDropdowns();
     this.closeTabContextMenu();
     this.hideTabHoverPreview();
-    if (mod !== "word" && WordStudio.state?.structuredFullscreen) {
+    WordStudio.closeSlashMenu?.();
+    if (resolvedMod !== "word" && WordStudio.state?.structuredFullscreen) {
       WordStudio.toggleStructuredFullscreen(false);
     }
-    this.activeModule = mod;
+    this.activeModule = resolvedMod;
+    const effRail = this.getEffectiveRailModule(resolvedMod);
 
     document.querySelectorAll(".rail-btn[data-module]").forEach(b => {
-      b.classList.toggle("active", b.getAttribute("data-module") === mod);
+      b.classList.toggle("active", b.getAttribute("data-module") === effRail);
     });
     document.querySelectorAll(".studio-view").forEach(v => {
-      v.classList.toggle("active", v.id === `studio-${mod}`);
+      v.classList.toggle("active", v.id === `studio-${resolvedMod}`);
     });
+    const wordSec = document.getElementById("studio-word");
+    if (wordSec && resolvedMod === "word") {
+      wordSec.classList.toggle("studio-mode-md", effRail === "md");
+      wordSec.classList.toggle("studio-mode-json", effRail === "json");
+      wordSec.classList.toggle("studio-mode-word", effRail === "word");
+    }
     if (this.splitTabId) this.refreshSplitView();
 
     const zoomWrap = document.getElementById("status-zoom-wrap");
-    if (zoomWrap) zoomWrap.style.display = mod === "templates" ? "none" : "inline-flex";
+    if (zoomWrap) zoomWrap.style.display = resolvedMod === "templates" ? "none" : "inline-flex";
+    const xlSummaryEl = document.getElementById("excel-selection-summary");
+    if (xlSummaryEl && resolvedMod !== "excel") xlSummaryEl.style.display = "none";
 
     const pill = document.getElementById("active-module-pill");
-    if (pill) {
-      pill.textContent = MODULE_META[mod].label;
-      pill.className = `module-pill ${MODULE_META[mod].cls}`;
+    const pillMeta = MODULE_META[effRail] || MODULE_META[resolvedMod];
+    if (pill && pillMeta) {
+      pill.textContent = pillMeta.label;
+      pill.className = `module-pill ${pillMeta.cls}`;
     }
 
     const titleInp = document.getElementById("doc-title-input");
     if (titleInp) {
-      if (mod === "templates") {
+      if (resolvedMod === "templates") {
         titleInp.value = "AirOffice";
         const recCnt = this.getRecentFiles().length;
         document.getElementById("status-metric-primary").textContent = recCnt > 0
           ? `${recCnt} 条最近记录 · ${DESIGNER_TEMPLATES.length} 套模板`
           : `${DESIGNER_TEMPLATES.length} 套模板`;
-      } else if (mod === "word") {
+      } else if (resolvedMod === "word") {
         titleInp.value = WordStudio.state.title;
         WordStudio.refreshOutlineAndStats();
-      } else if (mod === "excel") {
+      } else if (resolvedMod === "excel") {
         titleInp.value = ExcelStudio.state.title;
         ExcelStudio.updateFormulaBarAndStats();
-      } else if (mod === "ppt") {
+      } else if (resolvedMod === "ppt") {
         titleInp.value = PptStudio.state.title;
         PptStudio.renderThumbnails();
         PptStudio.fitArtboardToViewport();
-      } else if (mod === "pdf") {
+      } else if (resolvedMod === "pdf") {
         titleInp.value = PdfStudio.state.title;
         PdfStudio.renderThumbnails();
       }
     }
     this.syncSaveIndicator();
+  },
+
+  _isMarkdownTab(t) {
+    if (!t || t.module !== "word") return false;
+    const fmt = String(t.format || "").toLowerCase();
+    const sm = t.snapshot?.state?.mode || "";
+    return fmt === "md" || fmt === "markdown" || sm === "split-md" || sm === "raw-md";
+  },
+
+  _isStructuredTab(t) {
+    if (!t || t.module !== "word") return false;
+    const fmt = String(t.format || "").toLowerCase();
+    const sm = t.snapshot?.state?.mode || "";
+    return sm === "json" || ["json", "jsonc", "jsonl", "yaml", "yml", "xml", "conf", "ini", "toml", "env", "sql", "ddl", "dml"].includes(fmt);
   },
 
   switchModule(mod) {
@@ -4183,9 +4296,43 @@ export const AirOfficeApp = {
       return;
     }
 
-    // Activate most recently used open tab of this studio, or wrap starter doc as a new tab
+    if (mod === "md") {
+      const mdTabs = this.tabs
+        .filter(t => this._isMarkdownTab(t))
+        .sort((a, b) => (b.lastActiveAt || 0) - (a.lastActiveAt || 0));
+      if (mdTabs.length > 0) {
+        this.activateTab(mdTabs[0].id);
+        if (WordStudio.state.mode !== "split-md" && WordStudio.state.mode !== "raw-md") {
+          WordStudio.setMode("split-md", { silent: true, skipRender: !!WordStudio._largeDocState });
+        }
+        return;
+      }
+      this.createBlankDocument("md");
+      return;
+    }
+
+    if (mod === "json") {
+      const jsonTabs = this.tabs
+        .filter(t => this._isStructuredTab(t))
+        .sort((a, b) => (b.lastActiveAt || 0) - (a.lastActiveAt || 0));
+      if (jsonTabs.length > 0) {
+        this.activateTab(jsonTabs[0].id);
+        if (WordStudio.state.mode !== "json") {
+          WordStudio.setMode("json", { silent: true });
+        }
+        return;
+      }
+      this.createBlankDocument("json");
+      return;
+    }
+
+    // Activate most recently used open tab of this studio (excluding MD/JSON when clicking Word!)
     const candidates = this.tabs
-      .filter(t => t.module === mod)
+      .filter(t => {
+        if (t.module !== mod) return false;
+        if (mod === "word") return !this._isMarkdownTab(t) && !this._isStructuredTab(t);
+        return true;
+      })
       .sort((a, b) => (b.lastActiveAt || 0) - (a.lastActiveAt || 0));
     if (candidates.length > 0) {
       this.activateTab(candidates[0].id);
@@ -4193,6 +4340,9 @@ export const AirOfficeApp = {
     }
 
     this.captureActiveTabState();
+    if (mod === "word" && WordStudio.state.mode !== "wysiwyg") {
+      WordStudio.loadTemplatePayload(DESIGNER_TEMPLATES.find(t => t.id === "w_swiss_memo").payload);
+    }
     const tab = this.registerLoadedDocumentAsTab(mod, { bound: this._boundFiles[mod] || {} });
     if (tab) {
       this.recordRecentFile({
@@ -4211,7 +4361,30 @@ export const AirOfficeApp = {
   createBlankDocument(mod) {
     this.captureActiveTabState();
     let tab = null;
-    if (mod === "sql") {
+    if (mod === "md") {
+      WordStudio.loadMarkdownDocument({
+        title: "笔记.md",
+        markdown: DEFAULT_MD_STARTER
+      });
+      tab = this.registerLoadedDocumentAsTab("word", {
+        bound: { filename: "笔记.md", format: "md" },
+        title: "笔记.md",
+        format: "md"
+      });
+      showToast("已打开独立 Markdown 工作台");
+    } else if (mod === "json") {
+      WordStudio.loadStructuredDocument({
+        title: "config.json",
+        kind: "json",
+        rawText: DEFAULT_JSON_STARTER
+      });
+      tab = this.registerLoadedDocumentAsTab("word", {
+        bound: { filename: "config.json", format: "json" },
+        title: "config.json",
+        format: "json"
+      });
+      showToast("已打开独立 JSON 结构化工作台");
+    } else if (mod === "sql") {
       WordStudio.loadStructuredDocument({
         title: "query.sql",
         kind: "sql",
@@ -4529,15 +4702,29 @@ export const AirOfficeApp = {
       { cat: "文件", label: "打开本地文件，支持多选 (⌘O)", run: () => this.triggerOpenFile() },
       { cat: "文件", label: "保存当前文档 (⌘S)", run: () => this.saveCurrentDocument({ saveAs: false }) },
       { cat: "文件", label: "另存为... (⌘⇧S)", run: () => this.openSaveAsModal() },
+      { cat: "文件", label: "新建 Markdown 笔记工作台", run: () => this.createBlankDocument("md") },
+      { cat: "文件", label: "新建 JSON 结构化工作台", run: () => this.createBlankDocument("json") },
       { cat: "文件", label: "新建 SQL 脚本工作台", run: () => this.createBlankDocument("sql") },
       { cat: "导航", label: "打开模板馆", run: () => this.switchModule("templates") },
-      { cat: "导航", label: "切换至文字工作台", run: () => this.switchModule("word") },
-      { cat: "导航", label: "切换至表格工作台", run: () => this.switchModule("excel") },
-      { cat: "导航", label: "切换至演示工作台", run: () => this.switchModule("ppt") },
-      { cat: "导航", label: "切换至 PDF 工作台", run: () => this.switchModule("pdf") },
+      { cat: "导航", label: "切换至文字工作台 (AirDoc)", run: () => this.switchModule("word") },
+      { cat: "导航", label: "切换至独立 Markdown 工作台 (AirMD)", run: () => this.switchModule("md") },
+      { cat: "导航", label: "切换至独立 JSON 工作台 (AirJSON)", run: () => this.switchModule("json") },
+      { cat: "导航", label: "切换至表格工作台 (AirSheet)", run: () => this.switchModule("excel") },
+      { cat: "导航", label: "切换至演示工作台 (AirSlide)", run: () => this.switchModule("ppt") },
+      { cat: "导航", label: "切换至 PDF 工作台 (AirPDF)", run: () => this.switchModule("pdf") },
+      { cat: "MD", label: "插入 Obsidian / GitHub 提示框 Callout", run: () => { this.switchModule("md"); WordStudio.insertMarkdownSnippet("callout"); } },
+      { cat: "MD", label: "开启 / 关闭 Typora 专注段落聚焦模式", run: () => { this.switchModule("md"); WordStudio.toggleFocusParagraphMode(); } },
+      { cat: "MD", label: "一键复制 Markdown 富文本（适配公众号/飞书）", run: () => { this.switchModule("md"); WordStudio.copyMarkdownAsRichHtml(); } },
+      { cat: "MD", label: "导出独立美化网页 HTML", run: () => { this.switchModule("md"); WordStudio.exportStandaloneHtml(); } },
+      { cat: "JSON", label: "智能修复残缺 JSON（尾逗号/单引号/注释）", run: () => { this.switchModule("json"); WordStudio.repairCurrentJsonSource(); } },
+      { cat: "JSON", label: "JSON 语义结构对比 Diff", run: () => { this.switchModule("json"); WordStudio.openJsonDiffModal(); } },
+      { cat: "JSON", label: "从 JSON 一键生成 TypeScript / Go / Python / Schema", run: () => { this.switchModule("json"); WordStudio.openJsonCodeGenModal(); } },
+      { cat: "JSON", label: "JSON 一键转换为 YAML / XML / TOML", run: () => { this.switchModule("json"); WordStudio.convertCurrentJsonTo("yaml"); } },
       { cat: "SQL", label: "打开表格 SQL 查询台 (SELECT / GROUP BY)", run: () => { this.switchModule("excel"); ExcelStudio.toggleSqlPanel(true); } },
-      { cat: "SQL", label: "格式化当前 SQL / 结构化源码", run: () => { this.switchModule("word"); WordStudio.formatCurrentJson({ indent: 2 }); } },
+      { cat: "SQL", label: "格式化当前 SQL / 结构化源码", run: () => { this.switchModule("json"); WordStudio.formatCurrentJson({ indent: 2 }); } },
       { cat: "文字", label: "查找与替换 (⌘F / ⌘H)", run: () => { this.switchModule("word"); WordStudio.openFindBar({ showReplace: true }); } },
+      { cat: "文字", label: "插入 Notion 风格高亮提示框 Callout", run: () => { this.switchModule("word"); WordStudio.insertWordCallout(); } },
+      { cat: "文字", label: "开启 / 关闭专注段落写作模式", run: () => { this.switchModule("word"); WordStudio.toggleFocusParagraphMode(); } },
       { cat: "文字", label: "字数与阅读统计详情", run: () => { this.switchModule("word"); WordStudio.openWordCountModal(); } },
       { cat: "文字", label: "页面设置（横向/纵向、页边距）", run: () => { this.switchModule("word"); WordStudio.openPageSetupModal(); } },
       { cat: "文字", label: "大小写 / 全半角转换", run: () => { this.switchModule("word"); WordStudio.openCaseConvertModal(); } },
@@ -4573,16 +4760,27 @@ export const AirOfficeApp = {
       { cat: "表格", label: "数据分列（按分隔符拆分为多列）", run: () => { this.switchModule("excel"); ExcelStudio.openTextToColumnsModal(); } },
       { cat: "表格", label: "行列转置", run: () => { this.switchModule("excel"); ExcelStudio.transposeCurrentSheet(); } },
       { cat: "表格", label: "填充空白单元格", run: () => { this.switchModule("excel"); ExcelStudio.openFillBlanksModal(); } },
+      { cat: "表格", label: "一键清理空白行", run: () => { this.switchModule("excel"); ExcelStudio.dropEmptyRows(); } },
+      { cat: "表格", label: "复制选区为 Markdown 表格", run: () => { this.switchModule("excel"); ExcelStudio.copySelectionAsMarkdownTable(); } },
       { cat: "表格", label: "自适应全部列宽", run: () => { this.switchModule("excel"); ExcelStudio.autoFitAllColumns(); } },
       { cat: "表格", label: "冻结表头 / 首列", run: () => { this.switchModule("excel"); document.getElementById("excel-btn-freeze")?.click(); } },
       { cat: "表格", label: "解析 18 位身份证", run: () => { this.switchModule("excel"); ExcelStudio.oneClickParseIdCards(); } },
       { cat: "表格", label: "拆解合并单元格并向下填充", run: () => { this.switchModule("excel"); ExcelStudio.unmergeAndAutoFillDown(); } },
       { cat: "表格", label: "数据透视汇总", run: () => { this.switchModule("excel"); ExcelStudio.openInstantPivotModal(); } },
+      { cat: "演示", label: "打开幻灯片网格总览 (Figma / Keynote)", run: () => { this.switchModule("ppt"); PptStudio.openSlideGridModal?.(); } },
+      { cat: "演示", label: "插入智能时间轴图示 (Gamma)", run: () => { this.switchModule("ppt"); PptStudio.insertElement?.("timeline"); } },
+      { cat: "演示", label: "插入三步流程图示 (Pitch)", run: () => { this.switchModule("ppt"); PptStudio.insertElement?.("steps"); } },
+      { cat: "演示", label: "插入双栏对比卡", run: () => { this.switchModule("ppt"); PptStudio.insertElement?.("compare"); } },
       { cat: "演示", label: "搜索全部幻灯片 (⌘F)", run: () => { this.switchModule("ppt"); PptStudio.openFindBar(); } },
       { cat: "演示", label: "新建空白幻灯片", run: () => { this.switchModule("ppt"); PptStudio.addSlideWithLayout("pure-blank"); } },
       { cat: "演示", label: "水平等距分布元素", run: () => { this.switchModule("ppt"); PptStudio.distributeElementsHorizontally(); } },
       { cat: "演示", label: "智能网格排版", run: () => { this.switchModule("ppt"); PptStudio.autoTidyCurrentSlide(); } },
-      { cat: "演示", label: "全屏放映", run: () => { this.switchModule("ppt"); PptStudio.startPresentation(); } },
+      { cat: "演示", label: "全屏演讲者控制台放映 (计时器/备注/黑屏)", run: () => { this.switchModule("ppt"); PptStudio.startPresentation(); } },
+      { cat: "PDF", label: "打开可视化页面整理网格", run: () => { this.switchModule("pdf"); PdfStudio.openPageOrganizerModal?.(); } },
+      { cat: "PDF", label: "切换夜间反色护眼模式 (UPDF)", run: () => { this.switchModule("pdf"); PdfStudio.setReadingMode?.("night"); } },
+      { cat: "PDF", label: "切换羊皮暖纸护眼模式", run: () => { this.switchModule("pdf"); PdfStudio.setReadingMode?.("sepia"); } },
+      { cat: "PDF", label: "切换双页并排摊开视图", run: () => { this.switchModule("pdf"); PdfStudio.toggleTwoPageSpread?.(); } },
+      { cat: "PDF", label: "加盖「已审阅 APPROVED」商务印章", run: () => { this.switchModule("pdf"); PdfStudio.addPresetStamp?.("approved"); } },
       { cat: "PDF", label: "查找 PDF 全文 (⌘F)", run: () => { this.switchModule("pdf"); PdfStudio.openFindBar(); } },
       { cat: "PDF", label: "开启 PDF 原地改字", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-edit-text")?.click(); } },
       { cat: "PDF", label: "纯净视图", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-clean-view")?.click(); } },

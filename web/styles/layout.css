@@ -3627,10 +3627,73 @@
   .tab-hover-preview,
   .tab-split-pane,
   .tab-split-resizer,
-  #tab-switcher-modal {
+  #tab-switcher-modal,
+  .word-md-quickbar,
+  .json-query-result-bar,
+  .word-slash-menu {
     display: none !important;
   }
 }
+
+/* ==========================================================================
+   v1.11.0 Dedicated MD & JSON Left-Rail Studios + Excel Selection Summary
+   ========================================================================== */
+.rail-btn.active[data-module="md"] { color: var(--mod-md); background: var(--mod-md-soft); }
+.rail-btn.active[data-module="json"] { color: var(--mod-json); background: var(--mod-json-soft); }
+
+.module-pill.md { background: var(--mod-md-soft); color: var(--mod-md); }
+.module-pill.json { background: var(--mod-json-soft); color: var(--mod-json); }
+
+.tab-menu-dot.md { background: var(--mod-md); }
+.tab-menu-dot.code { background: var(--mod-json); }
+
+.excel-selection-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  max-width: 56vw;
+}
+
+.xl-sum-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  font-size: 11px;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all var(--transition-fast);
+}
+
+.xl-sum-pill:hover {
+  background: var(--mod-excel-soft);
+  border-color: var(--mod-excel);
+  color: var(--mod-excel);
+}
+
+.xl-sum-k {
+  opacity: 0.72;
+  font-weight: 500;
+}
+
+.xl-sum-v {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.xl-sum-pill:hover .xl-sum-v {
+  color: var(--mod-excel);
+}
+
 
 
 

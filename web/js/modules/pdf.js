@@ -14,6 +14,8 @@ export const PdfStudio = {
     activePageIdx: 0,
     inlineEditMode: false,
     cleanMeetingView: false,
+    readingMode: "normal",
+    twoPageSpread: false,
     showPageNumbers: true,
     watermark: "",
     pages: []
@@ -56,6 +58,24 @@ export const PdfStudio = {
         showToast(this.state.cleanMeetingView ? "已进入纯净视图" : "已恢复编辑视图");
       };
     }
+
+    // Eye-Care Reading Modes (UPDF Night Dark Invert / Sepia Warm Paper / Normal) & Two-Page Spread
+    document.querySelectorAll("[data-pdf-readmode]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        this.setReadingMode(btn.getAttribute("data-pdf-readmode") || "normal");
+      });
+    });
+    document.getElementById("pdf-btn-two-page")?.addEventListener("click", () => this.toggleTwoPageSpread());
+
+    // Visual Page Organizer Grid (PDF Expert / Apple Preview pattern)
+    document.getElementById("pdf-btn-organizer")?.addEventListener("click", () => this.openPageOrganizerModal());
+
+    // Executive Preset Business Stamps (Auto-Dated)
+    document.querySelectorAll("[data-pdf-stamp]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        this.addPresetStamp(btn.getAttribute("data-pdf-stamp") || "approved");
+      });
+    });
 
     document.getElementById("pdf-btn-toggle-inspector")?.addEventListener("click", (e) => {
       const pane = document.getElementById("pdf-right-pane");
@@ -285,6 +305,177 @@ export const PdfStudio = {
     this.notifyChanged();
   },
 
+  setReadingMode(mode = "normal") {
+    const valid = ["normal", "night", "sepia"].includes(mode) ? mode : "normal";
+    this.state.readingMode = valid;
+    const sec = document.getElementById("studio-pdf");
+    if (sec) {
+      sec.classList.toggle("pdf-read-night", valid === "night");
+      sec.classList.toggle("pdf-read-sepia", valid === "sepia");
+    }
+    document.querySelectorAll("[data-pdf-readmode]").forEach(btn => {
+      btn.classList.toggle("active", btn.getAttribute("data-pdf-readmode") === valid);
+    });
+    const labels = { normal: "标准白纸模式", night: "夜间反色护眼模式 (UPDF)", sepia: "羊皮暖纸护眼模式" };
+    showToast(`PDF 阅读模式：${labels[valid]}`);
+  },
+
+  toggleTwoPageSpread(force = null) {
+    this.state.twoPageSpread = typeof force === "boolean" ? force : !this.state.twoPageSpread;
+    document.getElementById("pdf-pages-viewport")?.classList.toggle("pdf-two-page", this.state.twoPageSpread);
+    document.getElementById("pdf-btn-two-page")?.classList.toggle("active", this.state.twoPageSpread);
+    showToast(this.state.twoPageSpread ? "已切换为双页并排摊开视图" : "已恢复单页垂直滚动视图");
+  },
+
+  addPresetStamp(kind = "approved") {
+    const pg = this.currentPage();
+    if (!pg) return;
+    const presets = {
+      approved:     { title: "已审阅", sub: "APPROVED", icon: "✓", color: "#15803d" },
+      confidential: { title: "机密文件", sub: "CONFIDENTIAL", icon: "🔒", color: "#b91c1c" },
+      draft:        { title: "草稿", sub: "DRAFT", icon: "📝", color: "#475569" },
+      urgent:       { title: "加急处理", sub: "URGENT", icon: "⚡", color: "#c2410c" }
+    };
+    const meta = presets[kind] || presets.approved;
+    const dateStr = new Date().toISOString().slice(0, 10);
+    pg.annotations = pg.annotations || [];
+    pg.annotations.push({
+      id: `stp_${Date.now()}`,
+      type: "stamp",
+      stampKind: kind,
+      x: 420,
+      y: 120 + (pg.annotations.length * 42) % 260,
+      title: meta.title,
+      sub: meta.sub,
+      icon: meta.icon,
+      color: meta.color,
+      date: dateStr,
+      text: `${meta.title} (${meta.sub}) ${dateStr}`
+    });
+    this.renderAll();
+    showToast(`已加盖「${meta.title} · ${dateStr}」商务印章（可拖拽调整位置）`);
+    this.notifyChanged();
+  },
+
+  openPageOrganizerModal() {
+    openModal({
+      title: `可视化页面整理网格（共 ${this.state.pages.length} 页）`,
+      bodyHtml: `
+        <div class="pdf-org-toolbar">
+          <div style="font-size:12px;color:var(--ink-secondary);">点击卡片跳转 · 支持单页旋转 / 移动 / 复制 / 删除，或按页码范围批量提取新 PDF</div>
+          <div class="pdf-org-range-row">
+            <input type="text" id="pdf-org-range-input" class="dialog-input" placeholder="提取页码范围，如 1-2 或 1,3" style="width:185px;height:30px;font-size:12px;" />
+            <button type="button" class="btn btn-sm btn-primary" id="pdf-org-extract-range">批量提取 PDF</button>
+          </div>
+        </div>
+        <div class="pdf-org-grid" id="pdf-org-grid"></div>
+      `,
+      hideFooter: true,
+      onMount: (body, close) => {
+        const grid = body.querySelector("#pdf-org-grid");
+        const renderGrid = () => {
+          grid.innerHTML = this.state.pages.map((pg, idx) => `
+            <div class="pdf-org-card ${idx === this.state.activePageIdx ? "active" : ""}" data-org-idx="${idx}">
+              <div class="pdf-org-preview" data-org-jump="${idx}">
+                <div class="pdf-org-page-sheet" style="transform:rotate(${pg.rotation || 0}deg);">
+                  <div class="pdf-org-page-title">${escapeXml((pg.title || `第 ${idx + 1} 页`).slice(0, 26))}</div>
+                  <div class="pdf-org-page-lines">${escapeXml((pg.textLines || []).slice(0, 3).join(" ").slice(0, 72))}</div>
+                </div>
+                <span class="pdf-org-badge">P${idx + 1}${pg.rotation ? ` · ${pg.rotation}°` : ""}</span>
+                ${(pg.annotations?.length || 0) > 0 ? `<span class="pdf-org-annot-pill">批注 ${pg.annotations.length}</span>` : ""}
+              </div>
+              <div class="pdf-org-actions">
+                <button type="button" class="btn btn-sm" data-org-act="left" data-idx="${idx}" title="前移" ${idx === 0 ? "disabled" : ""}>←</button>
+                <button type="button" class="btn btn-sm" data-org-act="right" data-idx="${idx}" title="后移" ${idx === this.state.pages.length - 1 ? "disabled" : ""}>→</button>
+                <button type="button" class="btn btn-sm" data-org-act="rotate" data-idx="${idx}" title="顺时针旋转 90°">↻</button>
+                <button type="button" class="btn btn-sm" data-org-act="dup" data-idx="${idx}" title="复制此页">⧉</button>
+                <button type="button" class="btn btn-sm" data-org-act="extract" data-idx="${idx}" title="提取单页">↗</button>
+                <button type="button" class="btn btn-sm" data-org-act="del" data-idx="${idx}" title="删除此页" style="color:var(--status-danger);" ${this.state.pages.length <= 1 ? "disabled" : ""}>✕</button>
+              </div>
+            </div>
+          `).join("");
+
+          grid.querySelectorAll("[data-org-jump]").forEach(el => {
+            el.onclick = () => {
+              this.state.activePageIdx = Number(el.getAttribute("data-org-jump")) || 0;
+              this.renderAll();
+              close();
+              document.getElementById(`pdf-page-dom-${this.state.activePageIdx}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+            };
+          });
+
+          grid.querySelectorAll("[data-org-act]").forEach(btn => {
+            btn.onclick = (e) => {
+              e.stopPropagation();
+              const act = btn.getAttribute("data-org-act");
+              const idx = Number(btn.getAttribute("data-idx"));
+              const pg = this.state.pages[idx];
+              if (!pg) return;
+              if (act === "left" && idx > 0) {
+                [this.state.pages[idx - 1], this.state.pages[idx]] = [this.state.pages[idx], this.state.pages[idx - 1]];
+                this.state.activePageIdx = idx - 1;
+              } else if (act === "right" && idx < this.state.pages.length - 1) {
+                [this.state.pages[idx + 1], this.state.pages[idx]] = [this.state.pages[idx], this.state.pages[idx + 1]];
+                this.state.activePageIdx = idx + 1;
+              } else if (act === "rotate") {
+                pg.rotation = ((pg.rotation || 0) + 90) % 360;
+              } else if (act === "dup") {
+                const copy = JSON.parse(JSON.stringify(pg));
+                copy.title = `${pg.title || `第 ${idx + 1} 页`} (副本)`;
+                this.state.pages.splice(idx + 1, 0, copy);
+                this.state.activePageIdx = idx + 1;
+                showToast(`已复制第 ${idx + 1} 页`);
+              } else if (act === "extract") {
+                const bytes = buildPdfBinary([pg], `${this.state.title}_第${idx + 1}页`);
+                triggerDownload(`${this.state.title}_第${idx + 1}页.pdf`, bytes, "application/pdf");
+                showToast(`已提取第 ${idx + 1} 页`);
+                return;
+              } else if (act === "del" && this.state.pages.length > 1) {
+                this.state.pages.splice(idx, 1);
+                this.state.activePageIdx = Math.max(0, Math.min(this.state.activePageIdx, this.state.pages.length - 1));
+                showToast(`已删除第 ${idx + 1} 页`);
+              }
+              this.renderAll();
+              this.notifyChanged();
+              renderGrid();
+            };
+          });
+        };
+
+        body.querySelector("#pdf-org-extract-range")?.addEventListener("click", () => {
+          const raw = (body.querySelector("#pdf-org-range-input")?.value || "").trim();
+          if (!raw) {
+            showToast("请输入要提取的页码范围（例如 1-2 或 1,3）", "i");
+            return;
+          }
+          const picked = new Set();
+          for (const part of raw.split(/[,，\s]+/).filter(Boolean)) {
+            const m = part.match(/^(\d+)-(\d+)$/);
+            if (m) {
+              const a = Math.max(1, Number(m[1]));
+              const b = Math.min(this.state.pages.length, Number(m[2]));
+              for (let p = Math.min(a, b); p <= Math.max(a, b); p++) picked.add(p - 1);
+            } else if (/^\d+$/.test(part)) {
+              const p = Number(part);
+              if (p >= 1 && p <= this.state.pages.length) picked.add(p - 1);
+            }
+          }
+          const indices = Array.from(picked).sort((a, b) => a - b);
+          if (indices.length === 0) {
+            showToast(`页码范围无效（当前共 ${this.state.pages.length} 页）`, "!");
+            return;
+          }
+          const subset = indices.map(i => this.state.pages[i]);
+          const bytes = buildPdfBinary(subset, `${this.state.title}_提取${indices.length}页`);
+          triggerDownload(`${this.state.title}_提取${indices.length}页.pdf`, bytes, "application/pdf");
+          showToast(`已按范围批量提取 ${indices.length} 页 PDF`);
+        });
+
+        renderGrid();
+      }
+    });
+  },
+
   openFindBar() {
     const bar = document.getElementById("pdf-find-bar");
     const inp = document.getElementById("pdf-find-input");
@@ -448,6 +639,7 @@ export const PdfStudio = {
     return this.state.pages.map(pg => {
       const annotNotes = (pg.annotations || []).map(a => {
         if (a.type === "seal") return `[已盖章: ${String(a.text || "").replace(/\n/g, " ")}]`;
+        if (a.type === "stamp") return `[商务印章: ${a.title || ""} ${a.sub || ""} ${a.date || ""}]`;
         if (a.type === "signature") return `[已附电子手写签名]`;
         if (a.type === "sticky") return `[批注: ${a.text || ""}]`;
         return a.text || "";
@@ -555,7 +747,12 @@ export const PdfStudio = {
         if (a.type === "sticky") inner = `<div class="pdf-sticky-note" contenteditable="true">${escapeXml(a.text)}</div>`;
         else if (a.type === "redact") inner = `<div class="pdf-redaction-box" title="隐私脱敏遮罩">${escapeXml(a.text)}</div>`;
         else if (a.type === "seal") inner = `<div class="pdf-seal-stamp">★<br/>${escapeXml(a.text).replace(/\n/g, "<br/>")}</div>`;
-        else if (a.type === "signature") inner = `<img src="${a.imgUrl}" alt="Signature" style="width:190px;height:auto;pointer-events:none;"/>`;
+        else if (a.type === "stamp") {
+          inner = `<div class="pdf-preset-stamp stamp-${escapeXml(a.stampKind || "approved")}" style="border-color:${escapeXml(a.color || "#15803d")};color:${escapeXml(a.color || "#15803d")};">
+            <div class="pdf-stamp-main">${escapeXml(a.icon || "✓")} ${escapeXml(a.title || "已审阅")}</div>
+            <div class="pdf-stamp-sub">${escapeXml(a.sub || "APPROVED")} · ${escapeXml(a.date || "")}</div>
+          </div>`;
+        } else if (a.type === "signature") inner = `<img src="${a.imgUrl}" alt="Signature" style="width:190px;height:auto;pointer-events:none;"/>`;
         else inner = `<div style="padding:4px 8px;border:1px dashed #dc2626;background:rgba(255,255,255,0.9);font-size:13px;font-weight:600;color:#991b1b;" contenteditable="true">${escapeXml(a.text)}</div>`;
         return `<div class="pdf-annot-item" data-pidx="${pIdx}" data-aid="${a.id}" style="left:${a.x}px;top:${a.y}px;">${inner}<button type="button" class="pdf-annot-del" data-del-pidx="${pIdx}" data-del-aid="${a.id}" title="删除此批注" aria-label="删除此批注">×</button></div>`;
       }).join("");
@@ -638,16 +835,57 @@ export const PdfStudio = {
   renderInspector() {
     if (!this.inspectorEl) return;
     const pg = this.currentPage();
+    const typeLabel = { sticky: "便签", redact: "脱敏", seal: "红章", stamp: "印章", signature: "签名", text: "文字" };
+    const allAnnots = [];
+    this.state.pages.forEach((page, pIdx) => {
+      (page.annotations || []).forEach(a => {
+        allAnnots.push({
+          pIdx,
+          id: a.id,
+          kind: typeLabel[a.type] || "批注",
+          preview: String(a.title || a.text || "电子手写签名").replace(/\n/g, " ").slice(0, 22)
+        });
+      });
+    });
+    const annotSummaryHtml = allAnnots.length > 0
+      ? allAnnots.map(item => `
+          <button type="button" class="pdf-annot-jump" data-jump-pidx="${item.pIdx}" data-jump-aid="${escapeXml(item.id)}">
+            <span class="pdf-annot-jump-pg">P${item.pIdx + 1} · ${item.kind}</span>
+            <span class="pdf-annot-jump-txt">${escapeXml(item.preview)}</span>
+          </button>
+        `).join("")
+      : `<div style="font-size:11.5px;color:var(--ink-tertiary);">暂无全文批注或签章</div>`;
+
     this.inspectorEl.innerHTML = `
       <div class="inspector-group">
         <h4>第 ${this.state.activePageIdx + 1} / ${this.state.pages.length} 页</h4>
         <div class="inspector-row"><span>旋转</span><span>${pg?.rotation || 0}°</span></div>
-        <div class="inspector-row"><span>批注</span><span>${pg?.annotations?.length || 0}</span></div>
+        <div class="inspector-row"><span>阅读模式</span><span>${this.state.readingMode === "night" ? "夜间反色" : (this.state.readingMode === "sepia" ? "羊皮暖纸" : "标准白纸")}</span></div>
+        <div class="inspector-row"><span>本页批注</span><span>${pg?.annotations?.length || 0}</span></div>
+      </div>
+      <div class="inspector-group">
+        <h4>全文批注速览（${allAnnots.length}）</h4>
+        <div class="pdf-annot-summary-list">${annotSummaryHtml}</div>
       </div>
       <button type="button" class="btn btn-sm" id="pdf-clear-annots" style="width:100%;">清空本页批注</button>
     `;
     document.getElementById("pdf-clear-annots")?.addEventListener("click", () => {
       if (pg) { pg.annotations = []; pg.highlightedIdx = -1; this.renderAll(); showToast("已清空本页批注"); }
+    });
+    this.inspectorEl.querySelectorAll("[data-jump-pidx]").forEach(btn => {
+      btn.onclick = () => {
+        const pIdx = Number(btn.getAttribute("data-jump-pidx")) || 0;
+        const aid = btn.getAttribute("data-jump-aid");
+        this.state.activePageIdx = pIdx;
+        this.renderThumbnails();
+        const pageDom = document.getElementById(`pdf-page-dom-${pIdx}`);
+        pageDom?.scrollIntoView({ behavior: "smooth", block: "start" });
+        const annotDom = this.viewportEl?.querySelector(`.pdf-annot-item[data-aid="${aid}"]`);
+        if (annotDom) {
+          annotDom.classList.add("pulse-focus");
+          setTimeout(() => annotDom.classList.remove("pulse-focus"), 1100);
+        }
+      };
     });
   },
 
@@ -691,7 +929,17 @@ export const PdfStudio = {
     this.state = JSON.parse(JSON.stringify(snap.state));
     document.getElementById("pdf-btn-edit-text")?.classList.toggle("active", !!this.state.inlineEditMode);
     document.getElementById("pdf-btn-clean-view")?.classList.toggle("active", !!this.state.cleanMeetingView);
-    document.getElementById("studio-pdf")?.classList.toggle("clean-meeting-view", !!this.state.cleanMeetingView);
+    const sec = document.getElementById("studio-pdf");
+    if (sec) {
+      sec.classList.toggle("clean-meeting-view", !!this.state.cleanMeetingView);
+      sec.classList.toggle("pdf-read-night", this.state.readingMode === "night");
+      sec.classList.toggle("pdf-read-sepia", this.state.readingMode === "sepia");
+    }
+    document.querySelectorAll("[data-pdf-readmode]").forEach(btn => {
+      btn.classList.toggle("active", btn.getAttribute("data-pdf-readmode") === (this.state.readingMode || "normal"));
+    });
+    document.getElementById("pdf-pages-viewport")?.classList.toggle("pdf-two-page", !!this.state.twoPageSpread);
+    document.getElementById("pdf-btn-two-page")?.classList.toggle("active", !!this.state.twoPageSpread);
     this.renderAll();
     requestAnimationFrame(() => {
       if (this.viewportEl) this.viewportEl.scrollTop = snap.scrollTop || 0;

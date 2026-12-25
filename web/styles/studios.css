@@ -2741,3 +2741,778 @@ body.excel-resizing-row * {
   background: transparent !important;
 }
 
+/* ==========================================================================
+   v1.11.0 Best-in-Class Studio Highlights Across All 6 Studios
+   ========================================================================== */
+
+/* 1. AirMD Dedicated Quickbar, Obsidian Callouts, YAML Frontmatter & Focus Paragraph */
+.word-md-quickbar {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 14px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-hairline);
+  flex-wrap: wrap;
+}
+
+.word-md-quickbar.open {
+  display: flex;
+}
+
+.md-bar-badge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--mod-md-soft);
+  color: var(--mod-md);
+}
+
+.md-bar-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border-strong);
+  margin: 0 3px;
+}
+
+.md-read-badge {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--mod-md);
+  background: var(--mod-md-soft);
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.md-frontmatter-card {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+}
+
+.md-fm-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mod-md);
+  margin-bottom: 8px;
+}
+
+.md-fm-grid {
+  display: grid;
+  grid-template-columns: minmax(90px, auto) 1fr;
+  gap: 4px 14px;
+  font-size: 12.5px;
+}
+
+.md-fm-key {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.md-fm-val {
+  color: var(--ink-primary);
+}
+
+.md-callout {
+  border-radius: 9px;
+  padding: 12px 15px;
+  margin: 14px 0;
+  border-left: 3.5px solid var(--mod-word);
+  background: var(--mod-word-soft);
+}
+
+.md-callout-tip { border-left-color: var(--status-ok); background: var(--status-ok-bg); }
+.md-callout-warning { border-left-color: var(--status-warn); background: var(--status-warn-bg); }
+.md-callout-caution { border-left-color: var(--status-danger); background: var(--status-danger-bg); }
+.md-callout-important { border-left-color: var(--mod-md); background: var(--mod-md-soft); }
+
+.md-callout-head {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  margin-bottom: 5px;
+  color: var(--ink-primary);
+}
+
+.md-callout-body {
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink-primary);
+}
+
+.md-task-checkbox {
+  cursor: pointer;
+  accent-color: var(--mod-md);
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+
+.word-paper.focus-para-mode .word-editor > * {
+  opacity: 0.28;
+  transition: opacity 0.18s ease;
+}
+
+.word-paper.focus-para-mode .word-editor > *.para-focused,
+.word-paper.focus-para-mode .word-editor > *:hover {
+  opacity: 1;
+}
+
+/* 2. Notion-Style Word / Slash Command Floating Menu */
+.word-slash-menu {
+  position: fixed;
+  display: none;
+  flex-direction: column;
+  width: 268px;
+  max-height: 310px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 11px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  z-index: 420;
+}
+
+.word-slash-menu.open {
+  display: flex;
+}
+
+.slash-head {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-tertiary);
+  padding: 4px 8px 6px;
+  border-bottom: 1px solid var(--border-hairline);
+  margin-bottom: 4px;
+}
+
+.slash-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink-primary);
+  transition: background var(--transition-fast);
+}
+
+.slash-item:hover,
+.slash-item.selected {
+  background: var(--bg-hover);
+}
+
+.slash-badge {
+  width: 26px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--mod-word);
+  flex-shrink: 0;
+}
+
+.slash-label {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+/* 3. AirJSON Query Bar, CodeGen & Semantic Diff */
+.json-query-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 6px 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  transition: border-color var(--transition-fast);
+}
+
+.json-query-box:focus-within {
+  border-color: var(--mod-json);
+}
+
+.json-query-input {
+  width: 188px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.json-query-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--mod-json);
+  white-space: nowrap;
+}
+
+.json-query-pill.is-err {
+  color: var(--status-danger);
+}
+
+.json-query-result-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-strong);
+  max-height: 150px;
+  overflow: auto;
+}
+
+.json-query-result-bar pre {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  flex: 1;
+}
+
+.json-query-result-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.codegen-modal-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.codegen-lang-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.codegen-pre {
+  margin: 0;
+  padding: 14px;
+  border-radius: 9px;
+  background: #16171a;
+  color: #e7e5e4;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.58;
+  max-height: 340px;
+  overflow: auto;
+  white-space: pre;
+}
+
+.json-diff-modal {
+  display: flex;
+  flex-direction: column;
+}
+
+.json-diff-inputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.json-diff-ta {
+  width: 100%;
+  height: 150px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+}
+
+.json-diff-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+.jdiff-zero {
+  padding: 16px;
+  text-align: center;
+  border-radius: 8px;
+  background: var(--status-ok-bg);
+  color: var(--status-ok);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.jdiff-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  border-left: 3px solid transparent;
+  flex-wrap: wrap;
+}
+
+.jdiff-row.is-added { background: var(--status-ok-bg); border-left-color: var(--status-ok); }
+.jdiff-row.is-removed { background: var(--status-danger-bg); border-left-color: var(--status-danger); }
+.jdiff-row.is-changed { background: var(--status-warn-bg); border-left-color: var(--status-warn); }
+
+.jdiff-badge {
+  font-weight: 700;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.jdiff-path {
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.jdiff-val {
+  color: var(--ink-secondary);
+  word-break: break-all;
+}
+
+/* 4. AirSlide (PPT) Element Lock, Figma/Keynote Grid Sorter, Transitions & Presenter Console */
+.ppt-el.locked {
+  cursor: default !important;
+}
+
+.ppt-el.locked.selected {
+  outline-style: dashed !important;
+}
+
+.ppt-lock-badge {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  box-shadow: var(--shadow-xs);
+  pointer-events: none;
+}
+
+.ppt-grid-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.ppt-sorter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.ppt-sorter-card {
+  border-radius: 9px;
+  border: 1.5px solid var(--border-hairline);
+  background: var(--bg-elevated);
+  overflow: hidden;
+  transition: border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.ppt-sorter-card.active {
+  border-color: var(--mod-ppt);
+  box-shadow: 0 0 0 2px var(--mod-ppt-soft);
+}
+
+.ppt-sorter-thumb {
+  position: relative;
+  width: 100%;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.ppt-sorter-num {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.ppt-sorter-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px 7px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-hairline);
+}
+
+.ppt-sorter-cap {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.ppt-sorter-acts {
+  display: flex;
+  gap: 3px;
+}
+
+.ppt-sorter-acts .btn {
+  padding: 0 5px;
+  height: 22px;
+  font-size: 10.5px;
+}
+
+.presenter-timer {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fde68a;
+  cursor: pointer;
+}
+
+.presenter-blackout {
+  position: fixed;
+  inset: 0;
+  background: #000000;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 305;
+}
+
+.presenter-notes-pop {
+  position: fixed;
+  right: 22px;
+  bottom: 76px;
+  width: 340px;
+  max-height: 220px;
+  border-radius: 12px;
+  background: rgba(20, 20, 22, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f5f5f4;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 308;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+}
+
+.presenter-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #d4a86a;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.presenter-notes-body {
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+@keyframes pptTransFade {
+  from { opacity: 0.15; }
+  to { opacity: 1; }
+}
+@keyframes pptTransSlide {
+  from { opacity: 0.25; transform: scale(var(--present-scale, 1)) translateX(48px); }
+  to { opacity: 1; transform: scale(var(--present-scale, 1)) translateX(0); }
+}
+@keyframes pptTransZoom {
+  from { opacity: 0.2; transform: scale(calc(var(--present-scale, 1) * 0.92)); }
+  to { opacity: 1; transform: scale(var(--present-scale, 1)); }
+}
+
+.ppt-trans-fade { animation: pptTransFade 0.28s ease-out both; }
+.ppt-trans-slide { animation: pptTransSlide 0.30s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.ppt-trans-zoom { animation: pptTransZoom 0.30s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* 5. AirPDF Eye-Care Reading Modes, Two-Page Spread, Page Organizer & Executive Stamps */
+#studio-pdf.pdf-read-night .pdf-viewport {
+  background: #141517;
+}
+
+#studio-pdf.pdf-read-night .pdf-page-frame {
+  filter: invert(0.91) hue-rotate(180deg);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.65);
+}
+
+#studio-pdf.pdf-read-night .pdf-page-frame img,
+#studio-pdf.pdf-read-night .pdf-preset-stamp,
+#studio-pdf.pdf-read-night .pdf-seal-stamp {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+#studio-pdf.pdf-read-sepia .pdf-page-frame {
+  background: #f5ebd6;
+  color: #2f2419;
+}
+
+.pdf-viewport.pdf-two-page {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(340px, 560px));
+  justify-content: center;
+  align-items: start;
+  gap: 22px;
+}
+
+.pdf-viewport.pdf-two-page .pdf-page-frame {
+  width: 100%;
+  min-height: 720px;
+  padding: 36px 40px;
+}
+
+.pdf-preset-stamp {
+  border: 2.5px solid #15803d;
+  border-radius: 8px;
+  padding: 6px 14px;
+  background: rgba(255, 255, 255, 0.88);
+  text-align: center;
+  transform: rotate(-7deg);
+  box-shadow: var(--shadow-sm);
+  user-select: none;
+}
+
+.pdf-stamp-main {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.pdf-stamp-sub {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin-top: 2px;
+  opacity: 0.85;
+}
+
+.pdf-org-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.pdf-org-range-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pdf-org-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+  max-height: 400px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.pdf-org-card {
+  border-radius: 9px;
+  border: 1.5px solid var(--border-hairline);
+  background: var(--bg-elevated);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.pdf-org-card.active {
+  border-color: var(--mod-pdf);
+  box-shadow: 0 0 0 2px var(--mod-pdf-soft);
+}
+
+.pdf-org-preview {
+  position: relative;
+  height: 150px;
+  background: var(--bg-canvas);
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.pdf-org-page-sheet {
+  width: 96px;
+  height: 126px;
+  background: #ffffff;
+  color: #1c1917;
+  border-radius: 3px;
+  padding: 9px;
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  transition: transform var(--transition-fast);
+}
+
+.pdf-org-page-title {
+  font-size: 9px;
+  font-weight: 700;
+  margin-bottom: 4px;
+  line-height: 1.25;
+}
+
+.pdf-org-page-lines {
+  font-size: 7.5px;
+  line-height: 1.4;
+  color: #57534e;
+}
+
+.pdf-org-badge {
+  position: absolute;
+  left: 7px;
+  top: 7px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(24, 23, 21, 0.78);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.pdf-org-annot-pill {
+  position: absolute;
+  right: 7px;
+  top: 7px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--mod-pdf);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.pdf-org-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 6px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-hairline);
+}
+
+.pdf-org-actions .btn {
+  padding: 0 5px;
+  height: 22px;
+  font-size: 10.5px;
+}
+
+.pdf-annot-summary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.pdf-annot-jump {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.pdf-annot-jump:hover {
+  border-color: var(--mod-pdf);
+  background: var(--mod-pdf-soft);
+}
+
+.pdf-annot-jump-pg {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--mod-pdf);
+}
+
+.pdf-annot-jump-txt {
+  font-size: 11.5px;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.pdf-annot-item.pulse-focus {
+  outline: 3px solid var(--mod-pdf);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+

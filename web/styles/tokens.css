@@ -35,6 +35,10 @@
 
   --mod-word: hsl(215, 58%, 40%);
   --mod-word-soft: hsla(215, 58%, 40%, 0.09);
+  --mod-md: hsl(198, 56%, 36%);
+  --mod-md-soft: hsla(198, 56%, 36%, 0.10);
+  --mod-json: hsl(32, 64%, 40%);
+  --mod-json-soft: hsla(32, 64%, 40%, 0.11);
   --mod-excel: hsl(156, 48%, 31%);
   --mod-excel-soft: hsla(156, 48%, 31%, 0.09);
   --mod-ppt: hsl(22, 62%, 45%);
@@ -110,6 +114,10 @@
 
   --mod-word: hsl(210, 72%, 64%);
   --mod-word-soft: hsla(210, 72%, 64%, 0.14);
+  --mod-md: hsl(196, 70%, 60%);
+  --mod-md-soft: hsla(196, 70%, 60%, 0.15);
+  --mod-json: hsl(34, 76%, 60%);
+  --mod-json-soft: hsla(34, 76%, 60%, 0.15);
   --mod-excel: hsl(154, 52%, 52%);
   --mod-excel-soft: hsla(154, 52%, 52%, 0.14);
   --mod-ppt: hsl(28, 76%, 60%);

@@ -38,6 +38,20 @@ import {
   extractPrimaryFontName
 } from "../core/ooxml_common.js";
 import { showToast, openModal } from "../core/vault.js";
+import {
+  repairBrokenJson,
+  evaluateJsonPath,
+  computeJsonSemanticDiff,
+  jsonToYaml,
+  jsonToXml,
+  jsonToToml,
+  generateCodeFromJson,
+  escapeJsonAsString,
+  unescapeJsonString,
+  enhanceMarkdownHtml,
+  toggleNthMarkdownCheckbox,
+  buildStandaloneMarkdownHtml
+} from "../core/office_power_tools.js";
 
 export const WordStudio = {
   state: {
@@ -70,7 +84,8 @@ export const WordStudio = {
     pageBgColor: "",
     showRuler: false,
     showPilcrow: false,
-    trackChanges: false
+    trackChanges: false,
+    focusParagraph: false
   },
 
   findState: {
@@ -100,6 +115,9 @@ export const WordStudio = {
   _bigTextPageCache: new Map(),
   _bigTextReqSeq: 0,
   _bigTextScrubRaf: 0,
+  _slashOpen: false,
+  _slashIdx: 0,
+  _slashItems: [],
 
   init(onChange, onSendToExcel = null) {
     this.onChangeCallback = onChange;
@@ -114,13 +132,16 @@ export const WordStudio = {
     this.watermarkEl = document.getElementById("word-watermark-layer");
     this.floatingPill = document.getElementById("word-floating-pill");
     this.tableBarEl = document.getElementById("word-table-quickbar");
+    this.mdBarEl = document.getElementById("word-md-quickbar");
     this.jsonBarEl = document.getElementById("word-json-quickbar");
     this.bigTextBarEl = document.getElementById("word-bigtext-bar");
     this.rulerEl = document.getElementById("word-ruler-bar");
     this.ctxMenuEl = document.getElementById("word-context-menu");
+    this.slashMenuEl = document.getElementById("word-slash-menu");
 
     this.bindToolbar();
     this.bindEditorEvents();
+    this.bindPowerTools();
     this.initSplitResizer();
     this.refreshOutlineAndStats();
   },
@@ -631,7 +652,7 @@ export const WordStudio = {
         this.renderLargeDocumentChunked("md", val, 120_000);
       } else {
         this._largeDocState = null;
-        this.editor.innerHTML = markdownToHtml(val);
+        this.editor.innerHTML = enhanceMarkdownHtml(markdownToHtml(val), val);
         this.repairBrokenImages();
       }
       this.refreshOutlineAndStats();
@@ -1398,8 +1419,16 @@ export const WordStudio = {
     document.querySelectorAll("[data-word-mode]").forEach(b => {
       b.classList.toggle("active", b.getAttribute("data-word-mode") === mode);
     });
+    const isMdMode = mode === "split-md" || mode === "raw-md";
+    this.mdBarEl?.classList.toggle("open", isMdMode);
+    document.getElementById("md-btn-mode-split")?.classList.toggle("active", mode === "split-md");
+    document.getElementById("md-btn-mode-raw")?.classList.toggle("active", mode === "raw-md");
     this.jsonBarEl?.classList.toggle("open", mode === "json");
-    if (mode === "json") this.tableBarEl?.classList.remove("open");
+    if (mode !== "json") {
+      const qBar = document.getElementById("json-query-result-bar");
+      if (qBar) qBar.style.display = "none";
+    }
+    if (mode === "json" || isMdMode) this.tableBarEl?.classList.remove("open");
     this.splitResizer?.classList.toggle("active", mode === "split-md" || mode === "json");
 
     const paneHeaderTitle = this.mdSplitPane?.querySelector(".pane-header span:first-child");
@@ -1417,7 +1446,7 @@ export const WordStudio = {
         ? (this.state.jsonSource ?? "")
         : (prevMode === "wysiwyg" && /^\s*[\[{]/.test(this.editor.innerText || "") ? this.editor.innerText.trim() : JSON.stringify({
             app: "AirOffice",
-            version: "1.6.0",
+            version: "1.11.0",
             formats: ["JSON / JSONC / JSONL", "SQL / DDL / DML", "YAML / YML", "XML / PLIST / SVG", "CONF / INI / TOML / ENV"]
           }, null, 2));
       this.mdTextarea.value = seed;
@@ -1439,8 +1468,12 @@ export const WordStudio = {
       if (!silent) showToast("已切换结构化预览");
     } else if (mode === "split-md") {
       if (paneHeaderTitle) paneHeaderTitle.textContent = "Markdown 源码";
-      if (prevMode !== "json") {
+      if (prevMode !== "json" && !skipRender) {
         this.mdTextarea.value = this._largeDocState?.fullText ?? htmlToMarkdown(this.editor);
+      }
+      if (!skipRender && this.mdTextarea.value.length <= 250_000) {
+        this.editor.innerHTML = enhanceMarkdownHtml(markdownToHtml(this.mdTextarea.value), this.mdTextarea.value);
+        this.repairBrokenImages();
       }
       this.mdSplitPane.style.display = "flex";
       this.mdSplitPane.style.flex = "0 0 auto";
@@ -1449,7 +1482,7 @@ export const WordStudio = {
       if (!silent) showToast("已开启 Markdown 分屏");
     } else if (mode === "raw-md") {
       if (paneHeaderTitle) paneHeaderTitle.textContent = "Markdown 源码";
-      if (prevMode !== "json") {
+      if (prevMode !== "json" && !skipRender) {
         this.mdTextarea.value = this._largeDocState?.fullText ?? htmlToMarkdown(this.editor);
       }
       this.mdSplitPane.style.display = "flex";
@@ -1464,7 +1497,7 @@ export const WordStudio = {
           this.renderLargeDocumentChunked("md", mdVal, 120_000);
         } else {
           this._largeDocState = null;
-          this.editor.innerHTML = markdownToHtml(mdVal);
+          this.editor.innerHTML = enhanceMarkdownHtml(markdownToHtml(mdVal), mdVal);
           this.repairBrokenImages();
         }
       }
@@ -1475,6 +1508,9 @@ export const WordStudio = {
     if (mode !== "json") this.refreshOutlineAndStats();
     if (document.getElementById("word-find-bar")?.classList.contains("open")) {
       this.runFind({ scroll: false });
+    }
+    if (typeof window.__airSyncRailMode === "function") {
+      window.__airSyncRailMode();
     }
   },
 
@@ -2573,6 +2609,10 @@ export const WordStudio = {
     if (statEl && document.getElementById("studio-word")?.classList.contains("active")) {
       statEl.textContent = `${wordCount.toLocaleString()} 字 · ${headings.length} 标题 · 约 ${readMin} 分钟`;
     }
+    const mdBadge = document.getElementById("md-read-badge");
+    if (mdBadge) {
+      mdBadge.textContent = `${wordCount.toLocaleString()} 字 · 阅读 ${readMin} 分钟`;
+    }
   },
 
   repairBrokenImages() {
@@ -2625,7 +2665,7 @@ export const WordStudio = {
   async loadRemoteBigText(meta) {
     this.closeFindBar();
     this.exitBigTextMode();
-    if (this.state.mode === "json") this.setMode("wysiwyg", { silent: true });
+    if (this.state.mode !== "wysiwyg") this.setMode("wysiwyg", { silent: true, skipRender: true });
     this._largeDocState = null;
     this.state.title = (meta.filename || "超大文本").replace(/\.[^.]+$/, "");
     this._bigText = {
@@ -2651,7 +2691,7 @@ export const WordStudio = {
   async loadBlobBigText(file, kind = "txt") {
     this.closeFindBar();
     this.exitBigTextMode();
-    if (this.state.mode === "json") this.setMode("wysiwyg", { silent: true });
+    if (this.state.mode !== "wysiwyg") this.setMode("wysiwyg", { silent: true, skipRender: true });
     this._largeDocState = null;
     this.state.title = (file.name || "超大文本").replace(/\.[^.]+$/, "");
     const idx = await indexLargeTextFile(file);
@@ -2833,7 +2873,7 @@ export const WordStudio = {
 
   loadTemplatePayload(payload) {
     this.exitBigTextMode();
-    if (this.state.mode === "json") this.setMode("wysiwyg", { silent: true });
+    if (this.state.mode !== "wysiwyg") this.setMode("wysiwyg", { silent: true, skipRender: true });
     this._largeDocState = null;
     this._lastStructuredSig = "";
     this.state.title = payload.title || "未命名文档";
@@ -3015,7 +3055,7 @@ export const WordStudio = {
       return;
     }
 
-    if (this.state.mode === "json") this.setMode("wysiwyg", { silent: true });
+    if (this.state.mode !== "wysiwyg") this.setMode("wysiwyg", { silent: true, skipRender: true });
     this._largeDocState = null;
     this.state.autoNumbered = false;
     this.state.headerLeft = "";
@@ -3059,8 +3099,14 @@ export const WordStudio = {
       if (md.length > 250_000) {
         this.renderLargeDocumentChunked("md", md, 120_000);
       } else {
-        this.editor.innerHTML = markdownToHtml(md);
+        this.editor.innerHTML = enhanceMarkdownHtml(markdownToHtml(md), md);
       }
+      this.repairBrokenImages();
+      this.state.title = baseTitle;
+      this.setMode("split-md", { silent: true, skipRender: true });
+      this.refreshOutlineAndStats();
+      showToast(`已打开${detected?.label ? `（${detected.label}）` : ""}：${file.name}`);
+      return;
     } else if (kind === "html" || name.endsWith(".html") || name.endsWith(".htm")) {
       const raw = detected?.text ?? await file.text();
       const bodyMatch = raw.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
@@ -3828,6 +3874,537 @@ export const WordStudio = {
         if (item?.act) item.act();
       };
     });
+  },
+
+  /* ========================================================================
+     v1.11.0 AirMD (Typora/Obsidian/Notion) · AirJSON (JSON Crack/Insomnia)
+     & AirDoc Notion-Style / Slash Command Palette
+     ======================================================================== */
+  loadMarkdownDocument({ title = "笔记.md", markdown = "" } = {}) {
+    this.exitBigTextMode();
+    const cleanTitle = String(title || "笔记").replace(/\.[^.]+$/, "") || "笔记";
+    this.state.title = cleanTitle;
+    this._largeDocState = null;
+    this.mdTextarea.value = String(markdown || "");
+    this.editor.innerHTML = enhanceMarkdownHtml(markdownToHtml(this.mdTextarea.value), this.mdTextarea.value);
+    this.repairBrokenImages();
+    this.setMode("split-md", { silent: true, skipRender: true });
+    this.refreshOutlineAndStats();
+  },
+
+  bindPowerTools() {
+    // 1. AirMD Quick-Bar (Typora / Obsidian / Notion)
+    document.getElementById("md-btn-mode-split")?.addEventListener("click", () => this.setMode("split-md"));
+    document.getElementById("md-btn-mode-raw")?.addEventListener("click", () => this.setMode("raw-md"));
+    document.getElementById("md-btn-focus")?.addEventListener("click", () => this.toggleFocusParagraphMode());
+    document.getElementById("word-btn-focus-para")?.addEventListener("click", () => this.toggleFocusParagraphMode());
+    document.getElementById("md-btn-copy-rich")?.addEventListener("click", () => this.copyMarkdownAsRichHtml());
+    document.getElementById("md-btn-export-html")?.addEventListener("click", () => this.exportStandaloneHtml());
+    document.getElementById("word-export-html")?.addEventListener("click", () => this.exportStandaloneHtml());
+    document.getElementById("word-btn-callout")?.addEventListener("click", () => this.insertWordCallout("note"));
+
+    document.querySelectorAll("[data-md-snippet]").forEach(btn => {
+      btn.addEventListener("click", () => this.insertMarkdownSnippet(btn.getAttribute("data-md-snippet")));
+    });
+
+    // Interactive GFM checkboxes in preview -> live sync back to Markdown source
+    this.editor?.addEventListener("change", (e) => {
+      const cb = e.target?.closest?.("input.md-task-checkbox[data-md-task-idx]");
+      if (!cb) return;
+      const idx = Number(cb.getAttribute("data-md-task-idx"));
+      if (this.state.mode === "split-md" || this.state.mode === "raw-md") {
+        this.mdTextarea.value = toggleNthMarkdownCheckbox(this.mdTextarea.value, idx, cb.checked);
+        this.notifyChanged();
+      }
+    });
+
+    // Typora ⌘/ / Ctrl+/ shortcut to flip split-md <-> raw-md
+    document.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "/" && document.getElementById("studio-word")?.classList.contains("active")) {
+        if (this.state.mode === "split-md" || this.state.mode === "raw-md") {
+          e.preventDefault();
+          this.setMode(this.state.mode === "split-md" ? "raw-md" : "split-md");
+        }
+      }
+    });
+
+    // 2. AirJSON Power Controls (JSONPath, Smart Repair, Diff, Format Convert, CodeGen)
+    const qInput = document.getElementById("json-query-input");
+    if (qInput) {
+      qInput.addEventListener("input", () => this.runJsonPathQuery(qInput.value));
+      qInput.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          qInput.value = "";
+          this.runJsonPathQuery("");
+        }
+      });
+    }
+    document.getElementById("json-query-close")?.addEventListener("click", () => {
+      if (qInput) qInput.value = "";
+      this.runJsonPathQuery("");
+    });
+    document.getElementById("json-query-copy")?.addEventListener("click", async () => {
+      const txt = document.getElementById("json-query-result-pre")?.textContent || "";
+      if (!txt) return;
+      try { await navigator.clipboard.writeText(txt); showToast("已复制 JSONPath 查询结果"); } catch (_) {}
+    });
+    document.getElementById("json-btn-repair")?.addEventListener("click", () => this.repairCurrentJsonSource());
+    document.getElementById("json-btn-diff")?.addEventListener("click", () => this.openJsonDiffModal());
+    document.querySelectorAll("[data-json-convert]").forEach(btn => {
+      btn.addEventListener("click", () => this.convertCurrentJsonTo(btn.getAttribute("data-json-convert")));
+    });
+    document.querySelectorAll("[data-json-codegen]").forEach(btn => {
+      btn.addEventListener("click", () => this.openJsonCodeGenModal(btn.getAttribute("data-json-codegen")));
+    });
+
+    // 3. Notion-Style / Slash Command Floating Menu inside Word Editor
+    this.editor?.addEventListener("keyup", (e) => {
+      if (this.state.mode !== "wysiwyg") return;
+      if (["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(e.key)) return;
+      this._detectSlashTrigger();
+    });
+    this.editor?.addEventListener("keydown", (e) => {
+      if (!this._slashOpen) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (this._slashItems.length) {
+          this._slashIdx = (this._slashIdx + 1) % this._slashItems.length;
+          this._renderSlashMenuList();
+        }
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (this._slashItems.length) {
+          this._slashIdx = (this._slashIdx - 1 + this._slashItems.length) % this._slashItems.length;
+          this._renderSlashMenuList();
+        }
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        const picked = this._slashItems[this._slashIdx];
+        if (picked) this.executeSlashCommand(picked.id);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        this.closeSlashMenu();
+      }
+    });
+    this.slashMenuEl?.addEventListener("mousedown", (e) => {
+      e.preventDefault(); // preserve editor caret
+      const item = e.target.closest?.("[data-slash-cmd]");
+      if (item) this.executeSlashCommand(item.getAttribute("data-slash-cmd"));
+    });
+    document.addEventListener("click", (e) => {
+      if (this._slashOpen && !e.target.closest?.("#word-slash-menu") && !e.target.closest?.("#word-editor")) {
+        this.closeSlashMenu();
+      }
+    });
+    document.addEventListener("selectionchange", () => {
+      if (this.state.focusParagraph) this.updateActiveFocusParagraph();
+    });
+  },
+
+  insertMarkdownSnippet(kind) {
+    if (!this.mdTextarea) return;
+    if (this.state.mode !== "split-md" && this.state.mode !== "raw-md") {
+      this.setMode("split-md", { silent: true });
+    }
+    const snippets = {
+      h2: "\n## 新章节标题\n\n",
+      task: "\n- [ ] 待办事项 1\n- [ ] 待办事项 2\n",
+      callout: "\n> [!TIP]\n> 在此处输入重点提示或最佳实践建议。\n\n",
+      table: "\n| 列 1 | 列 2 | 列 3 |\n| :--- | :---: | ---: |\n| 数据 A | 说明 | 100 |\n| 数据 B | 说明 | 200 |\n\n",
+      code: "\n```javascript\nfunction hello(name) {\n  return `Hello, ${name}`;\n}\n```\n\n",
+      math: "\n$$\nE = mc^2\n$$\n\n",
+      mermaid: "\n```mermaid\nflowchart LR\n  A[需求调研] --> B[设计实现] --> C[测试发布]\n```\n\n",
+      frontmatter: "---\ntitle: 新文档\nauthor: AirOffice\ndate: " + new Date().toISOString().slice(0, 10) + "\n---\n\n"
+    };
+    const text = snippets[kind];
+    if (!text) return;
+    const ta = this.mdTextarea;
+    if (kind === "frontmatter") {
+      ta.value = text + ta.value.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+    } else {
+      const start = ta.selectionStart ?? ta.value.length;
+      const end = ta.selectionEnd ?? ta.value.length;
+      ta.value = ta.value.slice(0, start) + text + ta.value.slice(end);
+      ta.selectionStart = ta.selectionEnd = start + text.length;
+    }
+    ta.focus();
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+  },
+
+  async copyMarkdownAsRichHtml() {
+    const html = this.editor?.innerHTML || "";
+    const plain = this.editor?.innerText || "";
+    try {
+      if (navigator.clipboard && window.ClipboardItem) {
+        const item = new window.ClipboardItem({
+          "text/html": new Blob([html], { type: "text/html" }),
+          "text/plain": new Blob([plain], { type: "text/plain" })
+        });
+        await navigator.clipboard.write([item]);
+        showToast("已复制带样式富文本（可直接粘贴至公众号 / 飞书 / Notion / Word）");
+        return;
+      }
+      await navigator.clipboard.writeText(plain);
+      showToast("已复制排版文本到剪贴板");
+    } catch (_) {
+      showToast("复制失败，请手动选中预览区按 ⌘C", "i");
+    }
+  },
+
+  exportStandaloneHtml() {
+    const bodyHtml = this.state.mode === "split-md" || this.state.mode === "raw-md"
+      ? enhanceMarkdownHtml(markdownToHtml(this.mdTextarea?.value || ""), this.mdTextarea?.value || "")
+      : (this.editor?.innerHTML || "");
+    const htmlDoc = buildStandaloneMarkdownHtml(this.state.title, bodyHtml);
+    triggerDownload(`${this.state.title || "document"}.html`, htmlDoc, "text/html;charset=utf-8");
+    showToast(`已导出独立精排网页：${this.state.title || "document"}.html`);
+  },
+
+  toggleFocusParagraphMode() {
+    this.state.focusParagraph = !this.state.focusParagraph;
+    this.paperEl?.classList.toggle("focus-para-mode", this.state.focusParagraph);
+    document.getElementById("md-btn-focus")?.classList.toggle("active", this.state.focusParagraph);
+    document.getElementById("word-btn-focus-para")?.classList.toggle("active", this.state.focusParagraph);
+    if (this.state.focusParagraph) this.updateActiveFocusParagraph();
+    else this.editor?.querySelectorAll(".para-focused").forEach(el => el.classList.remove("para-focused"));
+    showToast(this.state.focusParagraph ? "已开启 Typora 段落聚焦模式（非当前段自动淡化）" : "已关闭段落聚焦模式", "i");
+  },
+
+  updateActiveFocusParagraph() {
+    if (!this.editor || !this.state.focusParagraph) return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    let node = sel.anchorNode;
+    if (!node || !this.editor.contains(node)) return;
+    while (node && node.parentNode !== this.editor) node = node.parentNode;
+    this.editor.querySelectorAll(".para-focused").forEach(el => el.classList.remove("para-focused"));
+    if (node && node.nodeType === 1) node.classList.add("para-focused");
+  },
+
+  insertWordCallout(kind = "note") {
+    const labels = {
+      note: { cls: "note", title: "说明 · NOTE", text: "在此输入背景信息或核心说明。" },
+      tip: { cls: "tip", title: "要点 · TIP", text: "在此输入最佳实践或执行建议。" },
+      warning: { cls: "warning", title: "提醒 · WARNING", text: "在此输入风险提示或关键注意事项。" }
+    };
+    const meta = labels[kind] || labels.note;
+    const html = `<div class="md-callout md-callout-${meta.cls}"><div class="md-callout-head">${meta.title}</div><div class="md-callout-body"><p>${meta.text}</p></div></div><p></p>`;
+    this.insertHtmlAtEndOrSelection(html);
+    this.syncFromWysiwyg();
+    showToast("已插入提示卡片 (Callout)");
+  },
+
+  /* ---------- AirJSON Power Tools ---------- */
+  _parseCurrentJsonForTools() {
+    const raw = this.state.mode === "json" ? (this.mdTextarea?.value || "") : (this.state.jsonSource || "");
+    try {
+      return JSON.parse(raw);
+    } catch (_) {
+      return repairBrokenJson(raw).value;
+    }
+  },
+
+  runJsonPathQuery(queryStr) {
+    const q = String(queryStr || "").trim();
+    const pill = document.getElementById("json-query-pill");
+    const bar = document.getElementById("json-query-result-bar");
+    const pre = document.getElementById("json-query-result-pre");
+    if (!q) {
+      if (pill) pill.textContent = "";
+      if (bar) bar.style.display = "none";
+      return;
+    }
+    try {
+      const data = this._parseCurrentJsonForTools();
+      const res = evaluateJsonPath(data, q);
+      if (pill) {
+        pill.textContent = `${res.matches.length} 项`;
+        pill.classList.remove("is-err");
+      }
+      if (bar && pre) {
+        const displayVal = res.matches.length === 1 ? res.matches[0] : res.matches;
+        pre.textContent = JSON.stringify(displayVal, null, 2);
+        bar.style.display = "flex";
+      }
+    } catch (err) {
+      if (pill) {
+        pill.textContent = "语法提示";
+        pill.classList.add("is-err");
+      }
+      if (bar && pre) {
+        pre.textContent = `JSONPath 查询提示：${err.message}`;
+        bar.style.display = "flex";
+      }
+    }
+  },
+
+  repairCurrentJsonSource() {
+    const raw = this.mdTextarea?.value || "";
+    try {
+      const { formatted, repaired } = repairBrokenJson(raw);
+      this.mdTextarea.value = formatted;
+      this.state.jsonSource = formatted;
+      this.state.structuredKind = "json";
+      const kindSel = document.getElementById("struct-kind-select");
+      if (kindSel) kindSel.value = "json";
+      this.state.sourceDirty = formatted !== this.state.originalSource;
+      this._sourceVersion++;
+      this._parsedCache = null;
+      this.renderStructuredPreview(formatted, { applyToTextarea: false });
+      this.notifyChanged();
+      showToast(repaired ? "已智能修复残缺 JSON 并完成 2 空格整理" : "JSON 语法已完全合法，已完成格式化");
+    } catch (err) {
+      showToast(`无法自动修复该 JSON：${err.message}`, "!");
+    }
+  },
+
+  convertCurrentJsonTo(target) {
+    const raw = this.mdTextarea?.value || "";
+    try {
+      let out = "";
+      let nextKind = this.state.structuredKind;
+      let label = "";
+      if (target === "escape") {
+        out = escapeJsonAsString(raw);
+        label = "已转义为 JSON 字符串";
+      } else if (target === "unescape") {
+        out = unescapeJsonString(raw);
+        nextKind = "json";
+        label = "已反转义并还原为标准 JSON";
+      } else {
+        const data = this._parseCurrentJsonForTools();
+        if (target === "yaml") { out = jsonToYaml(data); nextKind = "yaml"; label = "已转换为 YAML 格式"; }
+        else if (target === "xml") { out = jsonToXml(data, "root"); nextKind = "xml"; label = "已转换为标准 XML 格式"; }
+        else if (target === "toml") { out = jsonToToml(data); nextKind = "conf"; label = "已转换为 TOML 配置格式"; }
+      }
+      if (!out) return;
+      this.mdTextarea.value = out;
+      this.state.jsonSource = out;
+      this.state.structuredKind = nextKind;
+      this.state.sourceDirty = out !== this.state.originalSource;
+      const kindSel = document.getElementById("struct-kind-select");
+      if (kindSel) kindSel.value = nextKind;
+      this._sourceVersion++;
+      this._parsedCache = null;
+      this.renderStructuredPreview(out, { applyToTextarea: false });
+      this.notifyChanged();
+      showToast(label);
+    } catch (err) {
+      showToast(`格式转换失败：${err.message}`, "!");
+    }
+  },
+
+  openJsonCodeGenModal(target = "ts") {
+    let code = "";
+    const titles = {
+      ts: "TypeScript Interface 生成器",
+      go: "Go Struct (json tags) 生成器",
+      python: "Python @dataclass 生成器",
+      schema: "JSON Schema (Draft 2020-12) 生成器"
+    };
+    try {
+      const data = this._parseCurrentJsonForTools();
+      code = generateCodeFromJson(data, target, this.state.title || "RootData");
+    } catch (err) {
+      showToast(`生成代码失败（请先修复 JSON 语法）：${err.message}`, "!");
+      return;
+    }
+
+    openModal({
+      title: titles[target] || "代码生成器",
+      hideFooter: true,
+      bodyHtml: `
+        <div class="codegen-modal-wrap">
+          <div class="codegen-lang-tabs">
+            <button type="button" class="btn btn-sm ${target === "ts" ? "btn-primary" : ""}" data-cg-lang="ts">TypeScript</button>
+            <button type="button" class="btn btn-sm ${target === "go" ? "btn-primary" : ""}" data-cg-lang="go">Go Struct</button>
+            <button type="button" class="btn btn-sm ${target === "python" ? "btn-primary" : ""}" data-cg-lang="python">Python</button>
+            <button type="button" class="btn btn-sm ${target === "schema" ? "btn-primary" : ""}" data-cg-lang="schema">JSON Schema</button>
+            <button type="button" class="btn btn-sm btn-primary" id="cg-copy-btn" style="margin-left:auto;">复制代码</button>
+          </div>
+          <pre class="codegen-pre" id="cg-code-pre">${escapeXml(code)}</pre>
+        </div>
+      `,
+      onMount: (body) => {
+        const pre = body.querySelector("#cg-code-pre");
+        body.querySelectorAll("[data-cg-lang]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const lang = btn.getAttribute("data-cg-lang");
+            body.querySelectorAll("[data-cg-lang]").forEach(b => b.classList.toggle("btn-primary", b === btn));
+            try {
+              pre.textContent = generateCodeFromJson(this._parseCurrentJsonForTools(), lang, this.state.title || "RootData");
+            } catch (_) {}
+          });
+        });
+        body.querySelector("#cg-copy-btn")?.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(pre.textContent || "");
+            showToast("已复制生成的代码到剪贴板");
+          } catch (_) {}
+        });
+      }
+    });
+  },
+
+  openJsonDiffModal() {
+    let leftJson = "";
+    try {
+      leftJson = JSON.stringify(this._parseCurrentJsonForTools(), null, 2);
+    } catch (_) {
+      leftJson = this.mdTextarea?.value || "{}";
+    }
+
+    openModal({
+      title: "JSON 语义差异对比（Semantic Diff）",
+      hideFooter: true,
+      bodyHtml: `
+        <div class="json-diff-modal">
+          <div class="json-diff-inputs">
+            <div>
+              <label class="tab-group-field"><span>基准 JSON（当前文档）</span>
+                <textarea id="jdiff-left" class="json-diff-ta" spellcheck="false">${escapeXml(leftJson)}</textarea>
+              </label>
+            </div>
+            <div>
+              <label class="tab-group-field"><span>对比 JSON（粘贴新版本数据）</span>
+                <textarea id="jdiff-right" class="json-diff-ta" spellcheck="false" placeholder="在此粘贴待对比的 JSON...">${escapeXml(leftJson)}</textarea>
+              </label>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0;">
+            <span id="jdiff-summary" style="font-size:12px;color:var(--ink-secondary);">点击「开始对比」自动高亮新增 / 删除 / 变更字段</span>
+            <button type="button" class="btn btn-sm btn-primary" id="jdiff-run-btn">开始语义对比</button>
+          </div>
+          <div class="json-diff-results" id="jdiff-results"></div>
+        </div>
+      `,
+      onMount: (body) => {
+        const runDiff = () => {
+          const sumEl = body.querySelector("#jdiff-summary");
+          const resEl = body.querySelector("#jdiff-results");
+          try {
+            const a = repairBrokenJson(body.querySelector("#jdiff-left").value).value;
+            const b = repairBrokenJson(body.querySelector("#jdiff-right").value).value;
+            const { diffs, summary } = computeJsonSemanticDiff(a, b);
+            if (summary.total === 0) {
+              sumEl.textContent = "✓ 两份 JSON 结构与数值完全一致（0 处差异）";
+              resEl.innerHTML = `<div class="jdiff-zero">完全一致</div>`;
+              return;
+            }
+            sumEl.textContent = `共发现 ${summary.total} 处差异：+${summary.added} 新增 · -${summary.removed} 删除 · ~${summary.changed} 修改`;
+            resEl.innerHTML = diffs.slice(0, 200).map(d => {
+              const badge = d.type === "added" ? "+ 新增" : (d.type === "removed" ? "- 删除" : "~ 修改");
+              const detail = d.type === "added"
+                ? `<code>${escapeXml(JSON.stringify(d.after))}</code>`
+                : d.type === "removed"
+                  ? `<del>${escapeXml(JSON.stringify(d.before))}</del>`
+                  : `<del>${escapeXml(JSON.stringify(d.before))}</del> → <code>${escapeXml(JSON.stringify(d.after))}</code>`;
+              return `<div class="jdiff-row is-${d.type}"><span class="jdiff-badge">${badge}</span><span class="jdiff-path">${escapeXml(d.path)}</span><span class="jdiff-val">${detail}</span></div>`;
+            }).join("");
+          } catch (err) {
+            sumEl.textContent = `解析失败：${err.message}`;
+            resEl.innerHTML = "";
+          }
+        };
+        body.querySelector("#jdiff-run-btn")?.addEventListener("click", runDiff);
+      }
+    });
+  },
+
+  /* ---------- Notion-Style / Slash Command Palette in Word ---------- */
+  _getSlashCatalog() {
+    return [
+      { id: "h1", label: "大标题 (H1)", kw: "h1 heading title 标题", badge: "H1" },
+      { id: "h2", label: "章节标题 (H2)", kw: "h2 heading 章节 标题", badge: "H2" },
+      { id: "h3", label: "小节标题 (H3)", kw: "h3 heading 小节 标题", badge: "H3" },
+      { id: "callout-note", label: "蓝色信息提示卡片 (Callout)", kw: "callout note card 提示 卡片", badge: "💡" },
+      { id: "callout-tip", label: "翡翠要点提示卡片 (Tip)", kw: "callout tip 技巧 卡片", badge: "✓" },
+      { id: "callout-warn", label: "琥珀风险提醒卡片 (Warning)", kw: "callout warn warning 提醒 警示", badge: "!" },
+      { id: "table", label: "插入商业表格", kw: "table tbl 表格", badge: "⊞" },
+      { id: "threeline", label: "插入学术三线表", kw: "threeline table 三线表", badge: "≡" },
+      { id: "checklist", label: "插入待办清单 (Checklist)", kw: "todo check list 待办 清单", badge: "☑" },
+      { id: "code", label: "插入代码块", kw: "code 代码", badge: "</>" },
+      { id: "quote", label: "插入引文块", kw: "quote blockquote 引文", badge: "❝" },
+      { id: "hr", label: "插入水平分隔线", kw: "hr divider line 分隔线", badge: "—" },
+      { id: "footnote", label: "插入自动编号脚注 [1]", kw: "footnote 脚注", badge: "[1]" },
+      { id: "date", label: "插入今日日期", kw: "date time today 日期", badge: "📅" }
+    ];
+  },
+
+  _detectSlashTrigger() {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) { this.closeSlashMenu(); return; }
+    const range = sel.getRangeAt(0);
+    const node = range.startContainer;
+    if (!node || node.nodeType !== 3 || !this.editor.contains(node)) { this.closeSlashMenu(); return; }
+    const before = node.textContent.slice(0, range.startOffset);
+    const m = /(?:^|\s)\/([a-zA-Z0-9\u4e00-\u9fa5_-]{0,16})$/.exec(before);
+    if (!m) { this.closeSlashMenu(); return; }
+    const query = (m[1] || "").toLowerCase();
+    const all = this._getSlashCatalog();
+    this._slashItems = all.filter(it => !query || `${it.label} ${it.kw}`.toLowerCase().includes(query));
+    if (!this._slashItems.length) { this.closeSlashMenu(); return; }
+    this._slashIdx = 0;
+    this._slashOpen = true;
+    this._slashMatchLen = m[1].length + 1; // "/" + query
+    this._renderSlashMenuList();
+
+    const rect = range.getBoundingClientRect();
+    const menu = this.slashMenuEl;
+    if (menu) {
+      menu.classList.add("open");
+      const left = Math.min(window.innerWidth - 260, Math.max(12, rect.left || 240));
+      const top = Math.min(window.innerHeight - 280, Math.max(80, (rect.bottom || 220) + 6));
+      menu.style.left = `${left}px`;
+      menu.style.top = `${top}px`;
+    }
+  },
+
+  _renderSlashMenuList() {
+    if (!this.slashMenuEl) return;
+    this.slashMenuEl.innerHTML = `<div class="slash-head">快捷插入块（↑↓ 选择 · Enter 确认）</div>` +
+      this._slashItems.map((it, i) => `
+        <button type="button" class="slash-item ${i === this._slashIdx ? "selected" : ""}" data-slash-cmd="${it.id}">
+          <span class="slash-badge">${escapeXml(it.badge)}</span>
+          <span class="slash-label">${escapeXml(it.label)}</span>
+        </button>
+      `).join("");
+  },
+
+  closeSlashMenu() {
+    this._slashOpen = false;
+    this.slashMenuEl?.classList.remove("open");
+  },
+
+  executeSlashCommand(cmdId) {
+    // Delete the typed "/query" trigger text cleanly first
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && this._slashMatchLen > 0) {
+      const r = sel.getRangeAt(0);
+      if (r.startContainer?.nodeType === 3 && r.startOffset >= this._slashMatchLen) {
+        const del = document.createRange();
+        del.setStart(r.startContainer, r.startOffset - this._slashMatchLen);
+        del.setEnd(r.startContainer, r.startOffset);
+        del.deleteContents();
+      }
+    }
+    this.closeSlashMenu();
+    this.editor?.focus();
+    if (cmdId === "h1") document.execCommand("formatBlock", false, "H1");
+    else if (cmdId === "h2") document.execCommand("formatBlock", false, "H2");
+    else if (cmdId === "h3") document.execCommand("formatBlock", false, "H3");
+    else if (cmdId === "quote") document.execCommand("formatBlock", false, "BLOCKQUOTE");
+    else if (cmdId === "callout-note") this.insertWordCallout("note");
+    else if (cmdId === "callout-tip") this.insertWordCallout("tip");
+    else if (cmdId === "callout-warn") this.insertWordCallout("warning");
+    else if (cmdId === "table") this.insertTable(false);
+    else if (cmdId === "threeline") this.insertTable(true);
+    else if (cmdId === "checklist") document.getElementById("word-btn-checklist")?.click();
+    else if (cmdId === "code") document.getElementById("word-btn-codeblock")?.click();
+    else if (cmdId === "hr") document.getElementById("word-btn-hr")?.click();
+    else if (cmdId === "footnote") this.insertFootnote();
+    else if (cmdId === "date") document.getElementById("word-btn-datetime")?.click();
+    this.syncFromWysiwyg();
   },
 
   notifyChanged() {

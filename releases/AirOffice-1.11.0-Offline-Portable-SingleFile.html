@@ -44,6 +44,10 @@
 
   --mod-word: hsl(215, 58%, 40%);
   --mod-word-soft: hsla(215, 58%, 40%, 0.09);
+  --mod-md: hsl(198, 56%, 36%);
+  --mod-md-soft: hsla(198, 56%, 36%, 0.10);
+  --mod-json: hsl(32, 64%, 40%);
+  --mod-json-soft: hsla(32, 64%, 40%, 0.11);
   --mod-excel: hsl(156, 48%, 31%);
   --mod-excel-soft: hsla(156, 48%, 31%, 0.09);
   --mod-ppt: hsl(22, 62%, 45%);
@@ -119,6 +123,10 @@
 
   --mod-word: hsl(210, 72%, 64%);
   --mod-word-soft: hsla(210, 72%, 64%, 0.14);
+  --mod-md: hsl(196, 70%, 60%);
+  --mod-md-soft: hsla(196, 70%, 60%, 0.15);
+  --mod-json: hsl(34, 76%, 60%);
+  --mod-json-soft: hsla(34, 76%, 60%, 0.15);
   --mod-excel: hsl(154, 52%, 52%);
   --mod-excel-soft: hsla(154, 52%, 52%, 0.14);
   --mod-ppt: hsl(28, 76%, 60%);
@@ -3868,10 +3876,73 @@ button {
   .tab-hover-preview,
   .tab-split-pane,
   .tab-split-resizer,
-  #tab-switcher-modal {
+  #tab-switcher-modal,
+  .word-md-quickbar,
+  .json-query-result-bar,
+  .word-slash-menu {
     display: none !important;
   }
 }
+
+/* ==========================================================================
+   v1.11.0 Dedicated MD & JSON Left-Rail Studios + Excel Selection Summary
+   ========================================================================== */
+.rail-btn.active[data-module="md"] { color: var(--mod-md); background: var(--mod-md-soft); }
+.rail-btn.active[data-module="json"] { color: var(--mod-json); background: var(--mod-json-soft); }
+
+.module-pill.md { background: var(--mod-md-soft); color: var(--mod-md); }
+.module-pill.json { background: var(--mod-json-soft); color: var(--mod-json); }
+
+.tab-menu-dot.md { background: var(--mod-md); }
+.tab-menu-dot.code { background: var(--mod-json); }
+
+.excel-selection-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  max-width: 56vw;
+}
+
+.xl-sum-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  font-size: 11px;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all var(--transition-fast);
+}
+
+.xl-sum-pill:hover {
+  background: var(--mod-excel-soft);
+  border-color: var(--mod-excel);
+  color: var(--mod-excel);
+}
+
+.xl-sum-k {
+  opacity: 0.72;
+  font-weight: 500;
+}
+
+.xl-sum-v {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.xl-sum-pill:hover .xl-sum-v {
+  color: var(--mod-excel);
+}
+
 
 
 
@@ -6620,6 +6691,781 @@ body.excel-resizing-row * {
   background: transparent !important;
 }
 
+/* ==========================================================================
+   v1.11.0 Best-in-Class Studio Highlights Across All 6 Studios
+   ========================================================================== */
+
+/* 1. AirMD Dedicated Quickbar, Obsidian Callouts, YAML Frontmatter & Focus Paragraph */
+.word-md-quickbar {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 14px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-hairline);
+  flex-wrap: wrap;
+}
+
+.word-md-quickbar.open {
+  display: flex;
+}
+
+.md-bar-badge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--mod-md-soft);
+  color: var(--mod-md);
+}
+
+.md-bar-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border-strong);
+  margin: 0 3px;
+}
+
+.md-read-badge {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--mod-md);
+  background: var(--mod-md-soft);
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.md-frontmatter-card {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+}
+
+.md-fm-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mod-md);
+  margin-bottom: 8px;
+}
+
+.md-fm-grid {
+  display: grid;
+  grid-template-columns: minmax(90px, auto) 1fr;
+  gap: 4px 14px;
+  font-size: 12.5px;
+}
+
+.md-fm-key {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.md-fm-val {
+  color: var(--ink-primary);
+}
+
+.md-callout {
+  border-radius: 9px;
+  padding: 12px 15px;
+  margin: 14px 0;
+  border-left: 3.5px solid var(--mod-word);
+  background: var(--mod-word-soft);
+}
+
+.md-callout-tip { border-left-color: var(--status-ok); background: var(--status-ok-bg); }
+.md-callout-warning { border-left-color: var(--status-warn); background: var(--status-warn-bg); }
+.md-callout-caution { border-left-color: var(--status-danger); background: var(--status-danger-bg); }
+.md-callout-important { border-left-color: var(--mod-md); background: var(--mod-md-soft); }
+
+.md-callout-head {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  margin-bottom: 5px;
+  color: var(--ink-primary);
+}
+
+.md-callout-body {
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink-primary);
+}
+
+.md-task-checkbox {
+  cursor: pointer;
+  accent-color: var(--mod-md);
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+
+.word-paper.focus-para-mode .word-editor > * {
+  opacity: 0.28;
+  transition: opacity 0.18s ease;
+}
+
+.word-paper.focus-para-mode .word-editor > *.para-focused,
+.word-paper.focus-para-mode .word-editor > *:hover {
+  opacity: 1;
+}
+
+/* 2. Notion-Style Word / Slash Command Floating Menu */
+.word-slash-menu {
+  position: fixed;
+  display: none;
+  flex-direction: column;
+  width: 268px;
+  max-height: 310px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 11px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  z-index: 420;
+}
+
+.word-slash-menu.open {
+  display: flex;
+}
+
+.slash-head {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-tertiary);
+  padding: 4px 8px 6px;
+  border-bottom: 1px solid var(--border-hairline);
+  margin-bottom: 4px;
+}
+
+.slash-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink-primary);
+  transition: background var(--transition-fast);
+}
+
+.slash-item:hover,
+.slash-item.selected {
+  background: var(--bg-hover);
+}
+
+.slash-badge {
+  width: 26px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--mod-word);
+  flex-shrink: 0;
+}
+
+.slash-label {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+/* 3. AirJSON Query Bar, CodeGen & Semantic Diff */
+.json-query-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 6px 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  transition: border-color var(--transition-fast);
+}
+
+.json-query-box:focus-within {
+  border-color: var(--mod-json);
+}
+
+.json-query-input {
+  width: 188px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.json-query-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--mod-json);
+  white-space: nowrap;
+}
+
+.json-query-pill.is-err {
+  color: var(--status-danger);
+}
+
+.json-query-result-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-strong);
+  max-height: 150px;
+  overflow: auto;
+}
+
+.json-query-result-bar pre {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  flex: 1;
+}
+
+.json-query-result-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.codegen-modal-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.codegen-lang-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.codegen-pre {
+  margin: 0;
+  padding: 14px;
+  border-radius: 9px;
+  background: #16171a;
+  color: #e7e5e4;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.58;
+  max-height: 340px;
+  overflow: auto;
+  white-space: pre;
+}
+
+.json-diff-modal {
+  display: flex;
+  flex-direction: column;
+}
+
+.json-diff-inputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.json-diff-ta {
+  width: 100%;
+  height: 150px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+}
+
+.json-diff-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+.jdiff-zero {
+  padding: 16px;
+  text-align: center;
+  border-radius: 8px;
+  background: var(--status-ok-bg);
+  color: var(--status-ok);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.jdiff-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  border-left: 3px solid transparent;
+  flex-wrap: wrap;
+}
+
+.jdiff-row.is-added { background: var(--status-ok-bg); border-left-color: var(--status-ok); }
+.jdiff-row.is-removed { background: var(--status-danger-bg); border-left-color: var(--status-danger); }
+.jdiff-row.is-changed { background: var(--status-warn-bg); border-left-color: var(--status-warn); }
+
+.jdiff-badge {
+  font-weight: 700;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.jdiff-path {
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.jdiff-val {
+  color: var(--ink-secondary);
+  word-break: break-all;
+}
+
+/* 4. AirSlide (PPT) Element Lock, Figma/Keynote Grid Sorter, Transitions & Presenter Console */
+.ppt-el.locked {
+  cursor: default !important;
+}
+
+.ppt-el.locked.selected {
+  outline-style: dashed !important;
+}
+
+.ppt-lock-badge {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  box-shadow: var(--shadow-xs);
+  pointer-events: none;
+}
+
+.ppt-grid-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.ppt-sorter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.ppt-sorter-card {
+  border-radius: 9px;
+  border: 1.5px solid var(--border-hairline);
+  background: var(--bg-elevated);
+  overflow: hidden;
+  transition: border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.ppt-sorter-card.active {
+  border-color: var(--mod-ppt);
+  box-shadow: 0 0 0 2px var(--mod-ppt-soft);
+}
+
+.ppt-sorter-thumb {
+  position: relative;
+  width: 100%;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.ppt-sorter-num {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.ppt-sorter-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px 7px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-hairline);
+}
+
+.ppt-sorter-cap {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.ppt-sorter-acts {
+  display: flex;
+  gap: 3px;
+}
+
+.ppt-sorter-acts .btn {
+  padding: 0 5px;
+  height: 22px;
+  font-size: 10.5px;
+}
+
+.presenter-timer {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fde68a;
+  cursor: pointer;
+}
+
+.presenter-blackout {
+  position: fixed;
+  inset: 0;
+  background: #000000;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 305;
+}
+
+.presenter-notes-pop {
+  position: fixed;
+  right: 22px;
+  bottom: 76px;
+  width: 340px;
+  max-height: 220px;
+  border-radius: 12px;
+  background: rgba(20, 20, 22, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f5f5f4;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 308;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+}
+
+.presenter-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #d4a86a;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.presenter-notes-body {
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+@keyframes pptTransFade {
+  from { opacity: 0.15; }
+  to { opacity: 1; }
+}
+@keyframes pptTransSlide {
+  from { opacity: 0.25; transform: scale(var(--present-scale, 1)) translateX(48px); }
+  to { opacity: 1; transform: scale(var(--present-scale, 1)) translateX(0); }
+}
+@keyframes pptTransZoom {
+  from { opacity: 0.2; transform: scale(calc(var(--present-scale, 1) * 0.92)); }
+  to { opacity: 1; transform: scale(var(--present-scale, 1)); }
+}
+
+.ppt-trans-fade { animation: pptTransFade 0.28s ease-out both; }
+.ppt-trans-slide { animation: pptTransSlide 0.30s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.ppt-trans-zoom { animation: pptTransZoom 0.30s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* 5. AirPDF Eye-Care Reading Modes, Two-Page Spread, Page Organizer & Executive Stamps */
+#studio-pdf.pdf-read-night .pdf-viewport {
+  background: #141517;
+}
+
+#studio-pdf.pdf-read-night .pdf-page-frame {
+  filter: invert(0.91) hue-rotate(180deg);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.65);
+}
+
+#studio-pdf.pdf-read-night .pdf-page-frame img,
+#studio-pdf.pdf-read-night .pdf-preset-stamp,
+#studio-pdf.pdf-read-night .pdf-seal-stamp {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+#studio-pdf.pdf-read-sepia .pdf-page-frame {
+  background: #f5ebd6;
+  color: #2f2419;
+}
+
+.pdf-viewport.pdf-two-page {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(340px, 560px));
+  justify-content: center;
+  align-items: start;
+  gap: 22px;
+}
+
+.pdf-viewport.pdf-two-page .pdf-page-frame {
+  width: 100%;
+  min-height: 720px;
+  padding: 36px 40px;
+}
+
+.pdf-preset-stamp {
+  border: 2.5px solid #15803d;
+  border-radius: 8px;
+  padding: 6px 14px;
+  background: rgba(255, 255, 255, 0.88);
+  text-align: center;
+  transform: rotate(-7deg);
+  box-shadow: var(--shadow-sm);
+  user-select: none;
+}
+
+.pdf-stamp-main {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.pdf-stamp-sub {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin-top: 2px;
+  opacity: 0.85;
+}
+
+.pdf-org-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.pdf-org-range-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pdf-org-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+  max-height: 400px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.pdf-org-card {
+  border-radius: 9px;
+  border: 1.5px solid var(--border-hairline);
+  background: var(--bg-elevated);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.pdf-org-card.active {
+  border-color: var(--mod-pdf);
+  box-shadow: 0 0 0 2px var(--mod-pdf-soft);
+}
+
+.pdf-org-preview {
+  position: relative;
+  height: 150px;
+  background: var(--bg-canvas);
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.pdf-org-page-sheet {
+  width: 96px;
+  height: 126px;
+  background: #ffffff;
+  color: #1c1917;
+  border-radius: 3px;
+  padding: 9px;
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  transition: transform var(--transition-fast);
+}
+
+.pdf-org-page-title {
+  font-size: 9px;
+  font-weight: 700;
+  margin-bottom: 4px;
+  line-height: 1.25;
+}
+
+.pdf-org-page-lines {
+  font-size: 7.5px;
+  line-height: 1.4;
+  color: #57534e;
+}
+
+.pdf-org-badge {
+  position: absolute;
+  left: 7px;
+  top: 7px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(24, 23, 21, 0.78);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.pdf-org-annot-pill {
+  position: absolute;
+  right: 7px;
+  top: 7px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--mod-pdf);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.pdf-org-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 6px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-hairline);
+}
+
+.pdf-org-actions .btn {
+  padding: 0 5px;
+  height: 22px;
+  font-size: 10.5px;
+}
+
+.pdf-annot-summary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.pdf-annot-jump {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.pdf-annot-jump:hover {
+  border-color: var(--mod-pdf);
+  background: var(--mod-pdf-soft);
+}
+
+.pdf-annot-jump-pg {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--mod-pdf);
+}
+
+.pdf-annot-jump-txt {
+  font-size: 11.5px;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.pdf-annot-item.pulse-focus {
+  outline: 3px solid var(--mod-pdf);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+
 
 </style>
 </head>
@@ -6632,7 +7478,7 @@ body.excel-resizing-row * {
         <div class="tb-menu brand-menu-pop" style="min-width:238px;">
           <div class="brand-menu-head">
             <div class="brand-menu-title">AirOffice 轻氧办公</div>
-            <span class="brand-menu-ver" id="brand-menu-ver">v1.10.0</span>
+            <span class="brand-menu-ver" id="brand-menu-ver">v1.11.0</span>
           </div>
           <button type="button" class="tool-chip brand-update-item" id="btn-brand-update">
             <span>检查版本更新…</span>
@@ -6658,9 +7504,19 @@ body.excel-resizing-row * {
           <span>首页</span>
         </button>
 
-        <button type="button" class="rail-btn" id="nav-word" data-module="word" title="AirDoc 文字 (.docx / .md / .json / .yaml / .xml / .conf)">
+        <button type="button" class="rail-btn" id="nav-word" data-module="word" title="AirDoc 文字 (.docx / .rtf / .odt)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
           <span>文字</span>
+        </button>
+
+        <button type="button" class="rail-btn" id="nav-md" data-module="md" title="AirMD 独立 Markdown 创作台 (.md / 实时分屏 / Callout / 聚焦模式)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M6.5 15.5v-7l3 3.8 3-3.8v7"/><path d="M17.5 8.5v7m0 0-2.2-2.2m2.2 2.2 2.2-2.2"/></svg>
+          <span>MD</span>
+        </button>
+
+        <button type="button" class="rail-btn" id="nav-json" data-module="json" title="AirJSON 独立结构化工作台 (JSON / YAML / XML / CONF / SQL · 查询/对比/转换/生成代码)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 4.5C6.5 4.5 6 5.6 6 7.2v2.3c0 1.3-.8 2.1-2 2.5 1.2.4 2 1.2 2 2.5v2.3c0 1.6.5 2.7 2.5 2.7"/><path d="M15.5 4.5c2 0 2.5 1.1 2.5 2.7v2.3c0 1.3.8 2.1 2 2.5-1.2.4-2 1.2-2 2.5v2.3c0 1.6-.5 2.7-2.5 2.7"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>
+          <span>JSON</span>
         </button>
 
         <button type="button" class="rail-btn" id="nav-excel" data-module="excel" title="AirSheet 表格 (.xlsx / .csv / .tsv / .ods)">
@@ -6795,6 +7651,8 @@ body.excel-resizing-row * {
             <div class="tb-menu" style="min-width:216px;">
               <div class="tb-menu-section-title">新建空白页签</div>
               <button type="button" class="tool-chip" data-blank-module="word"><span class="tab-menu-dot word"></span><span>新建文字文档</span></button>
+              <button type="button" class="tool-chip" data-blank-module="md"><span class="tab-menu-dot md"></span><span>新建 Markdown (.md)</span></button>
+              <button type="button" class="tool-chip" data-blank-module="json"><span class="tab-menu-dot code"></span><span>新建 JSON / 结构化数据</span></button>
               <button type="button" class="tool-chip" data-blank-module="excel"><span class="tab-menu-dot excel"></span><span>新建数据表格</span></button>
               <button type="button" class="tool-chip" data-blank-module="ppt"><span class="tab-menu-dot ppt"></span><span>新建演示文稿</span></button>
               <button type="button" class="tool-chip" data-blank-module="pdf"><span class="tab-menu-dot pdf"></span><span>新建 PDF 文档</span></button>
@@ -6862,6 +7720,8 @@ body.excel-resizing-row * {
             <div class="gallery-quick-blank">
               <button type="button" class="btn btn-sm btn-primary" id="home-btn-open-file">打开本地文件</button>
               <button type="button" class="btn btn-sm" data-blank-module="word" id="blank-btn-word">+ 文字</button>
+              <button type="button" class="btn btn-sm" data-blank-module="md" id="blank-btn-md">+ MD</button>
+              <button type="button" class="btn btn-sm" data-blank-module="json" id="blank-btn-json">+ JSON</button>
               <button type="button" class="btn btn-sm" data-blank-module="excel" id="blank-btn-excel">+ 表格</button>
               <button type="button" class="btn btn-sm" data-blank-module="ppt" id="blank-btn-ppt">+ 演示</button>
               <button type="button" class="btn btn-sm" data-blank-module="pdf" id="blank-btn-pdf">+ PDF</button>
@@ -7038,6 +7898,7 @@ body.excel-resizing-row * {
                 <button type="button" class="tool-chip" onclick="document.getElementById('word-img-upload').click()">本地图片</button>
                 <button type="button" class="tool-chip" id="word-btn-link">超链接</button>
                 <button type="button" class="tool-chip" id="word-btn-textbox">文本框</button>
+                <button type="button" class="tool-chip highlight-solve" id="word-btn-callout">提示卡片 (Callout)</button>
                 <button type="button" class="tool-chip" id="word-btn-codeblock">代码块</button>
                 <button type="button" class="tool-chip" id="word-btn-symbol">特殊符号 / 公式</button>
                 <div class="tb-menu-sep"></div>
@@ -7060,6 +7921,7 @@ body.excel-resizing-row * {
                 <button type="button" class="tool-chip" id="word-btn-accept-all">✓ 接受全部修订</button>
                 <button type="button" class="tool-chip" id="word-btn-reject-all">✕ 拒绝全部修订</button>
                 <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="word-btn-focus-para">段落聚焦模式 (Typora)</button>
                 <button type="button" class="tool-chip" id="word-btn-wordcount">字数与阅读统计</button>
                 <button type="button" class="tool-chip" id="word-btn-case-convert">大小写 / 全半角转换</button>
                 <div class="tb-menu-sep"></div>
@@ -7079,6 +7941,7 @@ body.excel-resizing-row * {
               <div class="tb-menu">
                 <button type="button" class="btn btn-sm" id="word-export-docx">Word (.docx)</button>
                 <button type="button" class="btn btn-sm" id="word-export-md">Markdown (.md)</button>
+                <button type="button" class="btn btn-sm" id="word-export-html">独立美观网页 (.html)</button>
                 <button type="button" class="btn btn-sm" id="word-export-json">配置 / SQL / JSON</button>
                 <button type="button" class="btn btn-sm" id="word-export-rtf">富文本 (.rtf)</button>
                 <button type="button" class="btn btn-sm" id="word-export-pdf">PDF (.pdf)</button>
@@ -7106,7 +7969,28 @@ body.excel-resizing-row * {
           <button type="button" class="btn btn-sm btn-ghost" id="word-tbl-close">收起</button>
         </div>
 
-        <!-- Structured Config / Data / SQL Bar (opens only in JSON/YAML/XML/CONF/SQL mode) -->
+        <!-- Dedicated AirMD Markdown Quick-Bar (Typora / Obsidian / Notion Pattern) -->
+        <div class="word-md-quickbar" id="word-md-quickbar">
+          <span class="md-bar-badge">AirMD</span>
+          <button type="button" class="btn btn-sm active" id="md-btn-mode-split" title="左侧源码 + 右侧实时排版">分屏预览</button>
+          <button type="button" class="btn btn-sm" id="md-btn-mode-raw" title="专注源码模式 (⌘/)">纯源码</button>
+          <button type="button" class="btn btn-sm" id="md-btn-focus" title="Typora 聚焦打字机模式（淡化非当前段落）">聚焦打字机</button>
+          <div class="md-bar-sep"></div>
+          <button type="button" class="btn btn-sm" data-md-snippet="h2" title="插入二级标题">H2</button>
+          <button type="button" class="btn btn-sm" data-md-snippet="task" title="插入可点击任务清单">☑ 任务</button>
+          <button type="button" class="btn btn-sm" data-md-snippet="callout" title="插入 Obsidian / GitHub 提示卡片">💡 提示卡</button>
+          <button type="button" class="btn btn-sm" data-md-snippet="table" title="插入 Markdown 表格">表格</button>
+          <button type="button" class="btn btn-sm" data-md-snippet="code" title="插入高亮代码块">代码块</button>
+          <button type="button" class="btn btn-sm" data-md-snippet="math" title="插入公式块">公式</button>
+          <button type="button" class="btn btn-sm" data-md-snippet="mermaid" title="插入 Mermaid 流程图">流程图</button>
+          <button type="button" class="btn btn-sm" data-md-snippet="frontmatter" title="插入 YAML Frontmatter 属性头">YAML头</button>
+          <div class="md-bar-sep"></div>
+          <button type="button" class="btn btn-sm" id="md-btn-copy-rich" title="复制带样式富文本（可直接粘贴至公众号/飞书/Notion）">复制富文本</button>
+          <button type="button" class="btn btn-sm" id="md-btn-export-html" title="导出独立精排 HTML 网页">导出 HTML</button>
+          <span class="md-read-badge" id="md-read-badge"></span>
+        </div>
+
+        <!-- Structured Config / Data / SQL Bar (JSON Crack / DevTools / Insomnia Pattern) -->
         <div class="word-json-quickbar" id="word-json-quickbar">
           <select class="tool-select" id="struct-kind-select" aria-label="格式" style="height:26px;font-size:12px;font-weight:600;">
             <option value="json">JSON</option>
@@ -7118,8 +8002,35 @@ body.excel-resizing-row * {
           <button type="button" class="btn btn-sm btn-primary" id="json-btn-fullscreen" title="结构化全屏 (Esc 退出)">⛶ 全屏</button>
           <button type="button" class="btn btn-sm" id="struct-btn-view-tree">结构树</button>
           <button type="button" class="btn btn-sm" id="struct-btn-view-pretty">高亮</button>
+          <div class="json-query-box" title="JSONPath 实时查询（如 $.features[*].name 或 limits.maxFileSizeMB）">
+            <input type="search" class="json-query-input" id="json-query-input" placeholder="JSONPath 查询 (如 $.features[*].name)..." />
+            <span class="json-query-pill" id="json-query-pill"></span>
+          </div>
+          <button type="button" class="btn btn-sm" id="json-btn-repair" title="自动修复尾逗号、单引号、无引号键名、Python True/False/None">智能修复</button>
+          <button type="button" class="btn btn-sm" id="json-btn-diff" title="语义级 JSON 差异对比（高亮新增/删除/修改字段）">JSON 对比</button>
+          <div class="tb-dropdown" id="dd-json-convert">
+            <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-json-convert">转换 <span class="tb-caret">▾</span></button>
+            <div class="tb-menu" style="min-width:176px;">
+              <button type="button" class="btn btn-sm" data-json-convert="yaml">JSON → YAML</button>
+              <button type="button" class="btn btn-sm" data-json-convert="xml">JSON → XML</button>
+              <button type="button" class="btn btn-sm" data-json-convert="toml">JSON → TOML</button>
+              <button type="button" class="btn btn-sm" id="json-btn-to-excel">JSON → Excel 表格</button>
+              <div class="tb-menu-sep"></div>
+              <button type="button" class="btn btn-sm" data-json-convert="escape">转义为字符串</button>
+              <button type="button" class="btn btn-sm" data-json-convert="unescape">反转义日志 JSON</button>
+            </div>
+          </div>
+          <div class="tb-dropdown" id="dd-json-codegen">
+            <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-json-codegen">生成代码 <span class="tb-caret">▾</span></button>
+            <div class="tb-menu" style="min-width:176px;">
+              <button type="button" class="btn btn-sm" data-json-codegen="ts">TypeScript Interface</button>
+              <button type="button" class="btn btn-sm" data-json-codegen="go">Go Struct (json tags)</button>
+              <button type="button" class="btn btn-sm" data-json-codegen="python">Python @dataclass</button>
+              <button type="button" class="btn btn-sm" data-json-codegen="schema">JSON Schema (2020-12)</button>
+            </div>
+          </div>
           <div class="tb-dropdown" id="dd-struct-ops">
-            <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-struct-ops">整理与操作 <span class="tb-caret">▾</span></button>
+            <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-struct-ops">整理 <span class="tb-caret">▾</span></button>
             <div class="tb-menu">
               <button type="button" class="btn btn-sm" id="json-btn-pretty2">整理 (2空格)</button>
               <button type="button" class="btn btn-sm" id="json-btn-pretty4">整理 (4空格)</button>
@@ -7127,7 +8038,6 @@ body.excel-resizing-row * {
               <button type="button" class="btn btn-sm" id="json-btn-sort-keys">键名排序</button>
               <button type="button" class="btn btn-sm" id="json-btn-restore-orig" style="display:none;color:var(--status-danger);">还原原文</button>
               <div class="tb-menu-sep"></div>
-              <button type="button" class="btn btn-sm" id="json-btn-to-excel">转为表格</button>
               <button type="button" class="btn btn-sm" id="json-btn-copy">复制</button>
               <button type="button" class="btn btn-sm" id="json-btn-export">导出</button>
             </div>
@@ -7135,6 +8045,18 @@ body.excel-resizing-row * {
           <span id="struct-dirty-badge" style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:hsla(156,72%,40%,0.12);color:var(--status-ok);">🔒 未改动</span>
           <span id="json-status-badge" style="margin-left:auto;font-family:var(--font-mono);font-size:11.5px;color:var(--status-ok);"></span>
         </div>
+
+        <!-- JSONPath Live Result Strip (shown only when querying) -->
+        <div class="json-query-result-bar" id="json-query-result-bar" style="display:none;">
+          <pre id="json-query-result-pre"></pre>
+          <div class="json-query-result-actions">
+            <button type="button" class="btn btn-sm" id="json-query-copy">复制结果</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="json-query-close">✕</button>
+          </div>
+        </div>
+
+        <!-- Notion-Style / Slash Command Floating Palette for Word -->
+        <div class="word-slash-menu" id="word-slash-menu" role="listbox" aria-label="快捷斜杠指令"></div>
 
         <!-- Streaming Multi-Million-Line Text / SQL / Log Pager Bar -->
         <div class="word-bigtext-bar" id="word-bigtext-bar"></div>
@@ -7347,6 +8269,8 @@ body.excel-resizing-row * {
                 <button type="button" class="tool-chip" id="excel-btn-text-to-cols">数据分列</button>
                 <button type="button" class="tool-chip" id="excel-btn-transpose">行列转置</button>
                 <button type="button" class="tool-chip" id="excel-btn-fill-blanks">填充空白单元格</button>
+                <button type="button" class="tool-chip" id="excel-btn-drop-empty-rows">一键清理空行</button>
+                <button type="button" class="tool-chip" id="excel-btn-copy-md-table">复制选区为 Markdown 表</button>
                 <div class="tb-menu-sep"></div>
                 <button type="button" class="tool-chip highlight-solve" id="excel-btn-parse-id">解析身份证</button>
                 <button type="button" class="tool-chip highlight-solve" id="excel-btn-pivot">透视汇总</button>
@@ -7514,6 +8438,16 @@ body.excel-resizing-row * {
                 <button type="button" class="tool-chip" id="ppt-btn-move-up">↑ 上移一页</button>
                 <button type="button" class="tool-chip" id="ppt-btn-move-down">↓ 下移一页</button>
                 <button type="button" class="tool-chip" id="ppt-btn-del-slide">删除当前页</button>
+                <div class="tb-menu-sep"></div>
+                <div class="tb-menu-row">
+                  <label>切换动画</label>
+                  <select class="tool-select" id="ppt-transition-select" aria-label="幻灯片切换动画">
+                    <option value="none">无动画</option>
+                    <option value="fade" selected>柔光淡入</option>
+                    <option value="slide">平滑推入</option>
+                    <option value="zoom">缩放浮现</option>
+                  </select>
+                </div>
               </div>
             </div>
           </div>
@@ -7529,6 +8463,11 @@ body.excel-resizing-row * {
                 <button type="button" class="tool-chip" data-ppt-insert="chart">+ 图表</button>
                 <button type="button" class="tool-chip" data-ppt-insert="table">+ 表格</button>
                 <button type="button" class="tool-chip" data-ppt-insert="shape">+ 形状标签</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip highlight-solve" data-ppt-insert="timeline">+ 智能时间轴 (Gamma)</button>
+                <button type="button" class="tool-chip highlight-solve" data-ppt-insert="steps">+ 三步流程图 (Pitch)</button>
+                <button type="button" class="tool-chip highlight-solve" data-ppt-insert="compare">+ 双栏对比卡</button>
+                <div class="tb-menu-sep"></div>
                 <input type="file" id="ppt-img-upload" accept="image/*" style="display:none;" />
                 <button type="button" class="tool-chip" id="ppt-btn-insert-img">+ 本地图片</button>
                 <button type="button" class="tool-chip highlight-solve" data-ppt-insert="line">+ 正交直线</button>
@@ -7566,6 +8505,7 @@ body.excel-resizing-row * {
               <option value="kyotoStone">京都暖石</option>
               <option value="emeraldForest">松石翠影</option>
             </select>
+            <button type="button" class="tool-chip" id="ppt-btn-grid" title="Figma / Keynote 网格总览全部幻灯片">网格总览</button>
             <button type="button" class="tool-chip" id="ppt-btn-find" title="查找幻灯片文字 (⌘F)">查找</button>
             <button type="button" class="tool-chip highlight-solve" id="ppt-btn-present">▶ 放映</button>
           </div>
@@ -7635,12 +8575,24 @@ body.excel-resizing-row * {
             <button type="button" class="tool-chip highlight-solve" id="pdf-btn-edit-text" title="直接点击正文原地修改文字">✎ 改字</button>
             <button type="button" class="tool-chip" id="pdf-btn-find" title="查找 PDF 文字 (⌘F)">查找</button>
             <button type="button" class="tool-chip" id="pdf-btn-clean-view" title="隐藏边栏纯净阅读">纯净视图</button>
+            <div class="tb-dropdown" id="dd-pdf-read">
+              <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-pdf-read">阅读护眼 <span class="tb-caret">▾</span></button>
+              <div class="tb-menu" style="min-width:176px;">
+                <button type="button" class="tool-chip active" data-pdf-readmode="normal">标准白纸模式</button>
+                <button type="button" class="tool-chip" data-pdf-readmode="night">🌙 夜间反色护眼 (UPDF)</button>
+                <button type="button" class="tool-chip" data-pdf-readmode="sepia">📜 羊皮暖纸护眼</button>
+                <div class="tb-menu-sep"></div>
+                <button type="button" class="tool-chip" id="pdf-btn-two-page">📖 双页并排摊开</button>
+              </div>
+            </div>
           </div>
 
           <div class="tool-cluster">
             <div class="tb-dropdown" id="dd-pdf-page">
               <button type="button" class="tb-dropdown-trigger" data-dropdown-toggle="dd-pdf-page">页面 <span class="tb-caret">▾</span></button>
               <div class="tb-menu">
+                <button type="button" class="tool-chip highlight-solve" id="pdf-btn-organizer">⊞ 可视化页面整理网格...</button>
+                <div class="tb-menu-sep"></div>
                 <button type="button" class="tool-chip" id="pdf-btn-add-page">+ 新增空白页</button>
                 <button type="button" class="tool-chip" id="pdf-btn-rotate">↻ 旋转 90°</button>
                 <button type="button" class="tool-chip" id="pdf-btn-move-up">↑ 上移此页</button>
@@ -7663,6 +8615,12 @@ body.excel-resizing-row * {
                 <div class="tb-menu-sep"></div>
                 <button type="button" class="tool-chip highlight-solve" id="pdf-btn-sign">✒ 手写签名</button>
                 <button type="button" class="tool-chip highlight-solve" id="pdf-btn-seal">★ 企业红章</button>
+                <div class="tb-menu-section-title">常用商务印章（自动带日期）</div>
+                <button type="button" class="tool-chip" data-pdf-stamp="approved">✓ 已审阅 APPROVED</button>
+                <button type="button" class="tool-chip" data-pdf-stamp="confidential">🔒 机密 CONFIDENTIAL</button>
+                <button type="button" class="tool-chip" data-pdf-stamp="draft">📝 草稿 DRAFT</button>
+                <button type="button" class="tool-chip" data-pdf-stamp="urgent">⚡ 加急 URGENT</button>
+                <div class="tb-menu-sep"></div>
                 <button type="button" class="tool-chip" id="pdf-btn-watermark">水印</button>
                 <button type="button" class="tool-chip" id="pdf-btn-page-numbers">页码显示</button>
               </div>
@@ -7741,6 +8699,7 @@ body.excel-resizing-row * {
     <footer class="status-bar">
       <div class="status-cluster">
         <button type="button" class="status-metric-btn" id="status-metric-primary" title="查看统计详情">25 套模板</button>
+        <div class="excel-selection-summary" id="excel-selection-summary" style="display:none;" title="点击任意汇总数值即可复制到剪贴板"></div>
       </div>
       <div class="status-cluster">
         <div class="status-zoom-wrap" id="status-zoom-wrap" style="display:none;">
@@ -7748,7 +8707,7 @@ body.excel-resizing-row * {
           <button type="button" class="status-zoom-val" id="btn-zoom-reset" title="重置缩放">100%</button>
           <button type="button" class="status-zoom-btn" id="btn-zoom-in" title="放大">+</button>
         </div>
-        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.10.0</button>
+        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.11.0</button>
       </div>
     </footer>
   </div>
@@ -7757,7 +8716,7 @@ body.excel-resizing-row * {
   <div class="global-drop-overlay" id="global-drop-overlay" aria-hidden="true">
     <div class="global-drop-card">
       <h3>松开即可打开（支持同时拖入多个文件）</h3>
-      <p>每个文件自动分配独立页签 · 智能识别 Word · Excel · PPT · PDF · SQL · Markdown · JSON · 百万行大数据</p>
+      <p>每个文件自动分配独立页签 · 智能识别 Word · MD · JSON · Excel · PPT · PDF · SQL · 百万行大数据</p>
     </div>
   </div>
 
@@ -7783,13 +8742,21 @@ body.excel-resizing-row * {
     </div>
   </div>
 
-  <!-- Fullscreen Presentation Theatre & Laser Pointer -->
+  <!-- Fullscreen Presentation Theatre & Keynote-Grade Presenter Console -->
   <div class="presenter-overlay" id="ppt-presenter-overlay">
     <div id="ppt-presenter-stage" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;"></div>
+    <div class="presenter-blackout" id="ppt-presenter-blackout" style="display:none;"><span>黑屏暂停中 · 按 B 键恢复画面</span></div>
+    <div class="presenter-notes-pop" id="ppt-presenter-notes-pop" style="display:none;">
+      <div class="presenter-notes-head"><span>演讲者备注</span><span id="ppt-present-next-hint"></span></div>
+      <div class="presenter-notes-body" id="ppt-presenter-notes-body"></div>
+    </div>
     <div class="presenter-hud">
       <button type="button" class="btn btn-sm" id="ppt-present-prev">← 上一页</button>
       <span id="ppt-present-counter" style="font-family:var(--font-mono);padding:0 8px;">1 / 5</span>
       <button type="button" class="btn btn-sm" id="ppt-present-next">下一页 →</button>
+      <span class="presenter-timer" id="ppt-present-timer" title="点击重置计时">00:00</span>
+      <button type="button" class="btn btn-sm" id="ppt-present-notes-btn" title="显示/隐藏演讲备注 (N)">备注</button>
+      <button type="button" class="btn btn-sm" id="ppt-present-blackout-btn" title="黑屏暂停 (B)">黑屏</button>
       <button type="button" class="btn btn-sm" id="ppt-present-laser">● 激光笔</button>
       <button type="button" class="btn btn-sm" id="ppt-present-exit">退出 (Esc)</button>
     </div>
@@ -20845,7 +21812,8 @@ const WordStudio = {
     pageBgColor: "",
     showRuler: false,
     showPilcrow: false,
-    trackChanges: false
+    trackChanges: false,
+    focusParagraph: false
   },
 
   findState: {
@@ -20875,6 +21843,9 @@ const WordStudio = {
   _bigTextPageCache: new Map(),
   _bigTextReqSeq: 0,
   _bigTextScrubRaf: 0,
+  _slashOpen: false,
+  _slashIdx: 0,
+  _slashItems: [],
 
   init(onChange, onSendToExcel = null) {
     this.onChangeCallback = onChange;
@@ -20889,13 +21860,16 @@ const WordStudio = {
     this.watermarkEl = document.getElementById("word-watermark-layer");
     this.floatingPill = document.getElementById("word-floating-pill");
     this.tableBarEl = document.getElementById("word-table-quickbar");
+    this.mdBarEl = document.getElementById("word-md-quickbar");
     this.jsonBarEl = document.getElementById("word-json-quickbar");
     this.bigTextBarEl = document.getElementById("word-bigtext-bar");
     this.rulerEl = document.getElementById("word-ruler-bar");
     this.ctxMenuEl = document.getElementById("word-context-menu");
+    this.slashMenuEl = document.getElementById("word-slash-menu");
 
     this.bindToolbar();
     this.bindEditorEvents();
+    this.bindPowerTools();
     this.initSplitResizer();
     this.refreshOutlineAndStats();
   },
@@ -21406,7 +22380,7 @@ const WordStudio = {
         this.renderLargeDocumentChunked("md", val, 120_000);
       } else {
         this._largeDocState = null;
-        this.editor.innerHTML = markdownToHtml(val);
+        this.editor.innerHTML = enhanceMarkdownHtml(markdownToHtml(val), val);
         this.repairBrokenImages();
       }
       this.refreshOutlineAndStats();
@@ -22173,8 +23147,16 @@ const WordStudio = {
     document.querySelectorAll("[data-word-mode]").forEach(b => {
       b.classList.toggle("active", b.getAttribute("data-word-mode") === mode);
     });
+    const isMdMode = mode === "split-md" || mode === "raw-md";
+    this.mdBarEl?.classList.toggle("open", isMdMode);
+    document.getElementById("md-btn-mode-split")?.classList.toggle("active", mode === "split-md");
+    document.getElementById("md-btn-mode-raw")?.classList.toggle("active", mode === "raw-md");
     this.jsonBarEl?.classList.toggle("open", mode === "json");
-    if (mode === "json") this.tableBarEl?.classList.remove("open");
+    if (mode !== "json") {
+      const qBar = document.getElementById("json-query-result-bar");
+      if (qBar) qBar.style.display = "none";
+    }
+    if (mode === "json" || isMdMode) this.tableBarEl?.classList.remove("open");
     this.splitResizer?.classList.toggle("active", mode === "split-md" || mode === "json");
 
     const paneHeaderTitle = this.mdSplitPane?.querySelector(".pane-header span:first-child");
@@ -22192,7 +23174,7 @@ const WordStudio = {
         ? (this.state.jsonSource ?? "")
         : (prevMode === "wysiwyg" && /^\s*[\[{]/.test(this.editor.innerText || "") ? this.editor.innerText.trim() : JSON.stringify({
             app: "AirOffice",
-            version: "1.6.0",
+            version: "1.11.0",
             formats: ["JSON / JSONC / JSONL", "SQL / DDL / DML", "YAML / YML", "XML / PLIST / SVG", "CONF / INI / TOML / ENV"]
           }, null, 2));
       this.mdTextarea.value = seed;
@@ -22214,8 +23196,12 @@ const WordStudio = {
       if (!silent) showToast("已切换结构化预览");
     } else if (mode === "split-md") {
       if (paneHeaderTitle) paneHeaderTitle.textContent = "Markdown 源码";
-      if (prevMode !== "json") {
+      if (prevMode !== "json" && !skipRender) {
         this.mdTextarea.value = this._largeDocState?.fullText ?? htmlToMarkdown(this.editor);
+      }
+      if (!skipRender && this.mdTextarea.value.length <= 250_000) {
+        this.editor.innerHTML = enhanceMarkdownHtml(markdownToHtml(this.mdTextarea.value), this.mdTextarea.value);
+        this.repairBrokenImages();
       }
       this.mdSplitPane.style.display = "flex";
       this.mdSplitPane.style.flex = "0 0 auto";
@@ -22224,7 +23210,7 @@ const WordStudio = {
       if (!silent) showToast("已开启 Markdown 分屏");
     } else if (mode === "raw-md") {
       if (paneHeaderTitle) paneHeaderTitle.textContent = "Markdown 源码";
-      if (prevMode !== "json") {
+      if (prevMode !== "json" && !skipRender) {
         this.mdTextarea.value = this._largeDocState?.fullText ?? htmlToMarkdown(this.editor);
       }
       this.mdSplitPane.style.display = "flex";
@@ -22239,7 +23225,7 @@ const WordStudio = {
           this.renderLargeDocumentChunked("md", mdVal, 120_000);
         } else {
           this._largeDocState = null;
-          this.editor.innerHTML = markdownToHtml(mdVal);
+          this.editor.innerHTML = enhanceMarkdownHtml(markdownToHtml(mdVal), mdVal);
           this.repairBrokenImages();
         }
       }
@@ -22250,6 +23236,9 @@ const WordStudio = {
     if (mode !== "json") this.refreshOutlineAndStats();
     if (document.getElementById("word-find-bar")?.classList.contains("open")) {
       this.runFind({ scroll: false });
+    }
+    if (typeof window.__airSyncRailMode === "function") {
+      window.__airSyncRailMode();
     }
   },
 
@@ -23348,6 +24337,10 @@ const WordStudio = {
     if (statEl && document.getElementById("studio-word")?.classList.contains("active")) {
       statEl.textContent = `${wordCount.toLocaleString()} 字 · ${headings.length} 标题 · 约 ${readMin} 分钟`;
     }
+    const mdBadge = document.getElementById("md-read-badge");
+    if (mdBadge) {
+      mdBadge.textContent = `${wordCount.toLocaleString()} 字 · 阅读 ${readMin} 分钟`;
+    }
   },
 
   repairBrokenImages() {
@@ -23400,7 +24393,7 @@ const WordStudio = {
   async loadRemoteBigText(meta) {
     this.closeFindBar();
     this.exitBigTextMode();
-    if (this.state.mode === "json") this.setMode("wysiwyg", { silent: true });
+    if (this.state.mode !== "wysiwyg") this.setMode("wysiwyg", { silent: true, skipRender: true });
     this._largeDocState = null;
     this.state.title = (meta.filename || "超大文本").replace(/\.[^.]+$/, "");
     this._bigText = {
@@ -23426,7 +24419,7 @@ const WordStudio = {
   async loadBlobBigText(file, kind = "txt") {
     this.closeFindBar();
     this.exitBigTextMode();
-    if (this.state.mode === "json") this.setMode("wysiwyg", { silent: true });
+    if (this.state.mode !== "wysiwyg") this.setMode("wysiwyg", { silent: true, skipRender: true });
     this._largeDocState = null;
     this.state.title = (file.name || "超大文本").replace(/\.[^.]+$/, "");
     const idx = await indexLargeTextFile(file);
@@ -23608,7 +24601,7 @@ const WordStudio = {
 
   loadTemplatePayload(payload) {
     this.exitBigTextMode();
-    if (this.state.mode === "json") this.setMode("wysiwyg", { silent: true });
+    if (this.state.mode !== "wysiwyg") this.setMode("wysiwyg", { silent: true, skipRender: true });
     this._largeDocState = null;
     this._lastStructuredSig = "";
     this.state.title = payload.title || "未命名文档";
@@ -23790,7 +24783,7 @@ const WordStudio = {
       return;
     }
 
-    if (this.state.mode === "json") this.setMode("wysiwyg", { silent: true });
+    if (this.state.mode !== "wysiwyg") this.setMode("wysiwyg", { silent: true, skipRender: true });
     this._largeDocState = null;
     this.state.autoNumbered = false;
     this.state.headerLeft = "";
@@ -23834,8 +24827,14 @@ const WordStudio = {
       if (md.length > 250_000) {
         this.renderLargeDocumentChunked("md", md, 120_000);
       } else {
-        this.editor.innerHTML = markdownToHtml(md);
+        this.editor.innerHTML = enhanceMarkdownHtml(markdownToHtml(md), md);
       }
+      this.repairBrokenImages();
+      this.state.title = baseTitle;
+      this.setMode("split-md", { silent: true, skipRender: true });
+      this.refreshOutlineAndStats();
+      showToast(`已打开${detected?.label ? `（${detected.label}）` : ""}：${file.name}`);
+      return;
     } else if (kind === "html" || name.endsWith(".html") || name.endsWith(".htm")) {
       const raw = detected?.text ?? await file.text();
       const bodyMatch = raw.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
@@ -24605,6 +25604,537 @@ const WordStudio = {
     });
   },
 
+  /* ========================================================================
+     v1.11.0 AirMD (Typora/Obsidian/Notion) · AirJSON (JSON Crack/Insomnia)
+     & AirDoc Notion-Style / Slash Command Palette
+     ======================================================================== */
+  loadMarkdownDocument({ title = "笔记.md", markdown = "" } = {}) {
+    this.exitBigTextMode();
+    const cleanTitle = String(title || "笔记").replace(/\.[^.]+$/, "") || "笔记";
+    this.state.title = cleanTitle;
+    this._largeDocState = null;
+    this.mdTextarea.value = String(markdown || "");
+    this.editor.innerHTML = enhanceMarkdownHtml(markdownToHtml(this.mdTextarea.value), this.mdTextarea.value);
+    this.repairBrokenImages();
+    this.setMode("split-md", { silent: true, skipRender: true });
+    this.refreshOutlineAndStats();
+  },
+
+  bindPowerTools() {
+    // 1. AirMD Quick-Bar (Typora / Obsidian / Notion)
+    document.getElementById("md-btn-mode-split")?.addEventListener("click", () => this.setMode("split-md"));
+    document.getElementById("md-btn-mode-raw")?.addEventListener("click", () => this.setMode("raw-md"));
+    document.getElementById("md-btn-focus")?.addEventListener("click", () => this.toggleFocusParagraphMode());
+    document.getElementById("word-btn-focus-para")?.addEventListener("click", () => this.toggleFocusParagraphMode());
+    document.getElementById("md-btn-copy-rich")?.addEventListener("click", () => this.copyMarkdownAsRichHtml());
+    document.getElementById("md-btn-export-html")?.addEventListener("click", () => this.exportStandaloneHtml());
+    document.getElementById("word-export-html")?.addEventListener("click", () => this.exportStandaloneHtml());
+    document.getElementById("word-btn-callout")?.addEventListener("click", () => this.insertWordCallout("note"));
+
+    document.querySelectorAll("[data-md-snippet]").forEach(btn => {
+      btn.addEventListener("click", () => this.insertMarkdownSnippet(btn.getAttribute("data-md-snippet")));
+    });
+
+    // Interactive GFM checkboxes in preview -> live sync back to Markdown source
+    this.editor?.addEventListener("change", (e) => {
+      const cb = e.target?.closest?.("input.md-task-checkbox[data-md-task-idx]");
+      if (!cb) return;
+      const idx = Number(cb.getAttribute("data-md-task-idx"));
+      if (this.state.mode === "split-md" || this.state.mode === "raw-md") {
+        this.mdTextarea.value = toggleNthMarkdownCheckbox(this.mdTextarea.value, idx, cb.checked);
+        this.notifyChanged();
+      }
+    });
+
+    // Typora ⌘/ / Ctrl+/ shortcut to flip split-md <-> raw-md
+    document.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "/" && document.getElementById("studio-word")?.classList.contains("active")) {
+        if (this.state.mode === "split-md" || this.state.mode === "raw-md") {
+          e.preventDefault();
+          this.setMode(this.state.mode === "split-md" ? "raw-md" : "split-md");
+        }
+      }
+    });
+
+    // 2. AirJSON Power Controls (JSONPath, Smart Repair, Diff, Format Convert, CodeGen)
+    const qInput = document.getElementById("json-query-input");
+    if (qInput) {
+      qInput.addEventListener("input", () => this.runJsonPathQuery(qInput.value));
+      qInput.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          qInput.value = "";
+          this.runJsonPathQuery("");
+        }
+      });
+    }
+    document.getElementById("json-query-close")?.addEventListener("click", () => {
+      if (qInput) qInput.value = "";
+      this.runJsonPathQuery("");
+    });
+    document.getElementById("json-query-copy")?.addEventListener("click", async () => {
+      const txt = document.getElementById("json-query-result-pre")?.textContent || "";
+      if (!txt) return;
+      try { await navigator.clipboard.writeText(txt); showToast("已复制 JSONPath 查询结果"); } catch (_) {}
+    });
+    document.getElementById("json-btn-repair")?.addEventListener("click", () => this.repairCurrentJsonSource());
+    document.getElementById("json-btn-diff")?.addEventListener("click", () => this.openJsonDiffModal());
+    document.querySelectorAll("[data-json-convert]").forEach(btn => {
+      btn.addEventListener("click", () => this.convertCurrentJsonTo(btn.getAttribute("data-json-convert")));
+    });
+    document.querySelectorAll("[data-json-codegen]").forEach(btn => {
+      btn.addEventListener("click", () => this.openJsonCodeGenModal(btn.getAttribute("data-json-codegen")));
+    });
+
+    // 3. Notion-Style / Slash Command Floating Menu inside Word Editor
+    this.editor?.addEventListener("keyup", (e) => {
+      if (this.state.mode !== "wysiwyg") return;
+      if (["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(e.key)) return;
+      this._detectSlashTrigger();
+    });
+    this.editor?.addEventListener("keydown", (e) => {
+      if (!this._slashOpen) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (this._slashItems.length) {
+          this._slashIdx = (this._slashIdx + 1) % this._slashItems.length;
+          this._renderSlashMenuList();
+        }
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (this._slashItems.length) {
+          this._slashIdx = (this._slashIdx - 1 + this._slashItems.length) % this._slashItems.length;
+          this._renderSlashMenuList();
+        }
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        const picked = this._slashItems[this._slashIdx];
+        if (picked) this.executeSlashCommand(picked.id);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        this.closeSlashMenu();
+      }
+    });
+    this.slashMenuEl?.addEventListener("mousedown", (e) => {
+      e.preventDefault(); // preserve editor caret
+      const item = e.target.closest?.("[data-slash-cmd]");
+      if (item) this.executeSlashCommand(item.getAttribute("data-slash-cmd"));
+    });
+    document.addEventListener("click", (e) => {
+      if (this._slashOpen && !e.target.closest?.("#word-slash-menu") && !e.target.closest?.("#word-editor")) {
+        this.closeSlashMenu();
+      }
+    });
+    document.addEventListener("selectionchange", () => {
+      if (this.state.focusParagraph) this.updateActiveFocusParagraph();
+    });
+  },
+
+  insertMarkdownSnippet(kind) {
+    if (!this.mdTextarea) return;
+    if (this.state.mode !== "split-md" && this.state.mode !== "raw-md") {
+      this.setMode("split-md", { silent: true });
+    }
+    const snippets = {
+      h2: "\n## 新章节标题\n\n",
+      task: "\n- [ ] 待办事项 1\n- [ ] 待办事项 2\n",
+      callout: "\n> [!TIP]\n> 在此处输入重点提示或最佳实践建议。\n\n",
+      table: "\n| 列 1 | 列 2 | 列 3 |\n| :--- | :---: | ---: |\n| 数据 A | 说明 | 100 |\n| 数据 B | 说明 | 200 |\n\n",
+      code: "\n```javascript\nfunction hello(name) {\n  return `Hello, ${name}`;\n}\n```\n\n",
+      math: "\n$$\nE = mc^2\n$$\n\n",
+      mermaid: "\n```mermaid\nflowchart LR\n  A[需求调研] --> B[设计实现] --> C[测试发布]\n```\n\n",
+      frontmatter: "---\ntitle: 新文档\nauthor: AirOffice\ndate: " + new Date().toISOString().slice(0, 10) + "\n---\n\n"
+    };
+    const text = snippets[kind];
+    if (!text) return;
+    const ta = this.mdTextarea;
+    if (kind === "frontmatter") {
+      ta.value = text + ta.value.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+    } else {
+      const start = ta.selectionStart ?? ta.value.length;
+      const end = ta.selectionEnd ?? ta.value.length;
+      ta.value = ta.value.slice(0, start) + text + ta.value.slice(end);
+      ta.selectionStart = ta.selectionEnd = start + text.length;
+    }
+    ta.focus();
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+  },
+
+  async copyMarkdownAsRichHtml() {
+    const html = this.editor?.innerHTML || "";
+    const plain = this.editor?.innerText || "";
+    try {
+      if (navigator.clipboard && window.ClipboardItem) {
+        const item = new window.ClipboardItem({
+          "text/html": new Blob([html], { type: "text/html" }),
+          "text/plain": new Blob([plain], { type: "text/plain" })
+        });
+        await navigator.clipboard.write([item]);
+        showToast("已复制带样式富文本（可直接粘贴至公众号 / 飞书 / Notion / Word）");
+        return;
+      }
+      await navigator.clipboard.writeText(plain);
+      showToast("已复制排版文本到剪贴板");
+    } catch (_) {
+      showToast("复制失败，请手动选中预览区按 ⌘C", "i");
+    }
+  },
+
+  exportStandaloneHtml() {
+    const bodyHtml = this.state.mode === "split-md" || this.state.mode === "raw-md"
+      ? enhanceMarkdownHtml(markdownToHtml(this.mdTextarea?.value || ""), this.mdTextarea?.value || "")
+      : (this.editor?.innerHTML || "");
+    const htmlDoc = buildStandaloneMarkdownHtml(this.state.title, bodyHtml);
+    triggerDownload(`${this.state.title || "document"}.html`, htmlDoc, "text/html;charset=utf-8");
+    showToast(`已导出独立精排网页：${this.state.title || "document"}.html`);
+  },
+
+  toggleFocusParagraphMode() {
+    this.state.focusParagraph = !this.state.focusParagraph;
+    this.paperEl?.classList.toggle("focus-para-mode", this.state.focusParagraph);
+    document.getElementById("md-btn-focus")?.classList.toggle("active", this.state.focusParagraph);
+    document.getElementById("word-btn-focus-para")?.classList.toggle("active", this.state.focusParagraph);
+    if (this.state.focusParagraph) this.updateActiveFocusParagraph();
+    else this.editor?.querySelectorAll(".para-focused").forEach(el => el.classList.remove("para-focused"));
+    showToast(this.state.focusParagraph ? "已开启 Typora 段落聚焦模式（非当前段自动淡化）" : "已关闭段落聚焦模式", "i");
+  },
+
+  updateActiveFocusParagraph() {
+    if (!this.editor || !this.state.focusParagraph) return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    let node = sel.anchorNode;
+    if (!node || !this.editor.contains(node)) return;
+    while (node && node.parentNode !== this.editor) node = node.parentNode;
+    this.editor.querySelectorAll(".para-focused").forEach(el => el.classList.remove("para-focused"));
+    if (node && node.nodeType === 1) node.classList.add("para-focused");
+  },
+
+  insertWordCallout(kind = "note") {
+    const labels = {
+      note: { cls: "note", title: "说明 · NOTE", text: "在此输入背景信息或核心说明。" },
+      tip: { cls: "tip", title: "要点 · TIP", text: "在此输入最佳实践或执行建议。" },
+      warning: { cls: "warning", title: "提醒 · WARNING", text: "在此输入风险提示或关键注意事项。" }
+    };
+    const meta = labels[kind] || labels.note;
+    const html = `<div class="md-callout md-callout-${meta.cls}"><div class="md-callout-head">${meta.title}</div><div class="md-callout-body"><p>${meta.text}</p></div></div><p></p>`;
+    this.insertHtmlAtEndOrSelection(html);
+    this.syncFromWysiwyg();
+    showToast("已插入提示卡片 (Callout)");
+  },
+
+  /* ---------- AirJSON Power Tools ---------- */
+  _parseCurrentJsonForTools() {
+    const raw = this.state.mode === "json" ? (this.mdTextarea?.value || "") : (this.state.jsonSource || "");
+    try {
+      return JSON.parse(raw);
+    } catch (_) {
+      return repairBrokenJson(raw).value;
+    }
+  },
+
+  runJsonPathQuery(queryStr) {
+    const q = String(queryStr || "").trim();
+    const pill = document.getElementById("json-query-pill");
+    const bar = document.getElementById("json-query-result-bar");
+    const pre = document.getElementById("json-query-result-pre");
+    if (!q) {
+      if (pill) pill.textContent = "";
+      if (bar) bar.style.display = "none";
+      return;
+    }
+    try {
+      const data = this._parseCurrentJsonForTools();
+      const res = evaluateJsonPath(data, q);
+      if (pill) {
+        pill.textContent = `${res.matches.length} 项`;
+        pill.classList.remove("is-err");
+      }
+      if (bar && pre) {
+        const displayVal = res.matches.length === 1 ? res.matches[0] : res.matches;
+        pre.textContent = JSON.stringify(displayVal, null, 2);
+        bar.style.display = "flex";
+      }
+    } catch (err) {
+      if (pill) {
+        pill.textContent = "语法提示";
+        pill.classList.add("is-err");
+      }
+      if (bar && pre) {
+        pre.textContent = `JSONPath 查询提示：${err.message}`;
+        bar.style.display = "flex";
+      }
+    }
+  },
+
+  repairCurrentJsonSource() {
+    const raw = this.mdTextarea?.value || "";
+    try {
+      const { formatted, repaired } = repairBrokenJson(raw);
+      this.mdTextarea.value = formatted;
+      this.state.jsonSource = formatted;
+      this.state.structuredKind = "json";
+      const kindSel = document.getElementById("struct-kind-select");
+      if (kindSel) kindSel.value = "json";
+      this.state.sourceDirty = formatted !== this.state.originalSource;
+      this._sourceVersion++;
+      this._parsedCache = null;
+      this.renderStructuredPreview(formatted, { applyToTextarea: false });
+      this.notifyChanged();
+      showToast(repaired ? "已智能修复残缺 JSON 并完成 2 空格整理" : "JSON 语法已完全合法，已完成格式化");
+    } catch (err) {
+      showToast(`无法自动修复该 JSON：${err.message}`, "!");
+    }
+  },
+
+  convertCurrentJsonTo(target) {
+    const raw = this.mdTextarea?.value || "";
+    try {
+      let out = "";
+      let nextKind = this.state.structuredKind;
+      let label = "";
+      if (target === "escape") {
+        out = escapeJsonAsString(raw);
+        label = "已转义为 JSON 字符串";
+      } else if (target === "unescape") {
+        out = unescapeJsonString(raw);
+        nextKind = "json";
+        label = "已反转义并还原为标准 JSON";
+      } else {
+        const data = this._parseCurrentJsonForTools();
+        if (target === "yaml") { out = jsonToYaml(data); nextKind = "yaml"; label = "已转换为 YAML 格式"; }
+        else if (target === "xml") { out = jsonToXml(data, "root"); nextKind = "xml"; label = "已转换为标准 XML 格式"; }
+        else if (target === "toml") { out = jsonToToml(data); nextKind = "conf"; label = "已转换为 TOML 配置格式"; }
+      }
+      if (!out) return;
+      this.mdTextarea.value = out;
+      this.state.jsonSource = out;
+      this.state.structuredKind = nextKind;
+      this.state.sourceDirty = out !== this.state.originalSource;
+      const kindSel = document.getElementById("struct-kind-select");
+      if (kindSel) kindSel.value = nextKind;
+      this._sourceVersion++;
+      this._parsedCache = null;
+      this.renderStructuredPreview(out, { applyToTextarea: false });
+      this.notifyChanged();
+      showToast(label);
+    } catch (err) {
+      showToast(`格式转换失败：${err.message}`, "!");
+    }
+  },
+
+  openJsonCodeGenModal(target = "ts") {
+    let code = "";
+    const titles = {
+      ts: "TypeScript Interface 生成器",
+      go: "Go Struct (json tags) 生成器",
+      python: "Python @dataclass 生成器",
+      schema: "JSON Schema (Draft 2020-12) 生成器"
+    };
+    try {
+      const data = this._parseCurrentJsonForTools();
+      code = generateCodeFromJson(data, target, this.state.title || "RootData");
+    } catch (err) {
+      showToast(`生成代码失败（请先修复 JSON 语法）：${err.message}`, "!");
+      return;
+    }
+
+    openModal({
+      title: titles[target] || "代码生成器",
+      hideFooter: true,
+      bodyHtml: `
+        <div class="codegen-modal-wrap">
+          <div class="codegen-lang-tabs">
+            <button type="button" class="btn btn-sm ${target === "ts" ? "btn-primary" : ""}" data-cg-lang="ts">TypeScript</button>
+            <button type="button" class="btn btn-sm ${target === "go" ? "btn-primary" : ""}" data-cg-lang="go">Go Struct</button>
+            <button type="button" class="btn btn-sm ${target === "python" ? "btn-primary" : ""}" data-cg-lang="python">Python</button>
+            <button type="button" class="btn btn-sm ${target === "schema" ? "btn-primary" : ""}" data-cg-lang="schema">JSON Schema</button>
+            <button type="button" class="btn btn-sm btn-primary" id="cg-copy-btn" style="margin-left:auto;">复制代码</button>
+          </div>
+          <pre class="codegen-pre" id="cg-code-pre">${escapeXml(code)}</pre>
+        </div>
+      `,
+      onMount: (body) => {
+        const pre = body.querySelector("#cg-code-pre");
+        body.querySelectorAll("[data-cg-lang]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const lang = btn.getAttribute("data-cg-lang");
+            body.querySelectorAll("[data-cg-lang]").forEach(b => b.classList.toggle("btn-primary", b === btn));
+            try {
+              pre.textContent = generateCodeFromJson(this._parseCurrentJsonForTools(), lang, this.state.title || "RootData");
+            } catch (_) {}
+          });
+        });
+        body.querySelector("#cg-copy-btn")?.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(pre.textContent || "");
+            showToast("已复制生成的代码到剪贴板");
+          } catch (_) {}
+        });
+      }
+    });
+  },
+
+  openJsonDiffModal() {
+    let leftJson = "";
+    try {
+      leftJson = JSON.stringify(this._parseCurrentJsonForTools(), null, 2);
+    } catch (_) {
+      leftJson = this.mdTextarea?.value || "{}";
+    }
+
+    openModal({
+      title: "JSON 语义差异对比（Semantic Diff）",
+      hideFooter: true,
+      bodyHtml: `
+        <div class="json-diff-modal">
+          <div class="json-diff-inputs">
+            <div>
+              <label class="tab-group-field"><span>基准 JSON（当前文档）</span>
+                <textarea id="jdiff-left" class="json-diff-ta" spellcheck="false">${escapeXml(leftJson)}</textarea>
+              </label>
+            </div>
+            <div>
+              <label class="tab-group-field"><span>对比 JSON（粘贴新版本数据）</span>
+                <textarea id="jdiff-right" class="json-diff-ta" spellcheck="false" placeholder="在此粘贴待对比的 JSON...">${escapeXml(leftJson)}</textarea>
+              </label>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0;">
+            <span id="jdiff-summary" style="font-size:12px;color:var(--ink-secondary);">点击「开始对比」自动高亮新增 / 删除 / 变更字段</span>
+            <button type="button" class="btn btn-sm btn-primary" id="jdiff-run-btn">开始语义对比</button>
+          </div>
+          <div class="json-diff-results" id="jdiff-results"></div>
+        </div>
+      `,
+      onMount: (body) => {
+        const runDiff = () => {
+          const sumEl = body.querySelector("#jdiff-summary");
+          const resEl = body.querySelector("#jdiff-results");
+          try {
+            const a = repairBrokenJson(body.querySelector("#jdiff-left").value).value;
+            const b = repairBrokenJson(body.querySelector("#jdiff-right").value).value;
+            const { diffs, summary } = computeJsonSemanticDiff(a, b);
+            if (summary.total === 0) {
+              sumEl.textContent = "✓ 两份 JSON 结构与数值完全一致（0 处差异）";
+              resEl.innerHTML = `<div class="jdiff-zero">完全一致</div>`;
+              return;
+            }
+            sumEl.textContent = `共发现 ${summary.total} 处差异：+${summary.added} 新增 · -${summary.removed} 删除 · ~${summary.changed} 修改`;
+            resEl.innerHTML = diffs.slice(0, 200).map(d => {
+              const badge = d.type === "added" ? "+ 新增" : (d.type === "removed" ? "- 删除" : "~ 修改");
+              const detail = d.type === "added"
+                ? `<code>${escapeXml(JSON.stringify(d.after))}</code>`
+                : d.type === "removed"
+                  ? `<del>${escapeXml(JSON.stringify(d.before))}</del>`
+                  : `<del>${escapeXml(JSON.stringify(d.before))}</del> → <code>${escapeXml(JSON.stringify(d.after))}</code>`;
+              return `<div class="jdiff-row is-${d.type}"><span class="jdiff-badge">${badge}</span><span class="jdiff-path">${escapeXml(d.path)}</span><span class="jdiff-val">${detail}</span></div>`;
+            }).join("");
+          } catch (err) {
+            sumEl.textContent = `解析失败：${err.message}`;
+            resEl.innerHTML = "";
+          }
+        };
+        body.querySelector("#jdiff-run-btn")?.addEventListener("click", runDiff);
+      }
+    });
+  },
+
+  /* ---------- Notion-Style / Slash Command Palette in Word ---------- */
+  _getSlashCatalog() {
+    return [
+      { id: "h1", label: "大标题 (H1)", kw: "h1 heading title 标题", badge: "H1" },
+      { id: "h2", label: "章节标题 (H2)", kw: "h2 heading 章节 标题", badge: "H2" },
+      { id: "h3", label: "小节标题 (H3)", kw: "h3 heading 小节 标题", badge: "H3" },
+      { id: "callout-note", label: "蓝色信息提示卡片 (Callout)", kw: "callout note card 提示 卡片", badge: "💡" },
+      { id: "callout-tip", label: "翡翠要点提示卡片 (Tip)", kw: "callout tip 技巧 卡片", badge: "✓" },
+      { id: "callout-warn", label: "琥珀风险提醒卡片 (Warning)", kw: "callout warn warning 提醒 警示", badge: "!" },
+      { id: "table", label: "插入商业表格", kw: "table tbl 表格", badge: "⊞" },
+      { id: "threeline", label: "插入学术三线表", kw: "threeline table 三线表", badge: "≡" },
+      { id: "checklist", label: "插入待办清单 (Checklist)", kw: "todo check list 待办 清单", badge: "☑" },
+      { id: "code", label: "插入代码块", kw: "code 代码", badge: "</>" },
+      { id: "quote", label: "插入引文块", kw: "quote blockquote 引文", badge: "❝" },
+      { id: "hr", label: "插入水平分隔线", kw: "hr divider line 分隔线", badge: "—" },
+      { id: "footnote", label: "插入自动编号脚注 [1]", kw: "footnote 脚注", badge: "[1]" },
+      { id: "date", label: "插入今日日期", kw: "date time today 日期", badge: "📅" }
+    ];
+  },
+
+  _detectSlashTrigger() {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) { this.closeSlashMenu(); return; }
+    const range = sel.getRangeAt(0);
+    const node = range.startContainer;
+    if (!node || node.nodeType !== 3 || !this.editor.contains(node)) { this.closeSlashMenu(); return; }
+    const before = node.textContent.slice(0, range.startOffset);
+    const m = /(?:^|\s)\/([a-zA-Z0-9\u4e00-\u9fa5_-]{0,16})$/.exec(before);
+    if (!m) { this.closeSlashMenu(); return; }
+    const query = (m[1] || "").toLowerCase();
+    const all = this._getSlashCatalog();
+    this._slashItems = all.filter(it => !query || `${it.label} ${it.kw}`.toLowerCase().includes(query));
+    if (!this._slashItems.length) { this.closeSlashMenu(); return; }
+    this._slashIdx = 0;
+    this._slashOpen = true;
+    this._slashMatchLen = m[1].length + 1; // "/" + query
+    this._renderSlashMenuList();
+
+    const rect = range.getBoundingClientRect();
+    const menu = this.slashMenuEl;
+    if (menu) {
+      menu.classList.add("open");
+      const left = Math.min(window.innerWidth - 260, Math.max(12, rect.left || 240));
+      const top = Math.min(window.innerHeight - 280, Math.max(80, (rect.bottom || 220) + 6));
+      menu.style.left = `${left}px`;
+      menu.style.top = `${top}px`;
+    }
+  },
+
+  _renderSlashMenuList() {
+    if (!this.slashMenuEl) return;
+    this.slashMenuEl.innerHTML = `<div class="slash-head">快捷插入块（↑↓ 选择 · Enter 确认）</div>` +
+      this._slashItems.map((it, i) => `
+        <button type="button" class="slash-item ${i === this._slashIdx ? "selected" : ""}" data-slash-cmd="${it.id}">
+          <span class="slash-badge">${escapeXml(it.badge)}</span>
+          <span class="slash-label">${escapeXml(it.label)}</span>
+        </button>
+      `).join("");
+  },
+
+  closeSlashMenu() {
+    this._slashOpen = false;
+    this.slashMenuEl?.classList.remove("open");
+  },
+
+  executeSlashCommand(cmdId) {
+    // Delete the typed "/query" trigger text cleanly first
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && this._slashMatchLen > 0) {
+      const r = sel.getRangeAt(0);
+      if (r.startContainer?.nodeType === 3 && r.startOffset >= this._slashMatchLen) {
+        const del = document.createRange();
+        del.setStart(r.startContainer, r.startOffset - this._slashMatchLen);
+        del.setEnd(r.startContainer, r.startOffset);
+        del.deleteContents();
+      }
+    }
+    this.closeSlashMenu();
+    this.editor?.focus();
+    if (cmdId === "h1") document.execCommand("formatBlock", false, "H1");
+    else if (cmdId === "h2") document.execCommand("formatBlock", false, "H2");
+    else if (cmdId === "h3") document.execCommand("formatBlock", false, "H3");
+    else if (cmdId === "quote") document.execCommand("formatBlock", false, "BLOCKQUOTE");
+    else if (cmdId === "callout-note") this.insertWordCallout("note");
+    else if (cmdId === "callout-tip") this.insertWordCallout("tip");
+    else if (cmdId === "callout-warn") this.insertWordCallout("warning");
+    else if (cmdId === "table") this.insertTable(false);
+    else if (cmdId === "threeline") this.insertTable(true);
+    else if (cmdId === "checklist") document.getElementById("word-btn-checklist")?.click();
+    else if (cmdId === "code") document.getElementById("word-btn-codeblock")?.click();
+    else if (cmdId === "hr") document.getElementById("word-btn-hr")?.click();
+    else if (cmdId === "footnote") this.insertFootnote();
+    else if (cmdId === "date") document.getElementById("word-btn-datetime")?.click();
+    this.syncFromWysiwyg();
+  },
+
   notifyChanged() {
     if (this.onChangeCallback) this.onChangeCallback();
   }
@@ -24618,6 +26148,7 @@ const WordStudio = {
    Smart Drag Fill Handle · Column AutoFilter · Conditional Formatting · Data
    Validation · Comments · Multi-Level Sort · Right-Click Context Menu
    ========================================================================== */
+
 
 
 
@@ -26986,6 +28517,8 @@ const ExcelStudio = {
     document.getElementById("excel-btn-text-to-cols")?.addEventListener("click", () => this.openTextToColumnsModal());
     document.getElementById("excel-btn-transpose")?.addEventListener("click", () => this.transposeCurrentSheet());
     document.getElementById("excel-btn-fill-blanks")?.addEventListener("click", () => this.openFillBlanksModal());
+    document.getElementById("excel-btn-drop-empty-rows")?.addEventListener("click", () => this.dropEmptyRows());
+    document.getElementById("excel-btn-copy-md-table")?.addEventListener("click", () => this.copySelectionAsMarkdownTable());
 
     document.getElementById("excel-btn-parse-id")?.addEventListener("click", () => this.oneClickParseIdCards());
     document.getElementById("excel-btn-merge")?.addEventListener("click", () => this.mergeCurrentSelection());
@@ -29471,34 +31004,55 @@ const ExcelStudio = {
     }
 
     const statEl = document.getElementById("status-metric-primary");
+    const summaryEl = document.getElementById("excel-selection-summary");
+    const excelActive = !!document.getElementById("studio-excel")?.classList.contains("active");
     if (this.isBigSheet(sheet)) {
-      if (statEl && document.getElementById("studio-excel")?.classList.contains("active")) {
+      if (statEl && excelActive) {
         statEl.textContent = `${colIndexToLetter(c)}${r + 1} · ${this.ROWS.toLocaleString()} 行 × ${this.COLS} 列`;
       }
+      if (summaryEl) summaryEl.style.display = "none";
       this.syncToolbarToActiveCell();
       return;
     }
 
-    const nums = [];
-    let nonEmpty = 0;
+    const vals = [];
     for (let rr = r1; rr <= r2; rr++) {
       for (let cc = c1; cc <= c2; cc++) {
         const cell = sheet.cells[`${rr},${cc}`];
         if (cell && cell.value !== "" && cell.value != null) {
-          nonEmpty++;
-          if (!cell.isIdShield && typeof cell.value === "number" && Number.isFinite(cell.value)) nums.push(cell.value);
+          vals.push(cell.isIdShield ? String(cell.value) : cell.value);
         }
       }
     }
-    if (statEl && document.getElementById("studio-excel")?.classList.contains("active")) {
-      if (nums.length > 0) {
-        const sum = nums.reduce((a, b) => a + b, 0);
-        const avg = sum / nums.length;
-        const fmtN = (n) => n.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
-        const extra = nums.length > 1 ? ` · 最小 ${fmtN(Math.min(...nums))} · 最大 ${fmtN(Math.max(...nums))}` : "";
-        statEl.textContent = `计数 ${nonEmpty} · 求和 ${fmtN(sum)} · 均值 ${fmtN(avg)}${extra}`;
+    const summary = computeExcelSelectionSummary(vals);
+    if (statEl && excelActive) {
+      statEl.textContent = `${refLabel} · ${this.ROWS.toLocaleString()} 行 × ${this.COLS} 列`;
+    }
+    if (summaryEl) {
+      if (excelActive && summary.count > 0) {
+        const fmtN = (n) => Number(n).toLocaleString("zh-CN", { maximumFractionDigits: 4 });
+        const pills = [{ label: "计数", val: String(summary.count), disp: String(summary.count) }];
+        if (summary.numCount > 0) {
+          pills.push({ label: "求和", val: String(summary.sum), disp: fmtN(summary.sum) });
+          pills.push({ label: "均值", val: String(summary.avg), disp: fmtN(summary.avg) });
+          if (summary.numCount > 1) {
+            pills.push({ label: "最小", val: String(summary.min), disp: fmtN(summary.min) });
+            pills.push({ label: "最大", val: String(summary.max), disp: fmtN(summary.max) });
+          }
+        }
+        summaryEl.innerHTML = pills.map(p =>
+          `<button type="button" class="xl-sum-pill" data-copy-stat="${escapeXml(p.val)}" title="点击复制${p.label}值 (${escapeXml(p.val)})"><span class="xl-sum-k">${p.label}</span><span class="xl-sum-v">${escapeXml(p.disp)}</span></button>`
+        ).join("");
+        summaryEl.querySelectorAll("[data-copy-stat]").forEach(btn => {
+          btn.onclick = async () => {
+            const v = btn.getAttribute("data-copy-stat") || "";
+            try { await navigator.clipboard.writeText(v); } catch (_) {}
+            showToast(`已复制汇总值：${v}`);
+          };
+        });
+        summaryEl.style.display = "inline-flex";
       } else {
-        statEl.textContent = `${refLabel} · ${this.ROWS.toLocaleString()} 行 × ${this.COLS} 列`;
+        summaryEl.style.display = "none";
       }
     }
     this.syncToolbarToActiveCell();
@@ -31486,6 +33040,123 @@ const ExcelStudio = {
     this.notifyChanged();
   },
 
+  dropEmptyRows() {
+    const sh = this.currentSheet();
+    if (!sh || this.isBigSheet(sh)) {
+      showToast("流式超大表暂不支持直接删空行，请先用 SQL 过滤", "i");
+      return;
+    }
+    let maxR = -1;
+    const rowMap = new Map();
+    for (const [key, cell] of Object.entries(sh.cells || {})) {
+      if (!cell) continue;
+      const [r, c] = key.split(",").map(Number);
+      if (!Number.isFinite(r) || !Number.isFinite(c)) continue;
+      const hasVal = cell.raw !== "" && cell.raw != null && String(cell.raw).trim() !== "";
+      if (!rowMap.has(r)) rowMap.set(r, { hasVal: false, entries: [] });
+      const entry = rowMap.get(r);
+      if (hasVal) {
+        entry.hasVal = true;
+        if (r > maxR) maxR = r;
+      }
+      entry.entries.push([c, cell]);
+    }
+    if (maxR < 0) {
+      showToast("当前工作表暂无数据", "i");
+      return;
+    }
+    const rowRemap = new Map();
+    let newR = 0;
+    let removed = 0;
+    for (let r = 0; r <= maxR; r++) {
+      const info = rowMap.get(r);
+      if (info && info.hasVal) {
+        rowRemap.set(r, newR++);
+      } else {
+        removed++;
+      }
+    }
+    if (removed === 0) {
+      showToast("当前数据区域内没有空白行，无需清理", "i");
+      return;
+    }
+    this.pushUndoSnapshot();
+    const nextCells = {};
+    for (const [oldR, targetR] of rowRemap.entries()) {
+      const info = rowMap.get(oldR);
+      if (!info) continue;
+      for (const [c, cell] of info.entries) {
+        nextCells[`${targetR},${c}`] = cell;
+      }
+    }
+    sh.cells = nextCells;
+    if (Array.isArray(sh.merges) && sh.merges.length > 0) {
+      sh.merges = sh.merges
+        .filter(m => rowRemap.has(m.r1) && rowRemap.has(m.r2))
+        .map(m => ({ ...m, r1: rowRemap.get(m.r1), r2: rowRemap.get(m.r2) }));
+    }
+    if (sh.rowHeights) {
+      const nextH = {};
+      for (const [oldR, targetR] of rowRemap.entries()) {
+        if (sh.rowHeights[oldR] != null) nextH[targetR] = sh.rowHeights[oldR];
+      }
+      sh.rowHeights = nextH;
+    }
+    this.recalcAndRender();
+    this.notifyChanged();
+    showToast(`已一键清理 ${removed} 行空白行，数据行已紧凑上移`);
+  },
+
+  async copySelectionAsMarkdownTable() {
+    const sh = this.currentSheet();
+    if (!sh) return;
+    let { r1, c1, r2, c2 } = this.normalizedSelection();
+    // If only a single cell is selected, smartly export the populated bounding table!
+    if (r1 === r2 && c1 === c2 && !this.isBigSheet(sh)) {
+      let minR = Infinity, maxR = -1, minC = Infinity, maxC = -1;
+      for (const [key, cell] of Object.entries(sh.cells || {})) {
+        if (!cell || (cell.raw === "" && cell.value === "")) continue;
+        const [r, c] = key.split(",").map(Number);
+        if (r < minR) minR = r;
+        if (r > maxR) maxR = r;
+        if (c < minC) minC = c;
+        if (c > maxC) maxC = c;
+      }
+      if (maxR >= 0 && maxC >= 0) {
+        r1 = minR; c1 = minC;
+        r2 = Math.min(maxR, minR + 199);
+        c2 = Math.min(maxC, minC + 39);
+      }
+    }
+    const escCell = (v) => String(v ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, "<br>");
+    const rows = [];
+    for (let r = r1; r <= r2; r++) {
+      const line = [];
+      for (let c = c1; c <= c2; c++) {
+        const val = this.isBigSheet(sh)
+          ? this.getCellRawForSheet(sh, r, c)
+          : (sh.cells[`${r},${c}`]?.value ?? sh.cells[`${r},${c}`]?.raw ?? "");
+        line.push(escCell(val));
+      }
+      rows.push(line);
+    }
+    if (rows.length === 0) {
+      showToast("当前选区无内容可导出为 Markdown 表格", "i");
+      return;
+    }
+    const header = rows[0];
+    const sep = header.map(() => "---");
+    const body = rows.length > 1 ? rows.slice(1) : [header.map(() => "")];
+    const md = [
+      `| ${header.join(" | ")} |`,
+      `| ${sep.join(" | ")} |`,
+      ...body.map(r => `| ${r.join(" | ")} |`)
+    ].join("\n");
+    this._lastCopiedMarkdown = md;
+    try { await navigator.clipboard.writeText(md); } catch (_) {}
+    showToast(`已将 ${rows.length} 行 × ${header.length} 列复制为 Markdown 表格`);
+  },
+
   notifyChanged() {
     if (this.onChangeCallback) this.onChangeCallback();
   }
@@ -31511,10 +33182,13 @@ const PptStudio = {
   state: {
     title: "未命名轻氧演示",
     themeKey: "obsidianGold",
+    transition: "fade",
     activeSlideIdx: 0,
     selectedElId: null,
     laserActive: false,
     presenting: false,
+    presenterNotesOpen: false,
+    presenterBlackout: false,
     slides: []
   },
 
@@ -31523,6 +33197,8 @@ const PptStudio = {
   userZoom: 1,
   undoStack: [],
   redoStack: [],
+  _presentTimerId: null,
+  _presentStartMs: 0,
   findState: { query: "", matches: [], activeIdx: -1 },
   onChangeCallback: null,
 
@@ -31649,6 +33325,18 @@ const PptStudio = {
       this.notifyChanged();
     });
 
+    const transSel = document.getElementById("ppt-transition-select");
+    if (transSel) {
+      transSel.onchange = () => {
+        this.state.transition = transSel.value || "fade";
+        const labels = { none: "无动画", fade: "柔光淡入", slide: "平滑推入", zoom: "缩放浮现" };
+        showToast(`幻灯片切换动画已设为：${labels[this.state.transition] || this.state.transition}`);
+        this.notifyChanged();
+      };
+    }
+
+    document.getElementById("ppt-btn-grid")?.addEventListener("click", () => this.openSlideGridModal());
+
     document.querySelectorAll("[data-ppt-insert]").forEach(btn => {
       btn.onclick = () => this.insertElement(btn.getAttribute("data-ppt-insert"));
     });
@@ -31722,6 +33410,13 @@ const PptStudio = {
     document.getElementById("ppt-btn-present")?.addEventListener("click", () => this.startPresentation());
     document.getElementById("ppt-present-prev")?.addEventListener("click", () => this.stepPresentation(-1));
     document.getElementById("ppt-present-next")?.addEventListener("click", () => this.stepPresentation(1));
+    document.getElementById("ppt-present-notes-btn")?.addEventListener("click", () => this.togglePresenterNotes());
+    document.getElementById("ppt-present-blackout-btn")?.addEventListener("click", () => this.togglePresenterBlackout());
+    document.getElementById("ppt-present-timer")?.addEventListener("click", () => {
+      this._presentStartMs = Date.now();
+      this._updatePresenterTimer();
+      showToast("演讲计时器已归零");
+    });
     document.getElementById("ppt-present-laser")?.addEventListener("click", () => this.toggleLaser());
     document.getElementById("ppt-present-exit")?.addEventListener("click", () => this.stopPresentation());
 
@@ -31808,8 +33503,12 @@ const PptStudio = {
 
     document.addEventListener("keydown", (e) => {
       if (this.state.presenting) {
+        const k = e.key.toLowerCase();
         if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") { e.preventDefault(); this.stepPresentation(1); }
         else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); this.stepPresentation(-1); }
+        else if (k === "n") { e.preventDefault(); this.togglePresenterNotes(); }
+        else if (k === "b") { e.preventDefault(); this.togglePresenterBlackout(); }
+        else if (k === "l") { e.preventDefault(); this.toggleLaser(); }
         else if (e.key === "Escape") { e.preventDefault(); this.stopPresentation(); }
         return;
       }
@@ -31909,13 +33608,53 @@ const PptStudio = {
       el = { id, type: "image", x: 180, y: 120, w: 420, h: 260, imgUrl: extra.imgUrl, title: extra.title || "图片" };
     } else if (kind === "line") {
       el = { id, type: "shape", x: 72, y: 138, w: 816, h: 2, bg: t.accent };
+    } else if (kind === "timeline") {
+      el = {
+        id, type: "diagram", diagramKind: "timeline",
+        x: 72, y: 156, w: 816, h: 224,
+        bg: t.cardBg, color: t.fg, accent: t.accent, subColor: t.sub,
+        title: "项目里程碑时间轴",
+        items: [
+          { tag: "Q1", title: "架构立项", desc: "完成核心引擎设计" },
+          { tag: "Q2", title: "内测打磨", desc: "百人灰度零故障验证" },
+          { tag: "Q3", title: "全平台发布", desc: "覆盖 Win / Mac / Linux" },
+          { tag: "Q4", title: "生态规模化", desc: "企业团队全面落地" }
+        ],
+        text: "项目里程碑时间轴：Q1 架构立项 → Q2 内测打磨 → Q3 全平台发布 → Q4 生态规模化"
+      };
+    } else if (kind === "steps") {
+      el = {
+        id, type: "diagram", diagramKind: "steps",
+        x: 72, y: 152, w: 816, h: 236,
+        bg: t.cardBg, color: t.fg, accent: t.accent, subColor: t.sub,
+        title: "三步闭环执行流程",
+        items: [
+          { tag: "01", title: "发现瓶颈", desc: "聚焦用户高频卡点与格式损失" },
+          { tag: "02", title: "原生重构", desc: "本地轻量引擎实现毫秒级响应" },
+          { tag: "03", title: "持续演进", desc: "云端无感更新与跨端格式对齐" }
+        ],
+        text: "三步闭环执行流程：01 发现瓶颈 → 02 原生重构 → 03 持续演进"
+      };
+    } else if (kind === "compare") {
+      el = {
+        id, type: "diagram", diagramKind: "compare",
+        x: 72, y: 148, w: 816, h: 256,
+        bg: t.cardBg, color: t.fg, accent: t.accent, subColor: t.sub,
+        title: "双栏核心优势对比",
+        leftTitle: "传统笨重办公套件",
+        leftText: "• 安装包动辄数 GB，冷启动缓慢\n• 后台驻留服务与广告弹窗干扰\n• 会员墙层层收费限制基础转换",
+        rightTitle: "AirOffice 轻氧办公",
+        rightText: "• 极致轻量化单包，点击即开零等待\n• 100% 本地离线，隐私零上传\n• Word / MD / JSON / Excel / PPT / PDF 全免费",
+        text: "双栏核心优势对比：传统笨重办公套件 vs AirOffice 轻氧办公"
+      };
     } else {
       el = { id, type: "text", x: 110, y: 150, w: 460, h: 48, text: "双击编辑正文段落", color: t.sub, fontSize: 18 };
     }
     slide.elements.push(el);
     this.state.selectedElId = id;
     this.renderAll();
-    showToast(kind === "line" ? "已插入水平正交直线" : "已插入元素");
+    const toastLabels = { line: "已插入水平正交直线", timeline: "已插入 Gamma 智能时间轴", steps: "已插入 Pitch 三步流程图", compare: "已插入双栏对比卡" };
+    showToast(toastLabels[kind] || "已插入元素");
     this.notifyChanged();
   },
 
@@ -31923,6 +33662,7 @@ const PptStudio = {
     const slide = this.currentSlide();
     const el = slide?.elements.find(x => x.id === this.state.selectedElId) || slide?.elements[0];
     if (!el) return;
+    if (el.locked) { showToast("该元素已锁定，请先在右侧属性栏解锁", "i"); return; }
     this.pushUndoSnapshot();
     if (dir === "left") el.x = 72;
     else if (dir === "center") el.x = Math.round((960 - el.w) / 2);
@@ -31990,7 +33730,8 @@ const PptStudio = {
     const hits = [];
     this.state.slides.forEach((s, sIdx) => {
       for (const el of (s.elements || [])) {
-        const hay = [el.text, el.title, el.value, el.label, el.chartTitle, ...(el.rows ? el.rows.flat() : [])].filter(Boolean).join(" ").toLowerCase();
+        const diagTxt = Array.isArray(el.items) ? el.items.map(it => `${it.tag} ${it.title} ${it.desc}`).join(" ") : "";
+        const hay = [el.text, el.title, el.value, el.label, el.chartTitle, el.leftTitle, el.leftText, el.rightTitle, el.rightText, diagTxt, ...(el.rows ? el.rows.flat() : [])].filter(Boolean).join(" ").toLowerCase();
         if (hay.includes(q)) hits.push({ slideIdx: sIdx, elId: el.id });
       }
       if ((s.notes || "").toLowerCase().includes(q)) hits.push({ slideIdx: sIdx, elId: null });
@@ -32031,7 +33772,7 @@ const PptStudio = {
     this.pushUndoSnapshot();
     const eyebrows = slide.elements.filter(e => e.type === "badge" || (e.type === "text" && e.y < 80 && (e.fontSize || 18) <= 14));
     const headings = slide.elements.filter(e => e.type === "heading");
-    const blocks = slide.elements.filter(e => e.type === "card" || e.type === "metric" || e.type === "chart" || e.type === "table");
+    const blocks = slide.elements.filter(e => e.type === "card" || e.type === "metric" || e.type === "chart" || e.type === "table" || e.type === "diagram");
     const texts = slide.elements.filter(e => e.type === "text" && !eyebrows.includes(e));
 
     let curY = 48;
@@ -32069,6 +33810,7 @@ const PptStudio = {
         else if (el.type === "text") el.color = t.sub;
         else if (el.type === "badge") { el.color = t.accent; el.bg = `${t.accent}22`; }
         else if (el.type === "card") { el.bg = t.cardBg; el.color = t.fg; el.accent = t.accent; }
+        else if (el.type === "diagram") { el.bg = t.cardBg; el.color = t.fg; el.accent = t.accent; el.subColor = t.sub; }
         else if (el.type === "metric") { el.bg = t.cardBg; el.color = t.accent; el.subColor = t.sub; }
         else if (el.type === "chart") { el.bg = t.cardBg; el.fg = t.fg; el.accent = t.accent; }
         else if (el.type === "table") { el.bg = t.cardBg; el.color = t.fg; }
@@ -32083,6 +33825,11 @@ const PptStudio = {
   deleteSelectedElement() {
     const slide = this.currentSlide();
     if (!slide || !this.state.selectedElId) return;
+    const target = slide.elements.find(e => e.id === this.state.selectedElId);
+    if (target?.locked) {
+      showToast("该元素已锁定，请先在右侧属性栏解锁后再删除", "i");
+      return;
+    }
     this.pushUndoSnapshot();
     slide.elements = slide.elements.filter(e => e.id !== this.state.selectedElId);
     this.state.selectedElId = null;
@@ -32123,6 +33870,58 @@ const PptStudio = {
   },
 
   renderElementInnerHtml(el, editable = true) {
+    if (el.type === "diagram") {
+      const accent = el.accent || "#d4a86a";
+      const bg = el.bg || "#1f1d1a";
+      const fg = el.color || "#f5f1e8";
+      const sub = el.subColor || "#a8a29e";
+      const ed = editable ? 'contenteditable="true"' : "";
+      if (el.diagramKind === "compare") {
+        return `<div class="ppt-diagram ppt-diagram-compare" style="width:100%;height:100%;background:${bg};color:${fg};border-radius:12px;padding:18px 20px;border:1px solid rgba(128,128,128,0.18);display:flex;flex-direction:column;gap:12px;">
+          <div style="font-size:15px;font-weight:700;color:${accent};" ${ed} data-edit-field="title">${escapeXml(el.title || "对比卡片")}</div>
+          <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+            <div style="background:rgba(128,128,128,0.08);border-radius:9px;padding:14px;border-top:3px solid rgba(148,163,184,0.55);display:flex;flex-direction:column;gap:8px;">
+              <div style="font-size:14.5px;font-weight:700;" ${ed} data-edit-field="leftTitle">${escapeXml(el.leftTitle || "方案 A")}</div>
+              <div style="font-size:12.5px;line-height:1.65;color:${sub};white-space:pre-line;" ${ed} data-edit-field="leftText">${escapeXml(el.leftText || "")}</div>
+            </div>
+            <div style="background:rgba(128,128,128,0.08);border-radius:9px;padding:14px;border-top:3px solid ${accent};display:flex;flex-direction:column;gap:8px;">
+              <div style="font-size:14.5px;font-weight:700;color:${accent};" ${ed} data-edit-field="rightTitle">${escapeXml(el.rightTitle || "方案 B")}</div>
+              <div style="font-size:12.5px;line-height:1.65;color:${fg};opacity:0.9;white-space:pre-line;" ${ed} data-edit-field="rightText">${escapeXml(el.rightText || "")}</div>
+            </div>
+          </div>
+        </div>`;
+      }
+      const items = Array.isArray(el.items) ? el.items : [];
+      if (el.diagramKind === "steps") {
+        const cols = items.map((it, i) => `
+          <div style="flex:1;background:rgba(128,128,128,0.09);border-radius:10px;padding:14px;border:1px solid rgba(128,128,128,0.16);display:flex;flex-direction:column;gap:6px;position:relative;">
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;background:${accent};color:#111;font-size:12px;font-weight:800;">${escapeXml(it.tag || String(i + 1))}</span>
+            <div style="font-size:15px;font-weight:700;" ${ed} data-edit-item="${i}:title">${escapeXml(it.title || "")}</div>
+            <div style="font-size:12.5px;line-height:1.55;color:${sub};" ${ed} data-edit-item="${i}:desc">${escapeXml(it.desc || "")}</div>
+          </div>
+        `).join(`<div style="display:flex;align-items:center;color:${accent};font-weight:700;font-size:18px;">→</div>`);
+        return `<div class="ppt-diagram ppt-diagram-steps" style="width:100%;height:100%;background:${bg};color:${fg};border-radius:12px;padding:18px 20px;border:1px solid rgba(128,128,128,0.18);display:flex;flex-direction:column;gap:12px;">
+          <div style="font-size:15px;font-weight:700;color:${accent};" ${ed} data-edit-field="title">${escapeXml(el.title || "三步流程")}</div>
+          <div style="flex:1;display:flex;gap:10px;align-items:stretch;">${cols}</div>
+        </div>`;
+      }
+      // Default: Gamma Horizontal Smart Timeline
+      const nodes = items.map((it, i) => `
+        <div style="flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:6px;position:relative;z-index:1;">
+          <span style="padding:2px 9px;border-radius:999px;background:${accent};color:#111;font-size:11px;font-weight:800;">${escapeXml(it.tag || `M${i + 1}`)}</span>
+          <div style="width:12px;height:12px;border-radius:50%;background:${accent};box-shadow:0 0 0 4px rgba(212,168,106,0.22);margin:2px 0;"></div>
+          <div style="font-size:14.5px;font-weight:700;" ${ed} data-edit-item="${i}:title">${escapeXml(it.title || "")}</div>
+          <div style="font-size:12px;line-height:1.5;color:${sub};" ${ed} data-edit-item="${i}:desc">${escapeXml(it.desc || "")}</div>
+        </div>
+      `).join("");
+      return `<div class="ppt-diagram ppt-diagram-timeline" style="width:100%;height:100%;background:${bg};color:${fg};border-radius:12px;padding:18px 20px;border:1px solid rgba(128,128,128,0.18);display:flex;flex-direction:column;gap:12px;">
+        <div style="font-size:15px;font-weight:700;color:${accent};" ${ed} data-edit-field="title">${escapeXml(el.title || "时间轴")}</div>
+        <div style="flex:1;display:flex;gap:14px;position:relative;padding-top:6px;">
+          <div style="position:absolute;left:6px;right:12px;top:37px;height:2px;background:${accent};opacity:0.4;"></div>
+          ${nodes}
+        </div>
+      </div>`;
+    }
     if (el.type === "badge") {
       return `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;border-radius:99px;background:${el.bg || "rgba(212,168,106,0.16)"};color:${el.color || "#d4a86a"};font-size:${el.fontSize || 11}px;font-weight:700;letter-spacing:0.12em;" ${editable ? 'contenteditable="true"' : ""} data-edit-field="text">${escapeXml(el.text)}</div>`;
     }
@@ -32298,9 +34097,9 @@ const PptStudio = {
     this.artboardEl.style.background = slide.bg || "#151412";
 
     const elementsHtml = (slide.elements || []).map(el => `
-      <div class="ppt-el ${el.id === this.state.selectedElId ? "selected" : ""}" data-el-id="${el.id}" style="left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;${this.buildElTransformCss(el)}">
-        ${this.renderElementInnerHtml(el, true)}
-        <div class="ppt-resize-handle" data-resize-id="${el.id}"></div>
+      <div class="ppt-el ${el.id === this.state.selectedElId ? "selected" : ""} ${el.locked ? "locked" : ""}" data-el-id="${el.id}" style="left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;${this.buildElTransformCss(el)}">
+        ${this.renderElementInnerHtml(el, !el.locked)}
+        ${el.locked ? `<span class="ppt-lock-badge" title="元素位置已锁定">🔒</span>` : `<div class="ppt-resize-handle" data-resize-id="${el.id}"></div>`}
       </div>
     `).join("");
 
@@ -32325,6 +34124,7 @@ const PptStudio = {
           this.artboardEl.querySelectorAll(".ppt-el").forEach(n => n.classList.toggle("selected", n.getAttribute("data-el-id") === id));
           this.renderInspector();
         }
+        if (elObj.locked) return;
         if (!isResize && document.activeElement && domEl.contains(document.activeElement) && document.activeElement.isContentEditable) return;
         this.dragCtx = {
           mode: isResize ? "resize" : "move",
@@ -32343,8 +34143,26 @@ const PptStudio = {
           const field = editableNode.getAttribute("data-edit-field");
           elObj[field] = editableNode.innerText;
           if (field === "text" && elObj.richHtml) elObj.richHtml = editableNode.innerHTML;
+          if (elObj.type === "diagram") {
+            elObj.text = elObj.diagramKind === "compare"
+              ? `${elObj.title || ""}：${elObj.leftTitle || ""} vs ${elObj.rightTitle || ""}`
+              : `${elObj.title || ""}：${(elObj.items || []).map(x => `${x.tag} ${x.title}`).join(" → ")}`;
+          }
           this.renderThumbnails();
           this.notifyChanged();
+        });
+      });
+
+      domEl.querySelectorAll("[data-edit-item]").forEach(editableNode => {
+        editableNode.addEventListener("input", () => {
+          const [idxStr, key] = (editableNode.getAttribute("data-edit-item") || "").split(":");
+          const i = Number(idxStr);
+          if (Array.isArray(elObj.items) && elObj.items[i] && key) {
+            elObj.items[i][key] = editableNode.innerText;
+            elObj.text = `${elObj.title || ""}：${elObj.items.map(x => `${x.tag} ${x.title}`).join(" → ")}`;
+            this.renderThumbnails();
+            this.notifyChanged();
+          }
         });
       });
     });
@@ -32359,7 +34177,7 @@ const PptStudio = {
       const miniEls = (s.elements || []).map(el => {
         const sx = (el.x / sW) * 100, sy = (el.y / sH) * 100, sw = (el.w / sW) * 100, sh = (el.h / sH) * 100;
         const label = el.text || el.title || el.value || el.chartTitle || "";
-        const bg = el.type === "card" || el.type === "metric" || el.type === "chart" || el.type === "shape"
+        const bg = el.type === "card" || el.type === "metric" || el.type === "chart" || el.type === "shape" || el.type === "diagram"
           ? (el.bg || "rgba(128,128,128,0.15)")
           : "transparent";
         return `<div style="position:absolute;left:${sx}%;top:${sy}%;width:${sw}%;height:${sh}%;background:${bg};color:${el.color || el.fg || "#fff"};font-size:5px;overflow:hidden;border-radius:2px;padding:1px;">${escapeXml(label.slice(0, 26))}</div>`;
@@ -32386,18 +34204,108 @@ const PptStudio = {
     }
   },
 
+  /* Figma Slides / Keynote Visual Slide Sorter Grid Overview */
+  openSlideGridModal() {
+    openModal({
+      title: `幻灯片网格总览（共 ${this.state.slides.length} 页 · Figma / Keynote 模式）`,
+      bodyHtml: `
+        <div class="ppt-grid-bar">
+          <span style="font-size:12px;color:var(--ink-secondary);">点击任意幻灯片快速跳转编辑，或直接拖拽式排序 / 复制 / 增删页面</span>
+          <button type="button" class="btn btn-sm btn-primary" id="ppt-grid-add-blank">+ 新增空白页</button>
+        </div>
+        <div class="ppt-sorter-grid" id="ppt-sorter-grid"></div>
+      `,
+      hideFooter: true,
+      onMount: (body, close) => {
+        const grid = body.querySelector("#ppt-sorter-grid");
+        const renderGrid = () => {
+          grid.innerHTML = this.state.slides.map((s, idx) => {
+            const { w: sW, h: sH } = this.getSlideSize(s);
+            const miniEls = (s.elements || []).map(el => {
+              const sx = (el.x / sW) * 100, sy = (el.y / sH) * 100, sw = (el.w / sW) * 100, sh = (el.h / sH) * 100;
+              const label = el.title || el.text || el.value || el.chartTitle || "";
+              const bg = ["card", "metric", "chart", "shape", "diagram"].includes(el.type) ? (el.bg || "rgba(128,128,128,0.16)") : "transparent";
+              return `<div style="position:absolute;left:${sx}%;top:${sy}%;width:${sw}%;height:${sh}%;background:${bg};color:${el.color || el.fg || "#fff"};font-size:6px;overflow:hidden;border-radius:2px;padding:1px;">${escapeXml(label.slice(0, 28))}</div>`;
+            }).join("");
+            const titleHint = (s.elements || []).find(e => e.type === "heading" || e.title || e.text);
+            const caption = (titleHint?.text || titleHint?.title || `第 ${idx + 1} 页`).slice(0, 18);
+            return `
+              <div class="ppt-sorter-card ${idx === this.state.activeSlideIdx ? "active" : ""}" data-sg-idx="${idx}">
+                <div class="ppt-sorter-thumb" data-sg-jump="${idx}" style="background:${s.bg || "#151412"};aspect-ratio:${sW}/${sH};">
+                  ${miniEls}
+                  <span class="ppt-sorter-num">${String(idx + 1).padStart(2, "0")}</span>
+                </div>
+                <div class="ppt-sorter-foot">
+                  <span class="ppt-sorter-cap" title="${escapeXml(caption)}">${escapeXml(caption)}</span>
+                  <div class="ppt-sorter-acts">
+                    <button type="button" class="btn btn-sm" data-sg-act="left" data-idx="${idx}" title="前移" ${idx === 0 ? "disabled" : ""}>←</button>
+                    <button type="button" class="btn btn-sm" data-sg-act="right" data-idx="${idx}" title="后移" ${idx === this.state.slides.length - 1 ? "disabled" : ""}>→</button>
+                    <button type="button" class="btn btn-sm" data-sg-act="dup" data-idx="${idx}" title="复制">⧉</button>
+                    <button type="button" class="btn btn-sm" data-sg-act="del" data-idx="${idx}" title="删除" style="color:var(--status-danger);" ${this.state.slides.length <= 1 ? "disabled" : ""}>✕</button>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join("");
+
+          grid.querySelectorAll("[data-sg-jump]").forEach(el => {
+            el.onclick = () => {
+              this.state.activeSlideIdx = Number(el.getAttribute("data-sg-jump")) || 0;
+              this.state.selectedElId = null;
+              this.renderAll();
+              close();
+            };
+          });
+          grid.querySelectorAll("[data-sg-act]").forEach(btn => {
+            btn.onclick = (e) => {
+              e.stopPropagation();
+              const act = btn.getAttribute("data-sg-act");
+              const idx = Number(btn.getAttribute("data-idx"));
+              this.pushUndoSnapshot();
+              if (act === "left" && idx > 0) {
+                [this.state.slides[idx - 1], this.state.slides[idx]] = [this.state.slides[idx], this.state.slides[idx - 1]];
+                this.state.activeSlideIdx = idx - 1;
+              } else if (act === "right" && idx < this.state.slides.length - 1) {
+                [this.state.slides[idx + 1], this.state.slides[idx]] = [this.state.slides[idx], this.state.slides[idx + 1]];
+                this.state.activeSlideIdx = idx + 1;
+              } else if (act === "dup") {
+                const copy = JSON.parse(JSON.stringify(this.state.slides[idx]));
+                copy.id = `s_${Date.now()}`;
+                (copy.elements || []).forEach((it, i) => { it.id = `el_${Date.now()}_${i}`; });
+                this.state.slides.splice(idx + 1, 0, copy);
+                this.state.activeSlideIdx = idx + 1;
+              } else if (act === "del" && this.state.slides.length > 1) {
+                this.state.slides.splice(idx, 1);
+                this.state.activeSlideIdx = Math.max(0, Math.min(this.state.activeSlideIdx, this.state.slides.length - 1));
+              }
+              this.renderAll();
+              this.notifyChanged();
+              renderGrid();
+            };
+          });
+        };
+
+        body.querySelector("#ppt-grid-add-blank")?.addEventListener("click", () => {
+          this.addSlideWithLayout("pure-blank");
+          renderGrid();
+        });
+        renderGrid();
+      }
+    });
+  },
+
   /* Includes Interactive Layer Tree so covered lines/shapes behind cards are 1-click selectable! */
   renderInspector() {
     if (!this.inspectorEl) return;
     const slide = this.currentSlide();
     const el = slide?.elements.find(x => x.id === this.state.selectedElId);
 
-    const typeNames = { heading: "标题", text: "正文", badge: "微标", card: "卡片", metric: "KPI", chart: "图表", shape: "形状", connector: "连接线", image: "图片", table: "表格" };
+    const typeNames = { heading: "标题", text: "正文", badge: "微标", card: "卡片", metric: "KPI", chart: "图表", shape: "形状", connector: "连接线", image: "图片", table: "表格", diagram: "图示" };
     const layerTreeHtml = (slide?.elements || []).map((item, idx) => {
-      const preview = (item.text || item.title || item.value || item.chartTitle || (item.type === "table" ? "数据表格" : "图形元素")).slice(0, 12);
+      const preview = (item.title || item.text || item.value || item.chartTitle || (item.type === "table" ? "数据表格" : "图形元素")).slice(0, 12);
       return `<button type="button" class="ppt-layer-pill ${item.id === this.state.selectedElId ? "active" : ""}" data-pick-layer="${item.id}">
         <span>${idx + 1}. [${typeNames[item.type] || item.type}] ${escapeXml(preview)}</span>
-        <span style="color:var(--ink-tertiary);font-size:10px;">点选</span>
+        <span style="color:var(--ink-tertiary);font-size:10px;">${item.locked ? "🔒" : "点选"}</span>
       </button>`;
     }).join("") || `<div style="font-size:11.5px;color:var(--ink-tertiary);">纯净空白页</div>`;
 
@@ -32433,11 +34341,11 @@ const PptStudio = {
     this.inspectorEl.innerHTML = `
       <div class="inspector-group">
         <h4>几何坐标与尺寸 (px)</h4>
-        <div class="inspector-row"><span>X 坐标</span><input type="number" id="ppt-insp-x" class="inspector-input" value="${el.x}"/></div>
-        <div class="inspector-row"><span>Y 坐标</span><input type="number" id="ppt-insp-y" class="inspector-input" value="${el.y}"/></div>
-        <div class="inspector-row"><span>宽 W</span><input type="number" id="ppt-insp-w" class="inspector-input" value="${el.w}"/></div>
-        <div class="inspector-row"><span>高 H</span><input type="number" id="ppt-insp-h" class="inspector-input" value="${el.h}"/></div>
-        <div class="inspector-row"><span>旋转°</span><input type="number" id="ppt-insp-rot" class="inspector-input" value="${el.rotation || 0}"/></div>
+        <div class="inspector-row"><span>X 坐标</span><input type="number" id="ppt-insp-x" class="inspector-input" value="${el.x}" ${el.locked ? "disabled" : ""}/></div>
+        <div class="inspector-row"><span>Y 坐标</span><input type="number" id="ppt-insp-y" class="inspector-input" value="${el.y}" ${el.locked ? "disabled" : ""}/></div>
+        <div class="inspector-row"><span>宽 W</span><input type="number" id="ppt-insp-w" class="inspector-input" value="${el.w}" ${el.locked ? "disabled" : ""}/></div>
+        <div class="inspector-row"><span>高 H</span><input type="number" id="ppt-insp-h" class="inspector-input" value="${el.h}" ${el.locked ? "disabled" : ""}/></div>
+        <div class="inspector-row"><span>旋转°</span><input type="number" id="ppt-insp-rot" class="inspector-input" value="${el.rotation || 0}" ${el.locked ? "disabled" : ""}/></div>
       </div>
       <div class="inspector-group">
         <h4>视觉与图层控制</h4>
@@ -32445,6 +34353,7 @@ const PptStudio = {
         <div class="inspector-row"><span>字号</span><input type="number" id="ppt-insp-fs" class="inspector-input" value="${el.fontSize || 20}"/></div>
         <div class="inspector-row"><span>主色</span><input type="color" id="ppt-insp-color" class="color-swatch-input" value="${(el.color && el.color.startsWith("#")) ? el.color : "#d4a86a"}"/></div>
         <div style="display:flex;gap:5px;margin-top:8px;">
+          <button type="button" class="btn btn-sm ${el.locked ? "btn-primary" : ""}" id="ppt-insp-lock" style="flex:1.2;">${el.locked ? "🔒 已锁定" : "🔓 锁定"}</button>
           <button type="button" class="btn btn-sm" id="ppt-insp-back" style="flex:1;">置底</button>
           <button type="button" class="btn btn-sm" id="ppt-insp-front" style="flex:1;">置顶</button>
           <button type="button" class="btn btn-sm" id="ppt-insp-del" style="flex:1;color:var(--status-danger);">删除</button>
@@ -32470,6 +34379,14 @@ const PptStudio = {
     bindNum("ppt-insp-rot", "rotation");
     bindNum("ppt-insp-fs", "fontSize");
 
+    document.getElementById("ppt-insp-lock")?.addEventListener("click", () => {
+      el.locked = !el.locked;
+      this.renderArtboard();
+      this.renderInspector();
+      this.notifyChanged();
+      showToast(el.locked ? "已锁定该元素位置与尺寸（防误拖）" : "已解锁该元素");
+    });
+
     document.getElementById("ppt-insp-font")?.addEventListener("change", (e) => {
       el.fontFamily = e.target.value || "";
       this.renderAll();
@@ -32478,7 +34395,7 @@ const PptStudio = {
 
     document.getElementById("ppt-insp-color")?.addEventListener("input", (e) => {
       el.color = e.target.value;
-      if (el.type === "chart") el.accent = e.target.value;
+      if (el.type === "chart" || el.type === "diagram") el.accent = e.target.value;
       if (el.type === "shape") el.bg = e.target.value;
       this.renderAll();
       this.notifyChanged();
@@ -32502,8 +34419,60 @@ const PptStudio = {
     this.fitArtboardToViewport();
   },
 
+  _updatePresenterTimer() {
+    const el = document.getElementById("ppt-present-timer");
+    if (!el) return;
+    const sec = Math.max(0, Math.floor((Date.now() - (this._presentStartMs || Date.now())) / 1000));
+    const mm = String(Math.floor(sec / 60)).padStart(2, "0");
+    const ss = String(sec % 60).padStart(2, "0");
+    el.textContent = `${mm}:${ss}`;
+  },
+
+  togglePresenterNotes(force = null) {
+    this.state.presenterNotesOpen = typeof force === "boolean" ? force : !this.state.presenterNotesOpen;
+    const pop = document.getElementById("ppt-presenter-notes-pop");
+    const btn = document.getElementById("ppt-present-notes-btn");
+    if (pop) pop.style.display = this.state.presenterNotesOpen ? "flex" : "none";
+    if (btn) btn.classList.toggle("active", this.state.presenterNotesOpen);
+    this._syncPresenterNotesContent();
+  },
+
+  togglePresenterBlackout(force = null) {
+    this.state.presenterBlackout = typeof force === "boolean" ? force : !this.state.presenterBlackout;
+    const blk = document.getElementById("ppt-presenter-blackout");
+    const btn = document.getElementById("ppt-present-blackout-btn");
+    if (blk) blk.style.display = this.state.presenterBlackout ? "flex" : "none";
+    if (btn) btn.classList.toggle("active", this.state.presenterBlackout);
+  },
+
+  _syncPresenterNotesContent() {
+    const slide = this.currentSlide();
+    const body = document.getElementById("ppt-presenter-notes-body");
+    const hint = document.getElementById("ppt-present-next-hint");
+    if (body) {
+      body.textContent = (slide?.notes || "").trim() || "本页暂无演讲者备注（可在编辑界面底部「演讲备注」填写）";
+    }
+    if (hint) {
+      const nextSlide = this.state.slides[this.state.activeSlideIdx + 1];
+      if (!nextSlide) {
+        hint.textContent = "已是最后一页";
+      } else {
+        const nextTitleEl = (nextSlide.elements || []).find(e => e.type === "heading" || e.title || e.text);
+        const label = (nextTitleEl?.text || nextTitleEl?.title || `第 ${this.state.activeSlideIdx + 2} 页`).slice(0, 22);
+        hint.textContent = `下一页：${label}`;
+      }
+    }
+  },
+
   startPresentation() {
     this.state.presenting = true;
+    this.state.presenterBlackout = false;
+    this._presentStartMs = Date.now();
+    this._updatePresenterTimer();
+    if (this._presentTimerId) clearInterval(this._presentTimerId);
+    this._presentTimerId = setInterval(() => this._updatePresenterTimer(), 1000);
+    this.togglePresenterBlackout(false);
+    this.togglePresenterNotes(this.state.presenterNotesOpen);
     this.presenterOverlay?.classList.add("active");
     this.renderPresenterSlide();
   },
@@ -32511,6 +34480,14 @@ const PptStudio = {
   stopPresentation() {
     this.state.presenting = false;
     this.state.laserActive = false;
+    this.state.presenterBlackout = false;
+    if (this._presentTimerId) {
+      clearInterval(this._presentTimerId);
+      this._presentTimerId = null;
+    }
+    this.togglePresenterBlackout(false);
+    const pop = document.getElementById("ppt-presenter-notes-pop");
+    if (pop) pop.style.display = "none";
     if (this.laserDot) this.laserDot.style.display = "none";
     this.presenterOverlay?.classList.remove("active");
   },
@@ -32533,19 +34510,24 @@ const PptStudio = {
     const { w: sW, h: sH } = this.getSlideSize(slide);
     const scale = Math.min((window.innerWidth - 60) / sW, (window.innerHeight - 100) / sH);
     const elsHtml = (slide.elements || []).map(el => `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;${this.buildElTransformCss(el)}">${this.renderElementInnerHtml(el, false)}</div>`).join("");
-    this.presenterStage.innerHTML = `<div style="width:${sW}px;height:${sH}px;position:relative;background:${slide.bg};border-radius:8px;overflow:hidden;transform:scale(${scale.toFixed(3)});transform-origin:center center;box-shadow:0 30px 90px rgba(0,0,0,0.8);">${elsHtml}</div>`;
+    const transCls = this.state.transition && this.state.transition !== "none" ? `ppt-trans-${this.state.transition}` : "";
+    this.presenterStage.innerHTML = `<div class="ppt-present-canvas ${transCls}" style="--present-scale:${scale.toFixed(3)};width:${sW}px;height:${sH}px;position:relative;background:${slide.bg};border-radius:8px;overflow:hidden;transform:scale(${scale.toFixed(3)});transform-origin:center center;box-shadow:0 30px 90px rgba(0,0,0,0.8);">${elsHtml}</div>`;
     const counter = document.getElementById("ppt-present-counter");
     if (counter) counter.textContent = `${this.state.activeSlideIdx + 1} / ${this.state.slides.length}`;
+    this._syncPresenterNotesContent();
   },
 
   loadTemplatePayload(payload) {
     this.state.title = payload.title || "未命名演示";
     this.state.themeKey = payload.themeKey || "obsidianGold";
+    this.state.transition = payload.transition || "fade";
     this.state.activeSlideIdx = 0;
     this.state.selectedElId = null;
     this.state.slides = JSON.parse(JSON.stringify(payload.slides || []));
     const sel = document.getElementById("ppt-theme-select");
     if (sel && STAGE_THEMES[this.state.themeKey]) sel.value = this.state.themeKey;
+    const transSel = document.getElementById("ppt-transition-select");
+    if (transSel) transSel.value = this.state.transition;
     this.renderAll();
   },
 
@@ -32678,6 +34660,8 @@ const PptStudio = {
     this.userZoom = snap.userZoom || 1;
     const sel = document.getElementById("ppt-theme-select");
     if (sel && STAGE_THEMES[this.state.themeKey]) sel.value = this.state.themeKey;
+    const transSel = document.getElementById("ppt-transition-select");
+    if (transSel) transSel.value = this.state.transition || "fade";
     this.renderAll();
     this.fitArtboardToViewport();
   },
@@ -32701,6 +34685,8 @@ const PdfStudio = {
     activePageIdx: 0,
     inlineEditMode: false,
     cleanMeetingView: false,
+    readingMode: "normal",
+    twoPageSpread: false,
     showPageNumbers: true,
     watermark: "",
     pages: []
@@ -32743,6 +34729,24 @@ const PdfStudio = {
         showToast(this.state.cleanMeetingView ? "已进入纯净视图" : "已恢复编辑视图");
       };
     }
+
+    // Eye-Care Reading Modes (UPDF Night Dark Invert / Sepia Warm Paper / Normal) & Two-Page Spread
+    document.querySelectorAll("[data-pdf-readmode]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        this.setReadingMode(btn.getAttribute("data-pdf-readmode") || "normal");
+      });
+    });
+    document.getElementById("pdf-btn-two-page")?.addEventListener("click", () => this.toggleTwoPageSpread());
+
+    // Visual Page Organizer Grid (PDF Expert / Apple Preview pattern)
+    document.getElementById("pdf-btn-organizer")?.addEventListener("click", () => this.openPageOrganizerModal());
+
+    // Executive Preset Business Stamps (Auto-Dated)
+    document.querySelectorAll("[data-pdf-stamp]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        this.addPresetStamp(btn.getAttribute("data-pdf-stamp") || "approved");
+      });
+    });
 
     document.getElementById("pdf-btn-toggle-inspector")?.addEventListener("click", (e) => {
       const pane = document.getElementById("pdf-right-pane");
@@ -32972,6 +34976,177 @@ const PdfStudio = {
     this.notifyChanged();
   },
 
+  setReadingMode(mode = "normal") {
+    const valid = ["normal", "night", "sepia"].includes(mode) ? mode : "normal";
+    this.state.readingMode = valid;
+    const sec = document.getElementById("studio-pdf");
+    if (sec) {
+      sec.classList.toggle("pdf-read-night", valid === "night");
+      sec.classList.toggle("pdf-read-sepia", valid === "sepia");
+    }
+    document.querySelectorAll("[data-pdf-readmode]").forEach(btn => {
+      btn.classList.toggle("active", btn.getAttribute("data-pdf-readmode") === valid);
+    });
+    const labels = { normal: "标准白纸模式", night: "夜间反色护眼模式 (UPDF)", sepia: "羊皮暖纸护眼模式" };
+    showToast(`PDF 阅读模式：${labels[valid]}`);
+  },
+
+  toggleTwoPageSpread(force = null) {
+    this.state.twoPageSpread = typeof force === "boolean" ? force : !this.state.twoPageSpread;
+    document.getElementById("pdf-pages-viewport")?.classList.toggle("pdf-two-page", this.state.twoPageSpread);
+    document.getElementById("pdf-btn-two-page")?.classList.toggle("active", this.state.twoPageSpread);
+    showToast(this.state.twoPageSpread ? "已切换为双页并排摊开视图" : "已恢复单页垂直滚动视图");
+  },
+
+  addPresetStamp(kind = "approved") {
+    const pg = this.currentPage();
+    if (!pg) return;
+    const presets = {
+      approved:     { title: "已审阅", sub: "APPROVED", icon: "✓", color: "#15803d" },
+      confidential: { title: "机密文件", sub: "CONFIDENTIAL", icon: "🔒", color: "#b91c1c" },
+      draft:        { title: "草稿", sub: "DRAFT", icon: "📝", color: "#475569" },
+      urgent:       { title: "加急处理", sub: "URGENT", icon: "⚡", color: "#c2410c" }
+    };
+    const meta = presets[kind] || presets.approved;
+    const dateStr = new Date().toISOString().slice(0, 10);
+    pg.annotations = pg.annotations || [];
+    pg.annotations.push({
+      id: `stp_${Date.now()}`,
+      type: "stamp",
+      stampKind: kind,
+      x: 420,
+      y: 120 + (pg.annotations.length * 42) % 260,
+      title: meta.title,
+      sub: meta.sub,
+      icon: meta.icon,
+      color: meta.color,
+      date: dateStr,
+      text: `${meta.title} (${meta.sub}) ${dateStr}`
+    });
+    this.renderAll();
+    showToast(`已加盖「${meta.title} · ${dateStr}」商务印章（可拖拽调整位置）`);
+    this.notifyChanged();
+  },
+
+  openPageOrganizerModal() {
+    openModal({
+      title: `可视化页面整理网格（共 ${this.state.pages.length} 页）`,
+      bodyHtml: `
+        <div class="pdf-org-toolbar">
+          <div style="font-size:12px;color:var(--ink-secondary);">点击卡片跳转 · 支持单页旋转 / 移动 / 复制 / 删除，或按页码范围批量提取新 PDF</div>
+          <div class="pdf-org-range-row">
+            <input type="text" id="pdf-org-range-input" class="dialog-input" placeholder="提取页码范围，如 1-2 或 1,3" style="width:185px;height:30px;font-size:12px;" />
+            <button type="button" class="btn btn-sm btn-primary" id="pdf-org-extract-range">批量提取 PDF</button>
+          </div>
+        </div>
+        <div class="pdf-org-grid" id="pdf-org-grid"></div>
+      `,
+      hideFooter: true,
+      onMount: (body, close) => {
+        const grid = body.querySelector("#pdf-org-grid");
+        const renderGrid = () => {
+          grid.innerHTML = this.state.pages.map((pg, idx) => `
+            <div class="pdf-org-card ${idx === this.state.activePageIdx ? "active" : ""}" data-org-idx="${idx}">
+              <div class="pdf-org-preview" data-org-jump="${idx}">
+                <div class="pdf-org-page-sheet" style="transform:rotate(${pg.rotation || 0}deg);">
+                  <div class="pdf-org-page-title">${escapeXml((pg.title || `第 ${idx + 1} 页`).slice(0, 26))}</div>
+                  <div class="pdf-org-page-lines">${escapeXml((pg.textLines || []).slice(0, 3).join(" ").slice(0, 72))}</div>
+                </div>
+                <span class="pdf-org-badge">P${idx + 1}${pg.rotation ? ` · ${pg.rotation}°` : ""}</span>
+                ${(pg.annotations?.length || 0) > 0 ? `<span class="pdf-org-annot-pill">批注 ${pg.annotations.length}</span>` : ""}
+              </div>
+              <div class="pdf-org-actions">
+                <button type="button" class="btn btn-sm" data-org-act="left" data-idx="${idx}" title="前移" ${idx === 0 ? "disabled" : ""}>←</button>
+                <button type="button" class="btn btn-sm" data-org-act="right" data-idx="${idx}" title="后移" ${idx === this.state.pages.length - 1 ? "disabled" : ""}>→</button>
+                <button type="button" class="btn btn-sm" data-org-act="rotate" data-idx="${idx}" title="顺时针旋转 90°">↻</button>
+                <button type="button" class="btn btn-sm" data-org-act="dup" data-idx="${idx}" title="复制此页">⧉</button>
+                <button type="button" class="btn btn-sm" data-org-act="extract" data-idx="${idx}" title="提取单页">↗</button>
+                <button type="button" class="btn btn-sm" data-org-act="del" data-idx="${idx}" title="删除此页" style="color:var(--status-danger);" ${this.state.pages.length <= 1 ? "disabled" : ""}>✕</button>
+              </div>
+            </div>
+          `).join("");
+
+          grid.querySelectorAll("[data-org-jump]").forEach(el => {
+            el.onclick = () => {
+              this.state.activePageIdx = Number(el.getAttribute("data-org-jump")) || 0;
+              this.renderAll();
+              close();
+              document.getElementById(`pdf-page-dom-${this.state.activePageIdx}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+            };
+          });
+
+          grid.querySelectorAll("[data-org-act]").forEach(btn => {
+            btn.onclick = (e) => {
+              e.stopPropagation();
+              const act = btn.getAttribute("data-org-act");
+              const idx = Number(btn.getAttribute("data-idx"));
+              const pg = this.state.pages[idx];
+              if (!pg) return;
+              if (act === "left" && idx > 0) {
+                [this.state.pages[idx - 1], this.state.pages[idx]] = [this.state.pages[idx], this.state.pages[idx - 1]];
+                this.state.activePageIdx = idx - 1;
+              } else if (act === "right" && idx < this.state.pages.length - 1) {
+                [this.state.pages[idx + 1], this.state.pages[idx]] = [this.state.pages[idx], this.state.pages[idx + 1]];
+                this.state.activePageIdx = idx + 1;
+              } else if (act === "rotate") {
+                pg.rotation = ((pg.rotation || 0) + 90) % 360;
+              } else if (act === "dup") {
+                const copy = JSON.parse(JSON.stringify(pg));
+                copy.title = `${pg.title || `第 ${idx + 1} 页`} (副本)`;
+                this.state.pages.splice(idx + 1, 0, copy);
+                this.state.activePageIdx = idx + 1;
+                showToast(`已复制第 ${idx + 1} 页`);
+              } else if (act === "extract") {
+                const bytes = buildPdfBinary([pg], `${this.state.title}_第${idx + 1}页`);
+                triggerDownload(`${this.state.title}_第${idx + 1}页.pdf`, bytes, "application/pdf");
+                showToast(`已提取第 ${idx + 1} 页`);
+                return;
+              } else if (act === "del" && this.state.pages.length > 1) {
+                this.state.pages.splice(idx, 1);
+                this.state.activePageIdx = Math.max(0, Math.min(this.state.activePageIdx, this.state.pages.length - 1));
+                showToast(`已删除第 ${idx + 1} 页`);
+              }
+              this.renderAll();
+              this.notifyChanged();
+              renderGrid();
+            };
+          });
+        };
+
+        body.querySelector("#pdf-org-extract-range")?.addEventListener("click", () => {
+          const raw = (body.querySelector("#pdf-org-range-input")?.value || "").trim();
+          if (!raw) {
+            showToast("请输入要提取的页码范围（例如 1-2 或 1,3）", "i");
+            return;
+          }
+          const picked = new Set();
+          for (const part of raw.split(/[,，\s]+/).filter(Boolean)) {
+            const m = part.match(/^(\d+)-(\d+)$/);
+            if (m) {
+              const a = Math.max(1, Number(m[1]));
+              const b = Math.min(this.state.pages.length, Number(m[2]));
+              for (let p = Math.min(a, b); p <= Math.max(a, b); p++) picked.add(p - 1);
+            } else if (/^\d+$/.test(part)) {
+              const p = Number(part);
+              if (p >= 1 && p <= this.state.pages.length) picked.add(p - 1);
+            }
+          }
+          const indices = Array.from(picked).sort((a, b) => a - b);
+          if (indices.length === 0) {
+            showToast(`页码范围无效（当前共 ${this.state.pages.length} 页）`, "!");
+            return;
+          }
+          const subset = indices.map(i => this.state.pages[i]);
+          const bytes = buildPdfBinary(subset, `${this.state.title}_提取${indices.length}页`);
+          triggerDownload(`${this.state.title}_提取${indices.length}页.pdf`, bytes, "application/pdf");
+          showToast(`已按范围批量提取 ${indices.length} 页 PDF`);
+        });
+
+        renderGrid();
+      }
+    });
+  },
+
   openFindBar() {
     const bar = document.getElementById("pdf-find-bar");
     const inp = document.getElementById("pdf-find-input");
@@ -33135,6 +35310,7 @@ const PdfStudio = {
     return this.state.pages.map(pg => {
       const annotNotes = (pg.annotations || []).map(a => {
         if (a.type === "seal") return `[已盖章: ${String(a.text || "").replace(/\n/g, " ")}]`;
+        if (a.type === "stamp") return `[商务印章: ${a.title || ""} ${a.sub || ""} ${a.date || ""}]`;
         if (a.type === "signature") return `[已附电子手写签名]`;
         if (a.type === "sticky") return `[批注: ${a.text || ""}]`;
         return a.text || "";
@@ -33242,7 +35418,12 @@ const PdfStudio = {
         if (a.type === "sticky") inner = `<div class="pdf-sticky-note" contenteditable="true">${escapeXml(a.text)}</div>`;
         else if (a.type === "redact") inner = `<div class="pdf-redaction-box" title="隐私脱敏遮罩">${escapeXml(a.text)}</div>`;
         else if (a.type === "seal") inner = `<div class="pdf-seal-stamp">★<br/>${escapeXml(a.text).replace(/\n/g, "<br/>")}</div>`;
-        else if (a.type === "signature") inner = `<img src="${a.imgUrl}" alt="Signature" style="width:190px;height:auto;pointer-events:none;"/>`;
+        else if (a.type === "stamp") {
+          inner = `<div class="pdf-preset-stamp stamp-${escapeXml(a.stampKind || "approved")}" style="border-color:${escapeXml(a.color || "#15803d")};color:${escapeXml(a.color || "#15803d")};">
+            <div class="pdf-stamp-main">${escapeXml(a.icon || "✓")} ${escapeXml(a.title || "已审阅")}</div>
+            <div class="pdf-stamp-sub">${escapeXml(a.sub || "APPROVED")} · ${escapeXml(a.date || "")}</div>
+          </div>`;
+        } else if (a.type === "signature") inner = `<img src="${a.imgUrl}" alt="Signature" style="width:190px;height:auto;pointer-events:none;"/>`;
         else inner = `<div style="padding:4px 8px;border:1px dashed #dc2626;background:rgba(255,255,255,0.9);font-size:13px;font-weight:600;color:#991b1b;" contenteditable="true">${escapeXml(a.text)}</div>`;
         return `<div class="pdf-annot-item" data-pidx="${pIdx}" data-aid="${a.id}" style="left:${a.x}px;top:${a.y}px;">${inner}<button type="button" class="pdf-annot-del" data-del-pidx="${pIdx}" data-del-aid="${a.id}" title="删除此批注" aria-label="删除此批注">×</button></div>`;
       }).join("");
@@ -33325,16 +35506,57 @@ const PdfStudio = {
   renderInspector() {
     if (!this.inspectorEl) return;
     const pg = this.currentPage();
+    const typeLabel = { sticky: "便签", redact: "脱敏", seal: "红章", stamp: "印章", signature: "签名", text: "文字" };
+    const allAnnots = [];
+    this.state.pages.forEach((page, pIdx) => {
+      (page.annotations || []).forEach(a => {
+        allAnnots.push({
+          pIdx,
+          id: a.id,
+          kind: typeLabel[a.type] || "批注",
+          preview: String(a.title || a.text || "电子手写签名").replace(/\n/g, " ").slice(0, 22)
+        });
+      });
+    });
+    const annotSummaryHtml = allAnnots.length > 0
+      ? allAnnots.map(item => `
+          <button type="button" class="pdf-annot-jump" data-jump-pidx="${item.pIdx}" data-jump-aid="${escapeXml(item.id)}">
+            <span class="pdf-annot-jump-pg">P${item.pIdx + 1} · ${item.kind}</span>
+            <span class="pdf-annot-jump-txt">${escapeXml(item.preview)}</span>
+          </button>
+        `).join("")
+      : `<div style="font-size:11.5px;color:var(--ink-tertiary);">暂无全文批注或签章</div>`;
+
     this.inspectorEl.innerHTML = `
       <div class="inspector-group">
         <h4>第 ${this.state.activePageIdx + 1} / ${this.state.pages.length} 页</h4>
         <div class="inspector-row"><span>旋转</span><span>${pg?.rotation || 0}°</span></div>
-        <div class="inspector-row"><span>批注</span><span>${pg?.annotations?.length || 0}</span></div>
+        <div class="inspector-row"><span>阅读模式</span><span>${this.state.readingMode === "night" ? "夜间反色" : (this.state.readingMode === "sepia" ? "羊皮暖纸" : "标准白纸")}</span></div>
+        <div class="inspector-row"><span>本页批注</span><span>${pg?.annotations?.length || 0}</span></div>
+      </div>
+      <div class="inspector-group">
+        <h4>全文批注速览（${allAnnots.length}）</h4>
+        <div class="pdf-annot-summary-list">${annotSummaryHtml}</div>
       </div>
       <button type="button" class="btn btn-sm" id="pdf-clear-annots" style="width:100%;">清空本页批注</button>
     `;
     document.getElementById("pdf-clear-annots")?.addEventListener("click", () => {
       if (pg) { pg.annotations = []; pg.highlightedIdx = -1; this.renderAll(); showToast("已清空本页批注"); }
+    });
+    this.inspectorEl.querySelectorAll("[data-jump-pidx]").forEach(btn => {
+      btn.onclick = () => {
+        const pIdx = Number(btn.getAttribute("data-jump-pidx")) || 0;
+        const aid = btn.getAttribute("data-jump-aid");
+        this.state.activePageIdx = pIdx;
+        this.renderThumbnails();
+        const pageDom = document.getElementById(`pdf-page-dom-${pIdx}`);
+        pageDom?.scrollIntoView({ behavior: "smooth", block: "start" });
+        const annotDom = this.viewportEl?.querySelector(`.pdf-annot-item[data-aid="${aid}"]`);
+        if (annotDom) {
+          annotDom.classList.add("pulse-focus");
+          setTimeout(() => annotDom.classList.remove("pulse-focus"), 1100);
+        }
+      };
     });
   },
 
@@ -33378,7 +35600,17 @@ const PdfStudio = {
     this.state = JSON.parse(JSON.stringify(snap.state));
     document.getElementById("pdf-btn-edit-text")?.classList.toggle("active", !!this.state.inlineEditMode);
     document.getElementById("pdf-btn-clean-view")?.classList.toggle("active", !!this.state.cleanMeetingView);
-    document.getElementById("studio-pdf")?.classList.toggle("clean-meeting-view", !!this.state.cleanMeetingView);
+    const sec = document.getElementById("studio-pdf");
+    if (sec) {
+      sec.classList.toggle("clean-meeting-view", !!this.state.cleanMeetingView);
+      sec.classList.toggle("pdf-read-night", this.state.readingMode === "night");
+      sec.classList.toggle("pdf-read-sepia", this.state.readingMode === "sepia");
+    }
+    document.querySelectorAll("[data-pdf-readmode]").forEach(btn => {
+      btn.classList.toggle("active", btn.getAttribute("data-pdf-readmode") === (this.state.readingMode || "normal"));
+    });
+    document.getElementById("pdf-pages-viewport")?.classList.toggle("pdf-two-page", !!this.state.twoPageSpread);
+    document.getElementById("pdf-btn-two-page")?.classList.toggle("active", !!this.state.twoPageSpread);
     this.renderAll();
     requestAnimationFrame(() => {
       if (this.viewportEl) this.viewportEl.scrollTop = snap.scrollTop || 0;
@@ -33409,6 +35641,8 @@ const PdfStudio = {
 const MODULE_META = {
   templates: { label: "首页", cls: "templates" },
   word:      { label: "文字", cls: "word" },
+  md:        { label: "MD", cls: "md" },
+  json:      { label: "JSON", cls: "json" },
   excel:     { label: "表格", cls: "excel" },
   ppt:       { label: "演示", cls: "ppt" },
   pdf:       { label: "PDF", cls: "pdf" }
@@ -33418,6 +35652,53 @@ const RECENT_FILES_KEY = "airoffice_recent_files_v1";
 const WORKSPACE_STATE_KEY = "airoffice_workspace_state_v1";
 const SKIPPED_UPDATE_KEY = "airoffice_skipped_update_v1";
 const TAB_LAYOUT_KEY = "airoffice_tab_layout_v1";
+
+const DEFAULT_MD_STARTER = `---
+title: AirMD 轻氧 Markdown 笔记
+author: AirOffice
+tags: 创作, 知识库, Markdown
+---
+
+# AirMD 独立 Markdown 工作台
+
+> [!TIP]
+> 支持 **Typora 风格实时预览**、**Obsidian 提示卡片**、**可点击任务清单**、一键复制富文本与导出独立美观 HTML！
+
+## 今日待办（点击左侧复选框可直接勾选）
+- [x] 在左侧边栏一键进入独立 Markdown 创作台
+- [ ] 使用顶部快捷栏插入 Callout、表格、代码块或数学公式
+- [ ] 点击「聚焦打字机」沉浸写作
+
+## 核心对比表
+
+| 维度 | AirMD 轻氧版 | 传统编辑器 |
+| :--- | :--- | :--- |
+| 打开速度 | 毫秒级本地启动 | 启动缓慢 |
+| 离线隐私 | 100% 本地零上传 | 依赖云端 |
+| 导出格式 | MD / HTML / DOCX / PDF | 格式受限 |
+
+\`\`\`javascript
+// 代码块高亮展示
+const greeting = "Hello, AirOffice AirMD!";
+console.log(greeting);
+\`\`\`
+`;
+
+const DEFAULT_JSON_STARTER = `{
+  "service": "AirOffice-Gateway",
+  "version": "1.11.0",
+  "offline": true,
+  "features": [
+    { "id": 1, "name": "JSONPath 实时查询", "category": "query", "latencyMs": 0.4 },
+    { "id": 2, "name": "JSON 语义对比 Diff", "category": "compare", "latencyMs": 1.2 },
+    { "id": 3, "name": "一键转 YAML / XML / TOML", "category": "convert", "latencyMs": 0.8 },
+    { "id": 4, "name": "生成 TS / Go / Python 类型", "category": "codegen", "latencyMs": 0.6 }
+  ],
+  "limits": {
+    "maxFileSizeMB": 500,
+    "preserveOriginal": true
+  }
+}`;
 
 const DEFAULT_SQL_STARTER = `-- AirOffice SQL 工作台 · 100% 本地离线解析
 CREATE TABLE orders (
@@ -33585,6 +35866,8 @@ const AirOfficeApp = {
         this.tabBarLayout = savedLayout;
       }
     } catch (_) {}
+
+    window.__airSyncRailMode = () => this.syncRailVisualForWordMode();
 
     this.initNativeDesktopBridge();
     this.bindShellControls();
@@ -34808,7 +37091,8 @@ const AirOfficeApp = {
     this._switcherIdx = ordered.length >= 2 ? 1 : 0;
     this.renderTabSwitcher("");
     modal.classList.add("open");
-    setTimeout(() => inp.focus(), 20);
+    inp.focus();
+    requestAnimationFrame(() => { if (this._switcherOpen) inp.focus(); });
   },
 
   closeTabSwitcher() {
@@ -34855,7 +37139,7 @@ const AirOfficeApp = {
         const isCurrent = t.id === this.activeTabId && this.activeModule !== "templates";
         html += `
           <div class="tab-switcher-row ${idx === this._switcherIdx ? "selected" : ""} ${isCurrent ? "is-current" : ""}" data-sw-idx="${idx}" role="option">
-            <span class="tab-menu-dot ${vis.kind === "code" || vis.kind === "md" ? "word" : vis.kind}"></span>
+            <span class="tab-menu-dot ${vis.kind}"></span>
             <div class="tab-switcher-main">
               <div class="tab-switcher-title">
                 ${t.pinned ? `<span class="tab-sw-pin">${TAB_PIN_SVG}</span>` : ""}
@@ -34880,7 +37164,7 @@ const AirOfficeApp = {
         const vis = this.getTabVisualMeta(ct);
         html += `
           <div class="tab-switcher-row is-closed ${idx === this._switcherIdx ? "selected" : ""}" data-sw-idx="${idx}" role="option">
-            <span class="tab-menu-dot ${vis.kind === "code" || vis.kind === "md" ? "word" : vis.kind}" style="opacity:.55;"></span>
+            <span class="tab-menu-dot ${vis.kind}" style="opacity:.55;"></span>
             <div class="tab-switcher-main">
               <div class="tab-switcher-title"><span>${escapeXml(ct.title)}</span></div>
               <div class="tab-switcher-sub">关闭于 ${formatRelativeTimeZh(ct.closedAt)} · 点击恢复</div>
@@ -34921,27 +37205,29 @@ const AirOfficeApp = {
       this.renderTabSwitcher(inp.value);
     });
 
-    inp?.addEventListener("keydown", (e) => {
+    document.addEventListener("keydown", (e) => {
+      if (!this._switcherOpen) return;
       if (e.key === "ArrowDown") {
         e.preventDefault();
         if (this._switcherItems.length) {
           this._switcherIdx = (this._switcherIdx + 1) % this._switcherItems.length;
-          this.renderTabSwitcher(inp.value);
+          this.renderTabSwitcher(inp?.value || "");
         }
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
         if (this._switcherItems.length) {
           this._switcherIdx = (this._switcherIdx - 1 + this._switcherItems.length) % this._switcherItems.length;
-          this.renderTabSwitcher(inp.value);
+          this.renderTabSwitcher(inp?.value || "");
         }
       } else if (e.key === "Enter") {
         e.preventDefault();
+        e.stopPropagation();
         this.commitTabSwitcherSelection(this._switcherIdx);
       } else if (e.key === "Escape") {
         e.preventDefault();
         this.closeTabSwitcher();
       }
-    });
+    }, true);
 
     listEl?.addEventListener("click", (e) => {
       const closeBtn = e.target.closest?.("[data-sw-close]");
@@ -36675,9 +38961,9 @@ const AirOfficeApp = {
   async fetchStandaloneUpdateStatus() {
     const rawText = (document.getElementById("btn-cloud-update")?.dataset?.localVersion
       || document.getElementById("btn-cloud-update")?.textContent
-      || "1.10.0");
+      || "1.11.0");
     const verMatch = rawText.match(/(\d+\.\d+\.\d+)/);
-    const localVer = verMatch ? verMatch[1] : "1.10.0";
+    const localVer = verMatch ? verMatch[1] : "1.11.0";
     const mirrors = [
       "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json",
       "https://zhifuxue.github.io/airoffice/manifest.json",
@@ -36798,7 +39084,7 @@ const AirOfficeApp = {
         btn.style.color = "var(--status-ok)";
         btn.style.fontWeight = "600";
       } else {
-        btn.textContent = `v${st.localVersion || "1.10.0"}`;
+        btn.textContent = `v${st.localVersion || "1.11.0"}`;
         btn.style.background = "";
         btn.style.borderColor = "";
         btn.style.color = "";
@@ -36809,7 +39095,7 @@ const AirOfficeApp = {
     const brandVer = document.getElementById("brand-menu-ver");
     const brandUpdItem = document.getElementById("btn-brand-update");
     const brandUpdPill = document.getElementById("brand-update-pill");
-    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.10.0"}`;
+    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.11.0"}`;
     if (brandBtn) brandBtn.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdItem) brandUpdItem.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdPill) {
@@ -36868,7 +39154,7 @@ const AirOfficeApp = {
       });
     }
 
-    const localVer = st?.localVersion || "1.10.0";
+    const localVer = st?.localVersion || "1.11.0";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;
@@ -37464,6 +39750,7 @@ const AirOfficeApp = {
         document.getElementById("universal-modal")?.classList.remove("open");
         document.getElementById("app-shell")?.classList.remove("zen-mode");
         WordStudio.closeFindBar?.();
+        WordStudio.closeSlashMenu?.();
         ExcelStudio.closeFindBar?.();
         PptStudio.closeFindBar?.();
         PdfStudio.closeFindBar?.();
@@ -37497,57 +39784,115 @@ const AirOfficeApp = {
     }
   },
 
+  getEffectiveRailModule(mod = this.activeModule) {
+    if (mod !== "word") return mod;
+    const wm = WordStudio.state?.mode || "wysiwyg";
+    if (wm === "json") return "json";
+    if (wm === "split-md" || wm === "raw-md") return "md";
+    return "word";
+  },
+
+  syncRailVisualForWordMode() {
+    if (this.activeModule !== "word") return;
+    const eff = this.getEffectiveRailModule("word");
+    document.querySelectorAll(".rail-btn[data-module]").forEach(b => {
+      b.classList.toggle("active", b.getAttribute("data-module") === eff);
+    });
+    const pill = document.getElementById("active-module-pill");
+    if (pill && MODULE_META[eff]) {
+      pill.textContent = MODULE_META[eff].label;
+      pill.className = `module-pill ${MODULE_META[eff].cls}`;
+    }
+    const wordSec = document.getElementById("studio-word");
+    if (wordSec) {
+      wordSec.classList.toggle("studio-mode-md", eff === "md");
+      wordSec.classList.toggle("studio-mode-json", eff === "json");
+      wordSec.classList.toggle("studio-mode-word", eff === "word");
+    }
+    const activeTab = this.getActiveTab();
+    if (activeTab && activeTab.module === "word") {
+      activeTab.format = this.inferTabFormat("word", activeTab.bound?.format || activeTab.format);
+      this.renderTabBar();
+    }
+  },
+
   applyStudioView(mod) {
-    if (!MODULE_META[mod]) return;
+    const resolvedMod = (mod === "md" || mod === "json") ? "word" : mod;
+    if (!MODULE_META[resolvedMod]) return;
     this.closeAllDropdowns();
     this.closeTabContextMenu();
     this.hideTabHoverPreview();
-    if (mod !== "word" && WordStudio.state?.structuredFullscreen) {
+    WordStudio.closeSlashMenu?.();
+    if (resolvedMod !== "word" && WordStudio.state?.structuredFullscreen) {
       WordStudio.toggleStructuredFullscreen(false);
     }
-    this.activeModule = mod;
+    this.activeModule = resolvedMod;
+    const effRail = this.getEffectiveRailModule(resolvedMod);
 
     document.querySelectorAll(".rail-btn[data-module]").forEach(b => {
-      b.classList.toggle("active", b.getAttribute("data-module") === mod);
+      b.classList.toggle("active", b.getAttribute("data-module") === effRail);
     });
     document.querySelectorAll(".studio-view").forEach(v => {
-      v.classList.toggle("active", v.id === `studio-${mod}`);
+      v.classList.toggle("active", v.id === `studio-${resolvedMod}`);
     });
+    const wordSec = document.getElementById("studio-word");
+    if (wordSec && resolvedMod === "word") {
+      wordSec.classList.toggle("studio-mode-md", effRail === "md");
+      wordSec.classList.toggle("studio-mode-json", effRail === "json");
+      wordSec.classList.toggle("studio-mode-word", effRail === "word");
+    }
     if (this.splitTabId) this.refreshSplitView();
 
     const zoomWrap = document.getElementById("status-zoom-wrap");
-    if (zoomWrap) zoomWrap.style.display = mod === "templates" ? "none" : "inline-flex";
+    if (zoomWrap) zoomWrap.style.display = resolvedMod === "templates" ? "none" : "inline-flex";
+    const xlSummaryEl = document.getElementById("excel-selection-summary");
+    if (xlSummaryEl && resolvedMod !== "excel") xlSummaryEl.style.display = "none";
 
     const pill = document.getElementById("active-module-pill");
-    if (pill) {
-      pill.textContent = MODULE_META[mod].label;
-      pill.className = `module-pill ${MODULE_META[mod].cls}`;
+    const pillMeta = MODULE_META[effRail] || MODULE_META[resolvedMod];
+    if (pill && pillMeta) {
+      pill.textContent = pillMeta.label;
+      pill.className = `module-pill ${pillMeta.cls}`;
     }
 
     const titleInp = document.getElementById("doc-title-input");
     if (titleInp) {
-      if (mod === "templates") {
+      if (resolvedMod === "templates") {
         titleInp.value = "AirOffice";
         const recCnt = this.getRecentFiles().length;
         document.getElementById("status-metric-primary").textContent = recCnt > 0
           ? `${recCnt} 条最近记录 · ${DESIGNER_TEMPLATES.length} 套模板`
           : `${DESIGNER_TEMPLATES.length} 套模板`;
-      } else if (mod === "word") {
+      } else if (resolvedMod === "word") {
         titleInp.value = WordStudio.state.title;
         WordStudio.refreshOutlineAndStats();
-      } else if (mod === "excel") {
+      } else if (resolvedMod === "excel") {
         titleInp.value = ExcelStudio.state.title;
         ExcelStudio.updateFormulaBarAndStats();
-      } else if (mod === "ppt") {
+      } else if (resolvedMod === "ppt") {
         titleInp.value = PptStudio.state.title;
         PptStudio.renderThumbnails();
         PptStudio.fitArtboardToViewport();
-      } else if (mod === "pdf") {
+      } else if (resolvedMod === "pdf") {
         titleInp.value = PdfStudio.state.title;
         PdfStudio.renderThumbnails();
       }
     }
     this.syncSaveIndicator();
+  },
+
+  _isMarkdownTab(t) {
+    if (!t || t.module !== "word") return false;
+    const fmt = String(t.format || "").toLowerCase();
+    const sm = t.snapshot?.state?.mode || "";
+    return fmt === "md" || fmt === "markdown" || sm === "split-md" || sm === "raw-md";
+  },
+
+  _isStructuredTab(t) {
+    if (!t || t.module !== "word") return false;
+    const fmt = String(t.format || "").toLowerCase();
+    const sm = t.snapshot?.state?.mode || "";
+    return sm === "json" || ["json", "jsonc", "jsonl", "yaml", "yml", "xml", "conf", "ini", "toml", "env", "sql", "ddl", "dml"].includes(fmt);
   },
 
   switchModule(mod) {
@@ -37563,9 +39908,43 @@ const AirOfficeApp = {
       return;
     }
 
-    // Activate most recently used open tab of this studio, or wrap starter doc as a new tab
+    if (mod === "md") {
+      const mdTabs = this.tabs
+        .filter(t => this._isMarkdownTab(t))
+        .sort((a, b) => (b.lastActiveAt || 0) - (a.lastActiveAt || 0));
+      if (mdTabs.length > 0) {
+        this.activateTab(mdTabs[0].id);
+        if (WordStudio.state.mode !== "split-md" && WordStudio.state.mode !== "raw-md") {
+          WordStudio.setMode("split-md", { silent: true, skipRender: !!WordStudio._largeDocState });
+        }
+        return;
+      }
+      this.createBlankDocument("md");
+      return;
+    }
+
+    if (mod === "json") {
+      const jsonTabs = this.tabs
+        .filter(t => this._isStructuredTab(t))
+        .sort((a, b) => (b.lastActiveAt || 0) - (a.lastActiveAt || 0));
+      if (jsonTabs.length > 0) {
+        this.activateTab(jsonTabs[0].id);
+        if (WordStudio.state.mode !== "json") {
+          WordStudio.setMode("json", { silent: true });
+        }
+        return;
+      }
+      this.createBlankDocument("json");
+      return;
+    }
+
+    // Activate most recently used open tab of this studio (excluding MD/JSON when clicking Word!)
     const candidates = this.tabs
-      .filter(t => t.module === mod)
+      .filter(t => {
+        if (t.module !== mod) return false;
+        if (mod === "word") return !this._isMarkdownTab(t) && !this._isStructuredTab(t);
+        return true;
+      })
       .sort((a, b) => (b.lastActiveAt || 0) - (a.lastActiveAt || 0));
     if (candidates.length > 0) {
       this.activateTab(candidates[0].id);
@@ -37573,6 +39952,9 @@ const AirOfficeApp = {
     }
 
     this.captureActiveTabState();
+    if (mod === "word" && WordStudio.state.mode !== "wysiwyg") {
+      WordStudio.loadTemplatePayload(DESIGNER_TEMPLATES.find(t => t.id === "w_swiss_memo").payload);
+    }
     const tab = this.registerLoadedDocumentAsTab(mod, { bound: this._boundFiles[mod] || {} });
     if (tab) {
       this.recordRecentFile({
@@ -37591,7 +39973,30 @@ const AirOfficeApp = {
   createBlankDocument(mod) {
     this.captureActiveTabState();
     let tab = null;
-    if (mod === "sql") {
+    if (mod === "md") {
+      WordStudio.loadMarkdownDocument({
+        title: "笔记.md",
+        markdown: DEFAULT_MD_STARTER
+      });
+      tab = this.registerLoadedDocumentAsTab("word", {
+        bound: { filename: "笔记.md", format: "md" },
+        title: "笔记.md",
+        format: "md"
+      });
+      showToast("已打开独立 Markdown 工作台");
+    } else if (mod === "json") {
+      WordStudio.loadStructuredDocument({
+        title: "config.json",
+        kind: "json",
+        rawText: DEFAULT_JSON_STARTER
+      });
+      tab = this.registerLoadedDocumentAsTab("word", {
+        bound: { filename: "config.json", format: "json" },
+        title: "config.json",
+        format: "json"
+      });
+      showToast("已打开独立 JSON 结构化工作台");
+    } else if (mod === "sql") {
       WordStudio.loadStructuredDocument({
         title: "query.sql",
         kind: "sql",
@@ -37909,15 +40314,29 @@ const AirOfficeApp = {
       { cat: "文件", label: "打开本地文件，支持多选 (⌘O)", run: () => this.triggerOpenFile() },
       { cat: "文件", label: "保存当前文档 (⌘S)", run: () => this.saveCurrentDocument({ saveAs: false }) },
       { cat: "文件", label: "另存为... (⌘⇧S)", run: () => this.openSaveAsModal() },
+      { cat: "文件", label: "新建 Markdown 笔记工作台", run: () => this.createBlankDocument("md") },
+      { cat: "文件", label: "新建 JSON 结构化工作台", run: () => this.createBlankDocument("json") },
       { cat: "文件", label: "新建 SQL 脚本工作台", run: () => this.createBlankDocument("sql") },
       { cat: "导航", label: "打开模板馆", run: () => this.switchModule("templates") },
-      { cat: "导航", label: "切换至文字工作台", run: () => this.switchModule("word") },
-      { cat: "导航", label: "切换至表格工作台", run: () => this.switchModule("excel") },
-      { cat: "导航", label: "切换至演示工作台", run: () => this.switchModule("ppt") },
-      { cat: "导航", label: "切换至 PDF 工作台", run: () => this.switchModule("pdf") },
+      { cat: "导航", label: "切换至文字工作台 (AirDoc)", run: () => this.switchModule("word") },
+      { cat: "导航", label: "切换至独立 Markdown 工作台 (AirMD)", run: () => this.switchModule("md") },
+      { cat: "导航", label: "切换至独立 JSON 工作台 (AirJSON)", run: () => this.switchModule("json") },
+      { cat: "导航", label: "切换至表格工作台 (AirSheet)", run: () => this.switchModule("excel") },
+      { cat: "导航", label: "切换至演示工作台 (AirSlide)", run: () => this.switchModule("ppt") },
+      { cat: "导航", label: "切换至 PDF 工作台 (AirPDF)", run: () => this.switchModule("pdf") },
+      { cat: "MD", label: "插入 Obsidian / GitHub 提示框 Callout", run: () => { this.switchModule("md"); WordStudio.insertMarkdownSnippet("callout"); } },
+      { cat: "MD", label: "开启 / 关闭 Typora 专注段落聚焦模式", run: () => { this.switchModule("md"); WordStudio.toggleFocusParagraphMode(); } },
+      { cat: "MD", label: "一键复制 Markdown 富文本（适配公众号/飞书）", run: () => { this.switchModule("md"); WordStudio.copyMarkdownAsRichHtml(); } },
+      { cat: "MD", label: "导出独立美化网页 HTML", run: () => { this.switchModule("md"); WordStudio.exportStandaloneHtml(); } },
+      { cat: "JSON", label: "智能修复残缺 JSON（尾逗号/单引号/注释）", run: () => { this.switchModule("json"); WordStudio.repairCurrentJsonSource(); } },
+      { cat: "JSON", label: "JSON 语义结构对比 Diff", run: () => { this.switchModule("json"); WordStudio.openJsonDiffModal(); } },
+      { cat: "JSON", label: "从 JSON 一键生成 TypeScript / Go / Python / Schema", run: () => { this.switchModule("json"); WordStudio.openJsonCodeGenModal(); } },
+      { cat: "JSON", label: "JSON 一键转换为 YAML / XML / TOML", run: () => { this.switchModule("json"); WordStudio.convertCurrentJsonTo("yaml"); } },
       { cat: "SQL", label: "打开表格 SQL 查询台 (SELECT / GROUP BY)", run: () => { this.switchModule("excel"); ExcelStudio.toggleSqlPanel(true); } },
-      { cat: "SQL", label: "格式化当前 SQL / 结构化源码", run: () => { this.switchModule("word"); WordStudio.formatCurrentJson({ indent: 2 }); } },
+      { cat: "SQL", label: "格式化当前 SQL / 结构化源码", run: () => { this.switchModule("json"); WordStudio.formatCurrentJson({ indent: 2 }); } },
       { cat: "文字", label: "查找与替换 (⌘F / ⌘H)", run: () => { this.switchModule("word"); WordStudio.openFindBar({ showReplace: true }); } },
+      { cat: "文字", label: "插入 Notion 风格高亮提示框 Callout", run: () => { this.switchModule("word"); WordStudio.insertWordCallout(); } },
+      { cat: "文字", label: "开启 / 关闭专注段落写作模式", run: () => { this.switchModule("word"); WordStudio.toggleFocusParagraphMode(); } },
       { cat: "文字", label: "字数与阅读统计详情", run: () => { this.switchModule("word"); WordStudio.openWordCountModal(); } },
       { cat: "文字", label: "页面设置（横向/纵向、页边距）", run: () => { this.switchModule("word"); WordStudio.openPageSetupModal(); } },
       { cat: "文字", label: "大小写 / 全半角转换", run: () => { this.switchModule("word"); WordStudio.openCaseConvertModal(); } },
@@ -37953,16 +40372,27 @@ const AirOfficeApp = {
       { cat: "表格", label: "数据分列（按分隔符拆分为多列）", run: () => { this.switchModule("excel"); ExcelStudio.openTextToColumnsModal(); } },
       { cat: "表格", label: "行列转置", run: () => { this.switchModule("excel"); ExcelStudio.transposeCurrentSheet(); } },
       { cat: "表格", label: "填充空白单元格", run: () => { this.switchModule("excel"); ExcelStudio.openFillBlanksModal(); } },
+      { cat: "表格", label: "一键清理空白行", run: () => { this.switchModule("excel"); ExcelStudio.dropEmptyRows(); } },
+      { cat: "表格", label: "复制选区为 Markdown 表格", run: () => { this.switchModule("excel"); ExcelStudio.copySelectionAsMarkdownTable(); } },
       { cat: "表格", label: "自适应全部列宽", run: () => { this.switchModule("excel"); ExcelStudio.autoFitAllColumns(); } },
       { cat: "表格", label: "冻结表头 / 首列", run: () => { this.switchModule("excel"); document.getElementById("excel-btn-freeze")?.click(); } },
       { cat: "表格", label: "解析 18 位身份证", run: () => { this.switchModule("excel"); ExcelStudio.oneClickParseIdCards(); } },
       { cat: "表格", label: "拆解合并单元格并向下填充", run: () => { this.switchModule("excel"); ExcelStudio.unmergeAndAutoFillDown(); } },
       { cat: "表格", label: "数据透视汇总", run: () => { this.switchModule("excel"); ExcelStudio.openInstantPivotModal(); } },
+      { cat: "演示", label: "打开幻灯片网格总览 (Figma / Keynote)", run: () => { this.switchModule("ppt"); PptStudio.openSlideGridModal?.(); } },
+      { cat: "演示", label: "插入智能时间轴图示 (Gamma)", run: () => { this.switchModule("ppt"); PptStudio.insertElement?.("timeline"); } },
+      { cat: "演示", label: "插入三步流程图示 (Pitch)", run: () => { this.switchModule("ppt"); PptStudio.insertElement?.("steps"); } },
+      { cat: "演示", label: "插入双栏对比卡", run: () => { this.switchModule("ppt"); PptStudio.insertElement?.("compare"); } },
       { cat: "演示", label: "搜索全部幻灯片 (⌘F)", run: () => { this.switchModule("ppt"); PptStudio.openFindBar(); } },
       { cat: "演示", label: "新建空白幻灯片", run: () => { this.switchModule("ppt"); PptStudio.addSlideWithLayout("pure-blank"); } },
       { cat: "演示", label: "水平等距分布元素", run: () => { this.switchModule("ppt"); PptStudio.distributeElementsHorizontally(); } },
       { cat: "演示", label: "智能网格排版", run: () => { this.switchModule("ppt"); PptStudio.autoTidyCurrentSlide(); } },
-      { cat: "演示", label: "全屏放映", run: () => { this.switchModule("ppt"); PptStudio.startPresentation(); } },
+      { cat: "演示", label: "全屏演讲者控制台放映 (计时器/备注/黑屏)", run: () => { this.switchModule("ppt"); PptStudio.startPresentation(); } },
+      { cat: "PDF", label: "打开可视化页面整理网格", run: () => { this.switchModule("pdf"); PdfStudio.openPageOrganizerModal?.(); } },
+      { cat: "PDF", label: "切换夜间反色护眼模式 (UPDF)", run: () => { this.switchModule("pdf"); PdfStudio.setReadingMode?.("night"); } },
+      { cat: "PDF", label: "切换羊皮暖纸护眼模式", run: () => { this.switchModule("pdf"); PdfStudio.setReadingMode?.("sepia"); } },
+      { cat: "PDF", label: "切换双页并排摊开视图", run: () => { this.switchModule("pdf"); PdfStudio.toggleTwoPageSpread?.(); } },
+      { cat: "PDF", label: "加盖「已审阅 APPROVED」商务印章", run: () => { this.switchModule("pdf"); PdfStudio.addPresetStamp?.("approved"); } },
       { cat: "PDF", label: "查找 PDF 全文 (⌘F)", run: () => { this.switchModule("pdf"); PdfStudio.openFindBar(); } },
       { cat: "PDF", label: "开启 PDF 原地改字", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-edit-text")?.click(); } },
       { cat: "PDF", label: "纯净视图", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-clean-view")?.click(); } },

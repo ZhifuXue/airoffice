@@ -1,78 +1,78 @@
 {
   "app": "AirOffice (轻氧办公)",
-  "version": "1.10.0",
-  "buildTimestamp": 1798214097,
-  "buildTimeISO": "2026-12-25T15:54:57Z",
-  "commit": "cf5697c",
+  "version": "1.11.0",
+  "buildTimestamp": 1798216847,
+  "buildTimeISO": "2026-12-25T16:40:47Z",
+  "commit": "e067949",
   "portalUrl": "https://evergreen-8b.vercel.app/airoffice",
   "pagesUrl": "https://zhifuxue.github.io/airoffice/",
   "githubUrl": "https://github.com/ZhifuXue/airoffice",
   "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-  "notes": "全网顶级多页签最佳实践全面落地！集齐 Chrome/Edge/Arc/Safari/VS Code/JetBrains/WPS/Obsidian/Figma 多页签精华：1) 8 色可折叠彩色页签分组（拖拽入组/折叠省空间/右键整组管理与跨重启持久化）；2) 悬停实时内容预览卡片（Word 摘要/Excel 4×4 迷你数据表/PPT 页数与路径快捷键）；3) 双文档左右分屏对照视图（Alt+\\，支持拖拽调宽、同步滚动核对、Excel 切表、一键左右交换编辑）；4) MRU 快速页签切换器（⌘E / Alt+Q）与一秒切回上一页签（Alt+`）；5) 顶部水平胶囊 ↔ 左侧垂直页签栏一键切换（Alt+V，完整显示长中文文件名 + 实时筛选 + 拖拽调宽）；6) 同名文档自动路径/格式消歧、双击页签原地重命名、横向溢出滚动箭头、最近关闭列表指定恢复、一键保存全部未保存页签（⌘⌥S）、批量关闭防丢改动安全确认与原生「在访达/文件夹中显示」。",
+  "notes": "新增「MD」与「JSON」独立左侧边栏专属工作台，全套件吸纳全网顶尖软件亮点全面升级！1) AirMD（对标 Typora/Obsidian/Notion）：独立左侧 MD 入口与专属工具条、Obsidian [!NOTE]/[!TIP]/[!WARNING] 提示卡片、YAML Frontmatter 美化卡片、预览区点击勾选待办实时回写源码、快捷语法块一键插入、Typora 聚焦打字机与 ⌘/ 极速切源码、一键复制公众号/飞书富文本与导出独立美化 HTML；2) AirJSON（对标 JSON Crack/Insomnia/DevTools）：独立左侧 JSON 入口、JSONPath 实时查询（支持通配符与条件过滤）、残缺 JSON 智能修复、语义级 JSON Diff 对比、一键转 YAML/XML/TOML/反转义、一键生成 TypeScript/Go Struct/Python dataclass/JSON Schema；3) AirDoc（对标 Notion/Craft）：正文输入 `/` 弹出 Notion 风格斜杠快捷插入菜单、Callout 提示卡与段落聚焦写作；4) AirSheet（对标 Airtable/Google Sheets/WPS）：底部状态栏选区可点击实时汇总胶囊（计数/求和/均值/最小/最大，单击复制）、一键清理空行与选区复制为 Markdown 表格；5) AirSlide（对标 Keynote/Figma/Pitch/Gamma）：幻灯片网格总览排序弹窗、切换动画、Gamma 时间轴 / Pitch 三步流程 / 双栏对比智能图示、元素防误拖锁定、Keynote 演讲者控制台（计时器/备注浮窗 N/黑屏暂停 B）；6) AirPDF（对标 PDF Expert/UPDF/Apple Preview）：夜间反色护眼与羊皮暖纸模式、双页并排摊开、可视化页面整理网格与页码范围批量提取、自动带日期商务印章（已审阅/机密/草稿/加急）与右侧可点击全文批注速览跳转。",
   "packages": {
     "win-x64-setup": {
-      "name": "AirOffice-Setup-1.10.0-Windows-x64.exe",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.10.0-Windows-x64.exe",
+      "name": "AirOffice-Setup-1.11.0-Windows-x64.exe",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.11.0-Windows-x64.exe",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/win-setup",
       "driveViewUrl": "https://drive.google.com/file/d/15ITzkTKHTnMf7TIm7iubtntlj0knIAR7/view",
-      "sizeBytes": 3093587,
-      "sha256": "17bae25a1d8e42ac9e66027495d339c36b1680ac7851f49e43d28233c5616e22"
+      "sizeBytes": 3118177,
+      "sha256": "07332ed97d98d433e7582fe291e3ec034e81b30bf7795f5b9e2b722f99e85035"
     },
     "win-x64-portable": {
-      "name": "AirOffice-Portable-1.10.0-Windows-x64.exe",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.10.0-Windows-x64.exe",
+      "name": "AirOffice-Portable-1.11.0-Windows-x64.exe",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.11.0-Windows-x64.exe",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/win-portable",
       "driveViewUrl": "https://drive.google.com/file/d/1_xV4W-tPe2aRlGSLz_1qQOzd7KtZ4dfH/view",
-      "sizeBytes": 9633280,
-      "sha256": "3764d60af384058188e5e5f053864089f058677a8c4b49765aed3460bc063ec2"
+      "sizeBytes": 9767936,
+      "sha256": "b4ff767584a148577d018412c7a477843546c0836a3f6a0dbd257c5861f7e861"
     },
     "mac-arm64": {
-      "name": "AirOffice-Mac-1.10.0-AppleSilicon-arm64.zip",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.10.0-AppleSilicon-arm64.zip",
+      "name": "AirOffice-Mac-1.11.0-AppleSilicon-arm64.zip",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.11.0-AppleSilicon-arm64.zip",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/mac-arm64",
       "driveViewUrl": "https://drive.google.com/file/d/1k_HoNy-wsu-D5BEIDfy3z5z_jpwNk32b/view",
-      "sizeBytes": 3523189,
-      "sha256": "3ea983c8433381e009e966c36b32989d420c5e2bf3e4f8510e2f324383d375b1"
+      "sizeBytes": 3558298,
+      "sha256": "88512b396b5f760d4c7c6cf00dbc6798ef865f6d1afaad55ee68fd582e6de4c9"
     },
     "mac-x64": {
-      "name": "AirOffice-Mac-1.10.0-Intel-x64.zip",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.10.0-Intel-x64.zip",
+      "name": "AirOffice-Mac-1.11.0-Intel-x64.zip",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.11.0-Intel-x64.zip",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/mac-x64",
       "driveViewUrl": "https://drive.google.com/file/d/1PLW-MnLBj82i-A7DkECMwyWW5MJrKckc/view",
-      "sizeBytes": 3725758,
-      "sha256": "0b8b38dd82e995a9a72424a65a588e8f52988e37680389682c13efcd78fabba3"
+      "sizeBytes": 3759849,
+      "sha256": "91a4971cac3ab0506e836fd5f165b35a69021eb5f4fff983d6f2eab791ea5ea2"
     },
     "mac-universal": {
-      "name": "AirOffice-Mac-1.10.0-Universal.zip",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.10.0-Universal.zip",
+      "name": "AirOffice-Mac-1.11.0-Universal.zip",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.11.0-Universal.zip",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/mac-universal",
       "driveViewUrl": "https://drive.google.com/file/d/1PLW-MnLBj82i-A7DkECMwyWW5MJrKckc/view",
-      "sizeBytes": 7154047,
-      "sha256": "324d18e2efd04fb9c1c359552bce5dd488559fe3c33b1d0c8b0f14952b9c3efb"
+      "sizeBytes": 7226489,
+      "sha256": "20a682aaa6b99c93a5f959c3dd9a39acb614506a0062ea17d7dfe9136459552f"
     },
     "mac-dmg-arm64": {
-      "name": "AirOffice-Installer-1.10.0-macOS-AppleSilicon-arm64.dmg",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.10.0-macOS-AppleSilicon-arm64.dmg",
+      "name": "AirOffice-Installer-1.11.0-macOS-AppleSilicon-arm64.dmg",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.11.0-macOS-AppleSilicon-arm64.dmg",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/mac-dmg-arm64",
       "driveViewUrl": "https://drive.google.com/file/d/1fapv5OHe8z52ydxAj0Es3JXrRZBID-cV/view",
-      "sizeBytes": 3514364,
-      "sha256": "fb603c6ba308c5b71e41a886c3b5188d131b2283dd530a95954d51a2ce320f52"
+      "sizeBytes": 3549773,
+      "sha256": "3283004b6367d127eccf6a8b62e44a4b8760928fe152955232e6f91ae920cd75"
     },
     "mac-dmg-x64": {
-      "name": "AirOffice-Installer-1.10.0-macOS-Intel-x64.dmg",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.10.0-macOS-Intel-x64.dmg",
+      "name": "AirOffice-Installer-1.11.0-macOS-Intel-x64.dmg",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.11.0-macOS-Intel-x64.dmg",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/mac-dmg-x64",
       "driveViewUrl": "https://drive.google.com/file/d/1wVjtNwGhjcTz-HOuUsIEuckLanjYBTeG/view",
-      "sizeBytes": 3712506,
-      "sha256": "27a2e0bb90fb2bb7912bc20bec33b516ccc7b0c82e8549b5b607e2f2f41b9e22"
+      "sizeBytes": 3744230,
+      "sha256": "9c4bebd8ffa64d6191581748125c95a4db9d41ee4c2ab115f903569fae32e7b8"
     },
     "mac-dmg-universal": {
-      "name": "AirOffice-Installer-1.10.0-macOS-Universal.dmg",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.10.0-macOS-Universal.dmg",
+      "name": "AirOffice-Installer-1.11.0-macOS-Universal.dmg",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.11.0-macOS-Universal.dmg",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/mac-dmg-universal",
       "driveViewUrl": "https://drive.google.com/file/d/1crk1rQa-x92ovzT1-W9u68AJLA6CgMoa/view",
-      "sizeBytes": 7130505,
-      "sha256": "d35f7f2c45b310d9c15628e10d400cc5dc3e9ead6b83e4660e9df58a33ed0c65"
+      "sizeBytes": 7198126,
+      "sha256": "9d65df8ef264466aca348dfd1b0a3ddcec8ad0d50a90db4245fac164963909b2"
     },
     "macos-installer-script": {
       "name": "Install-macOS.command",
@@ -80,23 +80,23 @@
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/macos-installer",
       "driveViewUrl": "https://drive.google.com/file/d/1slpgT-J_uNg7YILQiaMaUs9QECJs6TCK/view",
       "sizeBytes": 4936,
-      "sha256": "419b3261b056b0f344dce197d55d860d325924ae4a13db85ee75be73b84df732"
+      "sha256": "ca6bbf461be30e74fe6ea4a174b8f86ab7d84180de594cf0bf43ab0e2a43a230"
     },
     "linux-deb": {
-      "name": "AirOffice-1.10.0-Linux-amd64.deb",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.10.0-Linux-amd64.deb",
+      "name": "AirOffice-1.11.0-Linux-amd64.deb",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.11.0-Linux-amd64.deb",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/linux-deb",
       "driveViewUrl": "https://drive.google.com/file/d/1ZTWAzAwmtZjYYC5321oqG_QmZ4-QMZIJ/view",
-      "sizeBytes": 2939678,
-      "sha256": "906288cae5b8d635564a5fb664dbdc20d0f39c4622bfaac8c73f9b52f7f00e39"
+      "sizeBytes": 2962316,
+      "sha256": "93ec2ea1266257ecadfc157aae90a57fe99c6514ec207a9e81030f441a9ef8e3"
     },
     "linux-portable": {
-      "name": "AirOffice-1.10.0-Linux-x86_64-Portable.tar.gz",
-      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.10.0-Linux-x86_64-Portable.tar.gz",
+      "name": "AirOffice-1.11.0-Linux-x86_64-Portable.tar.gz",
+      "url": "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.11.0-Linux-x86_64-Portable.tar.gz",
       "portalDownloadUrl": "https://evergreen-8b.vercel.app/airoffice/download/linux-portable",
       "driveViewUrl": "https://drive.google.com/file/d/124RDs1Xeb5IquEpHyYeJFjOSaODhJb2d/view",
-      "sizeBytes": 3514449,
-      "sha256": "561f67dd1bf7bf47923c812c89f7f30ca00f5f61dd1ddfbef7af415672be338f"
+      "sizeBytes": 3546391,
+      "sha256": "ed8cdd6451eaa0b0c6a7a99fb473fed816a0f1177d24ad108768522f92ce3045"
     }
   }
 }

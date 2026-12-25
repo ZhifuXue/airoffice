@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.10.0"
+VERSION = "1.11.0"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "全网顶级多页签最佳实践全面落地！集齐 Chrome/Edge/Arc/Safari/VS Code/JetBrains/WPS/Obsidian/Figma 多页签精华：1) 8 色可折叠彩色页签分组（拖拽入组/折叠省空间/右键整组管理与跨重启持久化）；2) 悬停实时内容预览卡片（Word 摘要/Excel 4×4 迷你数据表/PPT 页数与路径快捷键）；3) 双文档左右分屏对照视图（Alt+\\，支持拖拽调宽、同步滚动核对、Excel 切表、一键左右交换编辑）；4) MRU 快速页签切换器（⌘E / Alt+Q）与一秒切回上一页签（Alt+`）；5) 顶部水平胶囊 ↔ 左侧垂直页签栏一键切换（Alt+V，完整显示长中文文件名 + 实时筛选 + 拖拽调宽）；6) 同名文档自动路径/格式消歧、双击页签原地重命名、横向溢出滚动箭头、最近关闭列表指定恢复、一键保存全部未保存页签（⌘⌥S）、批量关闭防丢改动安全确认与原生「在访达/文件夹中显示」。",
+        "notes": "新增「MD」与「JSON」独立左侧边栏专属工作台，全套件吸纳全网顶尖软件亮点全面升级！1) AirMD（对标 Typora/Obsidian/Notion）：独立左侧 MD 入口与专属工具条、Obsidian [!NOTE]/[!TIP]/[!WARNING] 提示卡片、YAML Frontmatter 美化卡片、预览区点击勾选待办实时回写源码、快捷语法块一键插入、Typora 聚焦打字机与 ⌘/ 极速切源码、一键复制公众号/飞书富文本与导出独立美化 HTML；2) AirJSON（对标 JSON Crack/Insomnia/DevTools）：独立左侧 JSON 入口、JSONPath 实时查询（支持通配符与条件过滤）、残缺 JSON 智能修复、语义级 JSON Diff 对比、一键转 YAML/XML/TOML/反转义、一键生成 TypeScript/Go Struct/Python dataclass/JSON Schema；3) AirDoc（对标 Notion/Craft）：正文输入 `/` 弹出 Notion 风格斜杠快捷插入菜单、Callout 提示卡与段落聚焦写作；4) AirSheet（对标 Airtable/Google Sheets/WPS）：底部状态栏选区可点击实时汇总胶囊（计数/求和/均值/最小/最大，单击复制）、一键清理空行与选区复制为 Markdown 表格；5) AirSlide（对标 Keynote/Figma/Pitch/Gamma）：幻灯片网格总览排序弹窗、切换动画、Gamma 时间轴 / Pitch 三步流程 / 双栏对比智能图示、元素防误拖锁定、Keynote 演讲者控制台（计时器/备注浮窗 N/黑屏暂停 B）；6) AirPDF（对标 PDF Expert/UPDF/Apple Preview）：夜间反色护眼与羊皮暖纸模式、双页并排摊开、可视化页面整理网格与页码范围批量提取、自动带日期商务印章（已审阅/机密/草稿/加急）与右侧可点击全文批注速览跳转。",
         "packages": packages,
     }
 

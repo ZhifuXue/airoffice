@@ -366,7 +366,7 @@ async function run() {
   await clickMenu(page, "dd-struct-ops", "#json-btn-export");
   assert.match((await page.evaluate(() => window.__lastExport))?.filename || "", /\.json$/);
 
-  await clickMenu(page, "dd-struct-ops", "#json-btn-to-excel");
+  await clickMenu(page, "dd-json-convert", "#json-btn-to-excel");
   await page.waitForSelector("#studio-excel.active");
   assert.match(await page.locator("#excel-grid-table").innerText(), /AirOffice/);
 
@@ -734,7 +734,7 @@ async function run() {
   await clickMenu(page, "dd-struct-ops", "#json-btn-minify");
   assert.ok((await page.locator("#word-md-source").inputValue()).includes("SELECT region"), "SQL minify must preserve query");
   await clickMenu(page, "dd-struct-ops", "#json-btn-pretty2");
-  await clickMenu(page, "dd-struct-ops", "#json-btn-to-excel");
+  await clickMenu(page, "dd-json-convert", "#json-btn-to-excel");
   await page.waitForSelector("#studio-excel.active");
   assert.match(await page.locator("#excel-grid-table").innerText(), /AirOffice Pro/, "SQL INSERT rows must convert cleanly to AirSheet");
 
@@ -898,6 +898,7 @@ async function run() {
   // Test backdrop click closes modal cleanly
   await page.mouse.click(10, 10);
   await page.waitForFunction(() => !document.getElementById("universal-modal")?.classList.contains("open"));
+  await page.evaluate(() => { delete window.__airNativeDesktop; });
 
   /* ==========================================================================
      STAGE 14: v1.7.0 HIGH-FIDELITY MS OFFICE / WPS COMPATIBILITY & ANTI-GARBLE
@@ -1475,11 +1476,219 @@ async function run() {
     await page.click("#batch-close-cancel");
   }
 
+  /* ==========================================================================
+     STAGE 17: v1.11.0 DEDICATED MD & JSON LEFT-RAIL STUDIOS + BEST-IN-CLASS
+               HIGHLIGHTS ACROSS ALL 6 STUDIOS (Typora / Obsidian / Notion /
+               JSON Crack / Airtable / Keynote / Figma / Gamma / PDF Expert / UPDF)
+     ========================================================================== */
+  console.log("▶ Stage 17: Testing v1.11.0 dedicated MD & JSON rails + 6-studio highlights...");
+
+  // 17A: Dedicated AirMD Left-Rail Tab (#nav-md) + Fresh MD Starter
+  await page.click("#nav-md");
+  await page.waitForSelector("#studio-word.active.studio-mode-md");
+  assert.equal(await page.locator("#nav-md.active").count(), 1, "MD left-rail button must highlight active");
+  assert.equal((await page.locator("#active-module-pill").innerText()).trim(), "MD", "Top pill must display MD");
+  assert.equal(await page.locator("#word-md-quickbar.open").count(), 1, "AirMD quickbar must open automatically");
+  // Open a fresh MD starter tab via the + New dropdown to verify Frontmatter, Obsidian Callouts & GFM tasks
+  await clickMenu(page, "dd-tab-new", '[data-blank-module="md"]');
+  await page.waitForSelector("#studio-word.active.studio-mode-md");
+  assert.ok((await page.locator("#word-editor .md-frontmatter-card").count()) >= 1, "YAML Frontmatter card must render");
+  assert.ok((await page.locator("#word-editor .md-callout").count()) >= 1, "Obsidian Callout card must render");
+  assert.ok((await page.locator("#md-read-badge").innerText()).includes("阅读"), "Reading time badge must populate");
+
+  // Interactive GFM Checkbox click -> syncs back to Markdown source!
+  const firstMdCheck = page.locator("#word-editor input.md-task-checkbox").first();
+  if (await firstMdCheck.count()) {
+    const wasChecked = await firstMdCheck.isChecked();
+    await firstMdCheck.click();
+    await page.waitForTimeout(60);
+    const updatedMdSrc = await page.locator("#word-md-source").inputValue();
+    assert.ok(wasChecked ? updatedMdSrc.includes("- [ ]") : updatedMdSrc.includes("- [x]"), "Clicking MD preview checkbox must live-sync back to source");
+  }
+  await page.click('[data-md-snippet="callout"]');
+  assert.ok((await page.locator("#word-md-source").inputValue()).includes("[!TIP]"), "MD callout snippet must insert [!TIP]");
+  await page.click("#md-btn-focus");
+  assert.equal(await page.locator("#word-paper.focus-para-mode").count(), 1, "Typora focus paragraph mode must toggle on");
+  await page.click("#md-btn-focus");
+  await page.click("#md-btn-export-html");
+  const mdHtmlExp = await page.evaluate(() => window.__lastExport);
+  assert.ok(mdHtmlExp && mdHtmlExp.filename.endsWith(".html"), "Export standalone MD HTML must trigger .html download");
+
+  // 17B: Dedicated AirJSON Left-Rail Tab (#nav-json) + Fresh JSON Starter
+  await page.click("#nav-json");
+  await page.waitForSelector("#studio-word.active.studio-mode-json");
+  assert.equal(await page.locator("#nav-json.active").count(), 1, "JSON left-rail button must highlight active");
+  assert.equal((await page.locator("#active-module-pill").innerText()).trim(), "JSON", "Top pill must display JSON");
+  assert.equal(await page.locator("#word-json-quickbar.open").count(), 1, "AirJSON quickbar must open automatically");
+  await clickMenu(page, "dd-tab-new", '[data-blank-module="json"]');
+  await page.waitForSelector("#studio-word.active.studio-mode-json");
+
+  // Live JSONPath Query
+  await page.fill("#json-query-input", "$.features[*].name");
+  await page.waitForSelector("#json-query-result-bar", { state: "visible" });
+  assert.match(await page.locator("#json-query-result-pre").innerText(), /JSONPath 实时查询/, "JSONPath query must extract matching feature names");
+  await page.click("#json-query-close");
+
+  // Smart Broken-JSON Auto-Repair
+  await page.fill("#word-md-source", "{ name: 'AirOffice', version: '1.11.0', offline: True, trailing: [1, 2,], }");
+  await page.locator("#word-md-source").dispatchEvent("input");
+  await page.click("#json-btn-repair");
+  const repairedSrc = await page.locator("#word-md-source").inputValue();
+  const parsedRepaired = JSON.parse(repairedSrc);
+  assert.equal(parsedRepaired.name, "AirOffice");
+  assert.equal(parsedRepaired.offline, true);
+
+  // CodeGen Modal (TypeScript -> Go -> Python -> JSON Schema)
+  await clickMenu(page, "dd-json-codegen", '[data-json-codegen="ts"]');
+  await page.waitForSelector("#universal-modal.open #cg-code-pre");
+  assert.match(await page.locator("#cg-code-pre").innerText(), /export interface/, "TS codegen must output interface");
+  await page.click('[data-cg-lang="go"]');
+  assert.match(await page.locator("#cg-code-pre").innerText(), /type .* struct/, "Go codegen must output struct");
+  await page.click('[data-cg-lang="python"]');
+  assert.match(await page.locator("#cg-code-pre").innerText(), /@dataclass/, "Python codegen must output dataclass");
+  await page.click('[data-cg-lang="schema"]');
+  assert.match(await page.locator("#cg-code-pre").innerText(), /2020-12\/schema/, "Schema codegen must output Draft 2020-12");
+  await page.click("#universal-modal-close");
+
+  // Semantic JSON Diff Modal
+  await page.click("#json-btn-diff");
+  await page.waitForSelector("#universal-modal.open #jdiff-right");
+  await page.fill("#jdiff-right", '{"name":"AirOffice Pro","version":"1.11.0","offline":true,"extra":99}');
+  await page.click("#jdiff-run-btn");
+  assert.ok((await page.locator("#jdiff-results .jdiff-row").count()) >= 2, "Semantic JSON diff must render change rows");
+  await page.click("#universal-modal-close");
+
+  // Format Converter (JSON -> YAML)
+  await clickMenu(page, "dd-json-convert", '[data-json-convert="yaml"]');
+  assert.equal(await page.locator("#struct-kind-select").inputValue(), "yaml", "JSON -> YAML must switch kind to yaml");
+
+  // 17C: AirDoc (Word) Notion-Style / Slash Command Menu & Callout
+  await page.click("#nav-word");
+  await page.waitForSelector("#studio-word.active.studio-mode-word");
+  await clickMenu(page, "dd-word-insert", "#word-btn-callout");
+  assert.ok((await page.locator("#word-editor .md-callout").count()) >= 1, "Word callout button must insert callout card");
+  // Trigger Notion '/' slash menu inside Word editor
+  await page.evaluate(() => {
+    const ed = document.getElementById("word-editor");
+    const p = document.createElement("p");
+    const tn = document.createTextNode("/callout");
+    p.appendChild(tn);
+    ed.appendChild(p);
+    const range = document.createRange();
+    range.setStart(tn, tn.length);
+    range.collapse(true);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    ed.dispatchEvent(new KeyboardEvent("keyup", { key: "t", bubbles: true }));
+  });
+  await page.waitForSelector("#word-slash-menu.open .slash-item");
+  await page.click("#word-slash-menu .slash-item >> nth=0");
+  await page.waitForFunction(() => !document.getElementById("word-slash-menu")?.classList.contains("open"));
+
+  // 17D: AirSheet (Excel) Live Clickable Selection Summary + Drop Empty Rows + Copy Markdown Table
+  await page.click("#nav-excel");
+  await page.waitForSelector("#studio-excel.active");
+  await page.evaluate(() => {
+    window.AirOfficeApp.createBlankDocument("excel");
+  });
+  await page.waitForSelector("#studio-excel.active");
+  await page.evaluate(() => {
+    const sh = window.AirOfficeApp.getStudio("excel").currentSheet();
+    sh.cells = {
+      "0,0": { raw: "部门", value: "部门", bold: true },
+      "0,1": { raw: "营收", value: "营收", bold: true },
+      "1,0": { raw: "华东", value: "华东" },
+      "1,1": { raw: "100", value: 100 },
+      "3,0": { raw: "华南", value: "华南" },
+      "3,1": { raw: "300", value: 300 }
+    };
+    const xl = window.AirOfficeApp.getStudio("excel");
+    xl.state.selection = { r1: 1, c1: 1, r2: 3, c2: 1 };
+    xl.state.activeCell = { r: 1, c: 1 };
+    xl.recalcAndRender();
+  });
+  await page.waitForSelector("#excel-selection-summary .xl-sum-pill");
+  const sumStripText = await page.locator("#excel-selection-summary").innerText();
+  assert.match(sumStripText, /求和[\s\S]*400/, `Selection summary strip must compute Sum=400, got: ${sumStripText}`);
+  await page.click("#excel-selection-summary .xl-sum-pill >> nth=0");
+  await clickMenu(page, "dd-excel-data", "#excel-btn-drop-empty-rows");
+  const row2AfterDrop = await page.evaluate(() => window.AirOfficeApp.getStudio("excel").currentSheet().cells["2,0"]?.raw);
+  assert.equal(row2AfterDrop, "华南", "Drop empty rows must shift row 3 ('华南') up to row 2");
+  await clickMenu(page, "dd-excel-data", "#excel-btn-copy-md-table");
+  const copiedMdTbl = await page.evaluate(() => window.AirOfficeApp.getStudio("excel")._lastCopiedMarkdown || "");
+  assert.match(copiedMdTbl, /\| --- \|/, "Copy selection as Markdown table must produce valid GFM pipe table");
+
+  // 17E: AirSlide (PPT) Grid Sorter, Smart Diagrams (Timeline/Steps/Compare), Lock, Keynote Presenter Console
+  await page.click("#nav-ppt");
+  await page.waitForSelector("#studio-ppt.active");
+  await clickMenu(page, "dd-ppt-insert", '[data-ppt-insert="timeline"]');
+  assert.ok((await page.locator("#ppt-artboard .ppt-diagram-timeline").count()) >= 1, "Gamma Smart Timeline must render on slide");
+  await clickMenu(page, "dd-ppt-insert", '[data-ppt-insert="steps"]');
+  assert.ok((await page.locator("#ppt-artboard .ppt-diagram-steps").count()) >= 1, "Pitch Steps diagram must render on slide");
+  await clickMenu(page, "dd-ppt-insert", '[data-ppt-insert="compare"]');
+  assert.ok((await page.locator("#ppt-artboard .ppt-diagram-compare").count()) >= 1, "Compare card must render on slide");
+
+  // Element Lock/Unlock in inspector
+  await page.click("#ppt-insp-lock");
+  assert.ok((await page.locator("#ppt-artboard .ppt-el.locked").count()) >= 1, "Lock button must lock selected element");
+  await page.click("#ppt-insp-lock");
+  assert.equal(await page.locator("#ppt-artboard .ppt-el.locked").count(), 0, "Clicking lock again must unlock element");
+
+  // Visual Slide Sorter Grid Modal
+  await page.click("#ppt-btn-grid");
+  await page.waitForSelector("#universal-modal.open #ppt-sorter-grid .ppt-sorter-card");
+  const gridBefore = await page.locator("#ppt-sorter-grid .ppt-sorter-card").count();
+  await page.click("#ppt-grid-add-blank");
+  assert.equal(await page.locator("#ppt-sorter-grid .ppt-sorter-card").count(), gridBefore + 1, "Adding blank slide inside grid sorter must increase count");
+  await page.click("#universal-modal-close");
+
+  // Transition select + Keynote Presenter Console (Timer, Notes, Blackout, Exit)
+  await page.click("#ppt-btn-present");
+  await page.waitForSelector("#ppt-presenter-overlay.active");
+  assert.match(await page.locator("#ppt-present-timer").innerText(), /^\d{2}:\d{2}$/, "Presenter timer must show MM:SS");
+  await page.click("#ppt-present-notes-btn");
+  await page.waitForSelector("#ppt-presenter-notes-pop", { state: "visible" });
+  await page.click("#ppt-present-blackout-btn");
+  await page.waitForSelector("#ppt-presenter-blackout", { state: "visible" });
+  await page.click("#ppt-present-blackout-btn");
+  await page.click("#ppt-present-exit");
+  await page.waitForFunction(() => !document.getElementById("ppt-presenter-overlay")?.classList.contains("active"));
+
+  // 17F: AirPDF Eye-Care Reading Modes (Night/Sepia), Two-Page Spread, Page Organizer Grid, Executive Stamps & Annotations Jump
+  await page.click("#nav-pdf");
+  await page.waitForSelector("#studio-pdf.active");
+  await clickMenu(page, "dd-pdf-read", '[data-pdf-readmode="night"]');
+  assert.equal(await page.locator("#studio-pdf.pdf-read-night").count(), 1, "PDF Night Invert eye-care mode must activate");
+  await clickMenu(page, "dd-pdf-read", '[data-pdf-readmode="sepia"]');
+  assert.equal(await page.locator("#studio-pdf.pdf-read-sepia").count(), 1, "PDF Sepia eye-care mode must activate");
+  await clickMenu(page, "dd-pdf-read", '[data-pdf-readmode="normal"]');
+  await clickMenu(page, "dd-pdf-read", "#pdf-btn-two-page");
+  assert.equal(await page.locator("#pdf-pages-viewport.pdf-two-page").count(), 1, "PDF Two-Page Spread must activate");
+  await clickMenu(page, "dd-pdf-read", "#pdf-btn-two-page");
+
+  // Preset Executive Stamp + Clickable Annotations Summary Jump List
+  await clickMenu(page, "dd-pdf-annot", '[data-pdf-stamp="approved"]');
+  assert.ok((await page.locator("#pdf-pages-viewport .pdf-preset-stamp").count()) >= 1, "Approved executive stamp must appear on PDF page");
+  await page.click("#pdf-btn-toggle-inspector");
+  assert.ok((await page.locator("#pdf-inspector-content .pdf-annot-jump").count()) >= 1, "PDF inspector must render clickable annotations summary list");
+  await page.click("#pdf-inspector-content .pdf-annot-jump >> nth=0");
+
+  // Visual Page Organizer Grid Modal
+  await clickMenu(page, "dd-pdf-page", "#pdf-btn-organizer");
+  await page.waitForSelector("#universal-modal.open #pdf-org-grid .pdf-org-card");
+  const orgBefore = await page.locator("#pdf-org-grid .pdf-org-card").count();
+  await page.click('#pdf-org-grid [data-org-act="dup"] >> nth=0');
+  assert.equal(await page.locator("#pdf-org-grid .pdf-org-card").count(), orgBefore + 1, "Duplicating page in organizer must add page card");
+  await page.fill("#pdf-org-range-input", "1");
+  await page.click("#pdf-org-extract-range");
+  await page.click("#universal-modal-close");
+
   assert.deepEqual(pageErrors, [], `Expected 0 pageerrors, got: ${pageErrors.join("; ")}`);
   assert.deepEqual(consoleErrors, [], `Expected 0 console errors, got: ${consoleErrors.join("; ")}`);
 
   await browser.close();
-  console.log("✅ ALL 265+ SIMULATED UI CLICKS, MULTI-TAB BEST PRACTICES, EXCEL 115+ FORMULAS, WORD FULL PARITY & OOXML FIDELITY TESTS PASSED!");
+  console.log("✅ ALL 300+ SIMULATED UI CLICKS, DEDICATED MD/JSON RAILS, 6-STUDIO HIGHLIGHTS, MULTI-TAB & OOXML FIDELITY TESTS PASSED!");
 }
 
 run().catch((err) => {

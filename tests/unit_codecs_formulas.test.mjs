@@ -11,6 +11,23 @@ import {
   extractTabHoverPreviewData,
   renderSplitPaneContentHtml
 } from "../web/js/core/tab_manager_helpers.js";
+import {
+  repairBrokenJson,
+  evaluateJsonPath,
+  computeJsonSemanticDiff,
+  jsonToYaml,
+  jsonToXml,
+  jsonToToml,
+  generateCodeFromJson,
+  escapeJsonAsString,
+  unescapeJsonString,
+  enhanceMarkdownHtml,
+  toggleNthMarkdownCheckbox,
+  buildStandaloneMarkdownHtml,
+  computeExcelSelectionSummary,
+  transposeMatrix2D,
+  splitCellTextByDelimiter
+} from "../web/js/core/office_power_tools.js";
 
 import {
   exportDocxFromBlocks,
@@ -1829,6 +1846,98 @@ test("19. v1.10.0 World-Class Multi-Tab Engine (Color Groups, MRU, Disambiguatio
   assert.match(splitExcelHtml, /data-split-sheet="1"/);
   assert.match(splitExcelHtml, /现金/);
 });
+
+/* ==========================================================================
+   TEST 20: v1.11.0 Best-in-Class Office Power Tools (AirMD / AirJSON / AirSheet)
+   ========================================================================== */
+test("20. v1.11.0 AirJSON Repair/JSONPath/Diff/Convert/CodeGen, AirMD Callouts/Tasks & Excel Summary", () => {
+  // 20A: Smart Broken JSON Repair (comments, single quotes, unquoted keys, trailing comma, Python literals)
+  const broken = `// config comment\n{ app: 'AirOffice', active: True, empty: None, list: [1, 2,], }`;
+  const fixed = repairBrokenJson(broken);
+  assert.equal(fixed.repaired, true);
+  assert.equal(fixed.value.app, "AirOffice");
+  assert.equal(fixed.value.active, true);
+  assert.equal(fixed.value.empty, null);
+  assert.deepEqual(fixed.value.list, [1, 2]);
+
+  // 20B: JSONPath Live Query (wildcard, recursive descent, filter expression)
+  const sample = {
+    suite: "AirOffice",
+    modules: [
+      { name: "AirDoc", speed: 10, offline: true },
+      { name: "AirMD", speed: 9, offline: true },
+      { name: "AirJSON", speed: 10, offline: true }
+    ]
+  };
+  const qNames = evaluateJsonPath(sample, "$.modules[*].name");
+  assert.deepEqual(qNames.matches, ["AirDoc", "AirMD", "AirJSON"]);
+  const qFast = evaluateJsonPath(sample, "$.modules[?(@.speed>=10)].name");
+  assert.deepEqual(qFast.matches, ["AirDoc", "AirJSON"]);
+  const qDeep = evaluateJsonPath(sample, "$..speed");
+  assert.deepEqual(qDeep.matches, [10, 9, 10]);
+
+  // 20C: Semantic JSON Diff
+  const diffRes = computeJsonSemanticDiff(
+    { a: 1, b: { x: "old" }, removedKey: true },
+    { a: 1, b: { x: "new" }, addedKey: 42 }
+  );
+  assert.equal(diffRes.summary.added, 1);
+  assert.equal(diffRes.summary.removed, 1);
+  assert.equal(diffRes.summary.changed, 1);
+  assert.equal(diffRes.summary.total, 3);
+
+  // 20D: Format Converters (YAML / XML / TOML / Escape / Unescape)
+  const yamlOut = jsonToYaml({ name: "AirOffice", ver: "1.11.0", tags: ["md", "json"] });
+  assert.match(yamlOut, /name: AirOffice/);
+  assert.match(yamlOut, /- md/);
+  const xmlOut = jsonToXml({ app: { name: "AirOffice", count: 6 } }, "root");
+  assert.match(xmlOut, /<name>AirOffice<\/name>/);
+  const tomlOut = jsonToToml({ title: "Config", server: { port: 8080, tls: true } });
+  assert.match(tomlOut, /\[server\]/);
+  assert.match(tomlOut, /port = 8080/);
+  const esc = escapeJsonAsString('{"hello":"world"}');
+  assert.match(unescapeJsonString(esc), /"hello":\s*"world"/);
+
+  // 20E: Multi-Language Code & JSON Schema Generator (TS / Go / Python / Schema)
+  const tsCode = generateCodeFromJson(sample, "ts", "Workspace");
+  assert.match(tsCode, /export interface Workspace/);
+  const goCode = generateCodeFromJson(sample, "go", "Workspace");
+  assert.match(goCode, /type Workspace struct/);
+  assert.match(goCode, /`json:"suite"`/);
+  const pyCode = generateCodeFromJson(sample, "python", "Workspace");
+  assert.match(pyCode, /@dataclass/);
+  assert.match(pyCode, /class Workspace:/);
+  const schemaCode = generateCodeFromJson(sample, "schema", "Workspace");
+  assert.match(schemaCode, /2020-12\/schema/);
+
+  // 20F: Markdown Enhancements (YAML Frontmatter card, Obsidian Callout, Interactive Checkbox sync, Standalone HTML)
+  const mdSrc = "---\ntitle: 测试文档\nauthor: AirOffice\n---\n\n> [!TIP]\n> 离线极速体验\n\n- [ ] 任务一\n- [x] 任务二\n";
+  const enhanced = enhanceMarkdownHtml(
+    `<blockquote><p>[!TIP]<br>离线极速体验</p></blockquote><ul><li><input type="checkbox" disabled> 任务一</li><li><input type="checkbox" checked disabled> 任务二</li></ul>`,
+    mdSrc
+  );
+  assert.match(enhanced, /md-frontmatter-card/);
+  assert.match(enhanced, /md-callout-tip/);
+  assert.match(enhanced, /data-md-task-idx="0"/);
+  assert.doesNotMatch(enhanced, /\bdisabled\b/);
+  const toggledMd = toggleNthMarkdownCheckbox(mdSrc, 0, true);
+  assert.match(toggledMd, /- \[x\] 任务一/);
+  const standalone = buildStandaloneMarkdownHtml("测试文档", enhanced);
+  assert.match(standalone, /<!DOCTYPE html>/);
+  assert.match(standalone, /<title>测试文档<\/title>/);
+
+  // 20G: Excel Selection Summary + 2D Transpose + Delimiter Split
+  const sumStats = computeExcelSelectionSummary(["¥1,200", 800, "文本", "", "110101199001011234", 1000]);
+  assert.equal(sumStats.count, 5);
+  assert.equal(sumStats.numCount, 3, "18-digit ID card must not be summed as numeric value");
+  assert.equal(sumStats.sum, 3000);
+  assert.equal(sumStats.avg, 1000);
+  assert.equal(sumStats.min, 800);
+  assert.equal(sumStats.max, 1200);
+  assert.deepEqual(transposeMatrix2D([[1, 2, 3], [4, 5, 6]]), [[1, 4], [2, 5], [3, 6]]);
+  assert.deepEqual(splitCellTextByDelimiter("华东, 华南, 华北", ","), ["华东", "华南", "华北"]);
+});
+
 
 
 
