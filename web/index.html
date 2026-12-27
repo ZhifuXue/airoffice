@@ -20,7 +20,7 @@
         <div class="tb-menu brand-menu-pop" style="min-width:238px;">
           <div class="brand-menu-head">
             <div class="brand-menu-title">AirOffice 轻氧办公</div>
-            <span class="brand-menu-ver" id="brand-menu-ver">v1.12.0</span>
+            <span class="brand-menu-ver" id="brand-menu-ver">v1.13.0</span>
           </div>
           <button type="button" class="tool-chip brand-update-item" id="btn-brand-update">
             <span>检查版本更新…</span>
@@ -112,7 +112,7 @@
       </button>
 
       <div class="header-actions">
-        <input type="file" id="global-file-input" multiple accept=".docx,.doc,.md,.markdown,.txt,.rtf,.odt,.html,.htm,.xlsx,.csv,.tsv,.ods,.sql,.ddl,.dml,.psql,.mysql,.json,.jsonc,.jsonl,.ndjson,.geojson,.xml,.plist,.xhtml,.xaml,.svg,.yaml,.yml,.conf,.cfg,.ini,.toml,.env,.properties,.cnf,.log,.pptx,.odp,.pdf" style="display:none;" />
+        <input type="file" id="global-file-input" multiple accept=".docx,.doc,.docm,.md,.markdown,.txt,.rtf,.odt,.html,.htm,.xlsx,.xls,.xlsm,.csv,.tsv,.ods,.sql,.ddl,.dml,.psql,.mysql,.json,.jsonc,.jsonl,.ndjson,.geojson,.xml,.plist,.xhtml,.xaml,.svg,.yaml,.yml,.conf,.cfg,.ini,.toml,.env,.properties,.cnf,.log,.pptx,.ppt,.pptm,.odp,.pdf" style="display:none;" />
         <button type="button" class="btn btn-sm" id="btn-open-file" title="打开本地文件，支持多选 (⌘O)">打开</button>
 
         <div class="tb-dropdown align-right" id="dd-file-save">
@@ -128,6 +128,8 @@
             <div class="tb-menu-section-title">新建空白页签</div>
             <div class="quick-new-pills">
               <button type="button" data-blank-module="word">文字</button>
+              <button type="button" data-blank-module="md">MD</button>
+              <button type="button" data-blank-module="json">JSON</button>
               <button type="button" data-blank-module="excel">表格</button>
               <button type="button" data-blank-module="ppt">演示</button>
               <button type="button" data-blank-module="pdf">PDF</button>
@@ -224,6 +226,8 @@
                 <div class="tab-overview-filters" id="tab-overview-filters">
                   <button type="button" class="tab-ov-pill active" data-ov-filter="all">全部</button>
                   <button type="button" class="tab-ov-pill" data-ov-filter="word">文字</button>
+                  <button type="button" class="tab-ov-pill" data-ov-filter="md">MD</button>
+                  <button type="button" class="tab-ov-pill" data-ov-filter="json">JSON</button>
                   <button type="button" class="tab-ov-pill" data-ov-filter="excel">表格</button>
                   <button type="button" class="tab-ov-pill" data-ov-filter="ppt">演示</button>
                   <button type="button" class="tab-ov-pill" data-ov-filter="pdf">PDF</button>
@@ -455,6 +459,7 @@
                 <button type="button" class="tool-chip" id="word-btn-datetime">当前日期</button>
                 <button type="button" class="tool-chip" id="word-btn-insert-var">模板变量 {{变量}}</button>
                 <button type="button" class="tool-chip" id="word-btn-insert-toc">自动目录</button>
+                <button type="button" class="tool-chip" id="word-btn-header-footer">页眉与页脚设置...</button>
                 <button type="button" class="tool-chip" id="word-btn-watermark">水印开关</button>
                 <button type="button" class="tool-chip" id="word-btn-watermark-custom">自定义水印...</button>
                 <button type="button" class="tool-chip" id="word-btn-comment">批注</button>
@@ -710,7 +715,7 @@
               </div>
               <div class="word-editor" id="word-editor" contenteditable="true" spellcheck="false"></div>
               <div class="word-footer-zone">
-                <span></span>
+                <span id="word-footer-left" contenteditable="true"></span>
                 <span id="word-footer-pagenum">1 / 1</span>
               </div>
             </div>
@@ -725,6 +730,16 @@
           </aside>
         </div>
         <div class="air-context-menu" id="word-context-menu" style="display:none;"></div>
+        <div class="floating-selection-pill word-img-quickbar" id="word-img-quickbar">
+          <button type="button" data-wimg-w="25%">25%</button>
+          <button type="button" data-wimg-w="50%">50%</button>
+          <button type="button" data-wimg-w="75%">75%</button>
+          <button type="button" data-wimg-w="100%">100%</button>
+          <button type="button" data-wimg-align="left">居左</button>
+          <button type="button" data-wimg-align="center">居中</button>
+          <button type="button" data-wimg-align="right">居右</button>
+          <button type="button" data-wimg-card="1">转图卡</button>
+        </div>
       </section>
 
       <div class="floating-selection-pill" id="word-floating-pill">
@@ -786,7 +801,7 @@
                 <button type="button" class="tool-chip" id="excel-btn-named-ranges">名称管理器 (Named Ranges)...</button>
                 <button type="button" class="tool-chip" id="excel-btn-audit-formula">公式追踪（引用 / 从属）</button>
                 <div class="tb-menu-sep"></div>
-                <button type="button" class="tool-chip" id="excel-btn-fn-catalog">fx 全部 115+ 函数库...</button>
+                <button type="button" class="tool-chip" id="excel-btn-fn-catalog">fx 全部 125+ 函数库...</button>
               </div>
             </div>
 
@@ -933,6 +948,7 @@
             </div>
             <button type="button" class="find-opt-btn" id="excel-find-case" title="区分大小写">Aa</button>
             <button type="button" class="find-opt-btn" id="excel-find-exact" title="单元格完全匹配">整格</button>
+            <button type="button" class="find-opt-btn" id="excel-find-scope" title="切换查找范围：全部 / 仅计算值 / 仅公式">全部</button>
             <button type="button" class="icon-btn find-nav-btn" id="excel-find-prev" title="上一个 (Shift+Enter)">↑</button>
             <button type="button" class="icon-btn find-nav-btn" id="excel-find-next" title="下一个 (Enter)">↓</button>
             <button type="button" class="btn btn-sm btn-ghost" id="excel-find-close" title="关闭 (Esc)">✕</button>
@@ -946,10 +962,10 @@
         </div>
 
         <div class="excel-formula-strip">
-          <input type="text" class="cell-coord-box" id="excel-coord-box" value="B2" aria-label="名称框" title="名称框：输入单元格地址（如 C20、A1:D10）回车直达" spellcheck="false" />
-          <button type="button" class="fx-badge" id="excel-fx-btn" title="打开 115+ 函数速查库">fx</button>
+          <input type="text" class="cell-coord-box" id="excel-coord-box" value="B2" aria-label="名称框" title="名称框：输入单元格地址（如 C20、A1:D10 或已定义名称）回车直达" spellcheck="false" />
+          <button type="button" class="fx-badge" id="excel-fx-btn" title="打开 125+ 函数速查库">fx</button>
           <div class="excel-formula-wrap">
-            <input type="text" class="formula-input" id="excel-formula-input" placeholder="输入内容或 =公式（输入 = 自动提示函数）" autocomplete="off" />
+            <textarea rows="1" class="formula-input" id="excel-formula-input" placeholder="输入内容或 =公式（输入 = 自动提示函数，Alt+Enter 换行）" autocomplete="off"></textarea>
             <div class="excel-fn-autocomplete" id="excel-fn-autocomplete" role="listbox"></div>
           </div>
           <span class="excel-diagnostic-pill" id="excel-diag-pill" style="display:none;"></span>
@@ -964,10 +980,11 @@
           <aside class="excel-chart-panel" id="excel-chart-panel">
             <div class="pane-header">
               <span id="excel-chart-heading">图表</span>
-              <div style="display:flex;gap:4px;">
+              <div style="display:flex;align-items:center;gap:4px;">
                 <button type="button" class="tool-chip active" data-chart-type="bar" style="height:22px;padding:0 6px;font-size:11px;">柱状</button>
                 <button type="button" class="tool-chip" data-chart-type="line" style="height:22px;padding:0 6px;font-size:11px;">折线</button>
                 <button type="button" class="tool-chip" data-chart-type="donut" style="height:22px;padding:0 6px;font-size:11px;">环形</button>
+                <button type="button" class="icon-btn" id="excel-chart-close" title="关闭图表侧栏" style="width:22px;height:22px;font-size:11px;">✕</button>
               </div>
             </div>
             <div style="padding:16px 14px;" id="excel-chart-svg-wrap"></div>
@@ -1124,6 +1141,8 @@
               <option value="obsidianGold">曜石黑金</option>
               <option value="nordicLinen">北欧亚麻</option>
               <option value="executiveNavy">麦肯锡深蓝</option>
+              <option value="crispSlate">极简白灰</option>
+              <option value="academicInk">学术墨韵</option>
               <option value="carbonIce">科技冰青</option>
               <option value="kyotoStone">京都暖石</option>
               <option value="emeraldForest">松石翠影</option>
@@ -1190,12 +1209,16 @@
             <div class="pane-content" id="ppt-inspector-content"></div>
           </aside>
         </div>
+
+        <div class="air-context-menu" id="ppt-context-menu" style="display:none;"></div>
       </section>
 
       <!-- ==================== 4. AIRPDF STUDIO (SINGLE-ROW COLLAPSIBLE TOOLBAR) ==================== -->
       <section class="studio-view" id="studio-pdf" aria-label="AirPDF 版式">
         <div class="precision-toolbar">
           <div class="tool-cluster">
+            <button type="button" class="icon-btn" id="pdf-btn-undo" title="撤销 (⌘Z)">↶</button>
+            <button type="button" class="icon-btn" id="pdf-btn-redo" title="重做 (⌘Y)">↷</button>
             <button type="button" class="tool-chip highlight-solve" id="pdf-btn-edit-text" title="直接点击正文原地修改文字">✎ 改字</button>
             <button type="button" class="tool-chip" id="pdf-btn-find" title="查找 PDF 文字 (⌘F)">查找</button>
             <button type="button" class="tool-chip" id="pdf-btn-clean-view" title="隐藏边栏纯净阅读">纯净视图</button>
@@ -1356,7 +1379,7 @@
           <button type="button" class="status-zoom-val" id="btn-zoom-reset" title="重置缩放">100%</button>
           <button type="button" class="status-zoom-btn" id="btn-zoom-in" title="放大">+</button>
         </div>
-        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.12.0</button>
+        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.13.0</button>
       </div>
     </footer>
   </div>

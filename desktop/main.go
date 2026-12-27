@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -26,10 +27,103 @@ import (
 //go:embed all:embedded_web
 var embeddedWeb embed.FS
 
+const (
+	maxSaveRequestBytes  = 160 * 1024 * 1024 // 160 MB ceiling for /api/native-save base64 JSON payloads
+	maxSmallControlBytes = 1 * 1024 * 1024   // 1 MB ceiling for small JSON control endpoints
+)
+
 type saveRequest struct {
 	Filename   string `json:"filename"`
 	Base64Data string `json:"base64Data"`
 	Path       string `json:"path,omitempty"`
+}
+
+func isLoopbackHostname(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if strings.HasPrefix(h, "[") && strings.HasSuffix(h, "]") {
+		h = h[1 : len(h)-1]
+	}
+	return h == "127.0.0.1" || h == "localhost" || h == "::1"
+}
+
+// isAllowedLoopbackRequest defends every /api/* endpoint against cross-site browser CSRF
+// and DNS-rebinding attacks from untrusted web pages open in the user's browser.
+func isAllowedLoopbackRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if rawHost := strings.TrimSpace(r.Host); rawHost != "" {
+		h := rawHost
+		if splitH, _, err := net.SplitHostPort(rawHost); err == nil {
+			h = splitH
+		}
+		if !isLoopbackHostname(h) {
+			return false
+		}
+	}
+	if secSite := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); secSite == "cross-site" {
+		return false
+	}
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+		u, err := url.Parse(origin)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+			return false
+		}
+		if !isLoopbackHostname(u.Hostname()) {
+			return false
+		}
+	}
+	return true
+}
+
+func withLoopbackSecurity(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && !isAllowedLoopbackRequest(r) {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok":    false,
+				"error": "forbidden cross-origin request",
+			})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeFileAtomic(destPath string, data []byte) error {
+	clean := filepath.Clean(destPath)
+	dir := filepath.Dir(clean)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	perm := os.FileMode(0o644)
+	if st, err := os.Stat(clean); err == nil && !st.IsDir() {
+		perm = st.Mode().Perm()
+		if perm == 0 {
+			perm = 0o644
+		}
+	}
+	tmp, err := os.CreateTemp(dir, ".airoffice-save-*")
+	if err != nil {
+		return os.WriteFile(clean, data, perm)
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	_ = tmp.Chmod(perm)
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, clean); err != nil {
+		_ = os.Remove(tmpName)
+		return os.WriteFile(clean, data, perm)
+	}
+	return nil
 }
 
 func main() {
@@ -296,6 +390,7 @@ func main() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxSmallControlBytes)
 		var req struct {
 			Enabled bool `json:"enabled"`
 		}
@@ -420,6 +515,7 @@ func main() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxSaveRequestBytes)
 		var req saveRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
@@ -430,17 +526,21 @@ func main() {
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "invalid base64 payload"})
 			return
 		}
-		chosenPath, canceled, err := platformSaveFileDialog(req.Filename, defaultDocsDir)
+		safeBase := filepath.Base(strings.TrimSpace(req.Filename))
+		if safeBase == "" || safeBase == "." || safeBase == string(filepath.Separator) {
+			safeBase = "Untitled.docx"
+		}
+		chosenPath, canceled, err := platformSaveFileDialog(safeBase, defaultDocsDir)
 		if canceled {
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "canceled": true})
 			return
 		}
 		if err != nil || chosenPath == "" {
-			// Fallback directly to ~/Documents/<filename>
-			_ = os.MkdirAll(defaultDocsDir, 0755)
-			chosenPath = filepath.Join(defaultDocsDir, filepath.Base(req.Filename))
+			// Fallback directly to ~/Documents/<safeBase>
+			_ = os.MkdirAll(defaultDocsDir, 0o755)
+			chosenPath = filepath.Join(defaultDocsDir, safeBase)
 		}
-		if writeErr := os.WriteFile(chosenPath, rawBytes, 0644); writeErr != nil {
+		if writeErr := writeFileAtomic(chosenPath, rawBytes); writeErr != nil {
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": writeErr.Error()})
 			return
 		}
@@ -459,6 +559,7 @@ func main() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxSaveRequestBytes)
 		var req saveRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
@@ -474,7 +575,7 @@ func main() {
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "invalid base64 payload"})
 			return
 		}
-		if writeErr := os.WriteFile(cleanPath, rawBytes, 0644); writeErr != nil {
+		if writeErr := writeFileAtomic(cleanPath, rawBytes); writeErr != nil {
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": writeErr.Error()})
 			return
 		}
@@ -567,6 +668,7 @@ func main() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxSmallControlBytes)
 		var req struct {
 			Path string `json:"path"`
 		}
@@ -609,6 +711,7 @@ func main() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxSmallControlBytes)
 		var req struct {
 			Path     string `json:"path"`
 			ClearAll bool   `json:"clearAll"`
@@ -620,6 +723,7 @@ func main() {
 		allowedMu.Lock()
 		if req.ClearAll {
 			recentEntries = nil
+			allowedPaths = make(map[string]bool)
 		} else if clean := filepath.Clean(strings.TrimSpace(req.Path)); clean != "" && clean != "." {
 			kept := make([]recentPathEntry, 0, len(recentEntries))
 			for _, item := range recentEntries {
@@ -628,6 +732,7 @@ func main() {
 				}
 			}
 			recentEntries = kept
+			delete(allowedPaths, clean)
 		}
 		saveRecentLocked()
 		allowedMu.Unlock()
@@ -641,6 +746,7 @@ func main() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxSmallControlBytes)
 		var req struct {
 			Path string `json:"path"`
 		}
@@ -674,6 +780,9 @@ func main() {
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
+		go func() {
+			_ = cmd.Wait()
+		}()
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": cleanPath})
 	})
 
@@ -722,6 +831,7 @@ func main() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxSmallControlBytes)
 		var req struct {
 			SessionID string `json:"sessionId"`
 			SheetIdx  int    `json:"sheetIdx"`
@@ -745,6 +855,7 @@ func main() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxSmallControlBytes)
 		var req struct {
 			SessionID string `json:"sessionId"`
 			SheetIdx  int    `json:"sheetIdx"`
@@ -769,6 +880,7 @@ func main() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxSmallControlBytes)
 		var req struct {
 			SessionID string `json:"sessionId"`
 			SheetIdx  int    `json:"sheetIdx"`
@@ -778,18 +890,18 @@ func main() {
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
-		fname := req.Filename
-		if fname == "" {
-			fname = "export.csv"
+		safeBase := filepath.Base(strings.TrimSpace(req.Filename))
+		if safeBase == "" || safeBase == "." || safeBase == string(filepath.Separator) {
+			safeBase = "export.csv"
 		}
-		chosenPath, canceled, err := platformSaveFileDialog(fname, defaultDocsDir)
+		chosenPath, canceled, err := platformSaveFileDialog(safeBase, defaultDocsDir)
 		if canceled {
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "canceled": true})
 			return
 		}
 		if err != nil || chosenPath == "" {
 			_ = os.MkdirAll(defaultDocsDir, 0o755)
-			chosenPath = filepath.Join(defaultDocsDir, filepath.Base(fname))
+			chosenPath = filepath.Join(defaultDocsDir, safeBase)
 		}
 		rows, expErr := bigExcel.ExportCSVToFile(req.SessionID, req.SheetIdx, chosenPath)
 		if expErr != nil {
@@ -818,7 +930,7 @@ func main() {
 	localURL := baseOrigin + "/?nativeDesktop=1"
 
 	srv := &http.Server{
-		Handler:           mux,
+		Handler:           withLoopbackSecurity(mux),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
@@ -848,6 +960,8 @@ func main() {
 	var quitUpdOnce sync.Once
 	runQuitSilentUpdate := func() {
 		quitUpdOnce.Do(func() {
+			bigExcel.CloseAll()
+			bigText.CloseAll()
 			// Truly seamless quit-time update: if a verified update was pre-downloaded in the background
 			// and the app bundle is directly writable (zero password prompt), silently swap it now!
 			if updMgr.ShouldApplyOnQuit() && updMgr.CanApplyWithoutElevation() {

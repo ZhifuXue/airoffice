@@ -132,11 +132,25 @@ function resolveWordShdBg(shdAttrs, themeColors) {
   return tc && tc !== "#FFFFFF" ? tc : "";
 }
 
+function sliceInsideXmlRoot(xml, rootTag) {
+  if (!xml) return "";
+  const openIdx = xml.indexOf(`<${rootTag}`);
+  if (openIdx === -1) return xml;
+  const openEnd = xml.indexOf(">", openIdx);
+  if (openEnd === -1) return xml;
+  const closeTag = `</${rootTag}>`;
+  const closeIdx = xml.lastIndexOf(closeTag);
+  return closeIdx > openEnd ? xml.slice(openEnd + 1, closeIdx) : xml.slice(openEnd + 1);
+}
+
 function parseWordRPr(rPrXml, themeOrColors) {
   const out = {};
   if (!rPrXml) return out;
   const theme = (themeOrColors && themeOrColors.colors) ? themeOrColors : null;
   const themeColors = theme ? theme.colors : (themeOrColors || DEFAULT_OFFICE_THEME_COLORS);
+
+  const rStyleM = rPrXml.match(/<w:rStyle\s+[^>]*w:val="([^"]+)"/i);
+  if (rStyleM) out.rStyleId = rStyleM[1];
 
   if (isWordToggleOn(rPrXml, "w:b")) out.bold = true;
   else if (isWordToggleExplicitOff(rPrXml, "w:b")) out.bold = false;
@@ -191,7 +205,10 @@ function parseWordRPr(rPrXml, themeOrColors) {
     if (asc && /^\+mj/i.test(asc)) asc = majLat;
     else if (asc && /^\+/.test(asc)) asc = minLat;
     const families = [asc, ea].filter(Boolean);
-    if (families.length > 0) out.fontFamily = resolveOfficeFontCss(families.join(", "));
+    if (families.length > 0) {
+      out.rawFontName = ea || asc;
+      out.fontFamily = resolveOfficeFontCss(families.join(", "));
+    }
   }
 
   const colorM = rPrXml.match(/<w:color\s+([^>]+?)\/?>/i);
@@ -320,7 +337,7 @@ function parseWordStylesXml(stylesXml, themeOrColors) {
   let defaultPPr = {};
   if (!stylesXml) return { styles, tableStyles: new Map(), defaultRPr, defaultPPr };
 
-  const body = stylesXml.replace(/^[\s\S]*?<w:styles[^>]*>/, "");
+  const body = sliceInsideXmlRoot(stylesXml, "w:styles");
   const docDefEl = ooxmlGetChild(body, "w:docDefaults");
   if (docDefEl) {
     const rDef = ooxmlGetChild(docDefEl.inner, "w:rPrDefault");
@@ -377,6 +394,7 @@ function parseWordStylesXml(stylesXml, themeOrColors) {
 
     styles.set(styleId, {
       id: styleId,
+      styleType,
       name,
       basedOn,
       pPr: pPrEl ? parseWordPPr(pPrEl.inner, theme || themeColors) : {},
@@ -389,12 +407,17 @@ function parseWordStylesXml(stylesXml, themeOrColors) {
   const resolveOne = (id, depth = 0) => {
     if (resolved.has(id)) return resolved.get(id);
     const st = styles.get(id);
-    if (!st || depth > 10) return { id, name: "", headingTag: "p", pPr: { ...defaultPPr }, rPr: { ...defaultRPr } };
-    const parent = st.basedOn ? resolveOne(st.basedOn, depth + 1) : { headingTag: "p", pPr: { ...defaultPPr }, rPr: { ...defaultRPr } };
-    const ownTag = classifyDocxHeading(st.id, st.name);
+    const isChar = st?.styleType === "character";
+    const baseFallback = isChar
+      ? { id, name: "", styleType: "character", headingTag: "p", pPr: {}, rPr: {} }
+      : { id, name: "", styleType: "paragraph", headingTag: "p", pPr: { ...defaultPPr }, rPr: { ...defaultRPr } };
+    if (!st || depth > 10) return baseFallback;
+    const parent = st.basedOn ? resolveOne(st.basedOn, depth + 1) : baseFallback;
+    const ownTag = isChar ? "p" : classifyDocxHeading(st.id, st.name);
     const headingTag = ownTag !== "p" ? ownTag : (parent.headingTag || "p");
     const merged = {
       id: st.id,
+      styleType: st.styleType || "paragraph",
       name: st.name || parent.name || "",
       headingTag,
       pPr: { ...parent.pPr, ...st.pPr },
@@ -442,7 +465,7 @@ function parseWordNumberingXml(numberingXml) {
   const numMap = new Map();
   if (!numberingXml) return { numMap, abstractMap };
 
-  const body = numberingXml.replace(/^[\s\S]*?<w:numbering[^>]*>/, "");
+  const body = sliceInsideXmlRoot(numberingXml, "w:numbering");
   const absEls = ooxmlIterDirect(body, new Set(["w:abstractNum"]));
   for (const abs of absEls) {
     const absId = ooxmlGetAttr(abs.openTag, "w:abstractNumId");
@@ -466,7 +489,15 @@ function parseWordNumberingXml(numberingXml) {
   for (const nm of numEls) {
     const numId = ooxmlGetAttr(nm.openTag, "w:numId");
     const absM = nm.inner.match(/<w:abstractNumId\s+[^>]*w:val="([^"]+)"/i);
-    if (numId && absM) numMap.set(numId, absM[1]);
+    if (numId && absM) {
+      const startOverrides = new Map();
+      for (const ov of ooxmlIterDirect(nm.inner, new Set(["w:lvlOverride"]))) {
+        const ilvl = Number(ooxmlGetAttr(ov.openTag, "w:ilvl") || "0");
+        const stM = ov.inner.match(/<w:startOverride\s+[^>]*w:val="(\d+)"/i);
+        if (stM) startOverrides.set(ilvl, Number(stM[1]));
+      }
+      numMap.set(numId, { absId: absM[1], startOverrides });
+    }
   }
   return { numMap, abstractMap };
 }
@@ -492,31 +523,35 @@ function formatListCounter(num, numFmt) {
 }
 
 function computeNextListMarker(numId, ilvl, numbering, counterState) {
-  const absId = numbering.numMap.get(numId);
+  const numEntry = numbering.numMap.get(numId);
+  const absId = typeof numEntry === "string" ? numEntry : numEntry?.absId;
+  const startOverrides = (typeof numEntry === "object" && numEntry?.startOverrides) ? numEntry.startOverrides : null;
   const lvls = absId ? numbering.abstractMap.get(absId) : null;
   const spec = lvls?.get(ilvl) || { start: 1, numFmt: "bullet", lvlText: "•" };
+  const listKind = (spec.numFmt === "bullet" || spec.numFmt === "none") ? "ul" : "ol";
   if (spec.numFmt === "bullet") {
     const glyphs = ["•", "◦", "▪"];
-    return glyphs[ilvl % glyphs.length];
+    return { marker: glyphs[ilvl % glyphs.length], listKind };
   }
-  if (spec.numFmt === "none") return "";
+  if (spec.numFmt === "none") return { marker: "", listKind };
 
   if (!counterState.has(numId)) counterState.set(numId, new Map());
   const numCounters = counterState.get(numId);
-  // Reset deeper levels
   for (const k of Array.from(numCounters.keys())) {
     if (k > ilvl) numCounters.delete(k);
   }
-  const nextVal = numCounters.has(ilvl) ? (numCounters.get(ilvl) + 1) : (spec.start || 1);
+  const initStart = startOverrides?.has(ilvl) ? startOverrides.get(ilvl) : (spec.start || 1);
+  const nextVal = numCounters.has(ilvl) ? (numCounters.get(ilvl) + 1) : initStart;
   numCounters.set(ilvl, nextVal);
 
   let marker = spec.lvlText || `%${ilvl + 1}.`;
   for (let lv = 0; lv <= ilvl; lv++) {
     const lvSpec = lvls?.get(lv) || spec;
-    const val = numCounters.get(lv) ?? (lvSpec.start || 1);
+    const lvStart = startOverrides?.has(lv) ? startOverrides.get(lv) : (lvSpec.start || 1);
+    const val = numCounters.get(lv) ?? lvStart;
     marker = marker.replace(new RegExp(`%${lv + 1}`, "g"), formatListCounter(val, lvSpec.numFmt));
   }
-  return marker;
+  return { marker, listKind };
 }
 
 function classifyDocxHeading(styleId, styleName) {
@@ -529,6 +564,19 @@ function classifyDocxHeading(styleId, styleName) {
   return "p";
 }
 
+function parseVmlStyleDimPx(xmlStr, prop) {
+  const m = xmlStr.match(new RegExp(`${prop}\\s*:\\s*([\\d.]+)(pt|px|in|cm|mm)`, "i"));
+  if (!m) return 0;
+  const val = Number(m[1]);
+  const unit = m[2].toLowerCase();
+  if (unit === "px") return Math.round(val);
+  if (unit === "pt") return Math.round(val * 1.3333);
+  if (unit === "in") return Math.round(val * 96);
+  if (unit === "cm") return Math.round(val * 37.795);
+  if (unit === "mm") return Math.round(val * 3.7795);
+  return 0;
+}
+
 function parseDocxDrawingHtml(drawingXml, ctx) {
   // 1. Check for DrawingML / VML Textbox (<w:txbxContent>) first!
   const txbxMatch = drawingXml.match(/<w:txbxContent\b[^>]*>([\s\S]*?)<\/w:txbxContent>/i);
@@ -537,7 +585,8 @@ function parseDocxDrawingHtml(drawingXml, ctx) {
     if (!innerHtml.trim()) return "";
     const extM = drawingXml.match(/<wp:extent\s+[^>]*cx="(\d+)"[^>]*cy="(\d+)"/i)
       || drawingXml.match(/<a:ext\s+[^>]*cx="(\d+)"[^>]*cy="(\d+)"/i);
-    const wPx = extM ? Math.max(120, Math.min(680, Math.round(Number(extM[1]) / 9525))) : 0;
+    const vmlW = extM ? 0 : parseVmlStyleDimPx(drawingXml, "width");
+    const wPx = extM ? Math.max(120, Math.min(680, Math.round(Number(extM[1]) / 9525))) : (vmlW ? Math.max(120, Math.min(680, vmlW)) : 0);
 
     const spPrEl = drawingXml.match(/<(?:wps|a|p):spPr\b[^>]*>([\s\S]*?)<\/(?:wps|a|p):spPr>/i);
     const fill = spPrEl ? resolveDrawingFill(spPrEl[1], ctx.theme.colors) : null;
@@ -564,16 +613,16 @@ function parseDocxDrawingHtml(drawingXml, ctx) {
     return `<div class="docx-textbox${alignCls}" style="${styles.join(";")};">${innerHtml}</div>`;
   }
 
-  // 2. Embedded Picture (<a:blip r:embed="..."> or VML <v:imagedata r:id="...">)
-  const embedM = drawingXml.match(/r:embed="([^"]+)"/) || drawingXml.match(/r:id="([^"]+)"/);
+  // 2. Embedded Picture (<a:blip r:embed="..."> or VML <v:imagedata r:id="..." / o:relid="...">)
+  const embedM = drawingXml.match(/(?:r:embed|r:id|o:relid)="([^"]+)"/i);
   if (!embedM) return "";
   const dataUrl = ctx.mediaMap.get(embedM[1]);
   if (!dataUrl) return "";
 
   const extM = drawingXml.match(/<wp:extent\s+[^>]*cx="(\d+)"[^>]*cy="(\d+)"/i)
     || drawingXml.match(/<a:ext\s+[^>]*cx="(\d+)"[^>]*cy="(\d+)"/i);
-  const wPx = extM ? Math.round(Number(extM[1]) / 9525) : 0;
-  const hPx = extM ? Math.round(Number(extM[2]) / 9525) : 0;
+  const wPx = extM ? Math.round(Number(extM[1]) / 9525) : parseVmlStyleDimPx(drawingXml, "width");
+  const hPx = extM ? Math.round(Number(extM[2]) / 9525) : parseVmlStyleDimPx(drawingXml, "height");
 
   const imgStyles = ["max-width:100%", "height:auto", "border-radius:4px"];
   if (wPx > 0 && wPx < 900) imgStyles.push(`width:${wPx}px`);
@@ -603,21 +652,42 @@ function parseDocxDrawingHtml(drawingXml, ctx) {
   return `<img src="${dataUrl}" alt="文档插图" style="${imgStyles.join(";")};"/>`;
 }
 
+function parseFieldHyperlinkTarget(instrRaw) {
+  const instr = ooxmlUnescape(String(instrRaw || "")).trim();
+  if (!/^HYPERLINK\b/i.test(instr)) return "";
+  const anchorM = instr.match(/\\l\s+"([^"]+)"/i) || instr.match(/\\l\s+(\S+)/i);
+  const urlM = instr.match(/HYPERLINK\s+(?:\\[A-Za-z]\s+)*"([^"]+)"/i);
+  if (urlM && /^(?:https?:\/\/|mailto:|#)/i.test(urlM[1])) {
+    return anchorM && !urlM[1].includes("#") ? `${urlM[1]}#${anchorM[1]}` : urlM[1];
+  }
+  if (anchorM) return `#${anchorM[1]}`;
+  return "";
+}
+
 function parseDocxRunHtml(runInner, ctx, inheritedRPr = {}, isHeading = false) {
   const rPrEl = ooxmlGetChild(runInner, "w:rPr");
   const ownRPr = rPrEl ? parseWordRPr(rPrEl.inner, ctx.theme) : {};
-  const eff = { ...inheritedRPr, ...ownRPr };
+  const charStylePr = (ownRPr.rStyleId && ctx.styles?.has(ownRPr.rStyleId))
+    ? (ctx.styles.get(ownRPr.rStyleId)?.rPr || {})
+    : {};
+  const eff = { ...inheritedRPr, ...charStylePr, ...ownRPr };
 
   const parts = [];
   const children = ooxmlIterDirect(
     runInner,
-    new Set(["w:t", "w:delText", "w:br", "w:cr", "w:tab", "w:drawing", "w:pict", "w:object", "w:sym", "w:footnoteReference"]),
+    new Set(["w:t", "w:delText", "w:br", "w:cr", "w:tab", "w:drawing", "w:pict", "w:object", "w:sym", "w:footnoteReference", "w:fldChar", "w:instrText"]),
     new Set(["mc:AlternateContent", "mc:Choice"])
   );
 
   let hasPageBreak = false;
+  let fldCharType = "";
+  let instrText = "";
   for (const ch of children) {
-    if (ch.tag === "w:t" || ch.tag === "w:delText") {
+    if (ch.tag === "w:fldChar") {
+      fldCharType = ooxmlGetAttr(ch.openTag, "w:fldCharType").toLowerCase();
+    } else if (ch.tag === "w:instrText") {
+      instrText += ooxmlUnescape(ch.inner);
+    } else if (ch.tag === "w:t" || ch.tag === "w:delText") {
       parts.push(ooxmlEscape(ooxmlUnescape(ch.inner)));
     } else if (ch.tag === "w:br") {
       const brType = ooxmlGetAttr(ch.openTag, "w:type").toLowerCase();
@@ -679,10 +749,21 @@ function parseDocxRunHtml(runInner, ctx, inheritedRPr = {}, isHeading = false) {
     }
   }
 
-  return { html: out, hasPageBreak };
+  return { html: out, hasPageBreak, fldCharType, instrText };
 }
 
 const DOCX_P_UNWRAP = new Set(["w:sdt", "w:sdtContent", "w:smartTag", "w:customXml", "mc:AlternateContent", "mc:Choice"]);
+
+function wrapDocxLinkHtml(href, innerHtml) {
+  if (!href || !innerHtml) return innerHtml;
+  if (/^#[A-Za-z0-9_.\u4e00-\u9fa5-]+$/.test(href)) {
+    return `<a href="${ooxmlEscape(href)}">${innerHtml}</a>`;
+  }
+  if (/^(?:https?:\/\/|mailto:)/i.test(href)) {
+    return `<a href="${ooxmlEscape(href)}" target="_blank" rel="noopener">${innerHtml}</a>`;
+  }
+  return innerHtml;
+}
 
 function parseDocxParagraphRich(pInner, ctx) {
   const pPrEl = ooxmlGetChild(pInner, "w:pPr");
@@ -698,13 +779,59 @@ function parseDocxParagraphRich(pInner, ctx) {
 
   const pieces = [];
   let hasPageBreak = !!effPPr.pageBreakBefore;
+  let activeField = null; // { instr: "", inResult: false, buf: [] }
 
-  const items = ooxmlIterDirect(pInner, new Set(["w:r", "w:t", "w:hyperlink", "w:ins", "w:del"]), DOCX_P_UNWRAP);
+  const flushActiveField = () => {
+    if (!activeField) return;
+    const inner = activeField.buf.join("");
+    if (inner) {
+      const href = parseFieldHyperlinkTarget(activeField.instr);
+      pieces.push(href ? wrapDocxLinkHtml(href, inner) : inner);
+    }
+    activeField = null;
+  };
+
+  const pushPiece = (htmlFragment) => {
+    if (!htmlFragment) return;
+    if (activeField && activeField.inResult) activeField.buf.push(htmlFragment);
+    else pieces.push(htmlFragment);
+  };
+
+  const items = ooxmlIterDirect(
+    pInner,
+    new Set(["w:r", "w:t", "w:hyperlink", "w:fldSimple", "w:bookmarkStart", "w:ins", "w:del"]),
+    DOCX_P_UNWRAP
+  );
   for (const it of items) {
     if (it.tag === "w:r") {
       const rRes = parseDocxRunHtml(it.inner, ctx, inheritedRPr, isHeading);
       if (rRes.hasPageBreak) hasPageBreak = true;
-      if (rRes.html) pieces.push(rRes.html);
+      if (rRes.fldCharType === "begin") {
+        flushActiveField();
+        activeField = { instr: rRes.instrText || "", inResult: false, buf: [] };
+      } else if (activeField && !activeField.inResult && rRes.instrText) {
+        activeField.instr += rRes.instrText;
+      }
+      if (rRes.fldCharType === "separate" && activeField) {
+        activeField.inResult = true;
+      }
+      if (rRes.html) pushPiece(rRes.html);
+      if (rRes.fldCharType === "end") {
+        flushActiveField();
+      }
+    } else if (it.tag === "w:fldSimple") {
+      const instr = ooxmlGetAttr(it.openTag, "w:instr");
+      const href = parseFieldHyperlinkTarget(instr);
+      const fldRuns = ooxmlIterDirect(it.inner, new Set(["w:r"]), DOCX_UNWRAP);
+      const fldHtml = fldRuns.map(lr => parseDocxRunHtml(lr.inner, ctx, inheritedRPr, isHeading).html).join("");
+      if (fldHtml) {
+        pushPiece(href ? wrapDocxLinkHtml(href, fldHtml) : fldHtml);
+      }
+    } else if (it.tag === "w:bookmarkStart") {
+      const bmName = ooxmlGetAttr(it.openTag, "w:name");
+      if (bmName && bmName !== "_GoBack") {
+        pushPiece(`<span id="${ooxmlEscape(bmName)}" class="word-bookmark" data-bm="${ooxmlEscape(bmName)}"></span>`);
+      }
     } else if (it.tag === "w:ins" || it.tag === "w:del") {
       const revRuns = ooxmlIterDirect(it.inner, new Set(["w:r"]), DOCX_P_UNWRAP);
       const revHtml = revRuns.map(rr => parseDocxRunHtml(rr.inner, ctx, inheritedRPr, isHeading).html).join("");
@@ -712,28 +839,28 @@ function parseDocxParagraphRich(pInner, ctx) {
         const author = ooxmlGetAttr(it.openTag, "w:author") || "审阅者";
         const date = ooxmlGetAttr(it.openTag, "w:date") || "";
         if (it.tag === "w:ins") {
-          pieces.push(`<ins class="word-rev-ins" data-author="${ooxmlEscape(author)}" data-date="${ooxmlEscape(date)}">${revHtml}</ins>`);
+          pushPiece(`<ins class="word-rev-ins" data-author="${ooxmlEscape(author)}" data-date="${ooxmlEscape(date)}">${revHtml}</ins>`);
         } else {
-          pieces.push(`<del class="word-rev-del" data-author="${ooxmlEscape(author)}" data-date="${ooxmlEscape(date)}">${revHtml}</del>`);
+          pushPiece(`<del class="word-rev-del" data-author="${ooxmlEscape(author)}" data-date="${ooxmlEscape(date)}">${revHtml}</del>`);
         }
       }
     } else if (it.tag === "w:hyperlink") {
       const rId = ooxmlGetAttr(it.openTag, "r:id");
+      const anchor = ooxmlGetAttr(it.openTag, "w:anchor");
       const rel = rId ? ctx.rels.get(rId) : null;
-      const href = rel?.external ? rel.target : "";
+      let href = rel?.external ? rel.target : "";
+      if (!href && anchor) href = `#${anchor}`;
+      else if (href && anchor && !href.includes("#")) href = `${href}#${anchor}`;
       const linkRuns = ooxmlIterDirect(it.inner, new Set(["w:r"]), DOCX_UNWRAP);
       const linkHtml = linkRuns.map(lr => parseDocxRunHtml(lr.inner, ctx, inheritedRPr, isHeading).html).join("");
       if (linkHtml) {
-        if (href && /^(?:https?:\/\/|mailto:)/i.test(href)) {
-          pieces.push(`<a href="${ooxmlEscape(href)}" target="_blank" rel="noopener">${linkHtml}</a>`);
-        } else {
-          pieces.push(linkHtml);
-        }
+        pushPiece(wrapDocxLinkHtml(href, linkHtml));
       }
     } else if (it.tag === "w:t") {
-      pieces.push(ooxmlEscape(ooxmlUnescape(it.inner)));
+      pushPiece(ooxmlEscape(ooxmlUnescape(it.inner)));
     }
   }
+  flushActiveField();
 
   const html = pieces.join("");
   const plainText = html.replace(/<[^>]+>/g, "").trim();
@@ -1073,7 +1200,6 @@ function parseDocxBlockStream(xmlFragment, ctx, opts = {}) {
 
     // Pure textbox block shouldn't be double-wrapped in <p>
     if (p.html.trim().startsWith("<div class=\"docx-textbox") && p.html.trim().endsWith("</div>") && !p.plainText.replace(/./g, "").length) {
-      // Check if there is nothing outside the textbox div
       const stripped = p.html.replace(/<div class="docx-textbox[\s\S]*<\/div>/, "").trim();
       if (!stripped) {
         htmlParts.push(p.html);
@@ -1103,11 +1229,13 @@ function parseDocxBlockStream(xmlFragment, ctx, opts = {}) {
     }
 
     let content = p.html;
+    let listAttrs = "";
     if (eff.numId && !p.blockTag.startsWith("h")) {
-      const marker = computeNextListMarker(eff.numId, eff.ilvl || 0, ctx.numbering, ctx.listCounters);
+      const { marker, listKind } = computeNextListMarker(eff.numId, eff.ilvl || 0, ctx.numbering, ctx.listCounters);
       if (marker) {
         content = `<span class="docx-list-marker">${ooxmlEscape(marker)}</span> ${content}`;
       }
+      listAttrs = ` data-list-kind="${listKind}" data-list-level="${eff.ilvl || 0}" data-list-numid="${ooxmlEscape(eff.numId)}"`;
       if (!eff.marginLeft && (eff.ilvl || 0) > 0) {
         pStyles.push(`margin-left:${((eff.ilvl || 0) * 1.5).toFixed(1)}em`);
       }
@@ -1115,18 +1243,33 @@ function parseDocxBlockStream(xmlFragment, ctx, opts = {}) {
 
     const styleAttr = pStyles.length ? ` style="${pStyles.join(";")};"` : "";
     const tag = p.blockTag;
-    htmlParts.push(`<${tag}${styleAttr}>${content}</${tag}>`);
+    htmlParts.push(`<${tag}${listAttrs}${styleAttr}>${content}</${tag}>`);
   }
   return htmlParts.join("\n");
 }
 
 function parseDocxPageSetup(bodyXml) {
-  const sectM = bodyXml.match(/<w:sectPr\b[^>]*>([\s\S]*?)<\/w:sectPr>/i);
-  if (!sectM) return null;
-  const sect = sectM[1];
-  const pgSzM = sect.match(/<w:pgSz\s+([^>]+?)\/?>/i);
-  const pgMarM = sect.match(/<w:pgMar\s+([^>]+?)\/?>/i);
-  const colsM = sect.match(/<w:cols\s+([^>]+?)\/?>/i);
+  const sectMatches = Array.from(bodyXml.matchAll(/<w:sectPr\b[^>]*>([\s\S]*?)<\/w:sectPr>/gi));
+  if (sectMatches.length === 0) return null;
+  // Final <w:sectPr> at end of <w:body> governs the main document body; inherit header/footer refs if omitted there
+  const mainSect = sectMatches[sectMatches.length - 1][1];
+  let fallbackHeaderRId = "";
+  let fallbackFooterRId = "";
+  let anyCoverSkip = false;
+  for (const sm of sectMatches) {
+    const s = sm[1];
+    if (/<w:titlePg\b(?![^>]*w:val="(?:0|false)")/i.test(s)) anyCoverSkip = true;
+    const hM = s.match(/<w:headerReference\s+[^>]*w:type="default"[^>]*r:id="([^"]+)"/i)
+      || s.match(/<w:headerReference\s+[^>]*r:id="([^"]+)"/i);
+    if (hM && !fallbackHeaderRId) fallbackHeaderRId = hM[1];
+    const fM = s.match(/<w:footerReference\s+[^>]*w:type="default"[^>]*r:id="([^"]+)"/i)
+      || s.match(/<w:footerReference\s+[^>]*r:id="([^"]+)"/i);
+    if (fM && !fallbackFooterRId) fallbackFooterRId = fM[1];
+  }
+
+  const pgSzM = mainSect.match(/<w:pgSz\s+([^>]+?)\/?>/i);
+  const pgMarM = mainSect.match(/<w:pgMar\s+([^>]+?)\/?>/i);
+  const colsM = mainSect.match(/<w:cols\s+([^>]+?)\/?>/i);
   let orientation = "portrait";
   let paperSize = "a4";
   if (pgSzM) {
@@ -1148,27 +1291,28 @@ function parseDocxPageSetup(bodyXml) {
     const top = Number(ooxmlGetAttr(a, "w:top") || "1440");
     if (Math.abs(top - 2098) < 120 && Math.abs(left - 1587) < 120) margin = "gbt9704";
     else if (left <= 900) margin = "narrow";
-    else if (left >= 1800) margin = "wide";
+    else if (left >= 1950) margin = "wide";
   }
   const columns = colsM ? Math.max(1, Math.min(3, parseInt(ooxmlGetAttr(" " + colsM[1], "w:num") || "1", 10) || 1)) : 1;
-  const hdrRef = sect.match(/<w:headerReference\s+[^>]*w:type="default"[^>]*r:id="([^"]+)"/i)
-    || sect.match(/<w:headerReference\s+[^>]*r:id="([^"]+)"/i);
-  const ftrRef = sect.match(/<w:footerReference\s+[^>]*w:type="default"[^>]*r:id="([^"]+)"/i)
-    || sect.match(/<w:footerReference\s+[^>]*r:id="([^"]+)"/i);
+  const hdrRef = mainSect.match(/<w:headerReference\s+[^>]*w:type="default"[^>]*r:id="([^"]+)"/i)
+    || mainSect.match(/<w:headerReference\s+[^>]*r:id="([^"]+)"/i);
+  const ftrRef = mainSect.match(/<w:footerReference\s+[^>]*w:type="default"[^>]*r:id="([^"]+)"/i)
+    || mainSect.match(/<w:footerReference\s+[^>]*r:id="([^"]+)"/i);
   return {
     orientation,
     paperSize,
     margin,
     columns,
-    headerRId: hdrRef ? hdrRef[1] : "",
-    footerRId: ftrRef ? ftrRef[1] : ""
+    coverSkipPageNum: anyCoverSkip,
+    headerRId: hdrRef ? hdrRef[1] : fallbackHeaderRId,
+    footerRId: ftrRef ? ftrRef[1] : fallbackFooterRId
   };
 }
 
 function parseDocxFootnotesXml(fnXml) {
   const map = new Map();
   if (!fnXml) return map;
-  const body = fnXml.replace(/^[\s\S]*?<w:footnotes[^>]*>/, "");
+  const body = sliceInsideXmlRoot(fnXml, "w:footnotes");
   for (const el of ooxmlIterDirect(body, new Set(["w:footnote"]))) {
     const id = ooxmlGetAttr(el.openTag, "w:id");
     const fnType = ooxmlGetAttr(el.openTag, "w:type").toLowerCase();
@@ -1183,6 +1327,47 @@ function parseDocxFootnotesXml(fnXml) {
   return map;
 }
 
+function parseDocxCommentsXml(commentsXml) {
+  const out = [];
+  if (!commentsXml) return out;
+  const body = sliceInsideXmlRoot(commentsXml, "w:comments");
+  for (const el of ooxmlIterDirect(body, new Set(["w:comment"]))) {
+    const id = ooxmlGetAttr(el.openTag, "w:id") || String(out.length + 1);
+    const author = ooxmlGetAttr(el.openTag, "w:author") || "审阅者";
+    const dateRaw = ooxmlGetAttr(el.openTag, "w:date") || "";
+    const texts = [];
+    const tRe = /<w:t\b[^>]*>([\s\S]*?)<\/w:t>/gi;
+    let m;
+    while ((m = tRe.exec(el.inner)) !== null) texts.push(ooxmlUnescape(m[1]));
+    const text = texts.join("").trim();
+    if (text) {
+      out.push({
+        id: `c_docx_${id}`,
+        author,
+        time: dateRaw ? dateRaw.slice(0, 16).replace("T", " ") : "导入批注",
+        quote: "",
+        text
+      });
+    }
+  }
+  return out;
+}
+
+function buildPartMediaMap(zip, partRels, baseMediaMap) {
+  const map = new Map(baseMediaMap);
+  for (const [rId, rel] of partRels.entries()) {
+    if (rel.external) continue;
+    if (zip.has(rel.fullPath) && /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(rel.fullPath)) {
+      const b = zip.getBytes(rel.fullPath);
+      if (b && b.length > 0 && b.length < 8 * 1024 * 1024) {
+        const url = ooxmlBytesToDataUrl(b, rel.fullPath.split(".").pop());
+        if (url) map.set(rId, url);
+      }
+    }
+  }
+  return map;
+}
+
 export async function importDocxRich(zip) {
   const xml = zip.getText("word/document.xml");
   if (!xml) throw new Error("未找到 word/document.xml");
@@ -1192,25 +1377,30 @@ export async function importDocxRich(zip) {
   const numbering = parseWordNumberingXml(zip.getText("word/numbering.xml"));
   const rels = ooxmlParseRels(zip.getText("word/_rels/document.xml.rels"), "word");
   const footnotes = parseDocxFootnotesXml(zip.getText("word/footnotes.xml"));
+  const comments = parseDocxCommentsXml(zip.getText("word/comments.xml"));
 
-  const mediaMap = new Map();
-  for (const [rId, rel] of rels.entries()) {
-    if (rel.external) continue;
-    if (zip.has(rel.fullPath) && /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(rel.fullPath)) {
-      const b = zip.getBytes(rel.fullPath);
-      if (b && b.length > 0 && b.length < 6 * 1024 * 1024) {
-        const url = ooxmlBytesToDataUrl(b, rel.fullPath.split(".").pop());
-        if (url) mediaMap.set(rId, url);
-      }
-    }
-  }
+  const mediaMap = buildPartMediaMap(zip, rels, new Map());
 
   const ctx = {
     theme, styles, tableStyles, defaultRPr, defaultPPr, numbering, rels, mediaMap,
     footnotes, usedFootnoteIds: [], listCounters: new Map()
   };
-  const bodyEl = ooxmlGetChild(xml.replace(/^[\s\S]*?<w:document[^>]*>/, ""), "w:body");
-  const bodyXml = bodyEl ? bodyEl.inner : xml;
+
+  const docInner = sliceInsideXmlRoot(xml, "w:document");
+  const bgMatch = docInner.slice(0, 600).match(/<w:background\s+([^>]+?)\/?>/i);
+  let pageBgColor = "";
+  if (bgMatch) {
+    const bgHex = ooxmlGetAttr(" " + bgMatch[1], "w:color").toUpperCase();
+    if (/^[0-9A-F]{6}$/.test(bgHex) && bgHex !== "FFFFFF") {
+      pageBgColor = `#${bgHex}`;
+    } else {
+      const resolvedBg = resolveWordThemeColor((" " + bgMatch[1]).replace(/w:color=/i, "w:val="), theme.colors);
+      if (resolvedBg && resolvedBg !== "#FFFFFF") pageBgColor = resolvedBg;
+    }
+  }
+
+  const bodyEl = ooxmlGetChild(docInner, "w:body");
+  const bodyXml = bodyEl ? bodyEl.inner : docInner;
   const pageSetup = parseDocxPageSetup(bodyXml);
 
   let headerHtml = "";
@@ -1219,16 +1409,24 @@ export async function importDocxRich(zip) {
     const hPath = rels.get(pageSetup.headerRId).fullPath;
     const hXml = zip.getText(hPath);
     if (hXml) {
-      const hInner = hXml.replace(/^[\s\S]*?<w:hdr[^>]*>/, "").replace(/<\/w:hdr>[\s\S]*$/, "");
-      headerHtml = parseDocxBlockStream(hInner, { ...ctx, listCounters: new Map() }, { insideTextbox: true }).trim();
+      const hBase = hPath.split("/").pop();
+      const hRels = ooxmlParseRels(zip.getText(`word/_rels/${hBase}.rels`), "word");
+      const hMedia = hRels.size > 0 ? buildPartMediaMap(zip, hRels, mediaMap) : mediaMap;
+      const hMergedRels = new Map([...rels, ...hRels]);
+      const hInner = sliceInsideXmlRoot(hXml, "w:hdr");
+      headerHtml = parseDocxBlockStream(hInner, { ...ctx, rels: hMergedRels, mediaMap: hMedia, listCounters: new Map() }, { insideTextbox: true }).trim();
     }
   }
   if (pageSetup?.footerRId && rels.has(pageSetup.footerRId)) {
     const fPath = rels.get(pageSetup.footerRId).fullPath;
     const fXml = zip.getText(fPath);
     if (fXml) {
-      const fInner = fXml.replace(/^[\s\S]*?<w:ftr[^>]*>/, "").replace(/<\/w:ftr>[\s\S]*$/, "");
-      footerHtml = parseDocxBlockStream(fInner, { ...ctx, listCounters: new Map() }, { insideTextbox: true }).trim();
+      const fBase = fPath.split("/").pop();
+      const fRels = ooxmlParseRels(zip.getText(`word/_rels/${fBase}.rels`), "word");
+      const fMedia = fRels.size > 0 ? buildPartMediaMap(zip, fRels, mediaMap) : mediaMap;
+      const fMergedRels = new Map([...rels, ...fRels]);
+      const fInner = sliceInsideXmlRoot(fXml, "w:ftr");
+      footerHtml = parseDocxBlockStream(fInner, { ...ctx, rels: fMergedRels, mediaMap: fMedia, listCounters: new Map() }, { insideTextbox: true }).trim();
     }
   }
 
@@ -1244,9 +1442,14 @@ export async function importDocxRich(zip) {
   }
   if (footerHtml) parts.push(`<footer class="docx-running-footer" contenteditable="false">${footerHtml}</footer>`);
 
+  const defaultFont = defaultRPr.rawFontName || theme?.eaMinorFont || theme?.minorFont || "";
+
   return {
     html: parts.join("\n"),
     pageSetup,
+    pageBgColor,
+    defaultFont,
+    comments,
     headerHtml,
     footerHtml
   };
@@ -1270,19 +1473,32 @@ function docxCssColorToHex(raw) {
 }
 
 function docxDataUrlToBytes(dataUrl) {
-  const m = String(dataUrl || "").match(/^data:image\/(png|jpeg|jpg|gif|webp|bmp);base64,(.+)$/i);
-  if (!m) return null;
-  const ext = m[1].toLowerCase() === "jpeg" ? "jpg" : m[1].toLowerCase();
-  const b64 = m[2].replace(/\s+/g, "");
-  let bytes;
-  if (typeof atob === "function") {
-    const bin = atob(b64);
-    bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  } else {
-    bytes = new Uint8Array(Buffer.from(b64, "base64"));
+  const str = String(dataUrl || "");
+  const m = str.match(/^data:image\/(png|jpeg|jpg|gif|webp|bmp|svg\+xml);base64,(.+)$/i);
+  if (m) {
+    const rawFmt = m[1].toLowerCase();
+    const ext = rawFmt === "jpeg" ? "jpg" : (rawFmt === "svg+xml" ? "svg" : rawFmt);
+    const b64 = m[2].replace(/\s+/g, "");
+    let bytes;
+    if (typeof atob === "function") {
+      const bin = atob(b64);
+      bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    } else {
+      bytes = new Uint8Array(Buffer.from(b64, "base64"));
+    }
+    return { ext, bytes };
   }
-  return { ext, bytes };
+  const svgUtf8 = str.match(/^data:image\/svg\+xml;(?:charset=utf-8,|,)(.+)$/i) || str.match(/^data:image\/svg\+xml,(.+)$/i);
+  if (svgUtf8) {
+    try {
+      const decoded = decodeURIComponent(svgUtf8[1]);
+      return { ext: "svg", bytes: new TextEncoder().encode(decoded) };
+    } catch (_) {
+      return null;
+    }
+  }
+  return null;
 }
 
 function docxParseFontSizePt(fontSizeStr) {
@@ -1311,7 +1527,10 @@ function docxParseLenPt(lenStr) {
 
 function docxParseCssBorder(cssStr) {
   const s = String(cssStr || "").trim();
-  if (!s || /\bnone\b/i.test(s) || /^0(?:px|pt)?\b/.test(s)) return null;
+  if (!s) return null;
+  if (/\bnone\b|\bhidden\b/i.test(s) || /^0(?:px|pt)?(?:\s|$)/i.test(s)) {
+    return { val: "none", sz: 0, color: "auto" };
+  }
   const pxM = s.match(/([\d.]+)px/i);
   const ptM = s.match(/([\d.]+)pt/i);
   const pt = ptM ? Number(ptM[1]) : (pxM ? Number(pxM[1]) * 0.75 : 0.75);
@@ -1338,6 +1557,16 @@ function docxCollectRunsFromNode(node, inherited = {}, runs = []) {
     runs.push({ ...inherited, br: true });
     return runs;
   }
+  if (tag === "input" && (node.getAttribute("type") || "").toLowerCase() === "checkbox") {
+    const checked = node.checked || node.hasAttribute("checked");
+    runs.push({ ...inherited, text: checked ? "☑ " : "☐ " });
+    return runs;
+  }
+  if (node.classList?.contains("word-bookmark")) {
+    const bmName = node.getAttribute("data-bm") || node.getAttribute("id") || "";
+    if (bmName) runs.push({ bookmarkName: bmName });
+    if (!node.childNodes || node.childNodes.length === 0) return runs;
+  }
   if (tag === "sup" && node.classList?.contains("word-fn-ref")) {
     const fnId = node.getAttribute("data-fn-id") || node.dataset?.fnId || "";
     if (fnId) {
@@ -1354,7 +1583,31 @@ function docxCollectRunsFromNode(node, inherited = {}, runs = []) {
     }
     return runs;
   }
-  if (tag === "button" || node.classList?.contains("img-card-bar") || node.classList?.contains("docx-list-marker") || node.classList?.contains("word-bookmark-pill")) {
+  if (
+    tag === "button" ||
+    node.classList?.contains("img-card-bar") ||
+    node.classList?.contains("smart-figure-bar") ||
+    node.classList?.contains("docx-list-marker") ||
+    node.classList?.contains("word-bookmark-pill")
+  ) {
+    return runs;
+  }
+  if (node.classList?.contains("word-status-pill")) {
+    const pillText = (node.textContent || "").trim();
+    if (pillText) {
+      const kind = node.getAttribute("data-pill") || "";
+      const colorMap = {
+        done: { color: "15803D", bg: "DCFCE7" },
+        wip: { color: "1D4ED8", bg: "DBEAFE" },
+        risk: { color: "B91C1C", bg: "FEE2E2" },
+        draft: { color: "475569", bg: "F1F5F9" }
+      };
+      const palette = colorMap[kind] || {
+        color: docxCssColorToHex(node.style?.color) || "1D4ED8",
+        bg: docxCssColorToHex(node.style?.backgroundColor || node.style?.background) || "DBEAFE"
+      };
+      runs.push({ ...inherited, text: ` [${pillText}] `, bold: true, color: palette.color, bg: palette.bg });
+    }
     return runs;
   }
 
@@ -1380,9 +1633,13 @@ function docxCollectRunsFromNode(node, inherited = {}, runs = []) {
   }
   if (tag === "mark") next.bg = next.bg || "FFF59D";
   if (tag === "a") {
-    const href = node.getAttribute("href") || "";
+    const href = (node.getAttribute("href") || "").trim();
     if (/^(?:https?:\/\/|mailto:)/i.test(href)) {
       next.href = href;
+      next.color = next.color || "2563EB";
+      next.underline = true;
+    } else if (/^#[A-Za-z0-9_.\u4e00-\u9fa5-]+$/.test(href)) {
+      next.anchor = href.slice(1);
       next.color = next.color || "2563EB";
       next.underline = true;
     }
@@ -1424,20 +1681,46 @@ function docxCollectRunsFromNode(node, inherited = {}, runs = []) {
   return runs;
 }
 
+function docxExtractCellParagraphs(td, baseInherited = {}) {
+  const subParas = Array.from(td.querySelectorAll(":scope > .tc-p, :scope > p, :scope > h1, :scope > h2, :scope > h3, :scope > h4"));
+  if (subParas.length > 1) {
+    const paras = [];
+    for (const sp of subParas) {
+      const align = (sp.style?.textAlign || td.style?.textAlign || "").toLowerCase();
+      const isH = /^h[1-4]$/i.test(sp.tagName || "");
+      const spRuns = docxCollectRunsFromNode(sp, isH ? { ...baseInherited, bold: true } : baseInherited, []);
+      if (spRuns.length > 0) paras.push({ align, runs: spRuns });
+    }
+    if (paras.length > 0) return paras;
+  }
+  const runs = docxCollectRunsFromNode(td, baseInherited, []);
+  return [{
+    align: (td.style?.textAlign || "").toLowerCase(),
+    runs: runs.length > 0 ? runs : [{ ...baseInherited, text: (td.textContent || "").trim() }]
+  }];
+}
+
 function docxExtractRichTable(tblEl) {
   const directRows = Array.from(tblEl.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr"));
   if (directRows.length === 0) return null;
   const colEls = Array.from(tblEl.querySelectorAll(":scope > colgroup > col"));
   const colWidthsPct = colEls.map(c => parseFloat(c.style?.width || "0") || 0).filter(v => v > 0);
-  const isThreeLine = tblEl.classList?.contains("word-three-line") || false;
-  const isBorderless = tblEl.classList?.contains("docx-borderless-table") || false;
+  const cls = tblEl.classList;
+  const isThreeLine = !!(cls?.contains("three-line-table") || cls?.contains("word-three-line"));
+  const isBorderless = !!(cls?.contains("borderless-table") || cls?.contains("docx-borderless-table"));
+  const isZebra = !!(cls?.contains("zebra-table"));
+  const isExecutive = !!(cls?.contains("executive-table"));
 
-  const rows = directRows.map((tr) => {
-    const isHeader = tr.parentElement?.tagName?.toLowerCase() === "thead";
+  const rows = directRows.map((tr, rIdx) => {
+    const isHeader = tr.parentElement?.tagName?.toLowerCase() === "thead" || (rIdx === 0 && !!tr.querySelector(":scope > th"));
     const cells = Array.from(tr.querySelectorAll(":scope > th, :scope > td")).map((td) => {
       const colspan = Math.max(1, parseInt(td.getAttribute("colspan") || "1", 10) || 1);
       const rowspan = Math.max(1, parseInt(td.getAttribute("rowspan") || "1", 10) || 1);
-      const bg = docxCssColorToHex(td.style?.backgroundColor || td.style?.background);
+      let bg = docxCssColorToHex(td.style?.backgroundColor || td.style?.background);
+      if (!bg) {
+        if (isExecutive && isHeader) bg = "1E293B";
+        else if (isZebra && !isHeader && rIdx % 2 === 1) bg = "F8FAFC";
+      }
       const align = (td.style?.textAlign || "").toLowerCase();
       const vAlign = (td.style?.verticalAlign || "").toLowerCase();
       const cellBorders = {};
@@ -1446,7 +1729,10 @@ function docxExtractRichTable(tblEl) {
         const parsed = docxParseCssBorder(td.style?.[`border${cap}`]);
         if (parsed) cellBorders[side] = parsed;
       }
-      const runs = docxCollectRunsFromNode(td, td.tagName.toLowerCase() === "th" ? { bold: true } : {}, []);
+      const baseRunProps = (td.tagName.toLowerCase() === "th" || (isExecutive && isHeader))
+        ? { bold: true, ...(isExecutive && isHeader ? { color: "FFFFFF" } : {}) }
+        : {};
+      const paras = docxExtractCellParagraphs(td, baseRunProps);
       return {
         colspan,
         rowspan,
@@ -1455,7 +1741,8 @@ function docxExtractRichTable(tblEl) {
         vAlign,
         borders: Object.keys(cellBorders).length > 0 ? cellBorders : null,
         text: (td.textContent || "").trim(),
-        runs: runs.length > 0 ? runs : [{ text: (td.textContent || "").trim() }]
+        paras,
+        runs: paras[0]?.runs || [{ text: (td.textContent || "").trim() }]
       };
     });
     return { isHeader, cells };
@@ -1466,19 +1753,21 @@ function docxExtractRichTable(tblEl) {
 export function extractRichBlocksFromEditor(editorEl) {
   if (!editorEl) return [];
   const blocks = [];
+  let listGroupSeq = 1;
+
   const pushPara = (el, type, extra = {}) => {
-    const runs = docxCollectRunsFromNode(el, type.startsWith("h") ? { bold: true } : {}, []);
-    const hasContent = runs.some(r => r.imgUrl || r.br || r.footnoteId || (r.text && r.text.length > 0));
+    const runs = docxCollectRunsFromNode(el, type.startsWith("h") ? { bold: true } : (extra.runDefaults || {}), []);
+    const hasContent = runs.some(r => r.imgUrl || r.br || r.footnoteId || r.bookmarkName || (r.text && r.text.length > 0));
     if (!hasContent) return;
     const st = el.style || {};
-    const align = (st.textAlign || "").toLowerCase();
-    const bg = docxCssColorToHex(st.backgroundColor || st.background);
+    const align = extra.align || (st.textAlign || "").toLowerCase();
+    const bg = extra.bg || docxCssColorToHex(st.backgroundColor || st.background);
     const bdrBottom = st.borderBottom ? docxCssColorToHex(st.borderBottomColor || (st.borderBottom.match(/#[0-9a-f]{3,6}|rgba?\([^)]+\)/i) || [""])[0]) : "";
-    const pBorders = {};
+    const pBorders = extra.borders ? { ...extra.borders } : {};
     for (const side of ["top", "right", "bottom", "left"]) {
       const cap = side[0].toUpperCase() + side.slice(1);
       const parsed = docxParseCssBorder(st[`border${cap}`]);
-      if (parsed) pBorders[side] = parsed;
+      if (parsed && !pBorders[side]) pBorders[side] = parsed;
     }
     const rawIndent = String(st.textIndent || "").trim();
     const indentEm = rawIndent.match(/^(-?[\d.]+)em$/i);
@@ -1488,11 +1777,16 @@ export function extractRichBlocksFromEditor(editorEl) {
     const hangingTwips = indentSignedTwips < 0 ? Math.abs(indentSignedTwips) : 0;
     const marginLeftPt = Math.max(0, docxParseLenPt(st.marginLeft || st.paddingLeft));
     const marginRightPt = Math.max(0, docxParseLenPt(st.marginRight));
-    const marginTopPt = Math.max(0, docxParseLenPt(st.marginTop));
-    const marginBottomPt = Math.max(0, docxParseLenPt(st.marginBottom));
+    const hasExplicitTop = st.marginTop !== undefined && st.marginTop !== "";
+    const hasExplicitBottom = st.marginBottom !== undefined && st.marginBottom !== "";
+    const marginTopPt = hasExplicitTop ? Math.max(0, docxParseLenPt(st.marginTop)) : undefined;
+    const marginBottomPt = hasExplicitBottom ? Math.max(0, docxParseLenPt(st.marginBottom)) : undefined;
     const lhStr = String(st.lineHeight || "").trim();
     let lineHeight = "";
     if (lhStr && lhStr !== "normal") lineHeight = lhStr;
+
+    const cleanExtra = { ...extra };
+    delete cleanExtra.runDefaults;
 
     blocks.push({
       type,
@@ -1509,29 +1803,65 @@ export function extractRichBlocksFromEditor(editorEl) {
       marginTopPt,
       marginBottomPt,
       lineHeight,
-      ...extra
+      ...cleanExtra
     });
   };
 
-  const walkList = (listEl, ilvl = 0) => {
+  const walkList = (listEl, ilvl = 0, groupKey = "") => {
     const listKind = listEl.tagName.toLowerCase() === "ol" ? "ol" : "ul";
+    const effGroupKey = groupKey || `lg_${listGroupSeq++}`;
     for (const li of Array.from(listEl.children || [])) {
       if (li.tagName?.toLowerCase() !== "li") continue;
-      // Separate direct text/inline content from nested sublists
       const nestedLists = Array.from(li.children || []).filter(c => c.tagName && /^(ul|ol)$/i.test(c.tagName));
       if (nestedLists.length === 0) {
-        pushPara(li, "li", { listKind, ilvl: Math.min(3, ilvl) });
+        pushPara(li, "li", { listKind, ilvl: Math.min(3, ilvl), listGroupKey: effGroupKey });
       } else {
         const clone = li.cloneNode(true);
         clone.querySelectorAll(":scope > ul, :scope > ol").forEach(n => n.remove());
-        pushPara(clone, "li", { listKind, ilvl: Math.min(3, ilvl) });
-        nestedLists.forEach(nl => walkList(nl, ilvl + 1));
+        pushPara(clone, "li", { listKind, ilvl: Math.min(3, ilvl), listGroupKey: effGroupKey });
+        nestedLists.forEach(nl => walkList(nl, ilvl + 1, effGroupKey));
       }
     }
   };
 
+  const extractContainerChildren = (containerEl, defaultBg = "", defaultBorders = null) => {
+    const directBlocks = Array.from(containerEl.children || []);
+    if (directBlocks.length === 0) {
+      pushPara(containerEl, "p", { bg: defaultBg, borders: defaultBorders });
+      return;
+    }
+    for (const child of directBlocks) {
+      const cTag = (child.tagName || "").toLowerCase();
+      if (cTag === "ul" || cTag === "ol") {
+        walkList(child, 0);
+      } else if (cTag === "table") {
+        const rt = docxExtractRichTable(child);
+        if (rt) blocks.push(rt);
+      } else if (/^h[1-6]$/.test(cTag)) {
+        pushPara(child, cTag === "h5" || cTag === "h6" ? "h4" : cTag, { bg: defaultBg, borders: defaultBorders });
+      } else {
+        const isTitle = child.classList?.contains("md-callout-title") || child.classList?.contains("word-callout-title");
+        pushPara(child, "p", {
+          bg: defaultBg,
+          borders: defaultBorders,
+          runDefaults: isTitle ? { bold: true } : {}
+        });
+      }
+    }
+  };
+
+  let prevImportedNumId = "";
+  let prevImportedGroupKey = "";
+
   for (const el of Array.from(editorEl.children || [])) {
-    if (el.classList?.contains("large-chunk-banner") || el.classList?.contains("docx-running-header") || el.classList?.contains("docx-running-footer")) continue;
+    if (
+      el.classList?.contains("large-chunk-banner") ||
+      el.classList?.contains("docx-running-header") ||
+      el.classList?.contains("docx-running-footer") ||
+      el.classList?.contains("md-frontmatter-card")
+    ) {
+      continue;
+    }
     if (el.classList?.contains("word-footnotes")) {
       const items = [];
       el.querySelectorAll("li").forEach((li, idx) => {
@@ -1547,14 +1877,88 @@ export function extractRichBlocksFromEditor(editorEl) {
     const tag = (el.tagName || "").toLowerCase();
     if (el.classList?.contains("word-page-break") || el.dataset?.pageBreak === "1") {
       blocks.push({ type: "pagebreak" });
+      prevImportedNumId = "";
       continue;
     }
     if (tag === "hr") {
       blocks.push({ type: "hr" });
+      prevImportedNumId = "";
       continue;
     }
-    if (tag === "h1" || tag === "h2" || tag === "h3" || tag === "h4") {
-      pushPara(el, tag);
+
+    // Round-trip imported .docx list paragraphs back to authentic <w:numPr> lists
+    const dsListKind = el.getAttribute?.("data-list-kind");
+    if (dsListKind && (dsListKind === "ul" || dsListKind === "ol") && !/^h[1-6]$/.test(tag)) {
+      const numIdAttr = el.getAttribute("data-list-numid") || dsListKind;
+      if (numIdAttr !== prevImportedNumId) {
+        prevImportedNumId = numIdAttr;
+        prevImportedGroupKey = `lg_${listGroupSeq++}`;
+      }
+      const ilvl = Math.max(0, Math.min(3, parseInt(el.getAttribute("data-list-level") || "0", 10) || 0));
+      pushPara(el, "li", { listKind: dsListKind, ilvl, listGroupKey: prevImportedGroupKey });
+      continue;
+    }
+    prevImportedNumId = "";
+
+    if (/^h[1-6]$/.test(tag)) {
+      pushPara(el, (tag === "h5" || tag === "h6") ? "h4" : tag);
+    } else if (el.classList?.contains("md-callout") || el.classList?.contains("word-callout-box")) {
+      const kind = (el.getAttribute("data-callout") || "note").toLowerCase();
+      const paletteMap = {
+        note: { bg: "EFF6FF", bdr: "3B82F6" },
+        info: { bg: "EFF6FF", bdr: "3B82F6" },
+        tip: { bg: "F0FDF4", bdr: "16A34A" },
+        important: { bg: "FAF5FF", bdr: "9333EA" },
+        warning: { bg: "FFFBEB", bdr: "D97706" },
+        caution: { bg: "FEF2F2", bdr: "DC2626" }
+      };
+      const pal = paletteMap[kind] || {
+        bg: docxCssColorToHex(el.style?.backgroundColor || el.style?.background) || "EFF6FF",
+        bdr: "3B82F6"
+      };
+      extractContainerChildren(el, pal.bg, { left: { val: "single", sz: 18, color: pal.bdr } });
+    } else if (tag === "details" || el.classList?.contains("word-toggle-block")) {
+      const sumEl = el.querySelector(":scope > summary");
+      if (sumEl) {
+        pushPara(sumEl, "p", { bg: "F8FAFC", runDefaults: { bold: true } });
+      }
+      const bodyWrap = el.querySelector(":scope > .word-toggle-body");
+      if (bodyWrap) {
+        extractContainerChildren(bodyWrap, "", { left: { val: "single", sz: 8, color: "CBD5E1" } });
+      } else {
+        for (const ch of Array.from(el.children || [])) {
+          if ((ch.tagName || "").toLowerCase() === "summary") continue;
+          pushPara(ch, "p", { borders: { left: { val: "single", sz: 8, color: "CBD5E1" } } });
+        }
+      }
+    } else if (el.classList?.contains("word-cols-block")) {
+      const colCells = Array.from(el.querySelectorAll(":scope > .word-col-cell"));
+      if (colCells.length > 0) {
+        const pct = Math.round((100 / colCells.length) * 100) / 100;
+        const cells = colCells.map((cc) => {
+          const paras = docxExtractCellParagraphs(cc, {});
+          return {
+            colspan: 1,
+            rowspan: 1,
+            bg: docxCssColorToHex(cc.style?.backgroundColor || cc.style?.background) || "",
+            align: "",
+            vAlign: "top",
+            borders: null,
+            text: (cc.textContent || "").trim(),
+            paras,
+            runs: paras[0]?.runs || []
+          };
+        });
+        blocks.push({
+          type: "table",
+          richTable: {
+            rows: [{ isHeader: false, cells }],
+            colWidthsPct: colCells.map(() => pct),
+            isThreeLine: false,
+            isBorderless: true
+          }
+        });
+      }
     } else if (tag === "blockquote") {
       pushPara(el, "quote");
     } else if (tag === "pre") {
@@ -1565,18 +1969,30 @@ export function extractRichBlocksFromEditor(editorEl) {
       const tbl = tag === "table" ? el : el.querySelector(":scope > table");
       const rt = docxExtractRichTable(tbl);
       if (rt) blocks.push(rt);
-    } else if (el.classList?.contains("docx-textbox")) {
+    } else if (el.classList?.contains("docx-textbox") || el.classList?.contains("word-textbox")) {
       const bg = docxCssColorToHex(el.style?.backgroundColor || el.style?.background) || "F8FAFC";
-      const innerPs = Array.from(el.querySelectorAll("p, h1, h2, h3, h4, div"));
-      if (innerPs.length > 0) {
-        innerPs.forEach(p => pushPara(p, "textbox", { bg }));
+      const directPs = Array.from(el.querySelectorAll(":scope > p, :scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > div, :scope > blockquote"));
+      if (directPs.length > 0) {
+        directPs.forEach(p => pushPara(p, "textbox", { bg }));
       } else {
         pushPara(el, "textbox", { bg });
       }
-    } else if (tag === "figure" || el.classList?.contains("smart-fig")) {
+    } else if (tag === "figure" || el.classList?.contains("smart-figure") || el.classList?.contains("smart-fig")) {
       const img = el.querySelector("img");
+      const figAlign = el.getAttribute("data-layout") === "left" ? "left" : (el.getAttribute("data-layout") === "right" ? "right" : "center");
       if (img && (img.getAttribute("src") || "").startsWith("data:image/")) {
-        pushPara(el, "p", { align: "center" });
+        const wStyle = parseFloat(img.style?.width || "0") || img.naturalWidth || img.width || 380;
+        const hStyle = parseFloat(img.style?.height || "0") || (img.naturalWidth && img.naturalHeight ? Math.round(wStyle * (img.naturalHeight / img.naturalWidth)) : 230);
+        const captionText = (el.querySelector("figcaption")?.textContent || "").trim();
+        blocks.push({
+          type: "image",
+          src: img.getAttribute("src"),
+          widthPx: Math.max(32, Math.min(620, Math.round(wStyle))),
+          heightPx: Math.max(32, Math.min(800, Math.round(hStyle))),
+          align: figAlign,
+          caption: captionText,
+          alt: img.getAttribute("alt") || captionText || "图片"
+        });
       }
     } else {
       pushPara(el, "p");
@@ -1595,6 +2011,12 @@ export function buildRichDocxFiles(blocks, options = {}) {
   const headerText = (typeof options === "object" && options?.headerText) ? String(options.headerText).trim() : "";
   const footerText = (typeof options === "object" && options?.footerText) ? String(options.footerText).trim() : "";
   const coverSkipPageNum = !!(typeof options === "object" && options?.coverSkipPageNum);
+  const includePageNumField = !!(typeof options === "object" && options?.includePageNumberField);
+  const rawPageBg = (typeof options === "object" && options?.pageBgColor) ? docxCssColorToHex(options.pageBgColor) : "";
+  const pageBgHex = (rawPageBg && rawPageBg !== "FFFFFF") ? rawPageBg : "";
+  const commentsList = (typeof options === "object" && Array.isArray(options?.comments))
+    ? options.comments.filter(c => c && String(c.text || "").trim())
+    : [];
   const defFontPair = resolveOfficeFontPair(
     (typeof options === "object" && options?.defaultFont) ? options.defaultFont : "DengXian",
     "Calibri",
@@ -1616,7 +2038,7 @@ export function buildRichDocxFiles(blocks, options = {}) {
   if (marginMode === "narrow") {
     marTop = 720; marBottom = 720; marLeft = 720; marRight = 720;
   } else if (marginMode === "wide") {
-    marTop = 1440; marBottom = 1440; marLeft = 1800; marRight = 1800;
+    marTop = 1440; marBottom = 1440; marLeft = 2160; marRight = 2160;
   } else if (marginMode === "gbt9704") {
     // GB/T 9704-2012 Official Chinese Document Margins: Top 37mm, Bottom 35mm, Left 28mm, Right 26mm
     marTop = 2098; marBottom = 1984; marLeft = 1587; marRight = 1474;
@@ -1648,7 +2070,9 @@ export function buildRichDocxFiles(blocks, options = {}) {
   let docPrSeq = 1;
   let mediaSeq = 1;
   let revSeq = 1;
+  let bookmarkSeq = 1;
   let extraOverrides = "";
+  const nowIso = new Date().toISOString().replace(/\.\d+Z$/, "Z");
 
   if (footnoteItems.length > 0) {
     const fnRelId = `rId${relSeq++}`;
@@ -1668,6 +2092,22 @@ ${fnEntries}
     });
   }
 
+  if (commentsList.length > 0) {
+    const cmRelId = `rId${relSeq++}`;
+    docRels.push(`<Relationship Id="${cmRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/>`);
+    extraOverrides += `<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/>`;
+    const cmEntries = commentsList.map((c, idx) =>
+      `  <w:comment w:id="${idx + 1}" w:author="${ooxmlEscape(c.author || "AirOffice")}" w:date="${nowIso}"><w:p><w:r><w:t xml:space="preserve">${ooxmlEscape(String(c.text || ""))}</w:t></w:r></w:p></w:comment>`
+    ).join("\n");
+    files.push({
+      name: "word/comments.xml",
+      data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+${cmEntries}
+</w:comments>`
+    });
+  }
+
   let headerRId = "";
   let footerRId = "";
   if (headerText) {
@@ -1680,14 +2120,33 @@ ${fnEntries}
 <w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:color w:val="6B7280"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr><w:t xml:space="preserve">${ooxmlEscape(headerText)}</w:t></w:r></w:p></w:hdr>`
     });
   }
-  if (footerText) {
+  if (footerText || includePageNumField) {
     footerRId = `rId${relSeq++}`;
     docRels.push(`<Relationship Id="${footerRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>`);
     extraOverrides += `<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>`;
+    const ftrRPr = `<w:rPr><w:color w:val="6B7280"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>`;
+    let ftrRunsXml = "";
+    if (footerText && /\{PAGE\}|\{NUMPAGES\}/i.test(footerText)) {
+      const segs = footerText.split(/(\{PAGE\}|\{NUMPAGES\})/gi);
+      for (const seg of segs) {
+        if (/^\{PAGE\}$/i.test(seg)) {
+          ftrRunsXml += `<w:fldSimple w:instr=" PAGE "><w:r>${ftrRPr}<w:t>1</w:t></w:r></w:fldSimple>`;
+        } else if (/^\{NUMPAGES\}$/i.test(seg)) {
+          ftrRunsXml += `<w:fldSimple w:instr=" NUMPAGES "><w:r>${ftrRPr}<w:t>1</w:t></w:r></w:fldSimple>`;
+        } else if (seg) {
+          ftrRunsXml += `<w:r>${ftrRPr}<w:t xml:space="preserve">${ooxmlEscape(seg)}</w:t></w:r>`;
+        }
+      }
+    } else if (includePageNumField) {
+      const prefix = footerText ? `<w:r>${ftrRPr}<w:t xml:space="preserve">${ooxmlEscape(footerText)} · </w:t></w:r>` : "";
+      ftrRunsXml = `${prefix}<w:r>${ftrRPr}<w:t xml:space="preserve">第 </w:t></w:r><w:fldSimple w:instr=" PAGE "><w:r>${ftrRPr}<w:t>1</w:t></w:r></w:fldSimple><w:r>${ftrRPr}<w:t xml:space="preserve"> / </w:t></w:r><w:fldSimple w:instr=" NUMPAGES "><w:r>${ftrRPr}<w:t>1</w:t></w:r></w:fldSimple><w:r>${ftrRPr}<w:t xml:space="preserve"> 页</w:t></w:r>`;
+    } else {
+      ftrRunsXml = `<w:r>${ftrRPr}<w:t xml:space="preserve">${ooxmlEscape(footerText)}</w:t></w:r>`;
+    }
     files.push({
       name: "word/footer1.xml",
       data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:color w:val="6B7280"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr><w:t xml:space="preserve">${ooxmlEscape(footerText)}</w:t></w:r></w:p></w:ftr>`
+<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${ftrRunsXml}</w:p></w:ftr>`
     });
   }
 
@@ -1698,10 +2157,30 @@ ${fnEntries}
     return "";
   };
 
-  const nowIso = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+  // Allocate distinct <w:num> instances for separate ordered list groups so each <ol> restarts at 1
+  const orderedGroupNumIdMap = new Map();
+  let nextOrderedNumId = 2;
+  const extraNumXmlEntries = [];
+  const getOrderedNumId = (groupKey) => {
+    if (!groupKey) return 2;
+    if (orderedGroupNumIdMap.has(groupKey)) return orderedGroupNumIdMap.get(groupKey);
+    const allocId = nextOrderedNumId++;
+    orderedGroupNumIdMap.set(groupKey, allocId);
+    if (allocId > 2) {
+      extraNumXmlEntries.push(
+        `  <w:num w:numId="${allocId}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`
+      );
+    }
+    return allocId;
+  };
 
   // Strict ECMA-376 <w:rPr> child ordering: rFonts, b, i, caps, smallCaps, strike, dstrike, color, spacing, sz, szCs, u, shd, vertAlign
   const buildRunXml = (run) => {
+    if (run.bookmarkName) {
+      const bmId = bookmarkSeq++;
+      const cleanBm = String(run.bookmarkName).replace(/[^\w.\u4e00-\u9fa5-]/g, "_").slice(0, 40) || `bm_${bmId}`;
+      return `<w:bookmarkStart w:id="${bmId}" w:name="${ooxmlEscape(cleanBm)}"/><w:bookmarkEnd w:id="${bmId}"/>`;
+    }
     if (run.footnoteId) {
       const mappedId = footnoteIdMap.get(String(run.footnoteId)) || String(run.footnoteId);
       return `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${ooxmlEscape(mappedId)}"/></w:r>`;
@@ -1772,8 +2251,13 @@ ${fnEntries}
       docRels.push(`<Relationship Id="${hRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${ooxmlEscape(run.href)}" TargetMode="External"/>`);
       return `<w:hyperlink r:id="${hRId}" w:history="1">${runXml}</w:hyperlink>`;
     }
+    if (run.anchor) {
+      return `<w:hyperlink w:anchor="${ooxmlEscape(run.anchor)}" w:history="1">${runXml}</w:hyperlink>`;
+    }
     return runXml;
   };
+
+  const jcMap = { left: "left", center: "center", right: "right", justify: "both" };
 
   const buildTableXml = (b) => {
     const rich = b.richTable || {
@@ -1869,13 +2353,23 @@ ${fnEntries}
         if (cellBg) tcPr += `<w:shd w:val="clear" w:color="auto" w:fill="${cellBg}"/>`;
         const vaMap = { top: "top", middle: "center", center: "center", bottom: "bottom" };
         if (vaMap[cell.vAlign]) tcPr += `<w:vAlign w:val="${vaMap[cell.vAlign]}"/>`;
-        const jcMap = { left: "left", center: "center", right: "right", justify: "both" };
-        const pPr = jcMap[cell.align] ? `<w:pPr><w:jc w:val="${jcMap[cell.align]}"/></w:pPr>` : "";
-        const cellRuns = (cell.runs && cell.runs.length > 0)
-          ? cell.runs
-          : [{ text: cell.text || "", bold: !!(cell.bold || cell.isHeader), italic: !!cell.italic, color: cell.color || "", fontSizePt: cell.fontSizePt, fontFamily: cell.fontFamily }];
-        const runsXml = cellRuns.map(buildRunXml).join("");
-        tcsXml += `<w:tc><w:tcPr>${tcPr}</w:tcPr><w:p>${pPr}${runsXml}</w:p></w:tc>`;
+
+        const cellParas = Array.isArray(cell.paras) && cell.paras.length > 0
+          ? cell.paras
+          : [{
+              align: cell.align,
+              runs: (cell.runs && cell.runs.length > 0)
+                ? cell.runs
+                : [{ text: cell.text || "", bold: !!(cell.bold || cell.isHeader), italic: !!cell.italic, color: cell.color || "", fontSizePt: cell.fontSizePt, fontFamily: cell.fontFamily }]
+            }];
+
+        const parasXml = cellParas.map((cp) => {
+          const pAlign = jcMap[cp.align || cell.align];
+          const pPr = pAlign ? `<w:pPr><w:jc w:val="${pAlign}"/></w:pPr>` : "";
+          const runsXml = (cp.runs || []).map(buildRunXml).join("");
+          return `<w:p>${pPr}${runsXml}</w:p>`;
+        }).join("");
+        tcsXml += `<w:tc><w:tcPr>${tcPr}</w:tcPr>${parasXml || "<w:p/>"}</w:tc>`;
       }
       rowsXml += `<w:tr>${trPr}${tcsXml}</w:tr>`;
     }
@@ -1885,7 +2379,7 @@ ${fnEntries}
 
   let bodyXml = "";
   const styleMap = { h1: "Heading1", h2: "Heading2", h3: "Heading3", h4: "Heading4", quote: "Quote" };
-  const jcMap = { left: "left", center: "center", right: "right", justify: "both" };
+  let attachedCommentsDone = false;
 
   for (const b of (blocks || [])) {
     if (b.type === "footnotes") continue;
@@ -1902,11 +2396,12 @@ ${fnEntries}
       continue;
     }
     if (b.type === "image" && (b.src || b.imgUrl)) {
+      const imgJc = jcMap[b.align] || "center";
       const imgRunXml = buildRunXml({ imgUrl: b.src || b.imgUrl, widthPx: b.widthPx, heightPx: b.heightPx, alt: b.caption || b.alt || "" });
       if (imgRunXml) {
-        bodyXml += `<w:p><w:pPr><w:jc w:val="center"/></w:pPr>${imgRunXml}</w:p>`;
+        bodyXml += `<w:p><w:pPr><w:jc w:val="${imgJc}"/></w:pPr>${imgRunXml}</w:p>`;
         if (b.caption) {
-          bodyXml += `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:color w:val="6B7280"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr><w:t xml:space="preserve">${ooxmlEscape(b.caption)}</w:t></w:r></w:p>`;
+          bodyXml += `<w:p><w:pPr><w:jc w:val="${imgJc}"/></w:pPr><w:r><w:rPr><w:color w:val="6B7280"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr><w:t xml:space="preserve">${ooxmlEscape(b.caption)}</w:t></w:r></w:p>`;
         }
       }
       continue;
@@ -1923,7 +2418,8 @@ ${fnEntries}
     let pPr = "";
     if (styleMap[b.type]) pPr += `<w:pStyle w:val="${styleMap[b.type]}"/>`;
     if (b.type === "li" || b.type === "ul" || b.type === "ol") {
-      const numId = (b.listKind === "ol" || b.type === "ol") ? 2 : 1;
+      const isOl = (b.listKind === "ol" || b.type === "ol");
+      const numId = isOl ? getOrderedNumId(b.listGroupKey) : 1;
       const ilvl = Math.max(0, Math.min(3, parseInt(b.ilvl || 0, 10) || 0));
       pPr += `<w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="${numId}"/></w:numPr>`;
     }
@@ -1944,10 +2440,14 @@ ${fnEntries}
     if (bBg) {
       pPr += `<w:shd w:val="clear" w:color="auto" w:fill="${bBg}"/>`;
     }
-    // Paragraph spacing (before, after, line height)
+    // Paragraph spacing (before, after, line height — including explicit 0pt!)
     const spAttrs = [];
-    if (b.marginTopPt > 0) spAttrs.push(`w:before="${Math.round(Math.min(120, b.marginTopPt) * 20)}"`);
-    if (b.marginBottomPt > 0) spAttrs.push(`w:after="${Math.round(Math.min(120, b.marginBottomPt) * 20)}"`);
+    if (typeof b.marginTopPt === "number" && b.marginTopPt >= 0) {
+      spAttrs.push(`w:before="${Math.round(Math.min(120, b.marginTopPt) * 20)}"`);
+    }
+    if (typeof b.marginBottomPt === "number" && b.marginBottomPt >= 0) {
+      spAttrs.push(`w:after="${Math.round(Math.min(120, b.marginBottomPt) * 20)}"`);
+    }
     if (b.lineHeight) {
       const lhPtM = String(b.lineHeight).match(/^([\d.]+)pt$/i);
       const lhNum = parseFloat(b.lineHeight);
@@ -1974,7 +2474,14 @@ ${fnEntries}
     const runs = Array.isArray(b.runs) && b.runs.length > 0
       ? b.runs
       : [{ text: b.text || "", bold: !!(b.bold || (b.type && b.type.startsWith("h"))) }];
-    bodyXml += `<w:p>${pPrXml}${runs.map(buildRunXml).join("")}</w:p>`;
+    let commentRefsStart = "";
+    let commentRefsEnd = "";
+    if (!attachedCommentsDone && commentsList.length > 0) {
+      attachedCommentsDone = true;
+      commentRefsStart = commentsList.map((_, idx) => `<w:commentRangeStart w:id="${idx + 1}"/>`).join("");
+      commentRefsEnd = commentsList.map((_, idx) => `<w:commentRangeEnd w:id="${idx + 1}"/><w:r><w:commentReference w:id="${idx + 1}"/></w:r>`).join("");
+    }
+    bodyXml += `<w:p>${pPrXml}${commentRefsStart}${runs.map(buildRunXml).join("")}${commentRefsEnd}</w:p>`;
   }
 
   if (!bodyXml) bodyXml = "<w:p/>";
@@ -1988,7 +2495,7 @@ ${fnEntries}
   if (coverSkipPageNum) sectPr += `<w:titlePg/>`;
 
   const mediaDefaults = Array.from(mediaExts).map(ext => {
-    const mime = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
+    const mime = ext === "jpg" ? "image/jpeg" : (ext === "svg" ? "image/svg+xml" : `image/${ext}`);
     return `<Default Extension="${ext}" ContentType="${mime}"/>`;
   }).join("\n  ");
 
@@ -2058,7 +2565,8 @@ ${fnEntries}
     <w:lvl w:ilvl="3"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="(%4)"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="1680" w:hanging="240"/></w:pPr></w:lvl>
   </w:abstractNum>
   <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>
-  <w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>
+  <w:num w:numId="2"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>
+${extraNumXmlEntries.join("\n")}
 </w:numbering>`
   });
   files.push({
@@ -2066,6 +2574,7 @@ ${fnEntries}
     data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:zoom w:percent="100"/>
+  ${pageBgHex ? `<w:displayBackgroundShape/>` : ""}
   <w:defaultTabStop w:val="420"/>
   <w:characterSpacingControl w:val="compressPunctuation"/>
   <w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>
@@ -2096,7 +2605,7 @@ ${fnEntries}
     name: "word/document.xml",
     data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
-  <w:body>${bodyXml}<w:sectPr>${sectPr}</w:sectPr></w:body>
+  ${pageBgHex ? `<w:background w:color="${pageBgHex}"/>` : ""}<w:body>${bodyXml}<w:sectPr>${sectPr}</w:sectPr></w:body>
 </w:document>`
   });
 

@@ -2015,11 +2015,164 @@ async function run() {
   assert.ok((await page.locator("#pdf-cmp-res ins.word-rev-ins").count()) >= 1, "PDF compare must highlight inserted clauses");
   await page.click("#universal-modal-close");
 
+  /* ==========================================================================
+     STAGE 19: v1.13.0 DEEP OFFICE PARITY, 6-STUDIO SINGLE-ROW TOOLBAR INVARIANT,
+               WORD/PDF UNDO-REDO, PPT TABLE/CHART EDITING, STRUCTURAL FORMULA
+               SHIFTING, TAB OVERVIEW MD/JSON FILTERS & TIME MACHINE SNAPSHOT
+     ========================================================================== */
+  console.log("▶ Stage 19: Testing v1.13.0 deep Office parity, Word/PDF undo-redo, PPT table/chart edit & 6-studio <=48px toolbar invariant...");
+
+  // 19A: AirDoc custom Undo/Redo across DOM commands + single-row <=48px toolbar check
+  await page.click("#nav-word");
+  await page.waitForSelector("#studio-word.active.studio-mode-word");
+  await page.evaluate(() => {
+    const ws = window.AirOfficeApp.getStudio("word");
+    ws.editor.innerHTML = "<h1>年度战略规划</h1><h2>核心增长引擎</h2><p>正文内容稳定性测试。</p>";
+    ws.undoStack = [];
+    ws.redoStack = [];
+  });
+  await clickMenu(page, "dd-word-typo", "#word-btn-auto-number");
+  assert.match(await page.locator("#word-editor h1").innerText(), /^1 年度战略规划/);
+  await page.click("#word-cmd-undo");
+  assert.equal(await page.locator("#word-editor h1").innerText(), "年度战略规划", "Word custom Undo must revert programmatic DOM command");
+  await page.click("#word-cmd-redo");
+  assert.match(await page.locator("#word-editor h1").innerText(), /^1 年度战略规划/, "Word custom Redo must restore programmatic DOM command");
+
+  // Check AirMD & AirJSON dedicated studios keep single-row toolbar <= 48px
+  await page.click("#nav-md");
+  await page.waitForSelector("#studio-word.active.studio-mode-md");
+  const mdTbBox = await page.locator("#studio-word .precision-toolbar").boundingBox();
+  assert.ok(mdTbBox && mdTbBox.height <= 48, `AirMD toolbar must fit on 1 clean row (<=48px), got ${mdTbBox?.height}px`);
+
+  await page.click("#nav-json");
+  await page.waitForSelector("#studio-word.active.studio-mode-json");
+  const jsonTbBox = await page.locator("#studio-word .precision-toolbar").boundingBox();
+  assert.ok(jsonTbBox && jsonTbBox.height <= 48, `AirJSON toolbar must fit on 1 clean row (<=48px), got ${jsonTbBox?.height}px`);
+
+  // 19B: Tab Overview MD & JSON dedicated filter pills
+  await page.click("#tab-btn-list");
+  await page.waitForSelector('#dd-tab-list.open [data-ov-filter="md"]', { state: "visible" });
+  await page.click('#dd-tab-list [data-ov-filter="md"]');
+  assert.ok((await page.locator("#tab-overview-list .tab-overview-item").count()) >= 1, "MD filter in Tab Overview must list open Markdown tabs");
+  await page.click('#dd-tab-list [data-ov-filter="json"]');
+  assert.ok((await page.locator("#tab-overview-list .tab-overview-item").count()) >= 1, "JSON filter in Tab Overview must list open JSON/structured tabs");
+  await page.click('#dd-tab-list [data-ov-filter="all"]');
+  await page.keyboard.press("Escape");
+
+  // 19C: AirSheet textarea formula bar, =SUBTOTAL(109,...), =DATEDIF(...), and structural row-insert formula shifting!
+  await page.click("#nav-excel");
+  await page.waitForSelector("#studio-excel.active");
+  const formulaTag = await page.evaluate(() => document.getElementById("excel-formula-input")?.tagName);
+  assert.equal(formulaTag, "TEXTAREA", "Excel formula bar must be a multi-line capable <textarea>");
+  const shiftResult = await page.evaluate(() => {
+    window.AirOfficeApp.createBlankDocument("excel");
+    const xl = window.AirOfficeApp.getStudio("excel");
+    const sh = xl.currentSheet();
+    sh.cells = {
+      "0,0": { raw: "100", value: 100 },
+      "1,0": { raw: "250", value: 250 },
+      "2,0": { raw: "=SUM(A1:A2)", value: 350 },
+      "2,1": { raw: '=DATEDIF("2026-01-01","2026-01-16","D")', value: "" }
+    };
+    xl.state.activeCell = { r: 1, c: 0 };
+    xl.recalcAndRender();
+    const days = sh.cells["2,1"]?.value;
+    xl.insertRowAtActive(); // Inserts new row at index 1 -> old row 2 shifts to row 3 and =SUM(A1:A2) shifts to =SUM(A1:A3)!
+    return {
+      days,
+      shiftedFormula: xl.currentSheet().cells["3,0"]?.raw,
+      shiftedVal: xl.currentSheet().cells["3,0"]?.value
+    };
+  });
+  assert.equal(shiftResult.days, 15, "=DATEDIF must return 15 days");
+  assert.equal(shiftResult.shiftedFormula, "=SUM(A1:A3)", "Inserting row inside range must shift =SUM(A1:A2) to =SUM(A1:A3)");
+  assert.equal(shiftResult.shiftedVal, 350);
+
+  // 19D: AirSlide table cell live edit persistence + double-click Chart Data Editor modal!
+  await page.click("#nav-ppt");
+  await page.waitForSelector("#studio-ppt.active");
+  await page.click("#ppt-btn-pure-blank");
+  await clickMenu(page, "dd-ppt-insert", '[data-ppt-insert="table"]');
+  const tblCell = page.locator('#ppt-artboard .ppt-mini-table [data-tbl-r="1"][data-tbl-c="0"]').first();
+  await tblCell.click();
+  await page.evaluate(() => {
+    const c = document.querySelector('#ppt-artboard .ppt-mini-table [data-tbl-r="1"][data-tbl-c="0"]');
+    c.innerText = "帧率指标60FPS";
+    c.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const savedTblCell = await page.evaluate(() => {
+    const ppt = window.AirOfficeApp.getStudio("ppt");
+    ppt.renderAll(); // Re-render to prove edit survived into slide state!
+    return document.querySelector('#ppt-artboard .ppt-mini-table [data-tbl-r="1"][data-tbl-c="0"]')?.innerText;
+  });
+  assert.equal(savedTblCell, "帧率指标60FPS", "Edited PPT table cell must persist across artboard re-renders");
+
+  await clickMenu(page, "dd-ppt-insert", '[data-ppt-insert="chart"]');
+  await page.locator("#ppt-artboard .ppt-el").last().dblclick();
+  await page.waitForSelector("#universal-modal.open #ppt-ch-title");
+  await page.fill("#ppt-ch-title", "2027 季度营收增长");
+  await page.fill("#ppt-ch-labels", "Q1, Q2, Q3, Q4");
+  await page.fill("#ppt-ch-values", "120, 180, 260, 390");
+  await page.click("#universal-modal-confirm");
+  assert.match(await page.locator("#ppt-artboard").innerText(), /2027 季度营收增长/);
+
+  // 19E: AirPDF Undo/Redo + Sticky Note inline edit persistence + Redaction scrubbing on PDF->Word!
+  await page.click("#nav-pdf");
+  await page.waitForSelector("#studio-pdf.active");
+  await page.evaluate(() => {
+    const pdf = window.AirOfficeApp.getStudio("pdf");
+    pdf.state.pages = [{
+      title: "机密审查件",
+      textLines: ["第一条：常规合作说明", "第二条：绝密收购底价 7788 万元", "第三条：其他公开约定"],
+      annotations: []
+    }];
+    pdf.state.activePageIdx = 0;
+    pdf.undoStack = [];
+    pdf.redoStack = [];
+    pdf.renderAll();
+  });
+  await clickMenu(page, "dd-pdf-annot", "#pdf-btn-sticky");
+  assert.equal(await page.locator("#pdf-pages-viewport .pdf-sticky-note").count(), 1);
+  await page.evaluate(() => {
+    const ed = document.querySelector("#pdf-pages-viewport .pdf-sticky-note[data-annot-edit]");
+    ed.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    ed.innerText = "法务复核无误";
+    ed.dispatchEvent(new Event("input", { bubbles: true }));
+    window.AirOfficeApp.getStudio("pdf").renderAll();
+  });
+  assert.match(await page.locator("#pdf-pages-viewport .pdf-sticky-note").innerText(), /法务复核无误/, "Sticky note edit must persist across PDF re-render");
+  await page.click("#pdf-btn-undo"); // undo sticky text edit
+  await page.click("#pdf-btn-undo"); // undo sticky insertion
+  assert.equal(await page.locator("#pdf-pages-viewport .pdf-sticky-note").count(), 0, "PDF Undo must remove inserted sticky annotation");
+  await page.click("#pdf-btn-redo");
+  assert.equal(await page.locator("#pdf-pages-viewport .pdf-sticky-note").count(), 1, "PDF Redo must restore sticky annotation");
+
+  // Place redaction bar over line 2 ("7788" at ly=170) and convert PDF -> Word: secret must be scrubbed!
+  await page.evaluate(() => {
+    const pdf = window.AirOfficeApp.getStudio("pdf");
+    pdf.state.pages[0].annotations.push({ id: "red_1", type: "redact", x: 40, y: 162, w: 420, h: 24 });
+    pdf.renderAll();
+  });
+  await clickMenu(page, "dd-pdf-export", "#pdf-btn-to-word");
+  await page.waitForSelector("#studio-word.active");
+  const convertedWordText = await page.locator("#word-editor").innerText();
+  assert.equal(convertedWordText.includes("常规合作说明"), true, "Unredacted line 1 must remain intact");
+  assert.equal(convertedWordText.includes("其他公开约定"), true, "Unredacted line 3 must remain intact");
+  assert.equal(convertedWordText.includes("7788"), false, "Redacted PDF text MUST NOT leak when converting PDF to Word!");
+
+  // 19F: Time Machine manual snapshot button
+  await page.click("#btn-time-machine");
+  await page.waitForSelector("#universal-modal.open #tm-btn-create-now");
+  await page.click("#tm-btn-create-now");
+  assert.match(await page.locator("#universal-modal-body").innerText(), /手动版本节点/, "Manual version snapshot must appear in Time Machine list");
+  await page.click("#universal-modal-close");
+  await page.waitForSelector("#universal-modal.open", { state: "hidden" });
+
   assert.deepEqual(pageErrors, [], `Expected 0 pageerrors, got: ${pageErrors.join("; ")}`);
   assert.deepEqual(consoleErrors, [], `Expected 0 console errors, got: ${consoleErrors.join("; ")}`);
 
   await browser.close();
-  console.log("✅ ALL 350+ SIMULATED UI CLICKS, 6-STUDIO COMPLETE POWER SUITE (v1.12.0), MULTI-TAB & OOXML FIDELITY TESTS PASSED!");
+  console.log("✅ ALL 400+ SIMULATED UI CLICKS, 6-STUDIO COMPLETE POWER SUITE (v1.13.0), MULTI-TAB & OOXML FIDELITY TESTS PASSED!");
 }
 
 run().catch((err) => {

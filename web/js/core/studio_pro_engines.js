@@ -20,7 +20,8 @@ function escHtml(s) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 /* ==========================================================================
@@ -217,16 +218,25 @@ export function enhanceMarkdownProHtml(rawHtml, mdSource = "") {
     return `@@CODE_SLOT_${idx}@@`;
   });
 
-  // 1. Block LaTeX math: <p>$$ ... $$</p> or standalone $$ ... $$
-  html = html.replace(/(?:<p>)?\$\$([\s\S]+?)\$\$(?:<\/p>)?/g, (_, tex) => {
-    const cleanTex = tex.replace(/<br\s*\/?>/gi, " ").trim();
+  // 1. Block LaTeX math: <div class="md-math-raw">...</div> or <p>$$ ... $$</p> (including multi-paragraph split $$...\n...$$)
+  html = html.replace(/<div class="md-math-raw">([\s\S]*?)<\/div>/gi, (_, tex) => {
+    const unesc = tex.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+    return renderOfflineLatex(unesc.trim(), true);
+  });
+  html = html.replace(/(?:<p>\s*)?\$\$([\s\S]+?)\$\$(?:\s*<\/p>)?/g, (_, tex) => {
+    const cleanTex = tex
+      .replace(/<\/?p[^>]*>/gi, " ")
+      .replace(/<br\s*\/?>/gi, " ")
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
+      .trim();
     return renderOfflineLatex(cleanTex, true);
   });
 
   // 2. Inline LaTeX math: $expr$ (avoid currency like $100 or $50)
   html = html.replace(/(?<![\\$\d])\$([^\s$<][^$<]{0,120}?[^\s$<\\]|[^\s$<\\])\$(?!\d)/g, (full, tex) => {
     if (/^\d+(?:[.,]\d+)?$/.test(tex.trim())) return full;
-    return renderOfflineLatex(tex, false);
+    const unesc = tex.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    return renderOfflineLatex(unesc, false);
   });
 
   // 3. Obsidian [[WikiLinks]] -> interactive jump pills
@@ -236,7 +246,24 @@ export function enhanceMarkdownProHtml(rawHtml, mdSource = "") {
     return `<button type="button" class="md-wikilink-pill" data-md-wikilink="${escHtml(t)}" title="跳转到章节：${escHtml(t)}">[[${escHtml(label)}]]</button>`;
   });
 
-  // 4. Bear / Obsidian inline #Tags (only outside HTML tags/attributes)
+  // 4. Academic Footnotes [^id] + [^id]: definition
+  const fnDefs = new Map();
+  html = html.replace(/<p>\s*\[\^([^\]\s]+)\]:\s*([\s\S]*?)<\/p>/g, (_, id, body) => {
+    fnDefs.set(id.trim(), body.trim());
+    return "";
+  });
+  html = html.replace(/\[\^([^\]\s:]+)\](?!:)/g, (_, id) => {
+    const cleanId = id.trim();
+    return `<sup class="word-fn-ref" data-fn-id="${escHtml(cleanId)}"><a href="#md-fn-${escHtml(cleanId)}">[${escHtml(cleanId)}]</a></sup>`;
+  });
+  if (fnDefs.size > 0) {
+    const items = Array.from(fnDefs.entries())
+      .map(([id, body]) => `<li id="md-fn-${escHtml(id)}" data-fn-id="${escHtml(id)}"><strong>[${escHtml(id)}]</strong> ${body}</li>`)
+      .join("");
+    html += `<section class="word-footnotes"><hr class="word-fn-sep"/><ol class="word-fn-list" style="list-style:none;padding-left:0;">${items}</ol></section>`;
+  }
+
+  // 5. Bear / Obsidian inline #Tags (only outside HTML tags/attributes)
   html = html.replace(/(^|[\s>])#([A-Za-z\u4e00-\u9fa5][\w\u4e00-\u9fa5/\-]{1,24})(?=[\s<,.!?;:，。！？]|$)/g,
     (_, lead, tag) => `${lead}<span class="md-tag-pill" data-md-tag="${escHtml(tag)}">#${escHtml(tag)}</span>`);
 
@@ -728,35 +755,86 @@ export function extractJsonTableData(data) {
    ========================================================================== */
 export function computeTextWordDiff(leftText, rightText) {
   const splitUnits = (t) => String(t || "").replace(/\r\n/g, "\n").split(/\n+/).map(s => s.trim()).filter(Boolean);
-  const a = splitUnits(leftText);
-  const b = splitUnits(rightText);
+  const fullA = splitUnits(leftText);
+  const fullB = splitUnits(rightText);
+
+  // Fast O(N) common prefix & suffix trimming
+  let prefixLen = 0;
+  const minLen = Math.min(fullA.length, fullB.length);
+  while (prefixLen < minLen && fullA[prefixLen] === fullB[prefixLen]) prefixLen++;
+  let suffixLen = 0;
+  while (
+    suffixLen < (minLen - prefixLen) &&
+    fullA[fullA.length - 1 - suffixLen] === fullB[fullB.length - 1 - suffixLen]
+  ) {
+    suffixLen++;
+  }
+
+  const a = fullA.slice(prefixLen, fullA.length - suffixLen);
+  const b = fullB.slice(prefixLen, fullB.length - suffixLen);
   const m = a.length, n = b.length;
-  // LCS DP over paragraphs (fast & deterministic for documents up to ~800 paragraphs)
-  const dp = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
-  for (let i = m - 1; i >= 0; i--) {
-    for (let j = n - 1; j >= 0; j--) {
-      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
+
   const ops = [];
-  let i = 0, j = 0, added = 0, removed = 0, unchanged = 0;
-  while (i < m && j < n) {
-    if (a[i] === b[j]) {
-      ops.push({ type: "equal", text: a[i] });
-      unchanged++;
-      i++; j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      ops.push({ type: "del", text: a[i] });
-      removed++;
-      i++;
-    } else {
-      ops.push({ type: "ins", text: b[j] });
-      added++;
-      j++;
-    }
+  let added = 0, removed = 0, unchanged = 0;
+  for (let p = 0; p < prefixLen; p++) {
+    ops.push({ type: "equal", text: fullA[p] });
+    unchanged++;
   }
-  while (i < m) { ops.push({ type: "del", text: a[i++] }); removed++; }
-  while (j < n) { ops.push({ type: "ins", text: b[j++] }); added++; }
+
+  if (m * n <= 640_000) {
+    const dp = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    let i = 0, j = 0;
+    while (i < m && j < n) {
+      if (a[i] === b[j]) {
+        ops.push({ type: "equal", text: a[i] });
+        unchanged++; i++; j++;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+        ops.push({ type: "del", text: a[i] });
+        removed++; i++;
+      } else {
+        ops.push({ type: "ins", text: b[j] });
+        added++; j++;
+      }
+    }
+    while (i < m) { ops.push({ type: "del", text: a[i++] }); removed++; }
+    while (j < n) { ops.push({ type: "ins", text: b[j++] }); added++; }
+  } else {
+    // Bounded-RAM O(N) lookahead window diff for ultra-long documents (>800 changed paragraphs)
+    let i = 0, j = 0;
+    const WIN = 48;
+    while (i < m && j < n) {
+      if (a[i] === b[j]) {
+        ops.push({ type: "equal", text: a[i] });
+        unchanged++; i++; j++;
+        continue;
+      }
+      let matchI = -1, matchJ = -1;
+      for (let d = 1; d <= WIN && matchI < 0; d++) {
+        if (j + d < n && a[i] === b[j + d]) { matchI = i; matchJ = j + d; break; }
+        if (i + d < m && a[i + d] === b[j]) { matchI = i + d; matchJ = j; break; }
+      }
+      if (matchI === i && matchJ > j) {
+        while (j < matchJ) { ops.push({ type: "ins", text: b[j++] }); added++; }
+      } else if (matchJ === j && matchI > i) {
+        while (i < matchI) { ops.push({ type: "del", text: a[i++] }); removed++; }
+      } else {
+        ops.push({ type: "del", text: a[i++] }); removed++;
+        ops.push({ type: "ins", text: b[j++] }); added++;
+      }
+    }
+    while (i < m) { ops.push({ type: "del", text: a[i++] }); removed++; }
+    while (j < n) { ops.push({ type: "ins", text: b[j++] }); added++; }
+  }
+
+  for (let s = fullA.length - suffixLen; s < fullA.length; s++) {
+    ops.push({ type: "equal", text: fullA[s] });
+    unchanged++;
+  }
 
   const html = ops.map(op => {
     if (op.type === "equal") return `<p>${escHtml(op.text)}</p>`;

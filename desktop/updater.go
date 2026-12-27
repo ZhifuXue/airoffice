@@ -20,9 +20,9 @@ import (
 )
 
 // Compile-time injectable build identity:
-// -ldflags "-X main.AppVersion=1.12.0 -X main.BuildTimestampStr=... -X main.BuildCommit=..."
+// -ldflags "-X main.AppVersion=1.13.0 -X main.BuildTimestampStr=... -X main.BuildCommit=..."
 var (
-	AppVersion        = "1.12.0"
+	AppVersion        = "1.13.0"
 	BuildTimestampStr = "0"
 	BuildCommit       = ""
 	DefaultPortalURL  = "https://zhifuxue.github.io/airoffice/"
@@ -102,6 +102,7 @@ type ApplyResult struct {
 
 type UpdateManager struct {
 	mu            sync.RWMutex
+	dlMu          sync.Mutex
 	dataDir       string
 	updatesDir    string
 	localVer      string
@@ -164,7 +165,7 @@ func NewUpdateManager(dataDir string, onExitApp func()) *UpdateManager {
 func resolveLocalBuildIdentity() (string, int64, string) {
 	ver := strings.TrimSpace(AppVersion)
 	if ver == "" {
-		ver = "1.12.0"
+		ver = "1.13.0"
 	}
 	ts, _ := strconv.ParseInt(strings.TrimSpace(BuildTimestampStr), 10, 64)
 	commit := strings.TrimSpace(BuildCommit)
@@ -547,20 +548,25 @@ func (m *UpdateManager) fetchManifest(rawURL string) (*ReleaseManifest, error) {
 	return &mf, nil
 }
 
-func (m *UpdateManager) DownloadPackage(pkgKey string) (UpdateStatus, error) {
-	m.mu.Lock()
-	if m.status.DownloadState == "downloading" {
-		st := m.status
-		m.mu.Unlock()
-		return st, nil
+func shortHashPrefix(s string) string {
+	if len(s) <= 12 {
+		return s
 	}
+	return s[:12]
+}
+
+func (m *UpdateManager) DownloadPackage(pkgKey string) (UpdateStatus, error) {
+	m.dlMu.Lock()
+	defer m.dlMu.Unlock()
+
+	m.mu.RLock()
 	manifest := m.status.LatestManifest
 	if pkgKey == "" {
 		pkgKey = m.status.RecommendedKey
 	}
 	alreadyReady := m.status.DownloadState == "ready" && m.status.VerifiedSHA256 && m.status.DownloadKey == pkgKey && m.status.DownloadedPath != ""
 	existingPath := m.status.DownloadedPath
-	m.mu.Unlock()
+	m.mu.RUnlock()
 
 	if manifest == nil {
 		if _, err := m.CheckNow(""); err != nil {
@@ -577,6 +583,12 @@ func (m *UpdateManager) DownloadPackage(pkgKey string) (UpdateStatus, error) {
 	asset, ok := manifest.Packages[pkgKey]
 	if !ok || strings.TrimSpace(asset.URL) == "" {
 		return m.Status(), fmt.Errorf("未找到适配当前系统的安装包：%s", pkgKey)
+	}
+	expectedSHA := strings.ToLower(strings.TrimSpace(asset.SHA256))
+	if len(expectedSHA) != 64 {
+		shaErr := fmt.Errorf("更新清单缺少有效的 64 位 SHA-256 签名（已拒绝不安全下载）")
+		m.failDownload(shaErr)
+		return m.Status(), shaErr
 	}
 
 	safeName := filepath.Base(strings.TrimSpace(asset.Name))
@@ -683,14 +695,12 @@ func (m *UpdateManager) DownloadPackage(pkgKey string) (UpdateStatus, error) {
 		return m.Status(), err
 	}
 
-	if expected := strings.ToLower(strings.TrimSpace(asset.SHA256)); expected != "" {
-		actual := hex.EncodeToString(hasher.Sum(nil))
-		if actual != expected {
-			_ = os.Remove(partPath)
-			shaErr := fmt.Errorf("SHA-256 完整性校验未通过（已自动删除损坏包）: expected %s, got %s", expected[:12], actual[:12])
-			m.failDownload(shaErr)
-			return m.Status(), shaErr
-		}
+	actual := hex.EncodeToString(hasher.Sum(nil))
+	if actual != expectedSHA {
+		_ = os.Remove(partPath)
+		shaErr := fmt.Errorf("SHA-256 完整性校验未通过（已自动删除损坏包）: expected %s, got %s", shortHashPrefix(expectedSHA), shortHashPrefix(actual))
+		m.failDownload(shaErr)
+		return m.Status(), shaErr
 	}
 
 	_ = os.Remove(destPath)

@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.12.0"
+VERSION = "1.13.0"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -66,7 +66,7 @@ def main() -> None:
         "pagesUrl": "https://zhifuxue.github.io/airoffice/",
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
-        "notes": "六大工作台全能功能深度补全，界面依然极致单行清爽！1) AirMD（Typora/Obsidian/Bear）：纯离线 LaTeX 数学公式渲染、[[双链]]点击跳转与 #标签索引面板、可视化表格构建器、一键对齐管道表格、全文标题升降级、自动生成 TOC、双向同步滚动、智能回车续写列表与 ⌘B/I/E/⇧K 快捷键；2) AirJSON（JSON Crack/DevTools/Insomnia）：真·可视化节点关系图（支持缩放与点击复制 JSONPath）、可搜索可排序数据表格视图与直导 AirSheet、结构树实时过滤与键名点击复制路径、双向互转（YAML/XML/TOML/URL Query/JWT Token 解码 → JSON）、JSON Schema 校验器、结构统计仪表盘、扁平化/反扁平化/清理 null/数组去重；3) AirDoc（Word/Notion/Craft）：文档版本红线对比（支持导入标准修订标记）、邮件合并与 {{模板变量}} 批量填充、Notion 折叠块 Toggle、2/3 栏内容卡片、点击循环状态胶囊、智能段落工具（排序/去重/中文引号）与扩展 `/` 斜杠菜单；4) AirSheet（Excel/Airtable/Google Sheets）：Airtable 看板视图（支持卡片左右推进改状态）与卡片画廊视图、名称管理器（=SUM(Sales)）、单元格迷你趋势图（=SPARKLINE）、公式引用追踪审计、单变量求解器（Goal Seek）、描述性统计报告、Flash Fill 批量列转换、冻结至当前单元格与工作表只读保护锁；5) AirSlide（Keynote/Figma/Pitch/Gamma）：Shift 多选/全选/批量拖拽/⌘D 复制/方向键微调/等宽等高/垂直分布、母版全局页脚/页码/装饰线、元素逐击入场动画、演讲实时红笔涂鸦画板（P 键）、SWOT 矩阵/转化漏斗/macOS 代码卡片与 2× 高清 PNG 导出；6) AirPDF（PDF Expert/Acrobat/Preview/UPDF）：自由手绘墨水画笔批注与撤销、矢量矩形框与箭头、表单快捷勾选填充（✓/✗/●/日期）、左侧页面/书签双栏与自定义书签、贝茨编号与页眉页脚、元数据编辑、奇偶/倒序页面提取、全部旋转、PDF 文本红线对比与高清 PNG 导出。",
+        "notes": "v1.13.0 全角落 Office 深度兼容审查、潜在 Bug 清零与全链路极致性能优化（依然保持 ≤48px 单行极简顶栏）：1) 全格式无损兼容大升级：原生支持 Office 97–2003 OLE2/CFB（.doc/.xls/.ppt）与启用宏的 OOXML（.docm/.xlsm/.pptm）读取；PDF 引擎支持 /FlateDecode 压缩流解压、ToUnicode CMap 中文无乱码提取、真实物理文字抹除脱敏与标准 /Outlines 书签树导出；Word/Excel/PPT OOXML 双向保留主题色 tint/shade、分栏、首行缩进、分页控制、多工作表隐藏行/冻结窗格/自动筛选/数字格式/超链接与 PPT 旋转/透明度/图表表格；2) 功能细节全面补齐：Excel 新增 125+ 函数（含 SUBTOTAL 101-111 忽略隐藏行、AGGREGATE、DATEDIF、WORKDAY、NETWORKDAYS、UNIQUE、SORT、FILTER、XLOOKUP 二分/通配、REGEXEXTRACT/MATCH/REPLACE、TEXTSPLIT）、增删行列自动偏移公式与合并选区、多行 Alt+Enter 公式编辑栏；SQL 引擎支持 BETWEEN、IN、HAVING、COALESCE/IFNULL/ROUND/CONCAT 等标量函数及多行 CSV 零错位索引；Word/PDF 全量自定义多步 Undo/Redo，PPT 表格单元格与双击图表数据弹窗实时编辑；3) 性能与安全极致加固：Excel 60fps O(Δ) 选区更新与 rangeCache 区域缓存、16MB 超大文本流式索引、Go 桌面端 Loopback Origin/Host 防重绑定与原子写盘保护、多页签 MD/JSON 独立总览筛选与超大文档内存级快照兜底。",
         "packages": packages,
     }
 

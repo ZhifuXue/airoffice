@@ -45,6 +45,8 @@ export const Vault = {
     }
   },
 
+  _memSnapshots: null,
+
   createSnapshot(moduleName, title, statePayload, label = "手动快照") {
     const list = this.getSnapshots();
     const snap = {
@@ -52,22 +54,30 @@ export const Vault = {
       module: moduleName,
       title,
       label,
+      reason: label,
       createdAt: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
       data: statePayload
     };
     list.unshift(snap);
     const trimmed = list.slice(0, 20); // Strictly bounded: zero C-drive bloat!
+    this._memSnapshots = trimmed;
     try {
       localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(trimmed));
     } catch (_) {
       try {
         localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(trimmed.slice(0, 5)));
-      } catch (__) { /* large document: keep in-memory session only */ }
+      } catch (__) {
+        // Large document exceeded 5MB browser localStorage quota: _memSnapshots preserves full session history!
+        this._memSnapshots = trimmed.slice(0, 10);
+      }
     }
     return snap;
   },
 
   getSnapshots() {
+    if (Array.isArray(this._memSnapshots)) {
+      return [...this._memSnapshots];
+    }
     try {
       const raw = localStorage.getItem(SNAPSHOT_KEY);
       return raw ? JSON.parse(raw) : [];
@@ -91,6 +101,7 @@ export const Vault = {
   },
 
   clearVaultCache() {
+    this._memSnapshots = null;
     const keys = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
@@ -219,7 +230,7 @@ export const RecentFileStore = {
   }
 };
 
-/* ---------- Toast Notification Engine ---------- */
+/* ---------- Toast Notification Engine (100% XSS-Safe textContent Rendering) ---------- */
 export function showToast(message, badge = "✓", opts = {}) {
   if (typeof window !== "undefined" && window.__airSilenceToasts && !opts.force) return;
   const stack = document.getElementById("toast-stack");
@@ -229,7 +240,13 @@ export function showToast(message, badge = "✓", opts = {}) {
   }
   const el = document.createElement("div");
   el.className = "toast";
-  el.innerHTML = `<span style="color:var(--accent-gold);font-weight:700;">${badge}</span><span>${message}</span>`;
+  const badgeEl = document.createElement("span");
+  badgeEl.style.color = "var(--accent-gold)";
+  badgeEl.style.fontWeight = "700";
+  badgeEl.textContent = String(badge ?? "✓");
+  const msgEl = document.createElement("span");
+  msgEl.textContent = String(message ?? "");
+  el.append(badgeEl, msgEl);
   stack.appendChild(el);
   setTimeout(() => {
     el.style.opacity = "0";
@@ -240,6 +257,8 @@ export function showToast(message, badge = "✓", opts = {}) {
 }
 
 /* ---------- Custom Non-Blocking Architectural Modal Dialog ---------- */
+let _activeModalCloseFn = null;
+
 export function openModal({
   title,
   bodyHtml,
@@ -261,6 +280,12 @@ export function openModal({
   const cancelBtn = document.getElementById("universal-modal-cancel");
 
   if (!backdrop) return;
+  // Cleanly close any previously active modal before mounting a new one
+  if (_activeModalCloseFn) {
+    const prev = _activeModalCloseFn;
+    _activeModalCloseFn = null;
+    try { prev(); } catch (_) {}
+  }
   if (card) {
     card.className = modalClass ? `modal-panel ${modalClass}` : "modal-panel";
   }
@@ -274,10 +299,13 @@ export function openModal({
   const close = () => {
     if (closed) return;
     closed = true;
+    if (_activeModalCloseFn === close) _activeModalCloseFn = null;
     backdrop.classList.remove("open");
     backdrop.onclick = null;
+    bodyEl.onkeydown = null;
     if (onClose) onClose();
   };
+  _activeModalCloseFn = close;
 
   const triggerConfirm = () => {
     const shouldClose = onConfirm ? onConfirm(bodyEl, close) : true;
@@ -293,6 +321,7 @@ export function openModal({
 
   if (!hideFooter) {
     bodyEl.onkeydown = (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "Enter" && !e.shiftKey && e.target?.tagName === "INPUT" && !["checkbox", "radio", "button", "submit"].includes(e.target.type)) {
         e.preventDefault();
         triggerConfirm();
@@ -307,6 +336,10 @@ export function openModal({
 }
 
 export function closeModal() {
+  if (_activeModalCloseFn) {
+    _activeModalCloseFn();
+    return;
+  }
   const backdrop = document.getElementById("universal-modal");
   if (backdrop) backdrop.classList.remove("open");
 }

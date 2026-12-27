@@ -121,7 +121,7 @@ const RTF_CODEPAGE_MAP = {
 };
 
 const RTF_SKIP_DESTINATIONS = new Set([
-  "fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "datafield",
+  "fonttbl", "stylesheet", "info", "pict", "object", "datafield",
   "fldinst", "header", "footer", "headerl", "headerr", "headerf", "footerl",
   "footerr", "footerf", "footnote", "themedata", "colorschememapping",
   "latentstyles", "datastore", "xmlnstbl", "listtable", "listoverridetable",
@@ -137,7 +137,36 @@ export function decodeRtfRichToHtml(rtfInput) {
   let cpgDec;
   try { cpgDec = new TextDecoder(enc, { fatal: false }); } catch (_) { cpgDec = OOXML_UTF8_DEC; }
 
-  const stack = [{ uc: 1, skip: false, bold: false, italic: false, underline: false, align: "" }];
+  // Parse \colortbl if present (1-based colors after leading empty entry ';')
+  const colorTable = [""];
+  const ctIdx = s.indexOf("{\\colortbl");
+  if (ctIdx !== -1) {
+    const ctEnd = s.indexOf("}", ctIdx);
+    if (ctEnd !== -1) {
+      const ctBody = s.slice(ctIdx + 10, ctEnd);
+      const entries = ctBody.split(";");
+      for (let k = 0; k < entries.length; k++) {
+        const seg = entries[k].trim();
+        if (!seg) {
+          if (k > 0) colorTable.push("");
+          continue;
+        }
+        const rm = /\\red(\d+)/i.exec(seg);
+        const gm = /\\green(\d+)/i.exec(seg);
+        const bm = /\\blue(\d+)/i.exec(seg);
+        if (rm || gm || bm) {
+          const r = Math.min(255, Number(rm?.[1] || 0)).toString(16).padStart(2, "0");
+          const g = Math.min(255, Number(gm?.[1] || 0)).toString(16).padStart(2, "0");
+          const b = Math.min(255, Number(bm?.[1] || 0)).toString(16).padStart(2, "0");
+          colorTable.push(`#${r}${g}${b}`);
+        } else {
+          colorTable.push("");
+        }
+      }
+    }
+  }
+
+  const stack = [{ uc: 1, skip: false, bold: false, italic: false, underline: false, strike: false, fsPt: 0, color: "", align: "" }];
   const curState = () => stack[stack.length - 1];
 
   const paragraphs = [];
@@ -159,18 +188,39 @@ export function decodeRtfRichToHtml(rtfInput) {
     if (!txt || curState().skip) return;
     const st = curState();
     const last = curRuns[curRuns.length - 1];
-    if (last && last.b === st.bold && last.i === st.italic && last.u === st.underline) {
+    if (
+      last &&
+      last.b === st.bold &&
+      last.i === st.italic &&
+      last.u === st.underline &&
+      last.s === st.strike &&
+      last.fsPt === st.fsPt &&
+      last.color === st.color
+    ) {
       last.text += txt;
     } else {
-      curRuns.push({ text: txt, b: st.bold, i: st.italic, u: st.underline });
+      curRuns.push({
+        text: txt,
+        b: st.bold,
+        i: st.italic,
+        u: st.underline,
+        s: st.strike,
+        fsPt: st.fsPt,
+        color: st.color
+      });
     }
   };
 
   const runsToHtml = (runs) => runs.map(r => {
-    let h = ooxmlEscape(r.text);
+    let h = ooxmlEscape(r.text).replace(/\n/g, "<br/>");
     if (r.b) h = `<strong>${h}</strong>`;
     if (r.i) h = `<em>${h}</em>`;
     if (r.u) h = `<u>${h}</u>`;
+    if (r.s) h = `<s>${h}</s>`;
+    const styles = [];
+    if (r.fsPt && Math.abs(r.fsPt - 11) >= 1) styles.push(`font-size:${r.fsPt}pt`);
+    if (r.color && r.color.toLowerCase() !== "#000000") styles.push(`color:${r.color}`);
+    if (styles.length > 0) h = `<span style="${styles.join(";")}">${h}</span>`;
     return h;
   }).join("");
 
@@ -186,10 +236,10 @@ export function decodeRtfRichToHtml(rtfInput) {
 
   const flushParagraph = () => {
     flushHex();
+    if (!inTableRow) flushTableIfAny();
     const html = runsToHtml(curRuns).trim();
     curRuns = [];
     if (!html) return;
-    flushTableIfAny();
     const style = curAlign && curAlign !== "left" ? ` style="text-align:${curAlign};"` : "";
     paragraphs.push(`<p${style}>${html}</p>`);
   };
@@ -261,7 +311,7 @@ export function decodeRtfRichToHtml(rtfInput) {
       if (!word) { i++; continue; }
       const param = paramStr !== "" ? parseInt(paramStr, 10) : null;
 
-      if (RTF_SKIP_DESTINATIONS.has(word)) {
+      if (word === "colortbl" || RTF_SKIP_DESTINATIONS.has(word)) {
         curState().skip = true;
         continue;
       }
@@ -271,8 +321,8 @@ export function decodeRtfRichToHtml(rtfInput) {
         curState().uc = Math.max(0, param);
       } else if (word === "u" && param !== null) {
         const cp = param < 0 ? param + 65536 : param;
-        pushText(String.fromCharCode(cp));
-        // Skip uc fallback replacement chars
+        // Surrogate-safe UTF-16 / codepoint assembly
+        pushText(cp >= 0xd800 && cp <= 0xdfff ? String.fromCharCode(cp) : String.fromCodePoint(Math.max(0, Math.min(0x10ffff, cp))));
         let skipLeft = curState().uc;
         while (skipLeft > 0 && i < len) {
           if (s[i] === "\\" && s[i + 1] === "'" && i + 3 < len) {
@@ -300,10 +350,19 @@ export function decodeRtfRichToHtml(rtfInput) {
         curState().underline = param !== 0;
       } else if (word === "ulnone") {
         curState().underline = false;
+      } else if (word === "strike") {
+        curState().strike = param !== 0;
+      } else if (word === "fs" && param !== null && param > 0) {
+        curState().fsPt = Number((param / 2).toFixed(1));
+      } else if (word === "cf" && param !== null) {
+        curState().color = colorTable[param] || "";
       } else if (word === "plain") {
         curState().bold = false;
         curState().italic = false;
         curState().underline = false;
+        curState().strike = false;
+        curState().fsPt = 0;
+        curState().color = "";
       } else if (word === "pard") {
         curAlign = "";
         inTableRow = false;
@@ -316,6 +375,9 @@ export function decodeRtfRichToHtml(rtfInput) {
       } else if (word === "ql") {
         curAlign = "left";
       } else if (word === "trowd" || word === "intbl") {
+        if (!inTableRow && curRuns.length > 0 && tableRows.length === 0) {
+          flushParagraph();
+        }
         inTableRow = true;
       } else if (word === "cell") {
         curRowCells.push(runsToHtml(curRuns).trim());
@@ -335,6 +397,7 @@ export function decodeRtfRichToHtml(rtfInput) {
     i++;
   }
 
+  flushTableIfAny();
   flushParagraph();
   flushTableIfAny();
   return paragraphs.join("\n") || "<p></p>";
@@ -498,10 +561,16 @@ export function ooxmlGetChild(xml, tagName) {
   return found.length > 0 ? found[0] : null;
 }
 
+const _ooxmlAttrRegexCache = new Map();
+
 export function ooxmlGetAttr(tagStr, attrName) {
-  if (!tagStr) return "";
-  const re = new RegExp(`(?:\\s|^)${attrName.replace(/:/g, "\\:")}=(?:"([^"]*)"|'([^']*)')`);
-  const m = tagStr.match(re);
+  if (!tagStr || !attrName) return "";
+  let re = _ooxmlAttrRegexCache.get(attrName);
+  if (!re) {
+    re = new RegExp(`(?:\\s|^)${attrName.replace(/[.*+?^${}()|[\]\\:]/g, "\\$&")}=(?:"([^"]*)"|'([^']*)')`);
+    _ooxmlAttrRegexCache.set(attrName, re);
+  }
+  const m = re.exec(tagStr);
   return m ? ooxmlUnescape(m[1] !== undefined ? m[1] : m[2]) : "";
 }
 
@@ -1139,33 +1208,48 @@ export function formatExcelNumber(value, numFmtCode = "", numFmtId = 0, date1904
     return `${(num * 100).toFixed(dec)}%`;
   }
 
-  // Currency / Accounting / Thousands / Fixed decimals
+  // Currency / Accounting / Thousands / Fixed decimals / Zero-padding / Quoted unit literals
   const curMatch = active.match(/\[\$([^\-\]]+)(?:-[0-9A-Fa-f]+)?\]/) || active.match(/(¥|￥|\$|€|£|₩|HK\$|US\$)/);
   const currencyPrefix = curMatch ? curMatch[1] : "";
+  const leadQuoteM = active.match(/^\s*"([^"]+)"/);
+  const trailQuoteM = active.match(/"([^"]+)"\s*\)?\s*$/);
+  const literalPrefix = (!currencyPrefix && leadQuoteM) ? leadQuoteM[1] : "";
+  const literalSuffix = (trailQuoteM && (!leadQuoteM || trailQuoteM.index !== leadQuoteM.index)) ? trailQuoteM[1] : "";
   const useGrouping = stripped.includes(",");
   const decM = stripped.match(/\.([0#?]+)/);
   const minDec = decM ? (decM[1].match(/0/g) || []).length : 0;
   const maxDec = decM ? decM[1].length : 0;
   const wrapParens = isNegSection && active.includes("(") && active.includes(")");
+  const intZeroPadM = (!decM && !useGrouping) ? stripped.trim().match(/^(0{2,})$/) : null;
 
   const absNum = isNegSection ? Math.abs(num) : num;
   let formatted;
-  try {
-    formatted = absNum.toLocaleString("en-US", {
-      useGrouping,
-      minimumFractionDigits: minDec,
-      maximumFractionDigits: Math.max(minDec, maxDec)
-    });
-  } catch (_) {
-    formatted = absNum.toFixed(minDec);
+  if (intZeroPadM) {
+    const padLen = intZeroPadM[1].length;
+    const neg = absNum < 0 ? "-" : "";
+    formatted = neg + String(Math.round(Math.abs(absNum))).padStart(padLen, "0");
+  } else {
+    try {
+      formatted = absNum.toLocaleString("en-US", {
+        useGrouping,
+        minimumFractionDigits: minDec,
+        maximumFractionDigits: Math.max(minDec, maxDec)
+      });
+    } catch (_) {
+      formatted = absNum.toFixed(minDec);
+    }
   }
 
-  if (currencyPrefix) {
+  const effPrefix = currencyPrefix || literalPrefix;
+  if (effPrefix) {
     if (num < 0 && !isNegSection) {
-      formatted = `-${currencyPrefix}${formatted.replace(/^-/, "")}`;
+      formatted = `-${effPrefix}${formatted.replace(/^-/, "")}`;
     } else {
-      formatted = `${currencyPrefix}${formatted}`;
+      formatted = `${effPrefix}${formatted}`;
     }
+  }
+  if (literalSuffix) {
+    formatted = `${formatted}${literalSuffix}`;
   }
   if (wrapParens) return `(${formatted})`;
   return formatted;
@@ -1732,13 +1816,28 @@ export function resolveOfficeFontCss(fontInput, extraEastAsia = "") {
     out.push(`'${bare}'`);
   };
 
+  const isCjkToken = (s) => {
+    const bare = String(s || "").replace(/['"]/g, "").trim();
+    if (!bare) return false;
+    const e = lookupOfficeFont(bare);
+    if (e) return !!e.isCjk;
+    return /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]|song|hei|kai|fang|yahei|jhenghei|pingfang|dengxian|lisu|youyuan|mingliu|meiryo|hiragino|malgun|noto\s*(?:sans|serif)\s*cjk|source\s*han|fz/i.test(bare);
+  };
+  const hasExplicitCjk = rawList.length > 1 && rawList.some(isCjkToken);
+
   for (const name of rawList) {
     const entry = lookupOfficeFont(name);
     if (entry) {
       matchedKnown = true;
-      // Preserve explicit font first, then canonical ID & cross-platform metric-compatible stack
+      // Preserve explicit font first, then canonical ID & cross-platform metric-compatible stack.
+      // CRITICAL: When rawList specifies BOTH a Latin font (e.g. Times New Roman) AND an explicit EastAsia font
+      // (e.g. 仿宋_GB2312), omit generic CJK fallbacks (like SimSun/DengXian) from the Latin font's stack so
+      // Chinese glyphs render in the explicit EastAsia font and OOXML round-trip preserves w:eastAsia!
       addTok(name);
-      for (const tok of entry.css.split(",")) addTok(tok);
+      for (const tok of entry.css.split(",")) {
+        if (hasExplicitCjk && !entry.isCjk && isCjkToken(tok)) continue;
+        addTok(tok);
+      }
     } else {
       addTok(name);
     }

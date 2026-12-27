@@ -43,17 +43,17 @@ export function repairBrokenJson(raw) {
   // Strip UTF-8 BOM & markdown ```json fences if pasted from chat/docs
   s = s.replace(/^\uFEFF/, "").replace(/^```(?:json|jsonc|js|javascript)?\s*\r?\n?/i, "").replace(/\r?\n?```\s*$/i, "").trim();
 
-  // Strip // and /* */ comments outside strings
-  let out = "";
+  // Strip // and /* */ comments outside strings (O(N) array buffer)
+  const outParts = [];
   let inStr = false;
   let quoteChar = "";
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     const next = s[i + 1];
     if (inStr) {
-      out += ch;
+      outParts.push(ch);
       if (ch === "\\" && i + 1 < s.length) {
-        out += s[++i];
+        outParts.push(s[++i]);
       } else if (ch === quoteChar) {
         inStr = false;
       }
@@ -62,12 +62,12 @@ export function repairBrokenJson(raw) {
     if (ch === '"' || ch === "'") {
       inStr = true;
       quoteChar = ch;
-      out += ch;
+      outParts.push(ch);
       continue;
     }
     if (ch === "/" && next === "/") {
       while (i < s.length && s[i] !== "\n") i++;
-      out += "\n";
+      outParts.push("\n");
       continue;
     }
     if (ch === "/" && next === "*") {
@@ -76,11 +76,12 @@ export function repairBrokenJson(raw) {
       i++;
       continue;
     }
-    out += ch;
+    outParts.push(ch);
   }
+  const out = outParts.join("");
 
   // Convert single-quoted strings -> double-quoted strings cleanly
-  let dq = "";
+  const dqParts = [];
   inStr = false;
   quoteChar = "";
   for (let i = 0; i < out.length; i++) {
@@ -89,73 +90,72 @@ export function repairBrokenJson(raw) {
       if (ch === "'") {
         inStr = true;
         quoteChar = "'";
-        dq += '"';
+        dqParts.push('"');
         continue;
       }
       if (ch === '"') {
         inStr = true;
         quoteChar = '"';
-        dq += '"';
+        dqParts.push('"');
         continue;
       }
-      dq += ch;
+      dqParts.push(ch);
     } else {
       if (ch === "\\" && i + 1 < out.length) {
         const nxt = out[++i];
-        if (quoteChar === "'" && nxt === "'") dq += "'";
-        else dq += "\\" + nxt;
+        if (quoteChar === "'" && nxt === "'") dqParts.push("'");
+        else dqParts.push("\\", nxt);
         continue;
       }
       if (ch === quoteChar) {
         inStr = false;
-        dq += '"';
+        dqParts.push('"');
         continue;
       }
       if (quoteChar === "'" && ch === '"') {
-        dq += '\\"';
+        dqParts.push('\\"');
         continue;
       }
-      dq += ch;
+      dqParts.push(ch);
     }
   }
+  const dq = dqParts.join("");
 
   // Quote unquoted object keys: { foo: 1, bar_2: "x" } -> { "foo": 1, "bar_2": "x" }
   // Replace Python literals True/False/None & JS undefined outside strings
-  let fixed = "";
+  const fixedParts = [];
   inStr = false;
-  let buf = "";
-  const flushNonString = (seg) => {
-    let r = seg
-      .replace(/([{,]\s*)([A-Za-z_$][\w$-]*)(\s*:)/g, '$1"$2"$3')
-      .replace(/\bTrue\b/g, "true")
-      .replace(/\bFalse\b/g, "false")
-      .replace(/\bNone\b/g, "null")
-      .replace(/\bundefined\b/g, "null");
-    return r;
-  };
+  const bufParts = [];
+  const flushNonString = (seg) => seg
+    .replace(/([{,]\s*)([A-Za-z_$][\w$-]*)(\s*:)/g, '$1"$2"$3')
+    .replace(/\bTrue\b/g, "true")
+    .replace(/\bFalse\b/g, "false")
+    .replace(/\bNone\b/g, "null")
+    .replace(/\bundefined\b/g, "null");
+
   for (let i = 0; i < dq.length; i++) {
     const ch = dq[i];
     if (!inStr) {
       if (ch === '"') {
-        fixed += flushNonString(buf) + '"';
-        buf = "";
+        if (bufParts.length) { fixedParts.push(flushNonString(bufParts.join(""))); bufParts.length = 0; }
+        fixedParts.push('"');
         inStr = true;
       } else {
-        buf += ch;
+        bufParts.push(ch);
       }
     } else {
-      fixed += ch;
+      fixedParts.push(ch);
       if (ch === "\\" && i + 1 < dq.length) {
-        fixed += dq[++i];
+        fixedParts.push(dq[++i]);
       } else if (ch === '"') {
         inStr = false;
       }
     }
   }
-  if (buf) fixed += flushNonString(buf);
+  if (bufParts.length) fixedParts.push(flushNonString(bufParts.join("")));
 
   // Remove trailing commas before } or ]
-  fixed = fixed.replace(/,\s*([}\]])/g, "$1");
+  const fixed = fixedParts.join("").replace(/,\s*([}\]])/g, "$1");
 
   const parsed = JSON.parse(fixed);
   return { value: parsed, formatted: JSON.stringify(parsed, null, 2), repaired: true };
@@ -631,16 +631,19 @@ export function enhanceMarkdownHtml(rawHtml, mdSource = "") {
   let html = String(rawHtml || "");
 
   // 6a. Pretty YAML Frontmatter card if source starts with --- ... ---
-  const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(String(mdSource || ""));
-  if (fmMatch) {
-    const pairs = fmMatch[1]
-      .split(/\r?\n/)
-      .map(l => /^([A-Za-z0-9_\-\u4e00-\u9fa5]+)\s*:\s*(.*)$/.exec(l.trim()))
-      .filter(Boolean);
-    if (pairs.length > 0) {
-      const fmCard = `<div class="md-frontmatter-card"><div class="md-fm-title">文档属性 · YAML Frontmatter</div><div class="md-fm-grid">${pairs.map(m => `<span class="md-fm-key">${escHtml(m[1])}</span><span class="md-fm-val">${escHtml(m[2])}</span>`).join("")}</div></div>`;
-      // Remove rendered <hr> + frontmatter paragraph artifact if present, prepend clean card
-      html = fmCard + html;
+  if (!html.includes('class="md-frontmatter-card"')) {
+    const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(String(mdSource || ""));
+    if (fmMatch) {
+      const pairs = fmMatch[1]
+        .split(/\r?\n/)
+        .map(l => /^([A-Za-z0-9_\-\u4e00-\u9fa5]+)\s*:\s*(.*)$/.exec(l.trim()))
+        .filter(Boolean);
+      if (pairs.length > 0) {
+        const fmCard = `<div class="md-frontmatter-card"><div class="md-fm-title">文档属性 · YAML Frontmatter</div><div class="md-fm-grid">${pairs.map(m => `<span class="md-fm-key">${escHtml(m[1])}</span><span class="md-fm-val">${escHtml(m[2])}</span>`).join("")}</div></div>`;
+        // Strip any naive <hr>...<hr> or <h2> frontmatter artifact if rawHtml came from an older renderer
+        html = html.replace(/^\s*<hr[^>]*>\s*(?:<p>[\s\S]*?<\/p>\s*)+<hr[^>]*>\s*/i, "");
+        html = fmCard + html;
+      }
     }
   }
 

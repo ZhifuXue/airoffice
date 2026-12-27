@@ -16,12 +16,16 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const (
 	bigExcelThresholdBytes = 4 * 1024 * 1024 // >4 MB XLSX/CSV/TSV routes to disk-backed streaming engine
 	bigSheetColSep         = "\x1f"
+	maxBigExcelSessions    = 10
+	maxBigStreamCols       = 4096
+	maxBigSparseRowGap     = 50000
 )
 
 type bigMergeRange struct {
@@ -107,15 +111,17 @@ type bigSheetData struct {
 }
 
 type bigSession struct {
-	id        string
-	filename  string
-	fileSize  int64
-	kind      string
-	dirPath   string
-	stylesXML string
-	themeXML  string
-	date1904  bool
-	sheets    []*bigSheetData
+	id            string
+	filename      string
+	fileSize      int64
+	kind          string
+	dirPath       string
+	stylesXML     string
+	themeXML      string
+	date1904      bool
+	sheets        []*bigSheetData
+	lastUsed      atomic.Int64
+	activeReaders atomic.Int32
 }
 
 // BigExcelEngine streams multi-million-row XLSX/CSV/TSV files straight from disk
@@ -213,19 +219,32 @@ func (e *BigExcelEngine) OpenFile(filePath string) (*bigWorkbookMeta, error) {
 		date1904:  date1904,
 		sheets:    sheets,
 	}
+	sess.lastUsed.Store(time.Now().UnixNano())
 
-	// Keep up to 8 concurrent sessions for smooth multi-tab work without leaking disk cache
+	// Keep up to maxBigExcelSessions concurrent sessions via true LRU eviction (skipping active readers)
 	e.mu.Lock()
-	if len(e.sessions) >= 8 {
+	for len(e.sessions) >= maxBigExcelSessions {
+		var victimID string
+		var victim *bigSession
+		var oldest int64 = math.MaxInt64
 		for oldID, oldSess := range e.sessions {
-			if oldSess.dirPath != "" {
-				_ = os.RemoveAll(oldSess.dirPath)
+			if oldSess.activeReaders.Load() > 0 {
+				continue
 			}
-			delete(e.sessions, oldID)
-			if len(e.sessions) < 8 {
-				break
+			ts := oldSess.lastUsed.Load()
+			if victim == nil || ts < oldest {
+				oldest = ts
+				victimID = oldID
+				victim = oldSess
 			}
 		}
+		if victim == nil {
+			break
+		}
+		if victim.dirPath != "" {
+			_ = os.RemoveAll(victim.dirPath)
+		}
+		delete(e.sessions, victimID)
 	}
 	e.sessions[sid] = sess
 	e.mu.Unlock()
@@ -246,7 +265,7 @@ func (e *BigExcelEngine) OpenFile(filePath string) (*bigWorkbookMeta, error) {
 			Name:               s.name,
 			TotalRows:          len(s.offsets),
 			TotalCols:          s.totalCols,
-			Header:             s.header,
+			Header:             append([]string(nil), s.header...),
 			Merges:             s.merges,
 			ColWidths:          s.colWidths,
 			RowHeights:         s.rowHeights,
@@ -312,26 +331,34 @@ func (e *BigExcelEngine) ReadPage(sessionID string, sheetIdx, startRow, limit in
 		e.mu.RUnlock()
 		return nil, fmt.Errorf("bigsheet session or sheet not found")
 	}
+	sess.activeReaders.Add(1)
+	sess.lastUsed.Store(time.Now().UnixNano())
 	sh := sess.sheets[sheetIdx]
+	packPath := sh.packPath
+	stylePackPath := sh.stylePackPath
 	e.mu.RUnlock()
+	defer sess.activeReaders.Add(-1)
 
-	totalRows := len(sh.offsets)
 	q := strings.ToLower(strings.TrimSpace(query))
 
-	f, err := os.Open(sh.packPath)
+	f, err := os.Open(packPath)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
 
 	var sf *os.File
-	if sh.stylePackPath != "" {
-		if f2, err2 := os.Open(sh.stylePackPath); err2 == nil {
+	if stylePackPath != "" {
+		if f2, err2 := os.Open(stylePackPath); err2 == nil {
 			sf = f2
 			defer sf.Close()
 		}
 	}
 
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	totalRows := len(sh.offsets)
 	resp := &bigPageResp{
 		OK:           true,
 		SessionID:    sessionID,
@@ -340,16 +367,13 @@ func (e *BigExcelEngine) ReadPage(sessionID string, sheetIdx, startRow, limit in
 		TotalRows:    totalRows,
 		TotalCols:    sh.totalCols,
 		MatchedTotal: totalRows,
-		Header:       sh.header,
+		Header:       append([]string(nil), sh.header...),
 		Rows:         make([]bigRowDTO, 0, limit),
 	}
 
 	if totalRows == 0 {
 		return resp, nil
 	}
-
-	e.mu.RLock()
-	defer e.mu.RUnlock()
 
 	if q == "" {
 		if startRow >= totalRows {
@@ -463,6 +487,7 @@ func (e *BigExcelEngine) SetCellEdit(sessionID string, sheetIdx, row, col int, v
 	if !ok || sheetIdx < 0 || sheetIdx >= len(sess.sheets) {
 		return fmt.Errorf("bigsheet session not found")
 	}
+	sess.lastUsed.Store(time.Now().UnixNano())
 	sh := sess.sheets[sheetIdx]
 	if row < 0 || col < 0 {
 		return fmt.Errorf("invalid cell coordinate")
@@ -474,6 +499,9 @@ func (e *BigExcelEngine) SetCellEdit(sessionID string, sheetIdx, row, col int, v
 		sh.edits[row] = make(map[int]string)
 	}
 	sh.edits[row][col] = value
+	if col+1 > sh.totalCols {
+		sh.totalCols = col + 1
+	}
 	if row == 0 {
 		for len(sh.header) <= col {
 			sh.header = append(sh.header, "")
@@ -490,35 +518,50 @@ func (e *BigExcelEngine) ExportCSVToFile(sessionID string, sheetIdx int, outPath
 		e.mu.RUnlock()
 		return 0, fmt.Errorf("bigsheet session not found")
 	}
+	sess.activeReaders.Add(1)
+	sess.lastUsed.Store(time.Now().UnixNano())
 	sh := sess.sheets[sheetIdx]
+	packPath := sh.packPath
+	isDirectDelimited := !sh.isTemp && (sh.isCsv || sh.isTsv)
 	e.mu.RUnlock()
+	defer sess.activeReaders.Add(-1)
 
-	src, err := os.Open(sh.packPath)
+	cleanOut := filepath.Clean(outPath)
+	outDir := filepath.Dir(cleanOut)
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return 0, err
+	}
+
+	src, err := os.Open(packPath)
 	if err != nil {
 		return 0, err
 	}
-	defer src.Close()
 
-	dst, err := os.Create(outPath)
+	tmpDst, err := os.CreateTemp(outDir, ".airoffice-csv-*")
 	if err != nil {
+		_ = src.Close()
 		return 0, err
 	}
-	defer dst.Close()
+	tmpName := tmpDst.Name()
+	cleanupTmp := func() {
+		_ = tmpDst.Close()
+		_ = os.Remove(tmpName)
+		_ = src.Close()
+	}
 
-	bw := bufio.NewWriterSize(dst, 256*1024)
+	bw := bufio.NewWriterSize(tmpDst, 256*1024)
 	// UTF-8 BOM for clean Windows Excel Chinese support
 	_, _ = bw.Write([]byte{0xEF, 0xBB, 0xBF})
 
+	e.mu.RLock()
 	br := bufio.NewReaderSize(src, 256*1024)
 	if len(sh.offsets) > 0 && sh.offsets[0] > 0 {
 		_, _ = io.CopyN(io.Discard, br, sh.offsets[0])
 	}
-
-	e.mu.RLock()
-	defer e.mu.RUnlock()
-
 	buf := make([]byte, 0, 4096)
 	totalRows := len(sh.offsets)
+	var streamErr error
+	streamedRows := 0
 	for r := 0; r < totalRows; r++ {
 		var rowLen int64
 		if r+1 < totalRows {
@@ -528,6 +571,7 @@ func (e *BigExcelEngine) ExportCSVToFile(sessionID string, sheetIdx int, outPath
 		}
 		if rowLen <= 0 {
 			_, _ = bw.WriteString("\r\n")
+			streamedRows = r + 1
 			continue
 		}
 		if cap(buf) < int(rowLen) {
@@ -536,7 +580,9 @@ func (e *BigExcelEngine) ExportCSVToFile(sessionID string, sheetIdx int, outPath
 			buf = buf[:rowLen]
 		}
 		if _, err := io.ReadFull(br, buf); err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-			return r, err
+			streamErr = err
+			streamedRows = r
+			break
 		}
 		vals := decodeSheetRow(buf, sh.isCsv, sh.isTsv)
 		vals = applyRowEdits(vals, sh.edits[r])
@@ -553,9 +599,44 @@ func (e *BigExcelEngine) ExportCSVToFile(sessionID string, sheetIdx int, outPath
 			}
 		}
 		_, _ = bw.WriteString("\r\n")
+		streamedRows = r + 1
+	}
+	e.mu.RUnlock()
+
+	if streamErr != nil {
+		cleanupTmp()
+		return streamedRows, streamErr
 	}
 	if err := bw.Flush(); err != nil {
+		cleanupTmp()
 		return totalRows, err
+	}
+	_ = tmpDst.Chmod(0o644)
+	if err := tmpDst.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		_ = src.Close()
+		return totalRows, err
+	}
+	_ = src.Close()
+
+	if err := os.Rename(tmpName, cleanOut); err != nil {
+		_ = os.Remove(tmpName)
+		return totalRows, err
+	}
+
+	// If the user exported directly over the live source CSV/TSV file, refresh byte offsets so the open session stays valid!
+	if isDirectDelimited && filepath.Clean(packPath) == cleanOut {
+		if reindexed, rErr := indexDelimitedStreaming(cleanOut, false); rErr == nil && reindexed != nil {
+			e.mu.Lock()
+			sh.offsets = reindexed.offsets
+			sh.fileSize = reindexed.fileSize
+			sh.header = reindexed.header
+			sh.totalCols = reindexed.totalCols
+			sh.isCsv = true
+			sh.isTsv = false
+			sh.edits = make(map[int]map[int]string)
+			e.mu.Unlock()
+		}
 	}
 	return totalRows, nil
 }
@@ -1225,8 +1306,17 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath, stylePackPath stri
 	inV := false
 	inInlineT := false
 	var valBuf strings.Builder
+	sparseRowBias := 0
 
-	emitRow := func(targetRowIdx int, vals []string, styles []int) error {
+	emitRow := func(rawTargetIdx int, vals []string, styles []int) error {
+		targetRowIdx := rawTargetIdx - sparseRowBias
+		if targetRowIdx < len(offsets) {
+			targetRowIdx = len(offsets)
+		}
+		if gap := targetRowIdx - len(offsets); gap > maxBigSparseRowGap {
+			sparseRowBias += gap - maxBigSparseRowGap
+			targetRowIdx = len(offsets) + maxBigSparseRowGap
+		}
 		// Pad any skipped sparse empty rows cleanly
 		for len(offsets) < targetRowIdx {
 			offsets = append(offsets, writtenBytes)
@@ -1534,7 +1624,7 @@ func streamWorksheetToPack(zf *zip.File, sheetName, packPath, stylePackPath stri
 			case "t":
 				inInlineT = false
 			case "c":
-				if inCell && curColIdx >= 0 {
+				if inCell && curColIdx >= 0 && curColIdx < maxBigStreamCols {
 					raw := valBuf.String()
 					resolved := ""
 					effStyle := cellStyleIdx

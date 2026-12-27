@@ -5,7 +5,18 @@
            Merge, Split/Extract, E-Signature, Red Seal, Redaction & PDF->Word!
    ========================================================================== */
 
-import { buildPdfBinary, buildRasterizedTextPages, parsePdfBuffer, exportDocxFromBlocks, triggerDownload, saveFileSmart, escapeXml } from "../core/codecs.js";
+import {
+  buildPdfBinary,
+  buildRasterizedTextPagesAsync,
+  paintPdfPageToCanvas,
+  preloadPdfAnnotationImages,
+  parsePdfBuffer,
+  parsePdfBufferAsync,
+  exportDocxFromBlocks,
+  triggerDownload,
+  saveFileSmart,
+  escapeXml
+} from "../core/codecs.js";
 import { parsePageRanges, formatBatesNumber, computeTextWordDiff } from "../core/studio_pro_engines.js";
 import { showToast, openModal } from "../core/vault.js";
 
@@ -13,6 +24,7 @@ export const PdfStudio = {
   state: {
     title: "未命名 PDF",
     activePageIdx: 0,
+    zoom: 1,
     inlineEditMode: false,
     cleanMeetingView: false,
     readingMode: "normal",
@@ -27,6 +39,9 @@ export const PdfStudio = {
     pages: []
   },
 
+  _bound: false,
+  undoStack: [],
+  redoStack: [],
   findState: { query: "", matches: [], activeIdx: -1 },
   onSendToProse: null,
   onChangeCallback: null,
@@ -37,14 +52,195 @@ export const PdfStudio = {
     this.thumbListEl = document.getElementById("pdf-thumb-list");
     this.viewportEl = document.getElementById("pdf-pages-viewport");
     this.inspectorEl = document.getElementById("pdf-inspector-content");
-    this.bindToolbar();
+    if (!this._bound) {
+      this._bound = true;
+      this.bindToolbar();
+      this.bindKeyboardShortcuts();
+    }
+    this.syncUndoRedoButtons();
   },
 
   currentPage() {
     return this.state.pages[this.state.activePageIdx] || this.state.pages[0];
   },
 
+  _cloneCoreState() {
+    return JSON.parse(JSON.stringify({
+      title: this.state.title,
+      activePageIdx: this.state.activePageIdx,
+      showPageNumbers: !!this.state.showPageNumbers,
+      watermark: this.state.watermark || "",
+      bookmarks: this.state.bookmarks || [],
+      bates: this.state.bates || { enabled: false, prefix: "CONF-", start: 1, pad: 4, headerText: "" },
+      meta: this.state.meta || { author: "AirOffice", subject: "", keywords: "" },
+      pages: this.state.pages || []
+    }));
+  },
+
+  _applyCoreState(snap) {
+    if (!snap) return;
+    this.state.title = snap.title || "未命名 PDF";
+    this.state.showPageNumbers = typeof snap.showPageNumbers === "boolean" ? snap.showPageNumbers : true;
+    this.state.watermark = snap.watermark || "";
+    this.state.bookmarks = JSON.parse(JSON.stringify(snap.bookmarks || []));
+    this.state.bates = JSON.parse(JSON.stringify(snap.bates || { enabled: false, prefix: "CONF-", start: 1, pad: 4, headerText: "" }));
+    this.state.meta = JSON.parse(JSON.stringify(snap.meta || { author: "AirOffice", subject: "", keywords: "" }));
+    this.state.pages = JSON.parse(JSON.stringify(snap.pages || []));
+    this.state.activePageIdx = Math.max(0, Math.min(Number(snap.activePageIdx) || 0, Math.max(0, this.state.pages.length - 1)));
+    const titleInp = document.getElementById("doc-title-input");
+    if (titleInp && document.getElementById("studio-pdf")?.classList.contains("active")) {
+      titleInp.value = this.state.title;
+    }
+  },
+
+  pushUndoSnapshot() {
+    const snap = this._cloneCoreState();
+    const prev = this.undoStack[this.undoStack.length - 1];
+    if (prev && JSON.stringify(prev) === JSON.stringify(snap)) return;
+    this.undoStack.push(snap);
+    if (this.undoStack.length > 60) this.undoStack.shift();
+    this.redoStack = [];
+    this.syncUndoRedoButtons();
+  },
+
+  undo() {
+    if (this.undoStack.length === 0) {
+      showToast("没有可撤销的 PDF 操作", "i");
+      return;
+    }
+    this.redoStack.push(this._cloneCoreState());
+    const prev = this.undoStack.pop();
+    this._applyCoreState(prev);
+    this.renderAll();
+    this.syncUndoRedoButtons();
+    this.notifyChanged();
+    showToast("已撤销 PDF 操作");
+  },
+
+  redo() {
+    if (this.redoStack.length === 0) {
+      showToast("没有可重做的 PDF 操作", "i");
+      return;
+    }
+    this.undoStack.push(this._cloneCoreState());
+    const next = this.redoStack.pop();
+    this._applyCoreState(next);
+    this.renderAll();
+    this.syncUndoRedoButtons();
+    this.notifyChanged();
+    showToast("已重做 PDF 操作");
+  },
+
+  syncUndoRedoButtons() {
+    const uBtn = document.getElementById("pdf-btn-undo");
+    const rBtn = document.getElementById("pdf-btn-redo");
+    if (uBtn) uBtn.disabled = this.undoStack.length === 0;
+    if (rBtn) rBtn.disabled = this.redoStack.length === 0;
+  },
+
+  _syncStudioUiState() {
+    document.getElementById("pdf-btn-edit-text")?.classList.toggle("active", !!this.state.inlineEditMode);
+    document.getElementById("pdf-btn-clean-view")?.classList.toggle("active", !!this.state.cleanMeetingView);
+    const inkBtn = document.getElementById("pdf-btn-ink");
+    if (inkBtn) {
+      const isInk = this.state.drawTool === "ink";
+      inkBtn.classList.toggle("active", isInk);
+      inkBtn.textContent = isInk ? "✎ 自由画笔批注 (绘制中 · 点击退出)" : "✎ 自由画笔批注 (开/关)";
+    }
+    this.viewportEl?.classList.toggle("pdf-ink-active", this.state.drawTool === "ink");
+    const sec = document.getElementById("studio-pdf");
+    if (sec) {
+      sec.classList.toggle("clean-meeting-view", !!this.state.cleanMeetingView);
+      sec.classList.toggle("pdf-read-night", this.state.readingMode === "night");
+      sec.classList.toggle("pdf-read-sepia", this.state.readingMode === "sepia");
+    }
+    document.querySelectorAll("[data-pdf-readmode]").forEach(btn => {
+      btn.classList.toggle("active", btn.getAttribute("data-pdf-readmode") === (this.state.readingMode || "normal"));
+    });
+    document.getElementById("pdf-pages-viewport")?.classList.toggle("pdf-two-page", !!this.state.twoPageSpread);
+    document.getElementById("pdf-btn-two-page")?.classList.toggle("active", !!this.state.twoPageSpread);
+    document.getElementById("pdf-tab-pages")?.classList.toggle("active", (this.state.leftTab || "pages") === "pages");
+    document.getElementById("pdf-tab-bookmarks")?.classList.toggle("active", this.state.leftTab === "bookmarks");
+    this.syncUndoRedoButtons();
+  },
+
+  _remapBookmarksAfterInsert(insertIdx, count = 1) {
+    if (!Array.isArray(this.state.bookmarks)) return;
+    this.state.bookmarks.forEach(bm => {
+      if (bm && bm.pageIdx >= insertIdx) bm.pageIdx += count;
+    });
+  },
+
+  _remapBookmarksAfterDelete(delIdx) {
+    if (!Array.isArray(this.state.bookmarks)) return;
+    this.state.bookmarks = this.state.bookmarks
+      .filter(bm => bm && bm.pageIdx !== delIdx)
+      .map(bm => ({ ...bm, pageIdx: bm.pageIdx > delIdx ? bm.pageIdx - 1 : bm.pageIdx }));
+  },
+
+  _remapBookmarksAfterMove(fromIdx, toIdx) {
+    if (!Array.isArray(this.state.bookmarks) || fromIdx === toIdx) return;
+    this.state.bookmarks.forEach(bm => {
+      if (!bm) return;
+      if (bm.pageIdx === fromIdx) bm.pageIdx = toIdx;
+      else if (fromIdx < toIdx && bm.pageIdx > fromIdx && bm.pageIdx <= toIdx) bm.pageIdx--;
+      else if (fromIdx > toIdx && bm.pageIdx >= toIdx && bm.pageIdx < fromIdx) bm.pageIdx++;
+    });
+  },
+
+  _getScrubbedPageLines(pg) {
+    const rawLines = Array.isArray(pg?.textLines) ? [...pg.textLines] : [];
+    const redacts = (pg?.annotations || []).filter(a => a && a.type === "redact");
+    if (redacts.length === 0) return rawLines;
+    for (const r of redacts) {
+      if (typeof r.lineIdx === "number" && r.lineIdx >= 0 && r.lineIdx < rawLines.length) {
+        rawLines[r.lineIdx] = "[████████ 已脱敏]";
+      } else if (Number.isFinite(Number(r.y))) {
+        const ry1 = Number(r.y);
+        const ry2 = ry1 + (Number(r.h) || 32);
+        for (let i = 0; i < rawLines.length; i++) {
+          const ly = 132 + i * 38;
+          if (ly + 18 >= ry1 && ly - 14 <= ry2) rawLines[i] = "[████████ 已脱敏]";
+        }
+      }
+    }
+    return rawLines;
+  },
+
+  async _buildFullPdfBytesAsync(pagesSubset, docTitle, { bookmarks = null } = {}) {
+    const exportOpts = {
+      watermark: this.state.watermark || "",
+      showPageNumbers: !!this.state.showPageNumbers,
+      bates: this.state.bates || null,
+      meta: this.state.meta || null,
+      bookmarks: Array.isArray(bookmarks) ? bookmarks : []
+    };
+    const rasterPages = await buildRasterizedTextPagesAsync(pagesSubset, exportOpts);
+    return buildPdfBinary(rasterPages, docTitle, exportOpts);
+  },
+
+  bindKeyboardShortcuts() {
+    window.addEventListener("keydown", (e) => {
+      if (!document.getElementById("studio-pdf")?.classList.contains("active")) return;
+      if (document.querySelector(".modal-backdrop.open")) return;
+      const tag = e.target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && !e.altKey && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) this.redo();
+        else this.undo();
+      } else if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        this.redo();
+      }
+    });
+  },
+
   bindToolbar() {
+    document.getElementById("pdf-btn-undo")?.addEventListener("click", () => this.undo());
+    document.getElementById("pdf-btn-redo")?.addEventListener("click", () => this.redo());
+
     const editBtn = document.getElementById("pdf-btn-edit-text");
     if (editBtn) {
       editBtn.onclick = () => {
@@ -92,6 +288,7 @@ export const PdfStudio = {
 
     // Bates Numbering, Metadata, Rotate All, PDF Compare
     document.getElementById("pdf-btn-rotate-all")?.addEventListener("click", () => {
+      this.pushUndoSnapshot();
       this.state.pages.forEach(p => { p.rotation = ((p.rotation || 0) + 90) % 360; });
       this.renderAll();
       this.notifyChanged();
@@ -134,13 +331,17 @@ export const PdfStudio = {
     document.getElementById("pdf-find-close")?.addEventListener("click", () => this.closeFindBar());
 
     document.getElementById("pdf-btn-add-page")?.addEventListener("click", () => {
-      this.state.pages.splice(this.state.activePageIdx + 1, 0, {
-        title: `新建页面（第 ${this.state.activePageIdx + 2} 页）`,
+      this.pushUndoSnapshot();
+      const insertAt = this.state.activePageIdx + 1;
+      this.state.pages.splice(insertAt, 0, {
+        title: `新建页面（第 ${insertAt + 1} 页）`,
         rotation: 0,
         textLines: ["点击顶部「✎ 改字」即可直接输入或修改内容。"],
-        annotations: []
+        annotations: [],
+        inkStrokes: []
       });
-      this.state.activePageIdx++;
+      this._remapBookmarksAfterInsert(insertAt, 1);
+      this.state.activePageIdx = insertAt;
       this.renderAll();
       showToast("已新增空白页");
       this.notifyChanged();
@@ -152,19 +353,23 @@ export const PdfStudio = {
     document.getElementById("pdf-btn-rotate")?.addEventListener("click", () => {
       const pg = this.currentPage();
       if (!pg) return;
+      this.pushUndoSnapshot();
       pg.rotation = ((pg.rotation || 0) + 90) % 360;
       this.renderAll();
       showToast(`第 ${this.state.activePageIdx + 1} 页已旋转至 ${pg.rotation}°`);
       this.notifyChanged();
     });
 
-    document.getElementById("pdf-btn-extract")?.addEventListener("click", () => {
+    document.getElementById("pdf-btn-extract")?.addEventListener("click", async () => {
       const pg = this.currentPage();
       if (!pg) return;
       const num = this.state.activePageIdx + 1;
-      const bytes = buildPdfBinary([pg], `${this.state.title}_第${num}页`);
+      const subBms = (this.state.bookmarks || [])
+        .filter(b => b && b.pageIdx === this.state.activePageIdx)
+        .map(b => ({ ...b, pageIdx: 0 }));
+      const bytes = await this._buildFullPdfBytesAsync([pg], `${this.state.title}_第${num}页`, { bookmarks: subBms });
       triggerDownload(`${this.state.title}_提取第${num}页.pdf`, bytes, "application/pdf");
-      showToast(`已提取第 ${num} 页`);
+      showToast(`已提取第 ${num} 页（含签章与批注）`);
     });
 
     document.getElementById("pdf-btn-delete-page")?.addEventListener("click", () => {
@@ -172,8 +377,11 @@ export const PdfStudio = {
         showToast("PDF 至少需保留 1 页", "i");
         return;
       }
-      this.state.pages.splice(this.state.activePageIdx, 1);
-      this.state.activePageIdx = Math.max(0, this.state.activePageIdx - 1);
+      this.pushUndoSnapshot();
+      const delIdx = this.state.activePageIdx;
+      this.state.pages.splice(delIdx, 1);
+      this._remapBookmarksAfterDelete(delIdx);
+      this.state.activePageIdx = Math.max(0, Math.min(delIdx, this.state.pages.length - 1));
       this.renderAll();
       showToast("已移除选中页");
       this.notifyChanged();
@@ -192,6 +400,7 @@ export const PdfStudio = {
         onMount: (body, close) => {
           body.querySelector("#pdf-modal-pick-file").onclick = () => { close(); mergeInput?.click(); };
           body.querySelector("#pdf-modal-append-addendum").onclick = () => {
+            this.pushUndoSnapshot();
             this.state.pages.push({
               title: `补充协议附件页（第 ${this.state.pages.length + 1} 页）`,
               rotation: 0,
@@ -201,7 +410,8 @@ export const PdfStudio = {
                 "2. 合并时间：" + new Date().toISOString().slice(0, 10),
                 "签署确认栏：________________________"
               ],
-              annotations: []
+              annotations: [],
+              inkStrokes: []
             });
             this.state.activePageIdx = this.state.pages.length - 1;
             this.renderAll();
@@ -217,19 +427,35 @@ export const PdfStudio = {
       mergeInput.onchange = async (e) => {
         const f = e.target.files?.[0];
         if (!f) return;
-        const parsed = parsePdfBuffer(await f.arrayBuffer());
-        for (const p of parsed.pages) this.state.pages.push({ ...p, rotation: 0, annotations: [] });
-        this.renderAll();
-        showToast(`已合并 ${f.name}（新增 ${parsed.pages.length} 页）`);
-        mergeInput.value = "";
-        this.notifyChanged();
+        try {
+          const buf = await f.arrayBuffer();
+          const parsed = await parsePdfBufferAsync(buf);
+          this.pushUndoSnapshot();
+          for (const p of (parsed.pages || [])) {
+            this.state.pages.push({
+              ...p,
+              rotation: p.rotation || 0,
+              highlightedIdx: typeof p.highlightedIdx === "number" ? p.highlightedIdx : -1,
+              annotations: Array.isArray(p.annotations) ? p.annotations : [],
+              inkStrokes: Array.isArray(p.inkStrokes) ? p.inkStrokes : []
+            });
+          }
+          this.renderAll();
+          showToast(`已合并 ${f.name}（新增 ${parsed.pages.length} 页）`);
+          this.notifyChanged();
+        } catch (err) {
+          showToast(`合并 PDF 失败：${err?.message || "不是有效的 PDF 文件"}`, "!");
+        } finally {
+          mergeInput.value = "";
+        }
       };
     }
 
     document.getElementById("pdf-btn-highlight")?.addEventListener("click", () => {
       const pg = this.currentPage();
       if (!pg) return;
-      pg.highlightedIdx = ((pg.highlightedIdx ?? 1) + 1) % Math.max(1, pg.textLines.length);
+      this.pushUndoSnapshot();
+      pg.highlightedIdx = ((pg.highlightedIdx ?? -1) + 1) % Math.max(1, (pg.textLines || []).length);
       this.renderAll();
       showToast("已添加高亮标记");
       this.notifyChanged();
@@ -238,12 +464,14 @@ export const PdfStudio = {
     document.getElementById("pdf-btn-sticky")?.addEventListener("click", () => {
       const pg = this.currentPage();
       if (!pg) return;
+      this.pushUndoSnapshot();
       pg.annotations = pg.annotations || [];
       pg.annotations.push({
         id: `st_${Date.now()}`,
         type: "sticky",
         x: 440,
         y: 110 + (pg.annotations.length * 36) % 240,
+        w: 210,
         text: "审阅批注：条款已核对无误。"
       });
       this.renderAll();
@@ -254,13 +482,14 @@ export const PdfStudio = {
     document.getElementById("pdf-btn-freetext")?.addEventListener("click", () => {
       const pg = this.currentPage();
       if (!pg) return;
+      this.pushUndoSnapshot();
       pg.annotations = pg.annotations || [];
       pg.annotations.push({
         id: `tx_${Date.now()}`,
         type: "text",
         x: 96,
         y: 490,
-        text: "补充文字（双击可改 · 拖拽移位）"
+        text: "补充文字（点击直接编辑 · 拖拽移位）"
       });
       this.renderAll();
       showToast("已添加自由文本框");
@@ -270,16 +499,19 @@ export const PdfStudio = {
     document.getElementById("pdf-btn-redact")?.addEventListener("click", () => {
       const pg = this.currentPage();
       if (!pg) return;
+      this.pushUndoSnapshot();
       pg.annotations = pg.annotations || [];
       pg.annotations.push({
         id: `rd_${Date.now()}`,
         type: "redact",
-        x: 160,
-        y: 230,
+        x: 60,
+        y: 130 + ((pg.annotations.filter(a => a.type === "redact").length * 38) % 220),
+        w: 240,
+        h: 32,
         text: "████████████ [已脱敏]"
       });
       this.renderAll();
-      showToast("已插入黑条脱敏遮罩");
+      showToast("已插入黑条脱敏遮罩（导出时将彻底擦除底层文字）");
       this.notifyChanged();
     });
 
@@ -288,12 +520,15 @@ export const PdfStudio = {
     document.getElementById("pdf-btn-seal")?.addEventListener("click", () => {
       const pg = this.currentPage();
       if (!pg) return;
+      this.pushUndoSnapshot();
       pg.annotations = pg.annotations || [];
       pg.annotations.push({
         id: `sl_${Date.now()}`,
         type: "seal",
         x: 490,
         y: 410,
+        w: 96,
+        h: 96,
         text: "电子核准章"
       });
       this.renderAll();
@@ -302,6 +537,7 @@ export const PdfStudio = {
     });
 
     document.getElementById("pdf-btn-watermark")?.addEventListener("click", () => {
+      this.pushUndoSnapshot();
       this.state.watermark = this.state.watermark ? "" : "AIROFFICE · 内部资料";
       this.renderAll();
       showToast(this.state.watermark ? "已添加水印" : "已清除水印");
@@ -309,8 +545,10 @@ export const PdfStudio = {
     });
 
     document.getElementById("pdf-btn-page-numbers")?.addEventListener("click", () => {
+      this.pushUndoSnapshot();
       this.state.showPageNumbers = !this.state.showPageNumbers;
       this.renderViewport();
+      this.notifyChanged();
       showToast(this.state.showPageNumbers ? "已显示页码" : "已隐藏页码");
     });
 
@@ -329,8 +567,10 @@ export const PdfStudio = {
       showToast(delta < 0 ? "已在第一页" : "已在最后一页", "i");
       return;
     }
+    this.pushUndoSnapshot();
     const [pg] = this.state.pages.splice(idx, 1);
     this.state.pages.splice(next, 0, pg);
+    this._remapBookmarksAfterMove(idx, next);
     this.state.activePageIdx = next;
     this.renderAll();
     showToast(`已移至第 ${next + 1} 页`);
@@ -362,6 +602,7 @@ export const PdfStudio = {
   addPresetStamp(kind = "approved") {
     const pg = this.currentPage();
     if (!pg) return;
+    this.pushUndoSnapshot();
     const presets = {
       approved:     { title: "已审阅", sub: "APPROVED", icon: "✓", color: "#15803d" },
       confidential: { title: "机密文件", sub: "CONFIDENTIAL", icon: "🔒", color: "#b91c1c" },
@@ -377,6 +618,8 @@ export const PdfStudio = {
       stampKind: kind,
       x: 420,
       y: 120 + (pg.annotations.length * 42) % 260,
+      w: 184,
+      h: 56,
       title: meta.title,
       sub: meta.sub,
       icon: meta.icon,
@@ -385,7 +628,7 @@ export const PdfStudio = {
       text: `${meta.title} (${meta.sub}) ${dateStr}`
     });
     this.renderAll();
-    showToast(`已加盖「${meta.title} · ${dateStr}」商务印章（可拖拽调整位置）`);
+    showToast(`已加盖「${meta.title} · ${dateStr}」商务印章（可拖拽调整位置与尺寸）`);
     this.notifyChanged();
   },
 
@@ -423,7 +666,7 @@ export const PdfStudio = {
                   <div class="pdf-org-page-lines">${escapeXml((pg.textLines || []).slice(0, 3).join(" ").slice(0, 72))}</div>
                 </div>
                 <span class="pdf-org-badge">P${idx + 1}${pg.rotation ? ` · ${pg.rotation}°` : ""}</span>
-                ${(pg.annotations?.length || 0) > 0 ? `<span class="pdf-org-annot-pill">批注 ${pg.annotations.length}</span>` : ""}
+                ${((pg.annotations?.length || 0) + (pg.inkStrokes?.length || 0)) > 0 ? `<span class="pdf-org-annot-pill">批注 ${(pg.annotations?.length || 0) + (pg.inkStrokes?.length || 0)}</span>` : ""}
               </div>
               <div class="pdf-org-actions">
                 <button type="button" class="btn btn-sm" data-org-act="left" data-idx="${idx}" title="前移" ${idx === 0 ? "disabled" : ""}>←</button>
@@ -446,17 +689,29 @@ export const PdfStudio = {
           });
 
           grid.querySelectorAll("[data-org-act]").forEach(btn => {
-            btn.onclick = (e) => {
+            btn.onclick = async (e) => {
               e.stopPropagation();
               const act = btn.getAttribute("data-org-act");
               const idx = Number(btn.getAttribute("data-idx"));
               const pg = this.state.pages[idx];
               if (!pg) return;
+              if (act === "extract") {
+                const subBms = (this.state.bookmarks || [])
+                  .filter(b => b && b.pageIdx === idx)
+                  .map(b => ({ ...b, pageIdx: 0 }));
+                const bytes = await this._buildFullPdfBytesAsync([pg], `${this.state.title}_第${idx + 1}页`, { bookmarks: subBms });
+                triggerDownload(`${this.state.title}_第${idx + 1}页.pdf`, bytes, "application/pdf");
+                showToast(`已提取第 ${idx + 1} 页`);
+                return;
+              }
+              this.pushUndoSnapshot();
               if (act === "left" && idx > 0) {
                 [this.state.pages[idx - 1], this.state.pages[idx]] = [this.state.pages[idx], this.state.pages[idx - 1]];
+                this._remapBookmarksAfterMove(idx, idx - 1);
                 this.state.activePageIdx = idx - 1;
               } else if (act === "right" && idx < this.state.pages.length - 1) {
                 [this.state.pages[idx + 1], this.state.pages[idx]] = [this.state.pages[idx], this.state.pages[idx + 1]];
+                this._remapBookmarksAfterMove(idx, idx + 1);
                 this.state.activePageIdx = idx + 1;
               } else if (act === "rotate") {
                 pg.rotation = ((pg.rotation || 0) + 90) % 360;
@@ -464,15 +719,12 @@ export const PdfStudio = {
                 const copy = JSON.parse(JSON.stringify(pg));
                 copy.title = `${pg.title || `第 ${idx + 1} 页`} (副本)`;
                 this.state.pages.splice(idx + 1, 0, copy);
+                this._remapBookmarksAfterInsert(idx + 1, 1);
                 this.state.activePageIdx = idx + 1;
                 showToast(`已复制第 ${idx + 1} 页`);
-              } else if (act === "extract") {
-                const bytes = buildPdfBinary([pg], `${this.state.title}_第${idx + 1}页`);
-                triggerDownload(`${this.state.title}_第${idx + 1}页.pdf`, bytes, "application/pdf");
-                showToast(`已提取第 ${idx + 1} 页`);
-                return;
               } else if (act === "del" && this.state.pages.length > 1) {
                 this.state.pages.splice(idx, 1);
+                this._remapBookmarksAfterDelete(idx);
                 this.state.activePageIdx = Math.max(0, Math.min(this.state.activePageIdx, this.state.pages.length - 1));
                 showToast(`已删除第 ${idx + 1} 页`);
               }
@@ -483,7 +735,7 @@ export const PdfStudio = {
           });
         };
 
-        body.querySelector("#pdf-org-extract-range")?.addEventListener("click", () => {
+        body.querySelector("#pdf-org-extract-range")?.addEventListener("click", async () => {
           const raw = (rangeInput?.value || "").trim();
           if (!raw) {
             showToast("请输入要提取的页码范围（例如 1-2、odd、even 或 reverse）", "i");
@@ -495,7 +747,13 @@ export const PdfStudio = {
             return;
           }
           const subset = indices.map(i => this.state.pages[i]);
-          const bytes = buildPdfBinary(subset, `${this.state.title}_提取${indices.length}页`);
+          const subBms = [];
+          indices.forEach((srcIdx, outIdx) => {
+            (this.state.bookmarks || []).forEach(b => {
+              if (b && b.pageIdx === srcIdx) subBms.push({ ...b, pageIdx: outIdx });
+            });
+          });
+          const bytes = await this._buildFullPdfBytesAsync(subset, `${this.state.title}_提取${indices.length}页`, { bookmarks: subBms });
           triggerDownload(`${this.state.title}_提取${indices.length}页.pdf`, bytes, "application/pdf");
           showToast(`已按规则「${raw}」批量提取 ${indices.length} 页 PDF`);
         });
@@ -566,10 +824,12 @@ export const PdfStudio = {
   },
 
   openSignaturePadModal() {
+    let hasInk = false;
+    let onWinMouseUp = null;
     openModal({
       title: "本地手写电子签名板（零上传隐私保护）",
       bodyHtml: `
-        <div style="font-size:12px;color:var(--ink-secondary);margin-bottom:8px;">在下方画板按住鼠标手写签名，或点击「一键生成书法签名」：</div>
+        <div style="font-size:12px;color:var(--ink-secondary);margin-bottom:8px;">在下方画板按住鼠标手写签名，或点击「一键生成艺术手写签名」：</div>
         <canvas id="pdf-sig-canvas" width="540" height="160" style="width:100%;height:160px;background:#fbfaf7;border:1px dashed var(--border-strong);border-radius:8px;cursor:crosshair;"></canvas>
         <div style="display:flex;justify-content:space-between;margin-top:8px;">
           <button type="button" class="btn btn-sm" id="pdf-sig-clear">清空重签</button>
@@ -583,7 +843,7 @@ export const PdfStudio = {
         ctx.strokeStyle = "#181715";
         ctx.lineWidth = 2.6;
         ctx.lineCap = "round";
-        let drawing = false, hasInk = false;
+        let drawing = false;
 
         const drawAutoSig = () => {
           ctx.clearRect(0, 0, cvs.width, cvs.height);
@@ -606,7 +866,10 @@ export const PdfStudio = {
 
         const getPos = (e) => {
           const r = cvs.getBoundingClientRect();
-          return { x: (e.clientX - r.left) * (cvs.width / r.width), y: (e.clientY - r.top) * (cvs.height / r.height) };
+          return {
+            x: (e.clientX - r.left) * (cvs.width / Math.max(1, r.width)),
+            y: (e.clientY - r.top) * (cvs.height / Math.max(1, r.height))
+          };
         };
         cvs.onmousedown = (e) => {
           if (!hasInk) ctx.clearRect(0, 0, cvs.width, cvs.height);
@@ -616,18 +879,46 @@ export const PdfStudio = {
           ctx.beginPath();
           ctx.moveTo(p.x, p.y);
         };
-        cvs.onmousemove = (e) => { if (!drawing) return; const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); };
-        window.addEventListener("mouseup", () => { drawing = false; });
+        cvs.onmousemove = (e) => {
+          if (!drawing) return;
+          const p = getPos(e);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+        };
+        onWinMouseUp = () => { drawing = false; };
+        window.addEventListener("mouseup", onWinMouseUp);
 
-        body.querySelector("#pdf-sig-clear").onclick = () => { ctx.clearRect(0, 0, cvs.width, cvs.height); hasInk = false; };
+        body.querySelector("#pdf-sig-clear").onclick = () => {
+          ctx.clearRect(0, 0, cvs.width, cvs.height);
+          hasInk = false;
+        };
         body.querySelector("#pdf-sig-auto").onclick = drawAutoSig;
       },
+      onClose: () => {
+        if (onWinMouseUp) {
+          window.removeEventListener("mouseup", onWinMouseUp);
+          onWinMouseUp = null;
+        }
+      },
       onConfirm: (body) => {
+        if (!hasInk) {
+          showToast("签名画板为空，请先手写签名或点击一键生成", "!");
+          return false;
+        }
         const cvs = body.querySelector("#pdf-sig-canvas");
         const pg = this.currentPage();
-        if (pg) {
+        if (pg && cvs) {
+          this.pushUndoSnapshot();
           pg.annotations = pg.annotations || [];
-          pg.annotations.push({ id: `sig_${Date.now()}`, type: "signature", x: 240, y: 440, imgUrl: cvs.toDataURL("image/png") });
+          pg.annotations.push({
+            id: `sig_${Date.now()}`,
+            type: "signature",
+            x: 240,
+            y: 440,
+            w: 190,
+            h: 56,
+            imgUrl: cvs.toDataURL("image/png")
+          });
           this.renderAll();
           showToast("手写电子签名已置入 PDF 页面");
           this.notifyChanged();
@@ -640,10 +931,10 @@ export const PdfStudio = {
     const htmlParts = [];
     this.state.pages.forEach((pg, idx) => {
       htmlParts.push(`<h2>${escapeXml(pg.title || `第 ${idx + 1} 页`)}</h2>`);
-      (pg.textLines || []).forEach(line => htmlParts.push(`<p>${escapeXml(line)}</p>`));
+      this._getScrubbedPageLines(pg).forEach(line => htmlParts.push(`<p>${escapeXml(line)}</p>`));
     });
     if (this.onSendToProse) {
-      this.onSendToProse({ title: `${this.state.title}（PDF无损转Word）`, html: htmlParts.join("\n"), watermark: "" });
+      this.onSendToProse({ title: `${this.state.title}（PDF无损转Word）`, html: htmlParts.join("\n"), watermark: this.state.watermark || "" });
       showToast("已零会员墙一键将 PDF 完整转入「AirDoc 轻氧文字」继续深度编辑！");
     }
   },
@@ -652,43 +943,24 @@ export const PdfStudio = {
     const blocks = [];
     this.state.pages.forEach((pg, idx) => {
       blocks.push({ type: "h2", text: pg.title || `第 ${idx + 1} 页`, bold: true });
-      (pg.textLines || []).forEach(l => blocks.push({ type: "p", text: l }));
+      this._getScrubbedPageLines(pg).forEach(l => blocks.push({ type: "p", text: l }));
     });
     triggerDownload(`${this.state.title}_转换版.docx`, exportDocxFromBlocks(blocks, this.state.title), "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     showToast(`已免费将 PDF 转换为 Word 文档 (${this.state.title}_转换版.docx)`);
   },
 
   exportPdfAsMarkdown() {
-    const md = this.state.pages.map((pg, idx) => `## ${pg.title || `Page ${idx + 1}`}\n\n${(pg.textLines || []).join("\n\n")}`).join("\n\n---\n\n");
+    const md = this.state.pages.map((pg, idx) => `## ${pg.title || `Page ${idx + 1}`}\n\n${this._getScrubbedPageLines(pg).join("\n\n")}`).join("\n\n---\n\n");
     triggerDownload(`${this.state.title}.md`, md, "text/markdown;charset=utf-8");
     showToast(`已免费提取 PDF 全文为 Markdown (${this.state.title}.md)`);
   },
 
-  buildExportPagesPayload() {
-    return this.state.pages.map(pg => {
-      const annotNotes = (pg.annotations || []).map(a => {
-        if (a.type === "seal") return `[已盖章: ${String(a.text || "").replace(/\n/g, " ")}]`;
-        if (a.type === "stamp") return `[商务印章: ${a.title || ""} ${a.sub || ""} ${a.date || ""}]`;
-        if (a.type === "signature") return `[已附电子手写签名]`;
-        if (a.type === "sticky") return `[批注: ${a.text || ""}]`;
-        return a.text || "";
-      }).filter(Boolean);
-      return {
-        title: pg.title || "",
-        textLines: [...(pg.textLines || []), ...annotNotes],
-        annotations: pg.annotations || []
-      };
+  async exportStandardPdf() {
+    const pdfBytes = await this._buildFullPdfBytesAsync(this.state.pages, this.state.title, {
+      bookmarks: this.state.bookmarks || []
     });
-  },
-
-  exportStandardPdf() {
-    const outPages = this.buildExportPagesPayload();
-    const pdfBytes = buildPdfBinary(
-      buildRasterizedTextPages(outPages, { watermark: this.state.watermark || "" }),
-      this.state.title
-    );
     triggerDownload(`${this.state.title}.pdf`, pdfBytes, "application/pdf");
-    showToast(`已导出含原地改字与签章批注的标准 PDF (${this.state.title}.pdf)`);
+    showToast(`已导出含原地改字、全量签章批注与书签大纲的标准 PDF (${this.state.title}.pdf)`);
   },
 
   async saveDocument({ format = "pdf", baseName = "", directPath = "", saveAs = false } = {}) {
@@ -699,19 +971,17 @@ export const PdfStudio = {
       const blocks = [];
       this.state.pages.forEach((pg, idx) => {
         blocks.push({ type: "h2", text: pg.title || `第 ${idx + 1} 页`, bold: true });
-        (pg.textLines || []).forEach(l => blocks.push({ type: "p", text: l }));
+        this._getScrubbedPageLines(pg).forEach(l => blocks.push({ type: "p", text: l }));
       });
       return saveFileSmart(`${title}.docx`, exportDocxFromBlocks(blocks, title), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", opts);
     }
     if (format === "md") {
-      const md = this.state.pages.map((pg, idx) => `## ${pg.title || `Page ${idx + 1}`}\n\n${(pg.textLines || []).join("\n\n")}`).join("\n\n---\n\n");
+      const md = this.state.pages.map((pg, idx) => `## ${pg.title || `Page ${idx + 1}`}\n\n${this._getScrubbedPageLines(pg).join("\n\n")}`).join("\n\n---\n\n");
       return saveFileSmart(`${title}.md`, md, "text/markdown;charset=utf-8", opts);
     }
-    const outPages = this.buildExportPagesPayload();
-    const pdfBytes = buildPdfBinary(
-      buildRasterizedTextPages(outPages, { watermark: this.state.watermark || "" }),
-      title
-    );
+    const pdfBytes = await this._buildFullPdfBytesAsync(this.state.pages, title, {
+      bookmarks: this.state.bookmarks || []
+    });
     return saveFileSmart(`${title}.pdf`, pdfBytes, "application/pdf", opts);
   },
 
@@ -719,9 +989,21 @@ export const PdfStudio = {
     this.renderThumbnails();
     this.renderViewport();
     this.renderInspector();
+    this.syncUndoRedoButtons();
   },
 
-  /* ---------- v1.12.0 AirPDF Pro Toolkit ---------- */
+  /* ---------- v1.12.0–v1.13.0 AirPDF Pro Toolkit ---------- */
+  _mapScreenDeltaToPage(dxScreen, dyScreen, rotation = 0, zoom = 1) {
+    const z = Number(zoom) > 0 ? Number(zoom) : 1;
+    const dx = dxScreen / z;
+    const dy = dyScreen / z;
+    const rot = ((Number(rotation) || 0) % 360 + 360) % 360;
+    if (rot === 90) return { dx: dy, dy: -dx };
+    if (rot === 180) return { dx: -dx, dy: -dy };
+    if (rot === 270) return { dx: -dy, dy: dx };
+    return { dx, dy };
+  },
+
   setLeftTab(tab = "pages") {
     this.state.leftTab = tab === "bookmarks" ? "bookmarks" : "pages";
     document.getElementById("pdf-tab-pages")?.classList.toggle("active", this.state.leftTab === "pages");
@@ -740,6 +1022,7 @@ export const PdfStudio = {
       confirmText: "添加书签",
       onConfirm: () => {
         const label = (document.getElementById("pdf-bm-label")?.value || "").trim() || defLabel;
+        this.pushUndoSnapshot();
         this.state.bookmarks = this.state.bookmarks || [];
         this.state.bookmarks.push({ id: `bm_${Date.now()}`, pageIdx: pIdx, label });
         this.setLeftTab("bookmarks");
@@ -769,6 +1052,7 @@ export const PdfStudio = {
   addVectorShape(kind = "rect") {
     const pg = this.currentPage();
     if (!pg) return;
+    this.pushUndoSnapshot();
     pg.annotations = pg.annotations || [];
     pg.annotations.push({
       id: `shp_${Date.now()}`,
@@ -782,12 +1066,13 @@ export const PdfStudio = {
     });
     this.renderAll();
     this.notifyChanged();
-    showToast(kind === "arrow" ? "已插入矢量指示箭头（可拖拽移位）" : "已插入矢量矩形高亮框（可拖拽移位）");
+    showToast(kind === "arrow" ? "已插入矢量指示箭头（可拖拽移位与缩放）" : "已插入矢量矩形高亮框（可拖拽移位与缩放）");
   },
 
   addFormFillMark(kind = "check") {
     const pg = this.currentPage();
     if (!pg) return;
+    this.pushUndoSnapshot();
     const map = {
       check: { label: "✓", color: "#15803d", size: 24, name: "勾选 ✓" },
       cross: { label: "✗", color: "#dc2626", size: 24, name: "叉号 ✗" },
@@ -827,6 +1112,7 @@ export const PdfStudio = {
       `,
       confirmText: "应用到全部页面",
       onConfirm: () => {
+        this.pushUndoSnapshot();
         this.state.bates = {
           enabled: !!document.getElementById("pdf-bates-en")?.checked,
           prefix: document.getElementById("pdf-bates-pre")?.value || "CONF-",
@@ -854,8 +1140,15 @@ export const PdfStudio = {
       `,
       confirmText: "保存元数据",
       onConfirm: () => {
+        this.pushUndoSnapshot();
         const nextTitle = (document.getElementById("pdf-meta-title")?.value || "").trim();
-        if (nextTitle) this.state.title = nextTitle;
+        if (nextTitle) {
+          this.state.title = nextTitle;
+          const docTitleInp = document.getElementById("doc-title-input");
+          if (docTitleInp && document.getElementById("studio-pdf")?.classList.contains("active")) {
+            docTitleInp.value = nextTitle;
+          }
+        }
         this.state.meta = {
           author: (document.getElementById("pdf-meta-author")?.value || "").trim(),
           subject: (document.getElementById("pdf-meta-subj")?.value || "").trim(),
@@ -906,44 +1199,44 @@ export const PdfStudio = {
     });
   },
 
-  exportCurrentPagePng() {
+  async exportCurrentPagePng() {
     const pg = this.currentPage();
     if (!pg) return;
     const pIdx = this.state.activePageIdx;
-    const cvs = document.createElement("canvas");
-    const W = 794, H = 1123;
-    cvs.width = W * 2;
-    cvs.height = H * 2;
-    const ctx = cvs.getContext("2d");
-    ctx.scale(2, 2);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = "#181715";
-    ctx.font = "700 22px sans-serif";
-    ctx.fillText(String(pg.title || `第 ${pIdx + 1} 页`), 64, 92);
-    ctx.font = "400 14.5px sans-serif";
-    ctx.fillStyle = "#292524";
-    let y = 136;
-    for (const line of (pg.textLines || [])) {
-      const chunks = String(line || "").match(/.{1,42}/g) || [""];
-      for (const ch of chunks) {
-        if (y > H - 80) break;
-        ctx.fillText(ch, 64, y);
-        y += 26;
-      }
-      y += 6;
+    await preloadPdfAnnotationImages([pg]);
+
+    const baseW = 760, baseH = 1040;
+    const pxW = baseW * 2, pxH = baseH * 2;
+    const srcCvs = document.createElement("canvas");
+    srcCvs.width = pxW;
+    srcCvs.height = pxH;
+    const srcCtx = srcCvs.getContext("2d");
+    paintPdfPageToCanvas(srcCtx, pg, pIdx, this.state.pages.length, pxW, pxH, {
+      watermark: this.state.watermark || "",
+      showPageNumbers: !!this.state.showPageNumbers,
+      bates: this.state.bates || null,
+      frameWidth: baseW,
+      frameHeight: baseH
+    });
+
+    const rot = ((Number(pg.rotation) || 0) % 360 + 360) % 360;
+    let outCvs = srcCvs;
+    if (rot !== 0) {
+      outCvs = document.createElement("canvas");
+      const swapped = rot === 90 || rot === 270;
+      outCvs.width = swapped ? pxH : pxW;
+      outCvs.height = swapped ? pxW : pxH;
+      const rCtx = outCvs.getContext("2d");
+      rCtx.translate(outCvs.width / 2, outCvs.height / 2);
+      rCtx.rotate((rot * Math.PI) / 180);
+      rCtx.drawImage(srcCvs, -pxW / 2, -pxH / 2);
     }
-    if (this.state.bates?.enabled) {
-      const bCode = formatBatesNumber(this.state.bates.prefix, this.state.bates.start, this.state.bates.pad, pIdx);
-      ctx.fillStyle = "#64748b";
-      ctx.font = "600 12px monospace";
-      ctx.fillText(bCode, W - 160, H - 36);
-    }
+
     const fname = `${this.state.title || "document"}-P${pIdx + 1}.png`;
-    cvs.toBlob((blob) => {
+    outCvs.toBlob((blob) => {
       if (blob) {
         triggerDownload(fname, blob, "image/png");
-        showToast(`已导出第 ${pIdx + 1} 页高清 PNG (${fname})`);
+        showToast(`已导出第 ${pIdx + 1} 页高清 PNG（含全量签章与批注：${fname}）`);
       }
     }, "image/png");
   },
@@ -971,7 +1264,7 @@ export const PdfStudio = {
       this.thumbListEl.querySelectorAll("[data-bm-jump]").forEach(row => {
         row.onclick = (e) => {
           if (e.target.closest("[data-del-bm]")) return;
-          this.state.activePageIdx = Number(row.getAttribute("data-bm-jump")) || 0;
+          this.state.activePageIdx = Math.max(0, Math.min(Number(row.getAttribute("data-bm-jump")) || 0, this.state.pages.length - 1));
           this.renderAll();
           document.getElementById(`pdf-page-dom-${this.state.activePageIdx}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
         };
@@ -980,6 +1273,7 @@ export const PdfStudio = {
         btn.onclick = (e) => {
           e.stopPropagation();
           const id = btn.getAttribute("data-del-bm");
+          this.pushUndoSnapshot();
           this.state.bookmarks = (this.state.bookmarks || []).filter(b => b.id !== id);
           this.renderThumbnails();
           this.notifyChanged();
@@ -1024,6 +1318,7 @@ export const PdfStudio = {
       return escaped.replace(qRx, (m) => `<mark class="pdf-find-hit">${m}</mark>`);
     };
     const bates = this.state.bates || {};
+    const resizableTypes = new Set(["sticky", "redact", "seal", "rect", "arrow", "stamp", "signature"]);
 
     this.viewportEl.innerHTML = this.state.pages.map((pg, pIdx) => {
       const wmHtml = this.state.watermark
@@ -1038,22 +1333,41 @@ export const PdfStudio = {
 
       const annotsHtml = (pg.annotations || []).map(a => {
         let inner = "";
-        if (a.type === "sticky") inner = `<div class="pdf-sticky-note" contenteditable="true">${escapeXml(a.text)}</div>`;
-        else if (a.type === "redact") inner = `<div class="pdf-redaction-box" title="隐私脱敏遮罩">${escapeXml(a.text)}</div>`;
-        else if (a.type === "seal") inner = `<div class="pdf-seal-stamp">★<br/>${escapeXml(a.text).replace(/\n/g, "<br/>")}</div>`;
-        else if (a.type === "rect") inner = `<div class="pdf-shape-rect" style="width:${a.w || 210}px;height:${a.h || 88}px;border-color:${escapeXml(a.color || "#dc2626")};"></div>`;
-        else if (a.type === "arrow") {
-          inner = `<svg class="pdf-shape-arrow" width="${a.w || 130}" height="${a.h || 44}" viewBox="0 0 130 44"><line x1="6" y1="36" x2="116" y2="10" stroke="${escapeXml(a.color || "#dc2626")}" stroke-width="3" stroke-linecap="round"/><polyline points="102,4 120,9 109,24" fill="none" stroke="${escapeXml(a.color || "#dc2626")}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+        if (a.type === "sticky") {
+          const wStyle = a.w ? `width:${a.w}px;max-width:none;` : "";
+          const hStyle = a.h ? `min-height:${a.h}px;` : "";
+          inner = `<div class="pdf-sticky-note" data-annot-edit="1" contenteditable="true" style="${wStyle}${hStyle}">${escapeXml(a.text)}</div>`;
+        } else if (a.type === "redact") {
+          const wStyle = a.w ? `width:${a.w}px;` : "";
+          const hStyle = a.h ? `height:${a.h}px;display:flex;align-items:center;overflow:hidden;` : "";
+          inner = `<div class="pdf-redaction-box" style="${wStyle}${hStyle}" title="隐私脱敏遮罩（导出时彻底擦除底层文字）">${escapeXml(a.text)}</div>`;
+        } else if (a.type === "seal") {
+          const sz = a.w || 96;
+          inner = `<div class="pdf-seal-stamp" style="width:${sz}px;height:${sz}px;" title="双击可编辑印章文字">★<br/>${escapeXml(a.text).replace(/\n/g, "<br/>")}</div>`;
+        } else if (a.type === "rect") {
+          inner = `<div class="pdf-shape-rect" style="width:${a.w || 210}px;height:${a.h || 88}px;border-color:${escapeXml(a.color || "#dc2626")};"></div>`;
+        } else if (a.type === "arrow") {
+          inner = `<svg class="pdf-shape-arrow" width="${a.w || 130}" height="${a.h || 44}" viewBox="0 0 130 44" preserveAspectRatio="none"><line x1="6" y1="36" x2="116" y2="10" stroke="${escapeXml(a.color || "#dc2626")}" stroke-width="3" stroke-linecap="round"/><polyline points="102,4 120,9 109,24" fill="none" stroke="${escapeXml(a.color || "#dc2626")}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
         } else if (a.type === "formfill") {
-          inner = `<div class="pdf-formfill-mark" style="color:${escapeXml(a.color || "#15803d")};font-size:${a.fontSize || 22}px;" contenteditable="true">${escapeXml(a.text)}</div>`;
+          inner = `<div class="pdf-formfill-mark" data-annot-edit="1" style="color:${escapeXml(a.color || "#15803d")};font-size:${a.fontSize || 22}px;" contenteditable="true">${escapeXml(a.text)}</div>`;
         } else if (a.type === "stamp") {
-          inner = `<div class="pdf-preset-stamp stamp-${escapeXml(a.stampKind || "approved")}" style="border-color:${escapeXml(a.color || "#15803d")};color:${escapeXml(a.color || "#15803d")};">
+          const wStyle = a.w ? `width:${a.w}px;` : "";
+          const hStyle = a.h ? `min-height:${a.h}px;` : "";
+          inner = `<div class="pdf-preset-stamp stamp-${escapeXml(a.stampKind || "approved")}" style="border-color:${escapeXml(a.color || "#15803d")};color:${escapeXml(a.color || "#15803d")};${wStyle}${hStyle}" title="双击可自定义印章标题">
             <div class="pdf-stamp-main">${escapeXml(a.icon || "✓")} ${escapeXml(a.title || "已审阅")}</div>
             <div class="pdf-stamp-sub">${escapeXml(a.sub || "APPROVED")} · ${escapeXml(a.date || "")}</div>
           </div>`;
-        } else if (a.type === "signature") inner = `<img src="${a.imgUrl}" alt="Signature" style="width:190px;height:auto;pointer-events:none;"/>`;
-        else inner = `<div style="padding:4px 8px;border:1px dashed #dc2626;background:rgba(255,255,255,0.9);font-size:13px;font-weight:600;color:#991b1b;" contenteditable="true">${escapeXml(a.text)}</div>`;
-        return `<div class="pdf-annot-item" data-pidx="${pIdx}" data-aid="${a.id}" style="left:${a.x}px;top:${a.y}px;">${inner}<button type="button" class="pdf-annot-del" data-del-pidx="${pIdx}" data-del-aid="${a.id}" title="删除此批注" aria-label="删除此批注">×</button></div>`;
+        } else if (a.type === "signature") {
+          const wPx = a.w || 190;
+          const hRule = a.h ? `height:${a.h}px;` : "height:auto;";
+          inner = `<img class="pdf-sig-img" src="${a.imgUrl}" alt="Signature" style="width:${wPx}px;${hRule}pointer-events:none;display:block;"/>`;
+        } else {
+          inner = `<div data-annot-edit="1" style="padding:4px 8px;border:1px dashed #dc2626;background:rgba(255,255,255,0.92);font-size:13px;font-weight:600;color:#991b1b;min-width:60px;" contenteditable="true">${escapeXml(a.text)}</div>`;
+        }
+        const resizeHtml = resizableTypes.has(a.type)
+          ? `<span class="pdf-annot-resize" data-rsz-pidx="${pIdx}" data-rsz-aid="${a.id}" title="拖拽调整大小"></span>`
+          : "";
+        return `<div class="pdf-annot-item" data-pidx="${pIdx}" data-aid="${a.id}" style="left:${a.x}px;top:${a.y}px;">${inner}${resizeHtml}<button type="button" class="pdf-annot-del" data-del-pidx="${pIdx}" data-del-aid="${a.id}" title="删除此批注" aria-label="删除此批注">×</button></div>`;
       }).join("");
 
       const inkPathsHtml = (pg.inkStrokes || []).map(st =>
@@ -1083,11 +1397,22 @@ export const PdfStudio = {
         const pIdx = Number(svgEl.getAttribute("data-ink-pidx"));
         let activePath = null;
         let pts = [];
+        const toLocalPt = (e) => {
+          const rect = svgEl.getBoundingClientRect();
+          const pg = this.state.pages[pIdx];
+          const rot = ((Number(pg?.rotation) || 0) % 360 + 360) % 360;
+          const w = svgEl.clientWidth || 760;
+          const h = svgEl.clientHeight || 1040;
+          const rx = (e.clientX - rect.left) / Math.max(1, rect.width);
+          const ry = (e.clientY - rect.top) / Math.max(1, rect.height);
+          if (rot === 90) return { x: Math.round(ry * w), y: Math.round((1 - rx) * h) };
+          if (rot === 180) return { x: Math.round((1 - rx) * w), y: Math.round((1 - ry) * h) };
+          if (rot === 270) return { x: Math.round((1 - ry) * w), y: Math.round(rx * h) };
+          return { x: Math.round(rx * w), y: Math.round(ry * h) };
+        };
         svgEl.addEventListener("pointerdown", (e) => {
           e.preventDefault();
-          const rect = svgEl.getBoundingClientRect();
-          const x = Math.round(e.clientX - rect.left);
-          const y = Math.round(e.clientY - rect.top);
+          const { x, y } = toLocalPt(e);
           pts = [`M ${x} ${y}`];
           activePath = document.createElementNS("http://www.w3.org/2000/svg", "path");
           activePath.setAttribute("fill", "none");
@@ -1101,9 +1426,7 @@ export const PdfStudio = {
         });
         svgEl.addEventListener("pointermove", (e) => {
           if (!activePath) return;
-          const rect = svgEl.getBoundingClientRect();
-          const x = Math.round(e.clientX - rect.left);
-          const y = Math.round(e.clientY - rect.top);
+          const { x, y } = toLocalPt(e);
           pts.push(`L ${x} ${y}`);
           activePath.setAttribute("d", pts.join(" "));
         });
@@ -1112,6 +1435,7 @@ export const PdfStudio = {
           const d = pts.join(" ");
           const pg = this.state.pages[pIdx];
           if (pg && pts.length > 1) {
+            this.pushUndoSnapshot();
             pg.inkStrokes = pg.inkStrokes || [];
             pg.inkStrokes.push({ id: `ink_${Date.now()}`, d, color: "#dc2626", width: 2.8 });
             this.state.activePageIdx = pIdx;
@@ -1129,6 +1453,9 @@ export const PdfStudio = {
 
     // Bind Direct In-Place PDF Text Editing listeners!
     this.viewportEl.querySelectorAll("[data-pdf-lidx]").forEach(pNode => {
+      pNode.addEventListener("focusin", () => {
+        if (this.state.inlineEditMode) this.pushUndoSnapshot();
+      });
       pNode.addEventListener("input", () => {
         const pIdx = Number(pNode.getAttribute("data-pdf-pidx"));
         const lIdx = Number(pNode.getAttribute("data-pdf-lidx"));
@@ -1139,6 +1466,9 @@ export const PdfStudio = {
       });
     });
     this.viewportEl.querySelectorAll("[data-pdf-title-pidx]").forEach(hNode => {
+      hNode.addEventListener("focusin", () => {
+        if (this.state.inlineEditMode) this.pushUndoSnapshot();
+      });
       hNode.addEventListener("input", () => {
         const pIdx = Number(hNode.getAttribute("data-pdf-title-pidx"));
         if (this.state.pages[pIdx]) {
@@ -1146,6 +1476,28 @@ export const PdfStudio = {
           this.renderThumbnails();
           this.notifyChanged();
         }
+      });
+    });
+
+    // Persist contenteditable annotation edits (sticky, formfill, text)!
+    this.viewportEl.querySelectorAll("[data-annot-edit]").forEach(editEl => {
+      const wrap = editEl.closest(".pdf-annot-item");
+      if (!wrap) return;
+      const pIdx = Number(wrap.getAttribute("data-pidx"));
+      const aid = wrap.getAttribute("data-aid");
+      editEl.addEventListener("focusin", () => {
+        this.state.activePageIdx = pIdx;
+        this.pushUndoSnapshot();
+      });
+      editEl.addEventListener("input", () => {
+        const annot = this.state.pages[pIdx]?.annotations?.find(x => x.id === aid);
+        if (annot) {
+          annot.text = editEl.innerText;
+          this.notifyChanged();
+        }
+      });
+      editEl.addEventListener("blur", () => {
+        this.renderInspector();
       });
     });
 
@@ -1157,6 +1509,7 @@ export const PdfStudio = {
         const aid = delBtn.getAttribute("data-del-aid");
         const pg = this.state.pages[pIdx];
         if (pg && Array.isArray(pg.annotations)) {
+          this.pushUndoSnapshot();
           pg.annotations = pg.annotations.filter(x => x.id !== aid);
           this.renderAll();
           this.notifyChanged();
@@ -1165,25 +1518,126 @@ export const PdfStudio = {
       });
     });
 
+    // Corner resize handle on annotations
+    this.viewportEl.querySelectorAll(".pdf-annot-resize").forEach(rszEl => {
+      rszEl.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const pIdx = Number(rszEl.getAttribute("data-rsz-pidx"));
+        const aid = rszEl.getAttribute("data-rsz-aid");
+        const pg = this.state.pages[pIdx];
+        const annot = pg?.annotations?.find(x => x.id === aid);
+        const node = rszEl.closest(".pdf-annot-item");
+        if (!annot || !node) return;
+        this.state.activePageIdx = pIdx;
+        const sx = e.clientX, sy = e.clientY;
+        const startW = Number(annot.w) || node.offsetWidth || 160;
+        const startH = Number(annot.h) || node.offsetHeight || 56;
+        let resized = false;
+
+        const onMove = (ev) => {
+          if (!resized && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 2) return;
+          if (!resized) {
+            resized = true;
+            this.pushUndoSnapshot();
+          }
+          const d = this._mapScreenDeltaToPage(ev.clientX - sx, ev.clientY - sy, pg.rotation || 0, this.state.zoom || 1);
+          if (annot.type === "seal") {
+            const sz = Math.round(Math.max(56, Math.min(240, startW + Math.max(d.dx, d.dy))));
+            annot.w = sz;
+            annot.h = sz;
+            const inner = node.querySelector(".pdf-seal-stamp");
+            if (inner) { inner.style.width = `${sz}px`; inner.style.height = `${sz}px`; }
+          } else {
+            const nw = Math.round(Math.max(48, Math.min(640, startW + d.dx)));
+            const nh = Math.round(Math.max(24, Math.min(720, startH + d.dy)));
+            annot.w = nw;
+            annot.h = nh;
+            const target = node.firstElementChild;
+            if (target) {
+              if (target.tagName === "SVG") {
+                target.setAttribute("width", String(nw));
+                target.setAttribute("height", String(nh));
+              } else {
+                target.style.width = `${nw}px`;
+                if (annot.type === "sticky" || annot.type === "stamp") target.style.minHeight = `${nh}px`;
+                else target.style.height = `${nh}px`;
+              }
+            }
+          }
+        };
+        const onUp = () => {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+          if (resized) {
+            this.renderInspector();
+            this.notifyChanged();
+          }
+        };
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+      });
+    });
+
+    // Double-click seal or preset stamp to customize text
     this.viewportEl.querySelectorAll(".pdf-annot-item").forEach(node => {
+      node.addEventListener("dblclick", (e) => {
+        if (e.target.closest(".pdf-annot-del") || e.target.closest(".pdf-annot-resize")) return;
+        const pIdx = Number(node.getAttribute("data-pidx"));
+        const aid = node.getAttribute("data-aid");
+        const annot = this.state.pages[pIdx]?.annotations?.find(x => x.id === aid);
+        if (!annot || (annot.type !== "seal" && annot.type !== "stamp")) return;
+        e.stopPropagation();
+        const curVal = annot.type === "seal" ? (annot.text || "电子核准章") : (annot.title || "已审阅");
+        openModal({
+          title: annot.type === "seal" ? "编辑电子红章文字" : "编辑商务印章标题",
+          bodyHtml: `<div class="dialog-field"><label>印章文字</label><input id="pdf-stamp-edit-inp" class="dialog-input" value="${escapeXml(curVal)}"/></div>`,
+          confirmText: "应用",
+          onConfirm: () => {
+            const val = (document.getElementById("pdf-stamp-edit-inp")?.value || "").trim();
+            if (!val) return;
+            this.pushUndoSnapshot();
+            if (annot.type === "seal") annot.text = val;
+            else {
+              annot.title = val;
+              annot.text = `${val} (${annot.sub || "APPROVED"}) ${annot.date || ""}`;
+            }
+            this.renderAll();
+            this.notifyChanged();
+          }
+        });
+      });
+
       node.onmousedown = (e) => {
-        if (e.target.closest(".pdf-annot-del")) return;
+        if (e.button !== 0) return;
+        if (e.target.closest(".pdf-annot-del") || e.target.closest(".pdf-annot-resize")) return;
         const pIdx = Number(node.getAttribute("data-pidx"));
         const aid = node.getAttribute("data-aid");
         this.state.activePageIdx = pIdx;
-        const annot = this.state.pages[pIdx]?.annotations?.find(x => x.id === aid);
+        const pg = this.state.pages[pIdx];
+        const annot = pg?.annotations?.find(x => x.id === aid);
         if (!annot) return;
+        const frame = node.closest(".pdf-page-frame");
         const sx = e.clientX, sy = e.clientY, ox = annot.x, oy = annot.y;
+        let moved = false;
         const onMove = (ev) => {
-          annot.x = Math.max(12, Math.min(610, ox + (ev.clientX - sx)));
-          annot.y = Math.max(12, Math.min(920, oy + (ev.clientY - sy)));
+          if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
+          if (!moved) {
+            moved = true;
+            this.pushUndoSnapshot();
+          }
+          const d = this._mapScreenDeltaToPage(ev.clientX - sx, ev.clientY - sy, pg.rotation || 0, this.state.zoom || 1);
+          const maxW = Math.max(80, (frame?.offsetWidth || 760) - Math.min(260, node.offsetWidth || 64) - 8);
+          const maxH = Math.max(80, (frame?.offsetHeight || 1040) - Math.min(180, node.offsetHeight || 32) - 8);
+          annot.x = Math.round(Math.max(8, Math.min(maxW, ox + d.dx)));
+          annot.y = Math.round(Math.max(8, Math.min(maxH, oy + d.dy)));
           node.style.left = `${annot.x}px`;
           node.style.top = `${annot.y}px`;
         };
         const onUp = () => {
           window.removeEventListener("mousemove", onMove);
           window.removeEventListener("mouseup", onUp);
-          this.notifyChanged();
+          if (moved) this.notifyChanged();
         };
         window.addEventListener("mousemove", onMove);
         window.addEventListener("mouseup", onUp);
@@ -1236,6 +1690,7 @@ export const PdfStudio = {
     `;
     document.getElementById("pdf-undo-ink")?.addEventListener("click", () => {
       if (pg?.inkStrokes?.length) {
+        this.pushUndoSnapshot();
         pg.inkStrokes.pop();
         this.renderAll();
         this.notifyChanged();
@@ -1243,7 +1698,15 @@ export const PdfStudio = {
       }
     });
     document.getElementById("pdf-clear-annots")?.addEventListener("click", () => {
-      if (pg) { pg.annotations = []; pg.inkStrokes = []; pg.highlightedIdx = -1; this.renderAll(); this.notifyChanged(); showToast("已清空本页批注与手绘笔迹"); }
+      if (pg && ((pg.annotations?.length || 0) > 0 || (pg.inkStrokes?.length || 0) > 0 || (pg.highlightedIdx ?? -1) >= 0)) {
+        this.pushUndoSnapshot();
+        pg.annotations = [];
+        pg.inkStrokes = [];
+        pg.highlightedIdx = -1;
+        this.renderAll();
+        this.notifyChanged();
+        showToast("已清空本页批注与手绘笔迹");
+      }
     });
     this.inspectorEl.querySelectorAll("[data-jump-pidx]").forEach(btn => {
       btn.onclick = () => {
@@ -1263,24 +1726,65 @@ export const PdfStudio = {
   },
 
   loadTemplatePayload(payload) {
+    this.undoStack = [];
+    this.redoStack = [];
     this.state.title = payload.title || "未命名 PDF";
     this.state.watermark = payload.watermark || "";
+    this.state.showPageNumbers = typeof payload.showPageNumbers === "boolean" ? payload.showPageNumbers : true;
+    this.state.inlineEditMode = false;
+    this.state.drawTool = "none";
     this.state.activePageIdx = 0;
+    this.state.bookmarks = JSON.parse(JSON.stringify(payload.bookmarks || []));
+    this.state.bates = JSON.parse(JSON.stringify(payload.bates || { enabled: false, prefix: "CONF-", start: 1, pad: 4, headerText: "" }));
+    this.state.meta = JSON.parse(JSON.stringify(payload.meta || { author: "AirOffice", subject: "", keywords: "" }));
     this.state.pages = JSON.parse(JSON.stringify(payload.pages || []));
+    this._syncStudioUiState();
     this.renderAll();
   },
 
   async importFile(file, detected = null) {
-    const parsed = parsePdfBuffer(detected?.buffer ?? await file.arrayBuffer());
-    this.state.title = file.name.replace(/\.pdf$/i, "") || parsed.title;
-    this.state.watermark = "";
+    let parsed;
+    try {
+      const buf = detected?.buffer ?? await file.arrayBuffer();
+      parsed = await parsePdfBufferAsync(buf);
+    } catch (err) {
+      try {
+        const fallbackBuf = detected?.buffer ?? await file.arrayBuffer();
+        parsed = parsePdfBuffer(fallbackBuf);
+      } catch (err2) {
+        showToast(`打开 PDF 失败：${err2?.message || err?.message || "文件格式损坏"}`, "!");
+        throw err2;
+      }
+    }
+    this.undoStack = [];
+    this.redoStack = [];
+    this.state.title = file.name.replace(/\.pdf$/i, "") || parsed.title || "未命名 PDF";
+    this.state.watermark = parsed.watermark || "";
+    this.state.showPageNumbers = typeof parsed.showPageNumbers === "boolean" ? parsed.showPageNumbers : true;
+    this.state.meta = {
+      author: parsed.meta?.author || "AirOffice",
+      subject: parsed.meta?.subject || "",
+      keywords: parsed.meta?.keywords || ""
+    };
+    this.state.bates = parsed.bates
+      ? { enabled: false, prefix: "CONF-", start: 1, pad: 4, headerText: "", ...parsed.bates }
+      : { enabled: false, prefix: "CONF-", start: 1, pad: 4, headerText: "" };
+    this.state.bookmarks = Array.isArray(parsed.bookmarks) ? JSON.parse(JSON.stringify(parsed.bookmarks)) : [];
     this.state.inlineEditMode = false;
     this.state.cleanMeetingView = false;
+    this.state.drawTool = "none";
+    this.state.twoPageSpread = false;
+    this.state.leftTab = "pages";
     this.state.zoom = 1;
     this.state.activePageIdx = 0;
-    this.state.pages = parsed.pages.map(p => ({ ...p, rotation: 0, annotations: p.annotations || [] }));
-    document.getElementById("pdf-btn-edit-text")?.classList.remove("active");
-    document.getElementById("pdf-btn-clean-view")?.classList.remove("active");
+    this.state.pages = (parsed.pages || []).map(p => ({
+      ...p,
+      rotation: p.rotation || 0,
+      highlightedIdx: typeof p.highlightedIdx === "number" ? p.highlightedIdx : -1,
+      annotations: Array.isArray(p.annotations) ? p.annotations : [],
+      inkStrokes: Array.isArray(p.inkStrokes) ? p.inkStrokes : []
+    }));
+    this._syncStudioUiState();
     this.renderAll();
     showToast(`已自适应识别并在本地安全打开 PDF：${file.name}（共 ${this.state.pages.length} 页）`);
   },
@@ -1292,6 +1796,8 @@ export const PdfStudio = {
   captureTabState() {
     return {
       state: JSON.parse(JSON.stringify(this.state)),
+      undoStack: JSON.parse(JSON.stringify(this.undoStack.slice(-25))),
+      redoStack: JSON.parse(JSON.stringify(this.redoStack.slice(-25))),
       scrollTop: this.viewportEl?.scrollTop || 0
     };
   },
@@ -1300,19 +1806,12 @@ export const PdfStudio = {
     if (!snap || !snap.state) return;
     this.closeFindBar?.();
     this.state = JSON.parse(JSON.stringify(snap.state));
-    document.getElementById("pdf-btn-edit-text")?.classList.toggle("active", !!this.state.inlineEditMode);
-    document.getElementById("pdf-btn-clean-view")?.classList.toggle("active", !!this.state.cleanMeetingView);
-    const sec = document.getElementById("studio-pdf");
-    if (sec) {
-      sec.classList.toggle("clean-meeting-view", !!this.state.cleanMeetingView);
-      sec.classList.toggle("pdf-read-night", this.state.readingMode === "night");
-      sec.classList.toggle("pdf-read-sepia", this.state.readingMode === "sepia");
+    this.undoStack = Array.isArray(snap.undoStack) ? JSON.parse(JSON.stringify(snap.undoStack)) : [];
+    this.redoStack = Array.isArray(snap.redoStack) ? JSON.parse(JSON.stringify(snap.redoStack)) : [];
+    if (this.viewportEl) {
+      this.viewportEl.style.zoom = String(this.state.zoom || 1);
     }
-    document.querySelectorAll("[data-pdf-readmode]").forEach(btn => {
-      btn.classList.toggle("active", btn.getAttribute("data-pdf-readmode") === (this.state.readingMode || "normal"));
-    });
-    document.getElementById("pdf-pages-viewport")?.classList.toggle("pdf-two-page", !!this.state.twoPageSpread);
-    document.getElementById("pdf-btn-two-page")?.classList.toggle("active", !!this.state.twoPageSpread);
+    this._syncStudioUiState();
     this.renderAll();
     requestAnimationFrame(() => {
       if (this.viewportEl) this.viewportEl.scrollTop = snap.scrollTop || 0;

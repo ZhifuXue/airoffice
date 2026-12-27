@@ -269,8 +269,19 @@ export function extractTabHoverPreviewData(tab) {
   }
 
   if (tab.module === "excel") {
+    if (snap.largeSheet?.totalRows) {
+      const rowsCnt = Number(snap.largeSheet.totalRows) || 0;
+      const colsCnt = Number(snap.largeSheet.totalCols) || 0;
+      return {
+        summary: `百万行流式数据表`,
+        lines: [`${rowsCnt.toLocaleString()} 行 × ${colsCnt} 列 · 零内存溢出流式引擎`],
+        miniTable: null,
+        stats: `${rowsCnt.toLocaleString()} 行`
+      };
+    }
     const sheets = snap.state?.sheets || [];
-    const activeIdx = Math.max(0, Math.min(sheets.length - 1, Number(snap.state?.activeSheet) || 0));
+    const rawSheetIdx = snap.state?.activeSheetIdx ?? snap.state?.activeSheet ?? 0;
+    const activeIdx = Math.max(0, Math.min(sheets.length - 1, Number(rawSheetIdx) || 0));
     const sh = sheets[activeIdx];
     if (!sh) return { summary: "空工作簿", lines: [], miniTable: null, stats: "" };
 
@@ -288,14 +299,19 @@ export function extractTabHoverPreviewData(tab) {
     let maxR = -1;
     let maxC = -1;
     let nonEmpty = 0;
+    const readCellDisplay = (cell) => {
+      if (!cell) return "";
+      if (cell.val !== undefined && cell.val !== null && cell.val !== "") return String(cell.val);
+      if (cell.v !== undefined && cell.v !== null && cell.v !== "") return String(cell.v);
+      return String(cell.raw ?? "");
+    };
     for (const key of Object.keys(cells)) {
       const m = /^(\d+),(\d+)$/.exec(key);
       if (!m) continue;
       const r = Number(m[1]);
       const c = Number(m[2]);
-      const cell = cells[key];
-      const v = cell?.v !== undefined && cell?.v !== "" ? cell.v : (cell?.raw ?? "");
-      if (String(v).trim() !== "") {
+      const v = readCellDisplay(cells[key]);
+      if (v.trim() !== "") {
         nonEmpty++;
         if (r > maxR) maxR = r;
         if (c > maxC) maxC = c;
@@ -312,8 +328,7 @@ export function extractTabHoverPreviewData(tab) {
     for (let r = 0; r < rowsToShow; r++) {
       const rowVals = [];
       for (let c = 0; c < colsToShow; c++) {
-        const cell = cells[`${r},${c}`];
-        const raw = cell?.v !== undefined && cell?.v !== "" ? String(cell.v) : String(cell?.raw ?? "");
+        const raw = readCellDisplay(cells[`${r},${c}`]);
         rowVals.push(raw.length > 18 ? `${raw.slice(0, 17)}…` : raw);
       }
       rows.push(rowVals);
@@ -328,12 +343,20 @@ export function extractTabHoverPreviewData(tab) {
 
   if (tab.module === "ppt") {
     const slides = snap.state?.slides || [];
-    const idx = Math.max(0, Math.min(slides.length - 1, Number(snap.state?.activeIndex) || 0));
+    const rawSlideIdx = snap.state?.activeSlideIdx ?? snap.state?.activeIndex ?? 0;
+    const idx = Math.max(0, Math.min(slides.length - 1, Number(rawSlideIdx) || 0));
     const cur = slides[idx];
     const texts = [];
     if (cur?.elements) {
       for (const el of cur.elements) {
-        const txt = String(el?.text || el?.html || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        let txt = String(el?.text || el?.html || el?.title || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        if (!txt && el?.type === "table" && Array.isArray(el.rows) && el.rows[0]) {
+          txt = `[表格] ${el.rows[0].join(" · ")}`;
+        } else if (!txt && el?.type === "chart") {
+          txt = `[图表] ${(el.labels || []).join(" / ")}`;
+        } else if (!txt && el?.type === "codecard" && el.code) {
+          txt = `[代码] ${String(el.code).split("\n")[0] || ""}`;
+        }
         if (txt) texts.push(txt.length > 64 ? `${txt.slice(0, 63)}…` : txt);
         if (texts.length >= 3) break;
       }
@@ -348,9 +371,20 @@ export function extractTabHoverPreviewData(tab) {
 
   if (tab.module === "pdf") {
     const pages = snap.state?.pages || [];
-    const curPage = pages[0];
+    const activeIdx = Math.max(0, Math.min(pages.length - 1, Number(snap.state?.activePageIdx) || 0));
+    const curPage = pages[activeIdx] || pages[0];
     const lines = [];
-    if (curPage?.textItems?.length) {
+    if (curPage?.title) {
+      const t = String(curPage.title).trim();
+      if (t) lines.push(t.length > 68 ? `${t.slice(0, 67)}…` : t);
+    }
+    if (Array.isArray(curPage?.textLines) && curPage.textLines.length) {
+      for (const l of curPage.textLines) {
+        const s = String(l || "").replace(/\s+/g, " ").trim();
+        if (s) lines.push(s.length > 68 ? `${s.slice(0, 67)}…` : s);
+        if (lines.length >= 4) break;
+      }
+    } else if (curPage?.textItems?.length) {
       const joined = curPage.textItems.map(it => it.str || "").join(" ").replace(/\s+/g, " ").trim();
       if (joined) lines.push(joined.length > 140 ? `${joined.slice(0, 139)}…` : joined);
     } else if (curPage?.lines?.length) {
@@ -359,26 +393,28 @@ export function extractTabHoverPreviewData(tab) {
         if (s) lines.push(s.length > 68 ? `${s.slice(0, 67)}…` : s);
       }
     }
+    const annotCnt = pages.reduce((acc, p) => acc + (p?.annotations?.length || 0) + (p?.inkStrokes?.length || 0), 0);
     return {
       summary: `PDF 版式文档 · 共 ${Math.max(1, pages.length)} 页`,
       lines: lines.length ? lines : ["点击查看或原地编辑 PDF 页面"],
       miniTable: null,
-      stats: `${Math.max(1, pages.length)} 页`
+      stats: annotCnt > 0 ? `${Math.max(1, pages.length)} 页 · ${annotCnt} 批注` : `${Math.max(1, pages.length)} 页`
     };
   }
 
   // Word / Markdown / JSON / SQL / Config
-  if (snap.bigText?.totalLines) {
+  const bigMeta = snap._bigText || snap.bigText;
+  if (bigMeta?.totalLines) {
     return {
-      summary: `大文件流式预览 · ${(snap.bigText.totalLines || 0).toLocaleString()} 行`,
-      lines: (snap.bigText.sampleLines || []).slice(0, 4),
+      summary: `大文件流式预览 · ${(bigMeta.totalLines || 0).toLocaleString()} 行`,
+      lines: (bigMeta.sampleLines || []).slice(0, 4),
       miniTable: null,
-      stats: `${(snap.bigText.totalLines || 0).toLocaleString()} 行`
+      stats: `${(bigMeta.totalLines || 0).toLocaleString()} 行`
     };
   }
-  const mode = snap.state?.mode || "rich";
+  const mode = snap.state?.mode || "wysiwyg";
   if (mode === "json") {
-    const raw = String(snap.jsonRaw || snap.state?.jsonRaw || "");
+    const raw = String(snap.state?.jsonSource ?? snap.jsonRaw ?? snap.state?.jsonRaw ?? snap.mdValue ?? "");
     const lines = raw.split(/\r?\n/).map(l => l.trimEnd()).filter(Boolean).slice(0, 4).map(l => l.length > 72 ? `${l.slice(0, 71)}…` : l);
     return {
       summary: `${String(snap.state?.structuredKind || tab.format || "JSON").toUpperCase()} 结构化视图`,
@@ -388,7 +424,7 @@ export function extractTabHoverPreviewData(tab) {
     };
   }
   if (mode === "split-md" || mode === "raw-md") {
-    const md = String(snap.mdRaw || "");
+    const md = String(snap.mdValue ?? snap.mdRaw ?? snap.state?.mdSource ?? "");
     const lines = md.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(0, 4).map(l => l.length > 72 ? `${l.slice(0, 71)}…` : l);
     return {
       summary: "Markdown 实时排版视图",
@@ -397,7 +433,7 @@ export function extractTabHoverPreviewData(tab) {
       stats: `${md.length.toLocaleString()} 字符`
     };
   }
-  const html = snap.editorHtml || "";
+  const html = String(snap.html ?? snap.editorHtml ?? "");
   const lines = stripHtmlToLines(html, 4).map(l => l.length > 72 ? `${l.slice(0, 71)}…` : l);
   const plainLen = stripHtmlToLines(html, 9999).join("").length;
   return {
@@ -406,6 +442,24 @@ export function extractTabHoverPreviewData(tab) {
     miniTable: null,
     stats: `${plainLen.toLocaleString()} 字`
   };
+}
+
+function isSafePreviewImgUrl(url) {
+  const s = String(url || "").trim();
+  if (!s) return false;
+  return /^data:image\/[a-z0-9.+-]+;base64,/i.test(s) || /^blob:/i.test(s) || /^https?:\/\//i.test(s);
+}
+
+function sanitizeSplitRichHtml(rawHtml) {
+  return String(rawHtml || "")
+    .replace(/<(script|iframe|object|embed|applet|meta|base|link|form)\b[\s\S]*?<\/\1>/gi, "")
+    .replace(/<(script|iframe|object|embed|applet|meta|base|link|form)\b[^>]*\/?>/gi, "")
+    .replace(/\son[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|`[^`]*`|[^\s>]+)/gi, "")
+    .replace(/\s(href|src|xlink:href|action|formaction)\s*=\s*(?:"\s*(?:javascript|vbscript|data:text\/html)[^"]*"|'\s*(?:javascript|vbscript|data:text\/html)[^']*'|`\s*(?:javascript|vbscript|data:text\/html)[^`]*`|(?:javascript|vbscript|data:text\/html)[^\s>]*)/gi, "")
+    .replace(/style\s*=\s*("[^"]*"|'[^']*')/gi, (full, quoted) => {
+      if (/expression\s*\(|javascript\s*:/i.test(quoted)) return "";
+      return full;
+    });
 }
 
 /**
@@ -418,18 +472,22 @@ export function renderSplitPaneContentHtml(tab, { sheetIndex = null, slideIndex 
   }
   const snap = tab.snapshot;
   if (!snap) {
-    return `<div class="tab-split-empty">「${escHtml(tab.title)}」尚未加载预览快照，可点击“交换到左侧编辑”打开</div>`;
+    return `<div class="tab-split-empty">「${escHtml(tab.title)}」尚未加载预览快照，可点击“交换左右”打开</div>`;
   }
 
   // 1. Excel Split View (Interactive sheet tabs + scrollable formatted grid)
   if (tab.module === "excel") {
+    if (snap.largeSheet?.totalRows) {
+      return `<div class="tab-split-empty"><strong>${escHtml(snap.largeSheet.filename || tab.title)}</strong><br/>百万行流式数据表（${(snap.largeSheet.totalRows || 0).toLocaleString()} 行 × ${snap.largeSheet.totalCols || 0} 列）<br/><span style="font-size:11.5px;opacity:0.75;">点击右上角“交换左右”可在主表格中流式翻页与 SQL 查询</span></div>`;
+    }
     const sheets = snap.state?.sheets || [];
     if (sheets.length === 0) {
       return `<div class="tab-split-empty">该工作簿暂无工作表</div>`;
     }
+    const rawSheetIdx = snap.state?.activeSheetIdx ?? snap.state?.activeSheet ?? 0;
     const activeIdx = sheetIndex !== null
       ? Math.max(0, Math.min(sheets.length - 1, Number(sheetIndex) || 0))
-      : Math.max(0, Math.min(sheets.length - 1, Number(snap.state?.activeSheet) || 0));
+      : Math.max(0, Math.min(sheets.length - 1, Number(rawSheetIdx) || 0));
     const sh = sheets[activeIdx];
 
     const sheetBar = sheets.length > 1
@@ -463,13 +521,18 @@ export function renderSplitPaneContentHtml(tab, { sheetIndex = null, slideIndex 
       let tr = `<tr><td class="split-row-num">${r + 1}</td>`;
       for (let c = 0; c < colLimit; c++) {
         const cell = cells[`${r},${c}`];
-        const val = cell?.v !== undefined && cell?.v !== "" ? String(cell.v) : String(cell?.raw ?? "");
+        const val = cell?.val !== undefined && cell?.val !== ""
+          ? String(cell.val)
+          : (cell?.v !== undefined && cell?.v !== "" ? String(cell.v) : String(cell?.raw ?? ""));
         const st = [];
-        if (cell?.style?.bold) st.push("font-weight:700");
-        if (cell?.style?.italic) st.push("font-style:italic");
-        if (cell?.style?.color) st.push(`color:${cell.style.color}`);
-        if (cell?.style?.bg) st.push(`background:${cell.style.bg}`);
-        if (cell?.style?.align) st.push(`text-align:${cell.style.align}`);
+        if (cell?.bold || cell?.style?.bold) st.push("font-weight:700");
+        if (cell?.italic || cell?.style?.italic) st.push("font-style:italic");
+        const fg = cell?.color || cell?.style?.color;
+        const bg = cell?.bg || cell?.style?.bg;
+        const al = cell?.align || cell?.style?.align;
+        if (fg) st.push(`color:${fg}`);
+        if (bg) st.push(`background:${bg}`);
+        if (al) st.push(`text-align:${al}`);
         tr += `<td${st.length ? ` style="${escHtml(st.join(";"))}"` : ""}>${escHtml(val)}</td>`;
       }
       tr += `</tr>`;
@@ -496,18 +559,30 @@ export function renderSplitPaneContentHtml(tab, { sheetIndex = null, slideIndex 
   if (tab.module === "ppt") {
     const slides = snap.state?.slides || [];
     if (slides.length === 0) return `<div class="tab-split-empty">该演示文稿暂无幻灯片</div>`;
+    const rawSlideIdx = snap.state?.activeSlideIdx ?? snap.state?.activeIndex ?? 0;
     const idx = slideIndex !== null
       ? Math.max(0, Math.min(slides.length - 1, Number(slideIndex) || 0))
-      : Math.max(0, Math.min(slides.length - 1, Number(snap.state?.activeIndex) || 0));
+      : Math.max(0, Math.min(slides.length - 1, Number(rawSlideIdx) || 0));
     const slide = slides[idx];
     const bg = slide?.bg || "#ffffff";
     const items = (slide?.elements || []).map(el => {
-      const txt = String(el?.text || el?.html || "").replace(/<[^>]+>/g, " ").trim();
-      if (!txt && el?.type !== "image") return "";
-      if (el?.type === "image" && el?.src) {
-        return `<div class="split-ppt-item"><img src="${escHtml(el.src)}" alt="" style="max-width:100%;max-height:180px;border-radius:6px;" /></div>`;
+      const imgSrc = el?.imgUrl || el?.src || "";
+      if (el?.type === "image" && isSafePreviewImgUrl(imgSrc)) {
+        return `<div class="split-ppt-item"><img src="${escHtml(imgSrc)}" alt="" style="max-width:100%;max-height:180px;border-radius:6px;" /></div>`;
       }
-      const isTitle = Number(el?.fontSize || 16) >= 24;
+      if (el?.type === "table" && Array.isArray(el.rows) && el.rows.length > 0) {
+        const tblRows = el.rows.slice(0, 12).map((row, ri) =>
+          `<tr>${(row || []).map(cell => ri === 0 ? `<th>${escHtml(cell)}</th>` : `<td>${escHtml(cell)}</td>`).join("")}</tr>`
+        ).join("");
+        return `<div class="split-ppt-item"><table class="split-excel-table" style="margin:4px 0;">${tblRows}</table></div>`;
+      }
+      if (el?.type === "chart") {
+        const pairs = (el.labels || []).map((lb, ci) => `${lb}: ${(el.values || [])[ci] ?? 0}`).join(" · ");
+        return `<div class="split-ppt-item"><strong>${escHtml(el.title || "数据图表")}</strong><div style="font-size:12px;opacity:.82;margin-top:2px;">${escHtml(pairs)}</div></div>`;
+      }
+      const txt = String(el?.text || el?.html || el?.code || el?.title || "").replace(/<[^>]+>/g, " ").trim();
+      if (!txt) return "";
+      const isTitle = Number(el?.fontSize || 16) >= 24 || el?.type === "heading";
       return `<div class="split-ppt-item ${isTitle ? "is-title" : ""}" style="${el?.color ? `color:${escHtml(el.color)};` : ""}">${escHtml(txt)}</div>`;
     }).filter(Boolean).join("");
 
@@ -530,36 +605,47 @@ export function renderSplitPaneContentHtml(tab, { sheetIndex = null, slideIndex 
   if (tab.module === "pdf") {
     const pages = snap.state?.pages || [];
     if (pages.length === 0) return `<div class="tab-split-empty">PDF 暂无页面</div>`;
-    const rendered = pages.slice(0, 20).map((pg, i) => {
-      if (pg.imgDataUrl) {
+    const rendered = pages.slice(0, 30).map((pg, i) => {
+      if (pg.imgDataUrl && isSafePreviewImgUrl(pg.imgDataUrl)) {
         return `<div class="split-pdf-page"><div class="split-pdf-page-num">第 ${i + 1} 页</div><img src="${escHtml(pg.imgDataUrl)}" alt="PDF 第 ${i + 1} 页" /></div>`;
       }
-      const lines = (pg.lines || []).map(l => `<p>${escHtml(l.text || "")}</p>`).join("");
-      const textItems = !lines && pg.textItems?.length
+      const titleHtml = pg.title ? `<h4 style="margin:0 0 8px;font-size:15px;">${escHtml(pg.title)}</h4>` : "";
+      const textLinesHtml = Array.isArray(pg.textLines) && pg.textLines.length
+        ? pg.textLines.map(l => `<p>${escHtml(l || "")}</p>`).join("")
+        : (pg.lines || []).map(l => `<p>${escHtml(l.text || "")}</p>`).join("");
+      const textItems = !textLinesHtml && pg.textItems?.length
         ? `<p>${escHtml(pg.textItems.map(it => it.str || "").join(" "))}</p>`
         : "";
-      return `<div class="split-pdf-page text-only"><div class="split-pdf-page-num">第 ${i + 1} 页</div>${lines || textItems || "<p style='opacity:.5'>(空白页)</p>"}</div>`;
+      const annotPills = Array.isArray(pg.annotations) && pg.annotations.length
+        ? `<div style="margin-top:8px;padding-top:6px;border-top:1px dashed var(--border-subtle);font-size:11.5px;color:var(--ink-secondary);">批注/签章 (${pg.annotations.length})：${pg.annotations.map(a => escHtml(a.title || a.text || a.type)).join(" · ")}</div>`
+        : "";
+      return `<div class="split-pdf-page text-only"><div class="split-pdf-page-num">第 ${i + 1} 页${pg.rotation ? ` · ${pg.rotation}°` : ""}</div>${titleHtml}${textLinesHtml || textItems || "<p style='opacity:.5'>(空白页)</p>"}${annotPills}</div>`;
     }).join("");
     return `<div class="split-pdf-wrap">${rendered}</div>`;
   }
 
   // 4. Word / Markdown / JSON / SQL / Config Split View
-  const mode = snap.state?.mode || "rich";
+  const bigMeta = snap._bigText || snap.bigText;
+  if (bigMeta?.totalLines) {
+    const sample = (bigMeta.sampleLines || []).join("\n");
+    return `<pre class="split-code-view"><code>${escHtml(sample || `大文件流式预览（共 ${(bigMeta.totalLines || 0).toLocaleString()} 行）`)}</code></pre>`;
+  }
+  const mode = snap.state?.mode || "wysiwyg";
   if (mode === "json") {
-    const raw = String(snap.jsonRaw || snap.state?.jsonRaw || "");
+    const raw = String(snap.state?.jsonSource ?? snap.jsonRaw ?? snap.state?.jsonRaw ?? snap.mdValue ?? "");
     const shown = raw.length > 60000 ? `${raw.slice(0, 60000)}\n\n... (对照预览截断前 60,000 字符，点击“交换左右”查看全部)` : raw;
     return `<pre class="split-code-view"><code>${escHtml(shown)}</code></pre>`;
   }
   if (mode === "raw-md") {
-    const raw = String(snap.mdRaw || "");
+    const raw = String(snap.mdValue ?? snap.mdRaw ?? snap.state?.mdSource ?? "");
     return `<pre class="split-code-view"><code>${escHtml(raw)}</code></pre>`;
   }
   // Rich Word / Split-MD rendered paper
-  const rawHtml = String(snap.editorHtml || "");
-  // Strip any script/event handlers defensively while keeping rich Word tables & typography intact
-  const safeHtml = rawHtml
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+  const rawHtml = String(snap.html ?? snap.editorHtml ?? "");
+  const safeHtml = sanitizeSplitRichHtml(rawHtml);
+  if (!safeHtml.trim() && (mode === "split-md") && (snap.mdValue || snap.state?.mdSource)) {
+    return `<pre class="split-code-view"><code>${escHtml(String(snap.mdValue || snap.state?.mdSource || ""))}</code></pre>`;
+  }
   return `
     <div class="split-word-paper">
       ${safeHtml || "<p style='color:var(--ink-tertiary);'>空白文档</p>"}

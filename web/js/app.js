@@ -9,7 +9,7 @@ import { WordStudio } from "./modules/word.js";
 import { ExcelStudio } from "./modules/excel.js";
 import { PptStudio } from "./modules/ppt.js";
 import { PdfStudio } from "./modules/pdf.js";
-import { Vault, RecentFileStore, showToast, openModal } from "./core/vault.js";
+import { Vault, RecentFileStore, showToast, openModal, closeModal } from "./core/vault.js";
 import { escapeXml } from "./core/codecs.js";
 import { detectAdaptiveFileType } from "./core/formats.js";
 import {
@@ -73,7 +73,7 @@ console.log(greeting);
 
 const DEFAULT_JSON_STARTER = `{
   "service": "AirOffice-Gateway",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "offline": true,
   "features": [
     { "id": 1, "name": "JSONPath 实时查询", "category": "query", "latencyMs": 0.4 },
@@ -133,8 +133,8 @@ function formatRelativeTimeZh(ts) {
 function inferModuleAndFormatFromFilename(filename) {
   const clean = String(filename || "").trim();
   const ext = clean.includes(".") ? clean.slice(clean.lastIndexOf(".") + 1).toLowerCase() : "";
-  if (["xlsx", "xls", "csv", "tsv", "ods"].includes(ext)) return { module: "excel", format: ext || "xlsx" };
-  if (["pptx", "ppt", "odp"].includes(ext)) return { module: "ppt", format: ext || "pptx" };
+  if (["xlsx", "xls", "xlsm", "csv", "tsv", "ods"].includes(ext)) return { module: "excel", format: ext || "xlsx" };
+  if (["pptx", "ppt", "pptm", "odp"].includes(ext)) return { module: "ppt", format: ext || "pptx" };
   if (ext === "pdf") return { module: "pdf", format: "pdf" };
   return { module: "word", format: ext || "docx" };
 }
@@ -315,21 +315,23 @@ export const AirOfficeApp = {
     if (tab.module === "excel") return { kind: "excel", icon: TAB_ICON_SVGS.excel, badge: (fmt || "xlsx").toUpperCase() };
     if (tab.module === "ppt")   return { kind: "ppt",   icon: TAB_ICON_SVGS.ppt,   badge: (fmt || "pptx").toUpperCase() };
     if (tab.module === "pdf")   return { kind: "pdf",   icon: TAB_ICON_SVGS.pdf,   badge: "PDF" };
-    if (fmt === "sql" || fmt === "ddl" || fmt === "dml") return { kind: "sql", icon: TAB_ICON_SVGS.sql, badge: "SQL" };
-    if (["json", "jsonc", "jsonl", "yaml", "yml", "xml", "conf", "ini", "toml", "env"].includes(fmt)) {
+    if (["sql", "ddl", "dml", "psql", "mysql"].includes(fmt)) return { kind: "sql", icon: TAB_ICON_SVGS.sql, badge: "SQL" };
+    if (["json", "jsonc", "jsonl", "ndjson", "geojson", "yaml", "yml", "xml", "plist", "conf", "cfg", "ini", "toml", "env", "properties", "cnf"].includes(fmt)) {
       return { kind: "code", icon: TAB_ICON_SVGS.code, badge: fmt.toUpperCase() };
     }
     if (fmt === "md" || fmt === "markdown") return { kind: "md", icon: TAB_ICON_SVGS.md, badge: "MD" };
     return { kind: "word", icon: TAB_ICON_SVGS.word, badge: (fmt || "docx").toUpperCase() };
   },
 
-  captureActiveTabState() {
+  captureActiveTabState({ passive = false } = {}) {
     const tab = this.getActiveTab();
     if (!tab || this.activeModule === "templates") return;
     const studio = this.getStudio(tab.module);
     if (!studio) return;
     if (typeof studio.captureTabState === "function") {
-      tab.snapshot = studio.captureTabState();
+      tab.snapshot = (passive && tab.module === "word")
+        ? studio.captureTabState({ preserveLiveFind: true })
+        : studio.captureTabState();
     }
     tab.title = studio.state?.title || tab.title || "未命名文档";
     tab.format = this.inferTabFormat(tab.module, tab.bound?.format || tab.format);
@@ -1185,11 +1187,15 @@ export const AirOfficeApp = {
     if (!card || !tab || !anchorEl || !document.body.contains(anchorEl)) return;
     if (this._dragTabId || this._switcherOpen) return;
 
-    // Gently refresh snapshot for active tab so live edits reflect in preview
+    // Gently refresh snapshot for active tab so live edits reflect in preview without clearing live find marks
     if (tab.id === this.activeTabId && this.activeModule !== "templates") {
       const studio = this.getStudio(tab.module);
       if (studio && typeof studio.captureTabState === "function") {
-        try { tab.snapshot = studio.captureTabState(); } catch (_) {}
+        try {
+          tab.snapshot = tab.module === "word"
+            ? studio.captureTabState({ preserveLiveFind: true })
+            : studio.captureTabState();
+        } catch (_) {}
       }
     }
 
@@ -1213,7 +1219,7 @@ export const AirOfficeApp = {
 
     card.innerHTML = `
       <div class="thp-head">
-        <span class="doc-tab-icon" data-tab-kind="${vis.kind}" style="background:var(--tab-accent-soft,var(--bg-subtle));color:var(--tab-accent,var(--ink-secondary));">${vis.icon}</span>
+        <span class="doc-tab-icon" data-tab-kind="${escapeXml(vis.kind)}" style="background:var(--tab-accent-soft,var(--bg-subtle));color:var(--tab-accent,var(--ink-secondary));">${vis.icon}</span>
         <div class="thp-title-wrap">
           <div class="thp-title">${escapeXml(tab.title)}</div>
           <div class="thp-path" title="${escapeXml(pathText)}">${escapeXml(pathText)}</div>
@@ -1267,7 +1273,7 @@ export const AirOfficeApp = {
       showToast("请先打开至少一个文档页签再使用分屏对照", "i");
       return;
     }
-    this.captureActiveTabState();
+    this.captureActiveTabState({ passive: true });
     let chosen = targetTabId && this.tabs.find(t => t.id === targetTabId);
     if (!chosen) {
       // Pick most recently used OTHER tab, or same tab for single-doc top/bottom comparison
@@ -1339,7 +1345,11 @@ export const AirOfficeApp = {
     if (splitTab.id === this.activeTabId) {
       const studio = this.getStudio(splitTab.module);
       if (studio && typeof studio.captureTabState === "function") {
-        try { splitTab.snapshot = studio.captureTabState(); } catch (_) {}
+        try {
+          splitTab.snapshot = splitTab.module === "word"
+            ? studio.captureTabState({ preserveLiveFind: true })
+            : studio.captureTabState();
+        } catch (_) {}
       }
     }
 
@@ -1351,7 +1361,7 @@ export const AirOfficeApp = {
     selectEl.innerHTML = this.tabs.map(t => {
       const vis = this.getTabVisualMeta(t);
       const suffix = t.id === this.activeTabId ? "（当前同文档）" : "";
-      return `<option value="${t.id}" ${t.id === splitTab.id ? "selected" : ""}>[${vis.badge}] ${escapeXml(t.title)}${suffix}</option>`;
+      return `<option value="${escapeXml(t.id)}" ${t.id === splitTab.id ? "selected" : ""}>[${escapeXml(vis.badge)}] ${escapeXml(t.title)}${suffix}</option>`;
     }).join("");
 
     const prevScroll = contentEl.scrollTop;
@@ -1363,9 +1373,18 @@ export const AirOfficeApp = {
   },
 
   _getPrimaryScrollContainer() {
-    if (this.activeModule === "word") return document.querySelector("#studio-word .word-canvas-scroll, #word-canvas-scroll");
-    if (this.activeModule === "excel") return document.getElementById("excel-grid-scroll");
-    if (this.activeModule === "pdf") return document.querySelector("#studio-pdf .pdf-stage-scroll, #pdf-canvas-scroll");
+    if (this.activeModule === "word") {
+      const mode = WordStudio.state?.mode || "wysiwyg";
+      if (mode === "json") {
+        return WordStudio.state?.structuredFullscreen
+          ? document.querySelector("#word-json-panel .json-tree-body, #word-json-panel")
+          : document.getElementById("word-md-source");
+      }
+      if (mode === "raw-md") return document.getElementById("word-md-source");
+      return document.querySelector("#studio-word .word-canvas-scroll");
+    }
+    if (this.activeModule === "excel") return document.getElementById("excel-grid-container");
+    if (this.activeModule === "pdf") return document.getElementById("pdf-pages-viewport");
     return null;
   },
 
@@ -1420,11 +1439,14 @@ export const AirOfficeApp = {
       requestAnimationFrame(() => { this._splitSyncLock = false; });
     }, { passive: true });
 
-    // Synchronized scrolling (left -> right) via capture listener on primary pane
+    // Synchronized scrolling (left -> right) — strictly only for primary document/grid container (never sidebars!)
     document.getElementById("workspace-primary-pane")?.addEventListener("scroll", (e) => {
       if (!this.splitSyncScroll || this._splitSyncLock || !this.splitTabId || !contentEl) return;
       const target = e.target;
-      if (!target || target.scrollHeight <= target.clientHeight + 8) return;
+      const primary = this._getPrimaryScrollContainer();
+      const isSecondaryWordEditor = this.activeModule === "word" && (target?.id === "word-md-source" || target?.classList?.contains("word-canvas-scroll"));
+      if (!target || (!isSecondaryWordEditor && target !== primary)) return;
+      if (target.scrollHeight <= target.clientHeight + 8) return;
       const maxL = Math.max(1, target.scrollHeight - target.clientHeight);
       const maxR = Math.max(1, contentEl.scrollHeight - contentEl.clientHeight);
       this._splitSyncLock = true;
@@ -1738,7 +1760,7 @@ export const AirOfficeApp = {
         const hasActiveMember = members.some(t => t.id === this.activeTabId);
         const hasDirtyMember = members.some(t => t.dirty);
         parts.push(`
-          <button type="button" class="doc-tab-group-pill ${grp.collapsed ? "collapsed" : "expanded"} ${hasActiveMember ? "has-active" : ""}" data-group-id="${grp.id}" data-group-color="${escapeXml(grp.color)}" title="左键折叠/展开分组「${escapeXml(grp.name)}」 · 右键管理分组">
+          <button type="button" class="doc-tab-group-pill ${grp.collapsed ? "collapsed" : "expanded"} ${hasActiveMember ? "has-active" : ""}" data-group-id="${escapeXml(grp.id)}" data-group-color="${escapeXml(grp.color)}" title="左键折叠/展开分组「${escapeXml(grp.name)}」 · 右键管理分组">
             <span class="doc-tab-group-dot"></span>
             <span class="doc-tab-group-name">${escapeXml(grp.name)}</span>
             <span class="doc-tab-group-count">${members.length}${hasDirtyMember ? "•" : ""}</span>
@@ -1764,7 +1786,7 @@ export const AirOfficeApp = {
       ].filter(Boolean).join(" ");
 
       parts.push(`
-        <div class="${cls}" role="tab" tabindex="${isActive ? "0" : "-1"}" aria-selected="${isActive ? "true" : "false"}" draggable="true" data-tab-id="${tab.id}" data-tab-kind="${vis.kind}" ${grp ? `data-group-color="${escapeXml(grp.color)}"` : ""}>
+        <div class="${cls}" role="tab" tabindex="${isActive ? "0" : "-1"}" aria-selected="${isActive ? "true" : "false"}" draggable="true" data-tab-id="${escapeXml(tab.id)}" data-tab-kind="${escapeXml(vis.kind)}" ${grp ? `data-group-color="${escapeXml(grp.color)}"` : ""}>
           <span class="doc-tab-icon" aria-hidden="true">${vis.icon}</span>
           <span class="doc-tab-title-group">
             <span class="doc-tab-title">${escapeXml(tab.title)}</span>
@@ -1774,7 +1796,7 @@ export const AirOfficeApp = {
           ${tab.pinned ? `<span class="doc-tab-pin-glyph" title="已固定页签">${TAB_PIN_SVG}</span>` : ""}
           <span class="doc-tab-close-slot">
             <span class="doc-tab-dirty-dot" title="有未保存更改"></span>
-            <button type="button" class="doc-tab-close" data-tab-close="${tab.id}" aria-label="关闭页签 ${escapeXml(tab.title)}" title="关闭页签 (中键 / Alt+W)">
+            <button type="button" class="doc-tab-close" data-tab-close="${escapeXml(tab.id)}" aria-label="关闭页签 ${escapeXml(tab.title)}" title="关闭页签 (中键 / Alt+W)">
               <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>
             </button>
           </span>
@@ -1793,6 +1815,14 @@ export const AirOfficeApp = {
     this._syncTabDirtyBadge();
   },
 
+  _matchesOverviewFilter(tab, modFilter) {
+    if (!modFilter || modFilter === "all") return true;
+    if (modFilter === "md") return this._isMarkdownTab(tab);
+    if (modFilter === "json") return this._isStructuredTab(tab);
+    if (modFilter === "word") return tab.module === "word" && !this._isMarkdownTab(tab) && !this._isStructuredTab(tab);
+    return tab.module === modFilter;
+  },
+
   renderTabOverview(query = "") {
     const host = document.getElementById("tab-overview-list");
     const closedWrap = document.getElementById("tab-overview-closed-wrap");
@@ -1803,7 +1833,7 @@ export const AirOfficeApp = {
     const disambig = computeTabDisambiguationLabels(this.tabs);
 
     const filtered = this.tabs.filter(t => {
-      if (modFilter !== "all" && t.module !== modFilter) return false;
+      if (!this._matchesOverviewFilter(t, modFilter)) return false;
       if (!q) return true;
       const grp = this.getTabGroup(t.groupId);
       return `${t.title} ${t.format} ${t.bound?.path || ""} ${grp?.name || ""}`.toLowerCase().includes(q);
@@ -1818,15 +1848,15 @@ export const AirOfficeApp = {
         const sub = disambig.get(tab.id) || "";
         const isActive = tab.id === this.activeTabId && this.activeModule !== "templates";
         return `
-          <div class="tab-overview-item ${isActive ? "active" : ""}" data-overview-tab="${tab.id}" role="button" tabindex="0">
-            <span class="tab-menu-dot ${vis.kind === "code" || vis.kind === "md" ? "word" : vis.kind}"></span>
+          <div class="tab-overview-item ${isActive ? "active" : ""}" data-overview-tab="${escapeXml(tab.id)}" role="button" tabindex="0">
+            <span class="tab-menu-dot ${escapeXml(vis.kind)}"></span>
             <span class="tab-overview-title">
               ${tab.pinned ? `<span class="tab-ov-pin">${TAB_PIN_SVG}</span>` : ""}
               ${escapeXml(tab.title)}${sub ? ` <em class="tab-ov-sub">${escapeXml(sub)}</em>` : ""}${tab.dirty ? " •" : ""}
             </span>
             ${grp ? `<span class="thp-group-tag compact" data-group-color="${escapeXml(grp.color)}">${escapeXml(grp.name)}</span>` : ""}
             <span class="tab-overview-badge">${escapeXml(vis.badge)}</span>
-            ${tab.pinned ? "" : `<button type="button" class="tab-overview-close" data-overview-close="${tab.id}" title="关闭">✕</button>`}
+            ${tab.pinned ? "" : `<button type="button" class="tab-overview-close" data-overview-close="${escapeXml(tab.id)}" title="关闭">✕</button>`}
           </div>
         `;
       }).join("");
@@ -1838,7 +1868,7 @@ export const AirOfficeApp = {
         .map((ct, origIdx) => ({ ct, origIdx }))
         .reverse()
         .filter(({ ct }) => {
-          if (modFilter !== "all" && ct.module !== modFilter) return false;
+          if (!this._matchesOverviewFilter(ct, modFilter)) return false;
           if (!q) return true;
           return `${ct.title} ${ct.format} ${ct.bound?.path || ""}`.toLowerCase().includes(q);
         })
@@ -1849,7 +1879,7 @@ export const AirOfficeApp = {
           const vis = this.getTabVisualMeta(ct);
           return `
             <button type="button" class="tab-overview-item is-closed-item" data-overview-reopen-idx="${origIdx}">
-              <span class="tab-menu-dot ${vis.kind === "code" || vis.kind === "md" ? "word" : vis.kind}" style="opacity:.55;"></span>
+              <span class="tab-menu-dot ${escapeXml(vis.kind)}" style="opacity:.55;"></span>
               <span class="tab-overview-title">${escapeXml(ct.title)}</span>
               <span class="tab-ov-time">${formatRelativeTimeZh(ct.closedAt)}</span>
               <span class="tab-overview-badge">${escapeXml(vis.badge)}</span>
@@ -1884,7 +1914,7 @@ export const AirOfficeApp = {
     const existingGroupBtns = this.tabGroups
       .filter(g => g.id !== tab.groupId)
       .slice(0, 5)
-      .map(g => `<button type="button" data-ctx-act="add-to-group" data-ctx-group="${g.id}"><span class="ctx-grp-row"><span class="ctx-grp-dot" data-group-color="${escapeXml(g.color)}"></span><span>加入「${escapeXml(g.name)}」</span></span></button>`)
+      .map(g => `<button type="button" data-ctx-act="add-to-group" data-ctx-group="${escapeXml(g.id)}"><span class="ctx-grp-row"><span class="ctx-grp-dot" data-group-color="${escapeXml(g.color)}"></span><span>加入「${escapeXml(g.name)}」</span></span></button>`)
       .join("");
 
     menu.innerHTML = `
@@ -2537,7 +2567,7 @@ export const AirOfficeApp = {
 
   serializeWorkspaceState({ pendingUpdateTo = "" } = {}) {
     if (!this._restoringWorkspace) {
-      this.captureActiveTabState();
+      this.captureActiveTabState({ passive: true });
     }
     const MAX_SINGLE_SNAP = 2.5 * 1024 * 1024;
     const MAX_TOTAL_SNAP = 9.5 * 1024 * 1024;
@@ -2569,12 +2599,14 @@ export const AirOfficeApp = {
       const isBig = !!(
         t.snapshot?._bigText ||
         t.snapshot?.bigText ||
+        t.snapshot?.largeSheet ||
         t.snapshot?.state?.sheets?.some?.(s => s?.isBig)
       );
       const needsSnapshot = !isBig && t.snapshot && (!item.bound.path || item.dirty || item.userEdited);
       if (needsSnapshot && usedSnapBytes < MAX_TOTAL_SNAP) {
         try {
-          const snapStr = JSON.stringify(t.snapshot);
+          const { undoStack: _u, redoStack: _r, ...compactSnap } = t.snapshot;
+          const snapStr = JSON.stringify(compactSnap);
           if (snapStr && snapStr.length <= MAX_SINGLE_SNAP && usedSnapBytes + snapStr.length <= MAX_TOTAL_SNAP) {
             item.draftSnapshot = JSON.parse(snapStr);
             usedSnapBytes += snapStr.length;
@@ -2635,18 +2667,25 @@ export const AirOfficeApp = {
       return false;
     }
 
-    // Keep compact localStorage mirror (without large drafts if quota-tight)
-    try {
-      if (jsonStr.length <= 1.8 * 1024 * 1024) {
-        localStorage.setItem(WORKSPACE_STATE_KEY, jsonStr);
-      } else {
+    // Keep compact localStorage mirror (with automatic lite fallback on QuotaExceededError)
+    const writeLiteToLocalStorage = () => {
+      try {
         const lite = {
           ...payload,
           openTabs: payload.openTabs.map(({ draftSnapshot, ...rest }) => rest)
         };
         localStorage.setItem(WORKSPACE_STATE_KEY, JSON.stringify(lite));
+      } catch (_) {}
+    };
+    try {
+      if (jsonStr.length <= 1.8 * 1024 * 1024) {
+        localStorage.setItem(WORKSPACE_STATE_KEY, jsonStr);
+      } else {
+        writeLiteToLocalStorage();
       }
-    } catch (_) {}
+    } catch (_) {
+      writeLiteToLocalStorage();
+    }
 
     if (!window.__airNativeDesktop?.workspaceApi) return true;
 
@@ -3132,8 +3171,8 @@ export const AirOfficeApp = {
       const sKind = WordStudio.state?.structuredKind || "json";
       const list = [];
       if (isStruct) {
-        const extMap = { sql: ".sql", json: ".json", yaml: ".yaml", xml: ".xml", conf: ".conf" };
-        const descMap = { sql: "SQL 脚本源码", json: "JSON 结构化数据", yaml: "YAML 配置", xml: "XML 文档", conf: "配置文件" };
+        const extMap = { sql: ".sql", json: ".json", yaml: ".yaml", xml: ".xml", toml: ".toml", conf: ".conf" };
+        const descMap = { sql: "SQL 脚本源码", json: "JSON 结构化数据", yaml: "YAML 配置", xml: "XML 文档", toml: "TOML 配置", conf: "配置文件" };
         list.push({ fmt: sKind, ext: extMap[sKind] || ".txt", label: descMap[sKind] || "当前结构化格式" });
       }
       if (WordStudio.state?.mode === "split-md" || WordStudio.state?.mode === "raw-md") {
@@ -3194,9 +3233,32 @@ export const AirOfficeApp = {
     }
 
     const bound = this._boundFiles[mod] || {};
+    const boundFmt = String(bound.format || "").toLowerCase();
+    const READONLY_IMPORT_FMTS = new Set(["doc", "docm", "xls", "xlsm", "ppt", "pptm", "odt", "ods", "odp"]);
+
+    // Never overwrite streaming big files, legacy Office 97-2003 binaries, or VBA macro-enabled OOXML in place!
+    if (!saveAs) {
+      if (mod === "word" && WordStudio._bigText) {
+        showToast("大文件流式预览模式为保护源文件不被截断，请选择另存为", "i");
+        this.openSaveAsModal();
+        return;
+      }
+      if (mod === "excel" && ExcelStudio.isLargeSheetMode?.() && bound.path) {
+        showToast("百万行流式模式为保护源数据文件，请选择另存为导出路径", "i");
+        this.openSaveAsModal();
+        return;
+      }
+      if (READONLY_IMPORT_FMTS.has(boundFmt)) {
+        showToast(`为保护原始 .${boundFmt} 旧版/含宏文件不被覆盖，已为您打开另存为标准格式`, "i");
+        this.openSaveAsModal();
+        return;
+      }
+    }
+
     const formats = this.getSaveFormatsForModule(mod);
-    const chosenFmt = format || (!saveAs && bound.format ? bound.format : formats[0]?.fmt) || "";
-    const directPath = (!saveAs && bound.path && (!format || format === bound.format)) ? bound.path : "";
+    const validBoundFmt = boundFmt && formats.some(f => f.fmt === boundFmt) ? boundFmt : "";
+    const chosenFmt = format || (!saveAs && validBoundFmt ? validBoundFmt : formats[0]?.fmt) || "";
+    const directPath = (!saveAs && bound.path && validBoundFmt && (!format || format === validBoundFmt)) ? bound.path : "";
 
     let res = null;
     if (mod === "word") {
@@ -3249,7 +3311,7 @@ export const AirOfficeApp = {
     }
     const formats = this.getSaveFormatsForModule(mod);
     const currentTitle = (document.getElementById("doc-title-input")?.value || "未命名文档")
-      .replace(/\.(docx|xlsx|pptx|pdf|md|csv|tsv|json|yaml|yml|xml|conf|sql|rtf|txt|html)$/i, "")
+      .replace(/\.(docx|doc|docm|odt|xlsx|xls|xlsm|ods|pptx|ppt|pptm|odp|pdf|md|markdown|csv|tsv|json|jsonc|jsonl|yaml|yml|xml|toml|ini|env|properties|cfg|conf|sql|rtf|txt|html|htm)$/i, "")
       .trim() || "未命名文档";
     let selectedFmt = this._boundFiles[mod]?.format && formats.some(f => f.fmt === this._boundFiles[mod].format)
       ? this._boundFiles[mod].format
@@ -3349,9 +3411,9 @@ export const AirOfficeApp = {
   async fetchStandaloneUpdateStatus() {
     const rawText = (document.getElementById("btn-cloud-update")?.dataset?.localVersion
       || document.getElementById("btn-cloud-update")?.textContent
-      || "1.12.0");
+      || "1.13.0");
     const verMatch = rawText.match(/(\d+\.\d+\.\d+)/);
-    const localVer = verMatch ? verMatch[1] : "1.12.0";
+    const localVer = verMatch ? verMatch[1] : "1.13.0";
     const mirrors = [
       "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json",
       "https://zhifuxue.github.io/airoffice/manifest.json",
@@ -3472,7 +3534,7 @@ export const AirOfficeApp = {
         btn.style.color = "var(--status-ok)";
         btn.style.fontWeight = "600";
       } else {
-        btn.textContent = `v${st.localVersion || "1.12.0"}`;
+        btn.textContent = `v${st.localVersion || "1.13.0"}`;
         btn.style.background = "";
         btn.style.borderColor = "";
         btn.style.color = "";
@@ -3483,7 +3545,7 @@ export const AirOfficeApp = {
     const brandVer = document.getElementById("brand-menu-ver");
     const brandUpdItem = document.getElementById("btn-brand-update");
     const brandUpdPill = document.getElementById("brand-update-pill");
-    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.12.0"}`;
+    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.13.0"}`;
     if (brandBtn) brandBtn.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdItem) brandUpdItem.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdPill) {
@@ -3542,7 +3604,7 @@ export const AirOfficeApp = {
       });
     }
 
-    const localVer = st?.localVersion || "1.12.0";
+    const localVer = st?.localVersion || "1.13.0";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;
@@ -3870,7 +3932,7 @@ export const AirOfficeApp = {
     document.addEventListener("click", (e) => {
       const insideMenu = e.target.closest?.(".tb-menu");
       if (insideMenu) {
-        if (e.target.closest("button") && !e.target.closest("select, input") && !e.target.closest("[data-overview-close]")) {
+        if (e.target.closest("button") && !e.target.closest("select, input") && !e.target.closest("[data-overview-close], [data-ov-filter], [data-keep-open]")) {
           this.closeAllDropdowns();
         }
         return;
@@ -4036,9 +4098,13 @@ export const AirOfficeApp = {
 
     document.addEventListener("keydown", (e) => {
       const key = e.key.toLowerCase();
-      if ((e.metaKey || e.ctrlKey) && key === "k") {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && key === "k") {
         e.preventDefault();
         this.openCommandPalette();
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && key === "p") {
+        if (this.activeModule === "word") {
+          WordStudio.ensureEditorSyncedFromSource?.();
+        }
       } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && key === "0") {
         e.preventDefault();
         this.switchModule("templates");
@@ -4130,21 +4196,46 @@ export const AirOfficeApp = {
           ExcelStudio.openFindBar?.({ showReplace: true });
         }
       } else if (e.key === "Escape") {
+        this.hideTabHoverPreview();
+        if (document.getElementById("ppt-presenter-overlay")?.classList.contains("open")) {
+          return;
+        }
+        if (document.getElementById("universal-modal")?.classList.contains("open")) {
+          e.preventDefault();
+          closeModal();
+          return;
+        }
+        if (document.getElementById("cmd-modal")?.classList.contains("open")) {
+          e.preventDefault();
+          this.closeCommandPalette();
+          return;
+        }
+        if (this._switcherOpen) {
+          e.preventDefault();
+          this.closeTabSwitcher();
+          return;
+        }
+        const hadMenus = Boolean(
+          document.querySelector(".tb-dropdown.open") ||
+          document.getElementById("tab-context-menu")?.classList.contains("open") ||
+          document.getElementById("ppt-context-menu")?.classList.contains("open") ||
+          document.getElementById("word-slash-menu")?.classList.contains("open")
+        );
         this.closeAllDropdowns();
         this.closeTabContextMenu();
-        this.hideTabHoverPreview();
-        this.closeTabSwitcher();
-        this.closeCommandPalette();
-        document.getElementById("universal-modal")?.classList.remove("open");
-        document.getElementById("app-shell")?.classList.remove("zen-mode");
-        WordStudio.closeFindBar?.();
+        document.getElementById("ppt-context-menu")?.classList.remove("open");
         WordStudio.closeSlashMenu?.();
+        if (hadMenus) return;
+
+        WordStudio.closeFindBar?.();
         ExcelStudio.closeFindBar?.();
         PptStudio.closeFindBar?.();
         PdfStudio.closeFindBar?.();
         if (WordStudio.state?.structuredFullscreen) {
           WordStudio.toggleStructuredFullscreen(false);
+          return;
         }
+        document.getElementById("app-shell")?.classList.remove("zen-mode");
       }
     });
   },
@@ -4167,6 +4258,7 @@ export const AirOfficeApp = {
       PptStudio.userZoom = scale;
       PptStudio.fitArtboardToViewport();
     } else if (this.activeModule === "pdf") {
+      PdfStudio.state.zoom = scale;
       const vp = document.getElementById("pdf-pages-viewport");
       if (vp) vp.style.zoom = next === 100 ? "" : String(scale);
     }
@@ -4280,7 +4372,7 @@ export const AirOfficeApp = {
     if (!t || t.module !== "word") return false;
     const fmt = String(t.format || "").toLowerCase();
     const sm = t.snapshot?.state?.mode || "";
-    return sm === "json" || ["json", "jsonc", "jsonl", "yaml", "yml", "xml", "conf", "ini", "toml", "env", "sql", "ddl", "dml"].includes(fmt);
+    return sm === "json" || ["json", "jsonc", "jsonl", "ndjson", "geojson", "yaml", "yml", "xml", "plist", "conf", "cfg", "ini", "toml", "env", "properties", "cnf", "sql", "ddl", "dml", "psql", "mysql"].includes(fmt);
   },
 
   switchModule(mod) {
@@ -4594,42 +4686,90 @@ export const AirOfficeApp = {
 
   updateStorageTelemetry() {},
 
-  openTimeMachineModal() {
-    if (this.activeModule === "word") Vault.createSnapshot("word", WordStudio.state.title, WordStudio.getSerializableState(), "文字快照");
-    else if (this.activeModule === "excel") Vault.createSnapshot("excel", ExcelStudio.state.title, ExcelStudio.getSerializableState(), "表格快照");
-    else if (this.activeModule === "ppt") Vault.createSnapshot("ppt", PptStudio.state.title, PptStudio.getSerializableState(), "演示快照");
-    else if (this.activeModule === "pdf") Vault.createSnapshot("pdf", PdfStudio.state.title, PdfStudio.getSerializableState(), "PDF快照");
+  _createCurrentStudioVaultSnapshot(label = "手动快照") {
+    const mod = this.activeModule;
+    const studio = this.getStudio(mod);
+    if (!studio || mod === "templates") return null;
+    const title = studio.state?.title || "未命名文档";
+    const tabSnap = typeof studio.captureTabState === "function" ? studio.captureTabState() : null;
+    if (tabSnap) {
+      delete tabSnap.undoStack;
+      delete tabSnap.redoStack;
+    }
+    const legacyData = typeof studio.getSerializableState === "function" ? studio.getSerializableState() : {};
+    return Vault.createSnapshot(mod, title, {
+      __tabSnapshot: !!tabSnap,
+      tabSnap,
+      ...legacyData
+    }, label);
+  },
 
-    const snaps = Vault.getSnapshots();
-    const listHtml = snaps.map(s => `
-      <div class="pain-card" style="align-items:center;">
-        <div>
-          <h4>[${MODULE_META[s.module]?.label || s.module}] ${escapeXml(s.title)}</h4>
-          <p>${s.createdAt}</p>
+  openTimeMachineModal() {
+    const existingForMod = Vault.getSnapshots().filter(s => s.module === this.activeModule);
+    if (this.activeModule !== "templates" && existingForMod.length === 0) {
+      this._createCurrentStudioVaultSnapshot("自动基准快照");
+    }
+
+    const buildBodyHtml = () => {
+      const snaps = Vault.getSnapshots();
+      const topBar = this.activeModule !== "templates"
+        ? `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+             <span style="font-size:12px;color:var(--ink-secondary);">随时保存版本节点，一键无损回溯任意历史时刻</span>
+             <button type="button" class="btn btn-sm btn-primary" id="tm-btn-create-now">＋ 创建当前版本快照</button>
+           </div>`
+        : "";
+      const listHtml = snaps.map(s => {
+        const tag = s.reason || s.label || "";
+        return `
+        <div class="pain-card" style="align-items:center;">
+          <div>
+            <h4>[${escapeXml(MODULE_META[s.module]?.label || s.module)}] ${escapeXml(s.title)}${tag ? ` <span style="font-weight:400;font-size:11px;color:var(--ink-tertiary);">· ${escapeXml(tag)}</span>` : ""}</h4>
+            <p>${escapeXml(s.createdAt)}</p>
+          </div>
+          <button type="button" class="btn btn-sm" data-restore-snap="${escapeXml(s.id)}">恢复</button>
         </div>
-        <button type="button" class="btn btn-sm" data-restore-snap="${s.id}">恢复</button>
-      </div>
-    `).join("") || `<p style="color:var(--ink-tertiary);">暂无历史快照</p>`;
+      `;
+      }).join("") || `<p style="color:var(--ink-tertiary);">暂无历史快照</p>`;
+      return `${topBar}<div class="pain-grid">${listHtml}</div>`;
+    };
 
     openModal({
       title: "历史版本",
-      bodyHtml: `<div class="pain-grid">${listHtml}</div>`,
+      bodyHtml: buildBodyHtml(),
       hideFooter: true,
       onMount: (body, close) => {
-        body.querySelectorAll("[data-restore-snap]").forEach(btn => {
-          btn.onclick = () => {
-            const snap = snaps.find(x => x.id === btn.getAttribute("data-restore-snap"));
-            if (!snap) return;
-            this.captureActiveTabState();
-            if (snap.module === "word") WordStudio.loadTemplatePayload(snap.data);
-            else if (snap.module === "excel") ExcelStudio.loadTemplatePayload(snap.data);
-            else if (snap.module === "ppt") PptStudio.loadTemplatePayload(snap.data);
-            else if (snap.module === "pdf") PdfStudio.loadTemplatePayload(snap.data);
-            this.registerLoadedDocumentAsTab(snap.module, { title: snap.title });
-            close();
-            showToast(`已在新页签中恢复至 ${snap.createdAt}`);
-          };
-        });
+        const bindActions = () => {
+          body.querySelector("#tm-btn-create-now")?.addEventListener("click", () => {
+            this._createCurrentStudioVaultSnapshot("手动版本节点");
+            body.innerHTML = buildBodyHtml();
+            bindActions();
+            showToast("已保存当前文档版本快照");
+          });
+          body.querySelectorAll("[data-restore-snap]").forEach(btn => {
+            btn.onclick = () => {
+              const snaps = Vault.getSnapshots();
+              const snap = snaps.find(x => x.id === btn.getAttribute("data-restore-snap"));
+              if (!snap) return;
+              const studio = this.getStudio(snap.module);
+              if (!studio) return;
+              this.captureActiveTabState();
+              this._restoringTab = true;
+              try {
+                if (snap.data?.__tabSnapshot && snap.data.tabSnap && typeof studio.restoreTabState === "function") {
+                  studio.restoreTabState(snap.data.tabSnap);
+                } else if (typeof studio.loadTemplatePayload === "function") {
+                  studio.loadTemplatePayload(snap.data);
+                }
+              } finally {
+                this._restoringTab = false;
+              }
+              this.registerLoadedDocumentAsTab(snap.module, { title: snap.title });
+              close();
+              showToast(`已在新页签中无损恢复至 ${snap.createdAt}`);
+            };
+          });
+        };
+        bindActions();
       }
     });
   },

@@ -87,6 +87,7 @@ export const WordStudio = {
     watermarkStyle: { color: "#64748b", opacity: 0.08, angle: -28, fontSize: 28 },
     headerLeft: "AIROFFICE · AIRDOC",
     headerRight: "2027 EDITION",
+    footerLeft: "",
     comments: [],
     painterStyle: null,
     painterLocked: false,
@@ -126,6 +127,14 @@ export const WordStudio = {
   _findTimer: null,
   activeTableEl: null,
   activeCellEl: null,
+  _activeImgEl: null,
+  _savedRange: null,
+  undoStack: [],
+  redoStack: [],
+  _lastTypingSnapAt: 0,
+  _isComposing: false,
+  _bound: false,
+  _rawMdPrintRestore: false,
   onChangeCallback: null,
   onSendToExcelCallback: null,
   _lazyStore: [],
@@ -148,6 +157,9 @@ export const WordStudio = {
   init(onChange, onSendToExcel = null) {
     this.onChangeCallback = onChange;
     this.onSendToExcelCallback = onSendToExcel;
+    if (this._bound) return;
+    this._bound = true;
+
     this.editor = document.getElementById("word-editor");
     this.mdTextarea = document.getElementById("word-md-source");
     this.mdSplitPane = document.getElementById("word-md-pane");
@@ -157,6 +169,7 @@ export const WordStudio = {
     this.paperEl = document.getElementById("word-paper");
     this.watermarkEl = document.getElementById("word-watermark-layer");
     this.floatingPill = document.getElementById("word-floating-pill");
+    this.imgQuickBarEl = document.getElementById("word-img-quickbar");
     this.tableBarEl = document.getElementById("word-table-quickbar");
     this.mdBarEl = document.getElementById("word-md-quickbar");
     this.jsonBarEl = document.getElementById("word-json-quickbar");
@@ -172,12 +185,245 @@ export const WordStudio = {
     this.refreshOutlineAndStats();
   },
 
+  saveEditorSelection() {
+    if (this._savedRange && (!this.editor || !this.editor.contains(this._savedRange.startContainer) || !this.editor.contains(this._savedRange.endContainer))) {
+      this._savedRange = null;
+    }
+    if (!this.editor || this.state.mode !== "wysiwyg" || this._bigText) return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    const r = sel.getRangeAt(0);
+    if (!this.editor.contains(r.commonAncestorContainer)) return;
+    this._savedRange = r.cloneRange();
+  },
+
+  restoreEditorSelection({ requireNonCollapsed = false } = {}) {
+    if (!this.editor || !this._savedRange) return false;
+    const sc = this._savedRange.startContainer;
+    const ec = this._savedRange.endContainer;
+    if (!this.editor.contains(sc) || !this.editor.contains(ec)) {
+      this._savedRange = null;
+      return false;
+    }
+    if (requireNonCollapsed && this._savedRange.collapsed) return false;
+    const sel = window.getSelection();
+    if (!sel) return false;
+    this.editor.focus({ preventScroll: true });
+    sel.removeAllRanges();
+    sel.addRange(this._savedRange.cloneRange());
+    return true;
+  },
+
+  _buildUndoSnapshot() {
+    if (this._bigText || this._largeDocState) return null;
+    const isSource = this.state.mode === "json" || this.state.mode === "raw-md" || this.state.mode === "split-md";
+    const mdVal = isSource && this.mdTextarea ? this.mdTextarea.value : "";
+    if (mdVal.length > 800_000) return null;
+    const rawHtml = (!isSource || this.state.mode === "split-md") && this.editor
+      ? this.editor.innerHTML.replace(/<mark class="air-find-hit(?:\s+active)?">([\s\S]*?)<\/mark>/gi, "$1")
+      : "";
+    if (rawHtml.length > 1_200_000) return null;
+    return {
+      mode: this.state.mode,
+      html: rawHtml,
+      mdValue: mdVal,
+      structuredKind: this.state.structuredKind,
+      structuredExt: this.state.structuredExt,
+      sourceDirty: this.state.sourceDirty,
+      autoNumbered: this.state.autoNumbered,
+      indent2em: this.state.indent2em,
+      pageColumns: this.state.pageColumns,
+      pageBgColor: this.state.pageBgColor,
+      headerLeft: this.state.headerLeft,
+      headerRight: this.state.headerRight,
+      footerLeft: this.state.footerLeft
+    };
+  },
+
+  pushUndoSnapshot() {
+    const snap = this._buildUndoSnapshot();
+    if (!snap) return;
+    const top = this.undoStack[this.undoStack.length - 1];
+    if (top && top.mode === snap.mode && top.html === snap.html && top.mdValue === snap.mdValue && top.pageBgColor === snap.pageBgColor && top.pageColumns === snap.pageColumns) {
+      return;
+    }
+    this.undoStack.push(snap);
+    if (this.undoStack.length > 60) this.undoStack.shift();
+    this.redoStack = [];
+  },
+
+  _applyUndoSnapshot(snap) {
+    if (!snap) return;
+    this.clearFindHighlights();
+    this.hideImgQuickBar();
+    this.state.autoNumbered = !!snap.autoNumbered;
+    this.state.indent2em = !!snap.indent2em;
+    this.state.headerLeft = snap.headerLeft ?? this.state.headerLeft;
+    this.state.headerRight = snap.headerRight ?? this.state.headerRight;
+    this.state.footerLeft = snap.footerLeft ?? this.state.footerLeft;
+    const hl = document.getElementById("word-header-left");
+    const hr = document.getElementById("word-header-right");
+    const fl = document.getElementById("word-footer-left");
+    if (hl) hl.textContent = this.state.headerLeft || "";
+    if (hr) hr.textContent = this.state.headerRight || "";
+    if (fl) fl.textContent = this.state.footerLeft || "";
+    this.editor?.classList.toggle("indent-2em", this.state.indent2em);
+    document.getElementById("word-btn-indent2em")?.classList.toggle("active", this.state.indent2em);
+    document.getElementById("word-btn-auto-number")?.classList.toggle("active", this.state.autoNumbered);
+    this.setColumns(snap.pageColumns || 1, { silent: true });
+    this.setPageBgColor(snap.pageBgColor || "", { silent: true });
+
+    if (snap.mode === "json") {
+      this.state.structuredKind = snap.structuredKind || this.state.structuredKind;
+      this.state.structuredExt = snap.structuredExt || this.state.structuredExt;
+      this.state.jsonSource = snap.mdValue;
+      this.state.sourceDirty = snap.mdValue !== this.state.originalSource;
+      if (this.state.mode !== "json") this.setMode("json", { silent: true, skipRender: true, allowEmpty: true });
+      if (this.mdTextarea) this.mdTextarea.value = snap.mdValue;
+      this._sourceVersion++;
+      this._parsedCache = null;
+      this.renderStructuredPreview(snap.mdValue, { applyToTextarea: false });
+    } else if (snap.mode === "split-md" || snap.mode === "raw-md") {
+      if (this.mdTextarea) this.mdTextarea.value = snap.mdValue;
+      if (this.editor) {
+        this.editor.innerHTML = snap.html || enhanceMarkdownProHtml(markdownToHtml(snap.mdValue), snap.mdValue);
+        this.repairBrokenImages();
+      }
+      if (this.state.mode !== snap.mode) this.setMode(snap.mode, { silent: true, skipRender: true });
+      this.refreshOutlineAndStats();
+    } else {
+      if (this.state.mode !== "wysiwyg") this.setMode("wysiwyg", { silent: true, skipRender: true });
+      if (this.editor) {
+        this.editor.innerHTML = snap.html || "<p></p>";
+        this.repairBrokenImages();
+      }
+      this.refreshOutlineAndStats();
+    }
+    this.notifyChanged();
+  },
+
+  undo() {
+    if (this._bigText) return;
+    if (this.undoStack.length > 0) {
+      const cur = this._buildUndoSnapshot();
+      const prev = this.undoStack.pop();
+      if (cur && (cur.html !== prev.html || cur.mdValue !== prev.mdValue || cur.mode !== prev.mode)) {
+        this.redoStack.push(cur);
+        if (this.redoStack.length > 60) this.redoStack.shift();
+        this._applyUndoSnapshot(prev);
+        return;
+      }
+      if (this.undoStack.length > 0) {
+        if (cur) this.redoStack.push(cur);
+        this._applyUndoSnapshot(this.undoStack.pop());
+        return;
+      }
+      this._applyUndoSnapshot(prev);
+      return;
+    }
+    if (this.state.mode === "wysiwyg") {
+      this.editor?.focus();
+      try { document.execCommand("undo", false, null); } catch (_) {}
+      this.syncFromWysiwyg();
+    }
+  },
+
+  redo() {
+    if (this._bigText) return;
+    if (this.redoStack.length > 0) {
+      const cur = this._buildUndoSnapshot();
+      if (cur) this.undoStack.push(cur);
+      const next = this.redoStack.pop();
+      this._applyUndoSnapshot(next);
+      return;
+    }
+    if (this.state.mode === "wysiwyg") {
+      this.editor?.focus();
+      try { document.execCommand("redo", false, null); } catch (_) {}
+      this.syncFromWysiwyg();
+    }
+  },
+
+  hideImgQuickBar() {
+    if (this._activeImgEl) {
+      this._activeImgEl.classList.remove("word-img-selected");
+      this._activeImgEl = null;
+    }
+    this.imgQuickBarEl?.classList.remove("visible");
+  },
+
+  sanitizeImportedRichHtml(rawHtml) {
+    let cleaned = String(rawHtml || "")
+      .replace(/<!--\[if[\s\S]*?<!\[endif\]-->/gi, "")
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<\/?(?:o|w|v|m|st1):[^>]*>/gi, "");
+    const bodyMatch = cleaned.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+    if (bodyMatch) cleaned = bodyMatch[1];
+
+    const tpl = document.createElement("template");
+    tpl.innerHTML = cleaned;
+    const blockedTags = new Set(["SCRIPT", "STYLE", "META", "LINK", "TITLE", "HEAD", "BASE", "IFRAME", "FRAME", "FRAMESET", "OBJECT", "EMBED", "APPLET", "XML", "NOSCRIPT", "FORM"]);
+    const walk = (root) => {
+      for (const el of Array.from(root.children || [])) {
+        if (blockedTags.has(el.tagName)) {
+          el.remove();
+          continue;
+        }
+        for (const attr of Array.from(el.attributes || [])) {
+          const an = attr.name.toLowerCase();
+          const av = String(attr.value || "").trim();
+          if (an.startsWith("on") || an === "srcdoc") {
+            el.removeAttribute(attr.name);
+            continue;
+          }
+          if ((an === "href" || an === "src" || an === "xlink:href" || an === "action") && /^(?:javascript|vbscript|data:text\/html)/i.test(av)) {
+            el.removeAttribute(attr.name);
+            continue;
+          }
+          if (an === "class") {
+            const kept = av.split(/\s+/).filter(c => c && !/^Mso/i.test(c));
+            if (kept.length) el.setAttribute("class", kept.join(" "));
+            else el.removeAttribute("class");
+          } else if (an === "style") {
+            const rules = av.split(";")
+              .map(r => r.trim())
+              .filter(r => r && !/^mso-/i.test(r) && !/expression\s*\(|javascript:/i.test(r) && !/^tab-stops:/i.test(r));
+            if (rules.length) el.setAttribute("style", rules.join("; "));
+            else el.removeAttribute("style");
+          }
+        }
+        walk(el);
+      }
+    };
+    walk(tpl.content);
+    return tpl.innerHTML;
+  },
+
+  ensureEditorSyncedFromSource() {
+    if (this._mdInputTimer) {
+      clearTimeout(this._mdInputTimer);
+      this._mdInputTimer = null;
+    }
+    if ((this.state.mode === "raw-md" || this.state.mode === "split-md") && this.mdTextarea && this.editor) {
+      const mdVal = this.mdTextarea.value || "";
+      if (mdVal.length > 250_000) {
+        this.renderLargeDocumentChunked("md", mdVal, 120_000);
+      } else {
+        this._largeDocState = null;
+        this.editor.innerHTML = enhanceMarkdownProHtml(markdownToHtml(mdVal), mdVal);
+        this.repairBrokenImages();
+      }
+    }
+  },
+
   bindToolbar() {
     const blockSel = document.getElementById("word-block-select");
     if (blockSel) {
+      blockSel.addEventListener("mousedown", () => this.saveEditorSelection());
       blockSel.onchange = () => {
         const val = blockSel.value;
-        this.editor.focus();
+        this.pushUndoSnapshot();
+        if (!this.restoreEditorSelection()) this.editor.focus();
         document.execCommand("formatBlock", false, val === "blockquote" ? "BLOCKQUOTE" : val.toUpperCase());
         this.syncFromWysiwyg();
       };
@@ -187,13 +433,16 @@ export const WordStudio = {
     const fontSel = document.getElementById("word-font-select");
     if (fontSel) {
       fontSel.innerHTML = buildOfficeFontOptionsHtml(this.state.lockedFont || "DengXian");
+      fontSel.addEventListener("mousedown", () => this.saveEditorSelection());
       fontSel.onchange = () => {
         const val = fontSel.value;
         const cssStack = resolveOfficeFontCss(val);
         const entry = lookupOfficeFont(val);
         const dispName = entry ? entry.label.split(" ")[0] : val;
+        this.restoreEditorSelection({ requireNonCollapsed: true });
         const sel = window.getSelection();
         const hasSelection = sel && sel.rangeCount > 0 && !sel.isCollapsed && this.editor.contains(sel.getRangeAt(0).commonAncestorContainer);
+        this.pushUndoSnapshot();
         if (hasSelection) {
           this.applyInlineStyle("fontFamily", cssStack);
           showToast(`已将选中文字设为 Office 字体「${dispName}」`);
@@ -201,6 +450,7 @@ export const WordStudio = {
           this.state.lockedFont = val;
           this.paperEl.style.fontFamily = cssStack;
           this.editor.style.fontFamily = cssStack;
+          this.notifyChanged();
           showToast(`已全局锁定 Office 字体「${dispName}」：回车换行与导出 DOCX/PDF 100% 保持一致`);
         }
       };
@@ -209,13 +459,17 @@ export const WordStudio = {
     const sizeSel = document.getElementById("word-fontsize-select");
     if (sizeSel) {
       sizeSel.innerHTML = buildOfficeFontSizeOptionsHtml(10.5, "pt", true);
+      sizeSel.addEventListener("mousedown", () => this.saveEditorSelection());
       sizeSel.onchange = () => {
+        this.restoreEditorSelection({ requireNonCollapsed: true });
         const sel = window.getSelection();
         const hasSelection = sel && sel.rangeCount > 0 && !sel.isCollapsed && this.editor.contains(sel.getRangeAt(0).commonAncestorContainer);
+        this.pushUndoSnapshot();
         if (hasSelection) {
           this.applyInlineStyle("fontSize", sizeSel.value);
         } else {
           this.editor.style.fontSize = sizeSel.value;
+          this.notifyChanged();
           showToast(`正文默认字号已设为 ${sizeSel.options[sizeSel.selectedIndex]?.text || sizeSel.value}`);
         }
       };
@@ -225,61 +479,168 @@ export const WordStudio = {
     if (lhSel) {
       lhSel.onchange = () => {
         this.editor.style.lineHeight = lhSel.value;
+        this.notifyChanged();
         showToast(`行距已调整为 ${lhSel.value === "28pt" ? "公文固定值 28磅" : `${lhSel.value} 倍`}`);
       };
     }
 
-    document.getElementById("word-btn-font-inc")?.addEventListener("click", () => this.stepSelectionFontSize(1));
-    document.getElementById("word-btn-font-dec")?.addEventListener("click", () => this.stepSelectionFontSize(-1));
+    document.getElementById("word-btn-font-inc")?.addEventListener("click", () => {
+      this.restoreEditorSelection({ requireNonCollapsed: true });
+      this.stepSelectionFontSize(1);
+    });
+    document.getElementById("word-btn-font-dec")?.addEventListener("click", () => {
+      this.restoreEditorSelection({ requireNonCollapsed: true });
+      this.stepSelectionFontSize(-1);
+    });
 
     const stylePresetSel = document.getElementById("word-style-preset-select");
     if (stylePresetSel) {
+      stylePresetSel.addEventListener("mousedown", () => this.saveEditorSelection());
       stylePresetSel.onchange = () => {
         if (!stylePresetSel.value) return;
+        this.restoreEditorSelection();
+        this.pushUndoSnapshot();
         this.applyStylePreset(stylePresetSel.value);
         stylePresetSel.value = "";
       };
     }
 
-    document.getElementById("word-btn-indent-inc")?.addEventListener("click", () => this.adjustParagraphIndent(1));
-    document.getElementById("word-btn-indent-dec")?.addEventListener("click", () => this.adjustParagraphIndent(-1));
+    document.getElementById("word-btn-indent-inc")?.addEventListener("click", () => { this.pushUndoSnapshot(); this.adjustParagraphIndent(1); });
+    document.getElementById("word-btn-indent-dec")?.addEventListener("click", () => { this.pushUndoSnapshot(); this.adjustParagraphIndent(-1); });
     document.getElementById("word-btn-double-u")?.addEventListener("click", () => {
+      this.restoreEditorSelection({ requireNonCollapsed: true });
+      this.pushUndoSnapshot();
       this.applyInlineStyleObj({ textDecoration: "underline double" });
       showToast("已应用双下划线（支持 DOCX 导出）");
     });
     document.getElementById("word-btn-smallcaps")?.addEventListener("click", () => {
+      this.restoreEditorSelection({ requireNonCollapsed: true });
+      this.pushUndoSnapshot();
       this.applyInlineStyleObj({ fontVariant: "small-caps" });
       showToast("已应用小型大写字母（支持 DOCX 导出）");
     });
 
     const colSel = document.getElementById("word-columns-select");
     if (colSel) {
-      colSel.onchange = () => this.setColumns(Number(colSel.value) || 1);
+      colSel.onchange = () => { this.pushUndoSnapshot(); this.setColumns(Number(colSel.value) || 1); };
     }
-    document.getElementById("word-page-bg-color")?.addEventListener("input", (e) => this.setPageBgColor(e.target.value));
+    const pageBgInp = document.getElementById("word-page-bg-color");
+    pageBgInp?.addEventListener("mousedown", () => this.pushUndoSnapshot());
+    pageBgInp?.addEventListener("input", (e) => this.setPageBgColor(e.target.value));
     document.getElementById("word-btn-para-setup")?.addEventListener("click", () => this.openParagraphSetupModal());
+    document.getElementById("word-btn-header-footer")?.addEventListener("click", () => this.openHeaderFooterModal());
     document.getElementById("word-btn-ruler")?.addEventListener("click", () => this.toggleRuler());
     document.getElementById("word-btn-pilcrow")?.addEventListener("click", () => this.togglePilcrow());
 
     document.querySelectorAll("[data-word-cmd]").forEach(btn => {
+      btn.addEventListener("mousedown", (e) => {
+        // Keep selection intact when clicking toolbar / floating pill buttons
+        if (this.state.mode === "wysiwyg") {
+          this.saveEditorSelection();
+          e.preventDefault();
+        }
+      });
       btn.onclick = () => {
         const cmd = btn.getAttribute("data-word-cmd");
-        this.editor.focus();
+        if (cmd === "undo") { this.undo(); return; }
+        if (cmd === "redo") { this.redo(); return; }
+        this.pushUndoSnapshot();
+        if (!this.restoreEditorSelection()) this.editor.focus();
         document.execCommand(cmd, false, null);
+        this.saveEditorSelection();
         this.syncFromWysiwyg();
         this.syncToolbarToCursor();
       };
     });
 
-    document.getElementById("word-forecolor")?.addEventListener("input", (e) => {
-      this.editor.focus();
+    const foreColorInp = document.getElementById("word-forecolor");
+    foreColorInp?.addEventListener("mousedown", () => { this.saveEditorSelection(); this.pushUndoSnapshot(); });
+    foreColorInp?.addEventListener("input", (e) => {
+      if (!this.restoreEditorSelection()) this.editor.focus();
       document.execCommand("foreColor", false, e.target.value);
+      this.saveEditorSelection();
       this.syncFromWysiwyg();
     });
-    document.getElementById("word-hilitecolor")?.addEventListener("input", (e) => {
-      this.editor.focus();
+    const hiliteColorInp = document.getElementById("word-hilitecolor");
+    hiliteColorInp?.addEventListener("mousedown", () => { this.saveEditorSelection(); this.pushUndoSnapshot(); });
+    hiliteColorInp?.addEventListener("input", (e) => {
+      if (!this.restoreEditorSelection()) this.editor.focus();
       document.execCommand("hiliteColor", false, e.target.value);
+      this.saveEditorSelection();
       this.syncFromWysiwyg();
+    });
+
+    // Live sync paper header/footer contenteditable spans into WordStudio.state
+    document.getElementById("word-header-left")?.addEventListener("input", (e) => {
+      this.state.headerLeft = (e.currentTarget.textContent || "").trim();
+      this.notifyChanged();
+    });
+    document.getElementById("word-header-right")?.addEventListener("input", (e) => {
+      this.state.headerRight = (e.currentTarget.textContent || "").trim();
+      this.notifyChanged();
+    });
+    document.getElementById("word-footer-left")?.addEventListener("input", (e) => {
+      this.state.footerLeft = (e.currentTarget.textContent || "").trim();
+      this.notifyChanged();
+    });
+
+    // Floating Image Quickbar buttons (resize 25%/50%/75%/100%, align left/center/right, wrap into Smart Figure Card)
+    this.imgQuickBarEl?.addEventListener("mousedown", (e) => e.preventDefault());
+    this.imgQuickBarEl?.addEventListener("click", (e) => {
+      const img = this._activeImgEl;
+      if (!img || !this.editor.contains(img)) { this.hideImgQuickBar(); return; }
+      const wAttr = e.target.closest("[data-wimg-w]")?.getAttribute("data-wimg-w");
+      const alignAttr = e.target.closest("[data-wimg-align]")?.getAttribute("data-wimg-align");
+      const toCard = e.target.closest("[data-wimg-card]");
+      this.pushUndoSnapshot();
+      if (wAttr) {
+        img.style.width = wAttr;
+        img.style.maxWidth = "100%";
+        img.style.height = "auto";
+        showToast(`图片宽度已调整为 ${wAttr}`);
+      } else if (alignAttr) {
+        img.style.display = "block";
+        if (alignAttr === "center") { img.style.marginLeft = "auto"; img.style.marginRight = "auto"; }
+        else if (alignAttr === "right") { img.style.marginLeft = "auto"; img.style.marginRight = "0"; }
+        else { img.style.marginLeft = "0"; img.style.marginRight = "auto"; }
+        showToast(`图片对齐已设为${alignAttr === "center" ? "居中" : alignAttr === "right" ? "右对齐" : "左对齐"}`);
+      } else if (toCard) {
+        const src = img.getAttribute("src") || "";
+        const alt = img.getAttribute("alt") || "插图说明";
+        const fig = document.createElement("figure");
+        fig.className = "smart-figure";
+        fig.setAttribute("data-layout", "center");
+        fig.style.width = "82%";
+        fig.setAttribute("contenteditable", "false");
+        fig.innerHTML = `<div class="smart-figure-bar"><span>智能防乱跑图卡</span><span><button type="button" data-fig-layout="center">居中</button><button type="button" data-fig-layout="left">左环绕</button><button type="button" data-fig-layout="right">右环绕</button><button type="button" data-fig-layout="full">通栏</button><button type="button" data-fig-w="50%">50%</button><button type="button" data-fig-w="80%">80%</button><button type="button" data-fig-w="100%">100%</button></span></div><img src="${escapeXml(src)}" alt="${escapeXml(alt)}"/><figcaption contenteditable="true">${escapeXml(alt)}</figcaption>`;
+        img.replaceWith(fig);
+        this.hideImgQuickBar();
+        showToast("已升级为智能防乱跑图卡");
+      }
+      this.syncFromWysiwyg();
+    });
+
+    // Clean print lifecycle (clear find marks, hide floating bars, and ensure raw-md renders cleanly for print!)
+    window.addEventListener("beforeprint", () => {
+      if (!document.getElementById("studio-word")?.classList.contains("active")) return;
+      this.clearFindHighlights();
+      this.hideImgQuickBar();
+      this.floatingPill?.classList.remove("visible");
+      if (this.state.mode === "raw-md") {
+        this.ensureEditorSyncedFromSource();
+        if (this.paperEl?.parentElement) {
+          this.paperEl.parentElement.style.display = "block";
+          this._rawMdPrintRestore = true;
+        }
+      }
+    });
+    window.addEventListener("afterprint", () => {
+      if (this._rawMdPrintRestore) {
+        this._rawMdPrintRestore = false;
+        if (this.state.mode === "raw-md" && this.paperEl?.parentElement) {
+          this.paperEl.parentElement.style.display = "none";
+        }
+      }
     });
 
     // Format Painter (格式刷 — click once for single use, double-click for continuous lock!)
@@ -647,9 +1008,9 @@ export const WordStudio = {
   },
 
   bindEditorEvents() {
-    this.editor.addEventListener("input", () => {
+    const scheduleWysiwygSync = () => {
       const approxNodes = this.editor.childElementCount || 0;
-      const delay = approxNodes < 120 ? 0 : approxNodes < 600 ? 140 : 280;
+      const delay = approxNodes < 80 && this.state.mode !== "split-md" ? 0 : approxNodes < 500 ? 110 : 260;
       if (this._wysiwygInputTimer) clearTimeout(this._wysiwygInputTimer);
       if (delay === 0) {
         this.syncFromWysiwyg();
@@ -659,6 +1020,54 @@ export const WordStudio = {
           this.syncFromWysiwyg();
         }, delay);
       }
+    };
+
+    this.editor.addEventListener("compositionstart", () => {
+      this._isComposing = true;
+      if (Date.now() - this._lastTypingSnapAt > 750) {
+        this._lastTypingSnapAt = Date.now();
+        this.pushUndoSnapshot();
+      }
+    });
+
+    this.editor.addEventListener("compositionend", (e) => {
+      this._isComposing = false;
+      if (this.state.trackChanges && this.state.mode === "wysiwyg" && !this._bigText && e.data) {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0) {
+          const r = sel.getRangeAt(0);
+          const anchorEl = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement;
+          if (!anchorEl?.closest?.("ins.word-rev-ins") && r.startContainer.nodeType === 3 && r.startOffset >= e.data.length) {
+            const txtNode = r.startContainer;
+            const endOff = r.startOffset;
+            const startOff = endOff - e.data.length;
+            if (txtNode.nodeValue.slice(startOff, endOff) === e.data) {
+              const wrapRange = document.createRange();
+              wrapRange.setStart(txtNode, startOff);
+              wrapRange.setEnd(txtNode, endOff);
+              const ins = document.createElement("ins");
+              ins.className = "word-rev-ins";
+              ins.setAttribute("data-author", "AirOffice");
+              ins.setAttribute("data-date", new Date().toISOString().slice(0, 19) + "Z");
+              wrapRange.deleteContents();
+              ins.textContent = e.data;
+              wrapRange.insertNode(ins);
+              const after = document.createRange();
+              after.setStart(ins.firstChild, ins.textContent.length);
+              after.collapse(true);
+              sel.removeAllRanges();
+              sel.addRange(after);
+            }
+          }
+        }
+      }
+      this.saveEditorSelection();
+      scheduleWysiwygSync();
+    });
+
+    this.editor.addEventListener("input", (e) => {
+      if (this._isComposing || e.isComposing) return;
+      scheduleWysiwygSync();
     });
 
     const flushMdSourceChange = () => {
@@ -687,7 +1096,29 @@ export const WordStudio = {
       this.notifyChanged();
     };
 
-    this.mdTextarea.addEventListener("input", () => {
+    this.mdTextarea.addEventListener("beforeinput", (e) => {
+      if (e.isComposing) return;
+      if (Date.now() - this._lastTypingSnapAt > 750) {
+        this._lastTypingSnapAt = Date.now();
+        this.pushUndoSnapshot();
+      }
+    });
+
+    this.mdTextarea.addEventListener("compositionstart", () => {
+      if (Date.now() - this._lastTypingSnapAt > 750) {
+        this._lastTypingSnapAt = Date.now();
+        this.pushUndoSnapshot();
+      }
+    });
+
+    this.mdTextarea.addEventListener("compositionend", () => {
+      this._sourceVersion++;
+      this._parsedCache = null;
+      flushMdSourceChange();
+    });
+
+    this.mdTextarea.addEventListener("input", (e) => {
+      if (e.isComposing) return;
       this._sourceVersion++;
       this._parsedCache = null;
       this._prettyLimit = 120_000;
@@ -711,6 +1142,7 @@ export const WordStudio = {
 
     // Large paste into textarea: avoid blocking paste commit frame!
     this.mdTextarea.addEventListener("paste", (e) => {
+      this.pushUndoSnapshot();
       const txt = e.clipboardData?.getData("text/plain") || "";
       if (txt.length > 50_000) {
         const badge = document.getElementById("json-status-badge");
@@ -737,7 +1169,7 @@ export const WordStudio = {
       }
     }, true);
 
-    // Detect table click, Smart Figure, Mermaid toggle, Lazy Tree Load-More, and Structured Preview header actions
+    // Detect table click, Smart Figure, Raw Image, Mermaid toggle, Lazy Tree Load-More, and Structured Preview header actions
     this.editor.addEventListener("click", (e) => {
       const moreBtn = e.target.closest("[data-st-more]");
       if (moreBtn) {
@@ -841,6 +1273,7 @@ export const WordStudio = {
       const statusPill = e.target.closest(".word-status-pill");
       if (statusPill) {
         e.preventDefault();
+        this.pushUndoSnapshot();
         const cycle = [
           { state: "progress", text: "进行中" },
           { state: "done", text: "已完成" },
@@ -898,14 +1331,13 @@ export const WordStudio = {
 
       // AirJSON: Click any key in Tree View to copy its exact JSONPath
       if (this.state.mode === "json" && this.state.structuredView === "tree") {
-        const keyEl = e.target.closest(".st-tree .json-key");
+        const keyEl = e.target.closest(".st-tree .json-key, .structured-tree .json-key");
         if (keyEl) {
           const segs = [];
           const cleanKey = (t) => String(t || "").trim().replace(/^"|"$/g, "").replace(/:$/, "");
           const ownKey = cleanKey(keyEl.textContent);
           if (ownKey) segs.unshift(ownKey);
           let cur = keyEl.closest("details.st-node");
-          // If the clicked key was inside the <summary> of `cur`, start walking from parent details
           if (cur && keyEl.closest("summary") && keyEl.closest("summary").parentElement === cur) {
             cur = cur.parentElement?.closest("details.st-node");
           }
@@ -933,6 +1365,24 @@ export const WordStudio = {
         return;
       }
 
+      // Direct click on any <img> inside WYSIWYG editor -> show floating image resize & align quickbar
+      const clickedImg = e.target.closest("img");
+      if (clickedImg && this.editor.contains(clickedImg) && this.state.mode === "wysiwyg" && !this._bigText && !clickedImg.closest(".smart-figure")) {
+        if (this._activeImgEl && this._activeImgEl !== clickedImg) {
+          this._activeImgEl.classList.remove("word-img-selected");
+        }
+        this._activeImgEl = clickedImg;
+        clickedImg.classList.add("word-img-selected");
+        if (this.imgQuickBarEl) {
+          const rect = clickedImg.getBoundingClientRect();
+          this.imgQuickBarEl.style.top = `${Math.max(58, rect.top - 42)}px`;
+          this.imgQuickBarEl.style.left = `${Math.min(window.innerWidth - 360, Math.max(72, rect.left))}px`;
+          this.imgQuickBarEl.classList.add("visible");
+        }
+      } else {
+        this.hideImgQuickBar();
+      }
+
       const cell = e.target.closest("td, th");
       const tbl = e.target.closest("table");
       if (tbl && !tbl.classList.contains("bigtext-viewer-table") && !tbl.classList.contains("json-data-table")) {
@@ -947,22 +1397,29 @@ export const WordStudio = {
       const widthAttr = e.target.getAttribute("data-fig-w");
       const fig = e.target.closest(".smart-figure");
       if (fig && layoutAttr) {
+        this.pushUndoSnapshot();
         fig.setAttribute("data-layout", layoutAttr);
         if (layoutAttr === "left" || layoutAttr === "right") fig.style.width = "46%";
         else if (layoutAttr === "center") fig.style.width = "82%";
+        else if (layoutAttr === "full") fig.style.width = "100%";
         showToast(`图卡已锁定为「${layoutAttr}」确定性布局，周围文字绝不崩坏`);
         this.notifyChanged();
       } else if (fig && widthAttr) {
+        this.pushUndoSnapshot();
         fig.style.width = widthAttr;
         showToast(`图卡宽度已精确设为 ${widthAttr}`);
         this.notifyChanged();
       }
+      this.saveEditorSelection();
       this.syncToolbarToCursor();
     });
 
-    // Live toolbar sync on selection change / keyup (shows exact Office font, size, B/I/U/align at cursor!)
+    // Live toolbar sync & selection bookmarking on selectionchange / keyup
     let selSyncRaf = 0;
     const scheduleToolbarSync = () => {
+      if (document.getElementById("studio-word")?.classList.contains("active")) {
+        this.saveEditorSelection();
+      }
       if (selSyncRaf) return;
       selSyncRaf = requestAnimationFrame(() => {
         selSyncRaf = 0;
@@ -974,23 +1431,36 @@ export const WordStudio = {
     document.addEventListener("selectionchange", scheduleToolbarSync);
     this.editor.addEventListener("keyup", scheduleToolbarSync);
 
-    // Close Word right-click context menu on outside mousedown
+    // Close Word right-click context menu & image quickbar on outside mousedown
     document.addEventListener("mousedown", (e) => {
       if (this.ctxMenuEl && this.ctxMenuEl.style.display !== "none" && !this.ctxMenuEl.contains(e.target)) {
         this.ctxMenuEl.style.display = "none";
+      }
+      if (this._activeImgEl && e.target !== this._activeImgEl && !this.imgQuickBarEl?.contains(e.target)) {
+        this.hideImgQuickBar();
       }
     });
 
     // Word Right-Click Context Menu (text formatting, tables, revisions)
     this.editor.addEventListener("contextmenu", (e) => {
       if (this.state.mode === "json" || this._bigText) return;
+      this.saveEditorSelection();
       e.preventDefault();
       this.openWordContextMenu(e.clientX, e.clientY, e.target);
     });
 
-    // Track Changes Revision Mode (wraps insertions in <ins> and deletions in <del>, 100% DOCX compatible!)
+    // Burst undo snapshotting + Track Changes Revision Mode (IME-safe + cross-node Backspace/Delete!)
     this.editor.addEventListener("beforeinput", (e) => {
-      if (!this.state.trackChanges || this.state.mode === "json" || this._bigText) return;
+      if (this.state.mode === "json" || this._bigText) return;
+      if (!this._isComposing && !e.isComposing && e.inputType !== "historyUndo" && e.inputType !== "historyRedo") {
+        if (Date.now() - this._lastTypingSnapAt > 750) {
+          this._lastTypingSnapAt = Date.now();
+          this.pushUndoSnapshot();
+        }
+      }
+      if (!this.state.trackChanges) return;
+      if (this._isComposing || e.isComposing || e.inputType === "insertCompositionText") return;
+
       const sel = window.getSelection();
       if (!sel || !sel.rangeCount) return;
       const nowIso = new Date().toISOString().slice(0, 19) + "Z";
@@ -998,7 +1468,7 @@ export const WordStudio = {
       if (e.inputType === "insertText" && e.data) {
         const range = sel.getRangeAt(0);
         const anchorEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
-        if (anchorEl?.closest?.("ins.word-rev-ins") && range.collapsed) return; // already typing inside <ins>
+        if (anchorEl?.closest?.("ins.word-rev-ins") && range.collapsed) return;
         e.preventDefault();
         if (!range.collapsed) {
           const del = document.createElement("del");
@@ -1020,45 +1490,118 @@ export const WordStudio = {
         range.collapse(true);
         sel.removeAllRanges();
         sel.addRange(range);
+        this.saveEditorSelection();
         this.syncFromWysiwyg();
         return;
       }
 
       if (e.inputType === "deleteContentBackward" || e.inputType === "deleteContentForward" || e.inputType === "deleteByCut") {
-        const range = sel.getRangeAt(0);
+        const range = sel.getRangeAt(0).cloneRange();
         const anchorEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
-        if (anchorEl?.closest?.("ins.word-rev-ins")) return; // deleting own uncommitted insertion normally
-        if (anchorEl?.closest?.("del.word-rev-del")) { e.preventDefault(); return; }
-        e.preventDefault();
-        if (range.collapsed && range.startContainer.nodeType === 3) {
-          const txtNode = range.startContainer;
+        if (range.collapsed && anchorEl?.closest?.("ins.word-rev-ins")) return; // deleting own uncommitted insertion normally
+        if (range.collapsed && anchorEl?.closest?.("del.word-rev-del")) { e.preventDefault(); return; }
+
+        let targetRange = null;
+        const isBackward = e.inputType !== "deleteContentForward";
+
+        if (!range.collapsed) {
+          targetRange = range;
+        } else if (range.startContainer.nodeType === 3) {
+          const tn = range.startContainer;
           const off = range.startOffset;
-          if (e.inputType === "deleteContentBackward" && off > 0) {
-            range.setStart(txtNode, off - 1);
-            range.setEnd(txtNode, off);
-          } else if (e.inputType === "deleteContentForward" && off < txtNode.length) {
-            range.setStart(txtNode, off);
-            range.setEnd(txtNode, off + 1);
-          } else return;
+          if (isBackward && off > 0) {
+            targetRange = document.createRange();
+            targetRange.setStart(tn, off - 1);
+            targetRange.setEnd(tn, off);
+          } else if (!isBackward && off < tn.length) {
+            targetRange = document.createRange();
+            targetRange.setStart(tn, off);
+            targetRange.setEnd(tn, off + 1);
+          }
         }
-        if (range.collapsed) return;
+
+        // Cross-node fallback when caret sits at text node boundary (offset 0 or end) or inside an element node
+        if (!targetRange && range.collapsed) {
+          const walker = document.createTreeWalker(this.editor, NodeFilter.SHOW_TEXT, {
+            acceptNode: (n) => {
+              if (!n.nodeValue || n.nodeValue.length === 0) return NodeFilter.FILTER_REJECT;
+              if (n.parentElement?.closest("del.word-rev-del, .smart-figure-bar, .word-toc-box")) return NodeFilter.FILTER_REJECT;
+              return NodeFilter.FILTER_ACCEPT;
+            }
+          });
+          const allText = [];
+          while (walker.nextNode()) allText.push(walker.currentNode);
+          for (let i = 0; i < allText.length; i++) {
+            const tn = allText[i];
+            const probe = document.createRange();
+            probe.selectNodeContents(tn);
+            if (isBackward) {
+              if (range.compareBoundaryPoints(Range.START_TO_END, probe) <= 0) {
+                const prevTn = allText[i - 1];
+                if (prevTn) {
+                  if (prevTn.parentElement?.closest("ins.word-rev-ins")) return; // let browser delete uncommitted <ins>
+                  targetRange = document.createRange();
+                  targetRange.setStart(prevTn, prevTn.length - 1);
+                  targetRange.setEnd(prevTn, prevTn.length);
+                }
+                break;
+              }
+              if (i === allText.length - 1) {
+                if (tn.parentElement?.closest("ins.word-rev-ins")) return;
+                targetRange = document.createRange();
+                targetRange.setStart(tn, tn.length - 1);
+                targetRange.setEnd(tn, tn.length);
+              }
+            } else {
+              if (range.compareBoundaryPoints(Range.START_TO_START, probe) <= 0) {
+                if (tn.parentElement?.closest("ins.word-rev-ins")) return;
+                targetRange = document.createRange();
+                targetRange.setStart(tn, 0);
+                targetRange.setEnd(tn, 1);
+                break;
+              }
+            }
+          }
+        }
+
+        if (!targetRange || targetRange.collapsed) return;
+        e.preventDefault();
         const del = document.createElement("del");
         del.className = "word-rev-del";
         del.setAttribute("data-author", "AirOffice");
         del.setAttribute("data-date", nowIso);
-        del.appendChild(range.extractContents());
-        range.insertNode(del);
-        range.setStartBefore(del);
-        range.collapse(true);
+        del.appendChild(targetRange.extractContents());
+        targetRange.insertNode(del);
+        if (isBackward) targetRange.setStartBefore(del);
+        else targetRange.setStartAfter(del);
+        targetRange.collapse(true);
         sel.removeAllRanges();
-        sel.addRange(range);
+        sel.addRange(targetRange);
+        this.saveEditorSelection();
         this.syncFromWysiwyg();
       }
     });
 
-    // Fix UX loophole: Tab/Shift+Tab inside editor navigates table cells or indents lists/paragraphs
+    // Undo/Redo + Escape + Tab/Shift+Tab inside editor
     this.editor.addEventListener("keydown", (e) => {
+      if (e.isComposing || this._isComposing) return;
+      if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+        const k = e.key.toLowerCase();
+        if (k === "z" && !e.shiftKey && this.undoStack.length > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.undo();
+          return;
+        }
+        if (((k === "z" && e.shiftKey) || k === "y") && this.redoStack.length > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.redo();
+          return;
+        }
+      }
       if (e.key === "Escape") {
+        if (this._activeImgEl) this.hideImgQuickBar();
         if (this.ctxMenuEl) this.ctxMenuEl.style.display = "none";
         if (this.state.painterStyle) {
           this.state.painterStyle = null;
@@ -1108,8 +1651,24 @@ export const WordStudio = {
       document.execCommand("insertText", false, "  ");
     });
 
-    // AirMD / AirJSON Source Textarea: Tab indent + Typora shortcuts (⌘B/I/E/⇧K) + Smart Enter list continuation
+    // AirMD / AirJSON Source Textarea: Undo/Redo + Tab indent + Typora shortcuts (⌘B/I/E/⇧K with stopPropagation!) + Smart Enter list continuation
     this.mdTextarea.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
+      if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+        const k = e.key.toLowerCase();
+        if (k === "z" && !e.shiftKey && this.undoStack.length > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.undo();
+          return;
+        }
+        if (((k === "z" && e.shiftKey) || k === "y") && this.redoStack.length > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.redo();
+          return;
+        }
+      }
       if (e.key === "Tab") {
         e.preventDefault();
         const start = this.mdTextarea.selectionStart;
@@ -1123,10 +1682,10 @@ export const WordStudio = {
       if (this.state.mode === "split-md" || this.state.mode === "raw-md") {
         if ((e.metaKey || e.ctrlKey) && !e.altKey) {
           const k = e.key.toLowerCase();
-          if (k === "b") { e.preventDefault(); this.wrapMarkdownSelection("bold"); return; }
-          if (k === "i") { e.preventDefault(); this.wrapMarkdownSelection("italic"); return; }
-          if (k === "e") { e.preventDefault(); this.wrapMarkdownSelection("code"); return; }
-          if (k === "k" && e.shiftKey) { e.preventDefault(); this.wrapMarkdownSelection("link"); return; }
+          if (k === "b") { e.preventDefault(); e.stopPropagation(); this.wrapMarkdownSelection("bold"); return; }
+          if (k === "i") { e.preventDefault(); e.stopPropagation(); this.wrapMarkdownSelection("italic"); return; }
+          if (k === "e") { e.preventDefault(); e.stopPropagation(); this.wrapMarkdownSelection("code"); return; }
+          if (k === "k" && e.shiftKey) { e.preventDefault(); e.stopPropagation(); this.wrapMarkdownSelection("link"); return; }
         }
         if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
           const pos = this.mdTextarea.selectionStart;
@@ -1141,7 +1700,6 @@ export const WordStudio = {
               e.preventDefault();
               const content = (taskM ? taskM[3] : ulM ? ulM[3] : olM[3]).trim();
               if (!content) {
-                // Empty list item -> exit list cleanly
                 this.mdTextarea.value = val.slice(0, lineStart) + val.slice(pos);
                 this.mdTextarea.selectionStart = this.mdTextarea.selectionEnd = lineStart;
               } else {
@@ -1199,12 +1757,16 @@ export const WordStudio = {
 
     document.addEventListener("mouseup", () => {
       const sel = window.getSelection();
-      if (!sel || sel.isCollapsed || !this.editor.contains(sel.anchorNode)) {
+      if (sel && sel.rangeCount > 0 && this.editor?.contains(sel.anchorNode)) {
+        this.saveEditorSelection();
+      }
+      if (!sel || sel.isCollapsed || !this.editor?.contains(sel.anchorNode) || this.state.mode !== "wysiwyg") {
         this.floatingPill?.classList.remove("visible");
         return;
       }
 
       if (this.state.painterStyle) {
+        this.pushUndoSnapshot();
         this.applyInlineStyleObj(this.state.painterStyle);
         if (!this.state.painterLocked) {
           this.state.painterStyle = null;
@@ -1222,23 +1784,38 @@ export const WordStudio = {
       }
     });
 
-    // Smart Clean & Zero-Freeze Large Paste (handles huge plain text, bloated Word/Web HTML & Markdown!)
+    // Smart Clean & Zero-Freeze Paste (Clipboard image/* screenshots, sanitized MS Word/WPS HTML, GFM Markdown, & huge plain text!)
     this.editor.addEventListener("paste", (e) => {
-      if (this.state.mode === "json") return;
+      if (this.state.mode !== "wysiwyg" || this._bigText) return;
+      this.pushUndoSnapshot();
+
+      const items = Array.from(e.clipboardData?.items || []);
+      const imgItem = items.find(it => it.kind === "file" && /^image\//i.test(it.type));
       const text = e.clipboardData?.getData("text/plain") || "";
       const html = e.clipboardData?.getData("text/html") || "";
-      const hasInlineImg = /<img\b/i.test(html);
 
-      // 1. Markdown auto-render on moderate pastes
-      if (text && text.length <= 250_000 && text.includes("# ") && (text.includes("\n## ") || text.includes("| --- |"))) {
+      // 1. Direct clipboard screenshot / image file paste -> auto-compressed Smart Figure Card
+      if (imgItem && (!text.trim() || !html.trim())) {
+        const imgFile = imgItem.getAsFile();
+        if (imgFile) {
+          e.preventDefault();
+          this.saveEditorSelection();
+          this.optimizeAndInsertImageFile(imgFile);
+          return;
+        }
+      }
+
+      // 2. Markdown auto-render on moderate plain-text pastes
+      if (text && !html && text.length <= 250_000 && (text.includes("# ") || text.includes("```")) && (text.includes("\n## ") || text.includes("| --- |") || text.includes("```"))) {
         e.preventDefault();
-        this.insertHtmlAtEndOrSelection(markdownToHtml(text));
+        this.insertHtmlAtEndOrSelection(enhanceMarkdownProHtml(markdownToHtml(text), text));
         showToast("检测到 Markdown 语法，已自动渲染为高定排版");
         return;
       }
 
-      // 2. Large paste fast-path (> 12KB plain text or > 40KB dirty HTML without images): bypass slow contenteditable parser!
-      if (text.length > 12_000 || (html.length > 40_000 && !hasInlineImg && text.length > 0)) {
+      // 3. Very large plain-text paste (> 80KB without HTML tables/images) or huge HTML (> 250KB): fast chunked path
+      const hasRichStruct = /<(?:table|img|ul|ol|h[1-6]|blockquote)\b/i.test(html);
+      if ((text.length > 80_000 && !hasRichStruct) || html.length > 250_000 || (text.length > 25_000 && !html)) {
         e.preventDefault();
         if (text.length > 250_000 && (this.editor.textContent || "").trim().length < 200) {
           this.renderLargeDocumentChunked("txt", text, 120_000);
@@ -1248,7 +1825,21 @@ export const WordStudio = {
           return;
         }
         this.insertLargePlainTextFast(text);
-        showToast(`⚡ 已极速无损粘贴 ${(text.length / 1024).toFixed(1)} KB 大文本（已自动清除冗余富文本垃圾标签）`);
+        showToast(`⚡ 已极速无损粘贴 ${(text.length / 1024).toFixed(1)} KB 大文本`);
+        return;
+      }
+
+      // 4. Rich HTML paste (MS Word / WPS / Excel / Web): strip mso-* & unsafe tags/events while preserving tables, colors & fonts!
+      if (html && html.trim()) {
+        e.preventDefault();
+        const sanitized = this.sanitizeImportedRichHtml(html);
+        if (sanitized.trim()) {
+          this.insertHtmlAtEndOrSelection(sanitized);
+          this.repairBrokenImages();
+        } else if (text) {
+          document.execCommand("insertText", false, text);
+          this.syncFromWysiwyg();
+        }
       }
     });
   },
@@ -1349,6 +1940,7 @@ export const WordStudio = {
 
   /* Solves Rant #17: Ghost trailing blank page after tables & redundant empty lines! */
   killGhostBlankPages() {
+    this.pushUndoSnapshot();
     let removed = 0;
     const children = Array.from(this.editor.children);
     // 1. Remove trailing empty paragraphs / divs / orphan page breaks
@@ -1395,6 +1987,7 @@ export const WordStudio = {
       return;
     }
 
+    this.pushUndoSnapshot();
     this.state.autoNumbered = !this.state.autoNumbered;
     document.getElementById("word-btn-auto-number")?.classList.toggle("active", this.state.autoNumbered);
 
@@ -1446,6 +2039,7 @@ export const WordStudio = {
       showToast("当前文档暂无表格，请先插入表格", "i");
       return;
     }
+    this.pushUndoSnapshot();
     this.activeTableEl = tbl;
     const firstRow = tbl.querySelector("tr");
     const colCount = firstRow ? Array.from(firstRow.children).reduce((s, c) => s + (parseInt(c.getAttribute("colspan") || "1", 10) || 1), 0) : 3;
@@ -1603,11 +2197,21 @@ export const WordStudio = {
         showToast("已切换为「国标学术三线表」（跨页打印自动重复表头）");
       }
     }
+    if (this.activeCellEl && (!this.editor || !this.editor.contains(this.activeCellEl))) {
+      this.activeCellEl = (this.activeTableEl && this.editor.contains(this.activeTableEl))
+        ? this.activeTableEl.querySelector("td, th")
+        : null;
+    }
+    if (this._savedRange && (!this.editor || !this.editor.contains(this._savedRange.startContainer) || !this.editor.contains(this._savedRange.endContainer))) {
+      this._savedRange = null;
+    }
     this.syncFromWysiwyg();
   },
 
   setMode(mode, { silent = false, skipRender = false, allowEmpty = false } = {}) {
     this.clearFindHighlights();
+    this.hideImgQuickBar();
+    this.floatingPill?.classList.remove("visible");
     const prevMode = this.state.mode;
     this.state.mode = mode;
     const studioEl = document.getElementById("studio-word");
@@ -1616,6 +2220,7 @@ export const WordStudio = {
     if (mode !== "json" && this.state.structuredFullscreen) {
       this.toggleStructuredFullscreen(false);
     }
+    this.editor?.setAttribute("contenteditable", (mode === "wysiwyg" && !this._bigText) ? "true" : "false");
 
     const modeLabels = { wysiwyg: "富文本", "split-md": "MD分屏", "raw-md": "MD源码", json: "结构化" };
     const modeLblEl = document.getElementById("word-mode-label");
@@ -1696,7 +2301,7 @@ export const WordStudio = {
       this.paperEl.parentElement.style.display = "none";
       if (!silent) showToast("已切换 Markdown 源码");
     } else {
-      if (prevMode === "split-md" || prevMode === "raw-md") {
+      if (!skipRender && (prevMode === "split-md" || prevMode === "raw-md")) {
         const mdVal = this.mdTextarea.value;
         if (mdVal.length > 250_000) {
           this.renderLargeDocumentChunked("md", mdVal, 120_000);
@@ -1744,6 +2349,7 @@ export const WordStudio = {
 
   restoreOriginalSource() {
     if (!this.state.originalSource && this.state.originalSource !== "") return;
+    this.pushUndoSnapshot();
     this._sourceVersion++;
     this._parsedCache = null;
     this._prettyLimit = 120_000;
@@ -1887,7 +2493,7 @@ export const WordStudio = {
         if (tf) {
           tf.addEventListener("input", () => {
             const q = tf.value.trim().toLowerCase();
-            this.editor.querySelectorAll(".st-tree .st-leaf, .st-tree details.st-node").forEach(el => {
+            this.editor.querySelectorAll(".st-tree .st-leaf, .structured-tree .st-leaf, .st-tree details.st-node, .structured-tree details.st-node").forEach(el => {
               if (!q) { el.style.display = ""; return; }
               const hit = (el.textContent || "").toLowerCase().includes(q);
               el.style.display = hit ? "" : "none";
@@ -1977,6 +2583,7 @@ export const WordStudio = {
 
   formatCurrentJson({ indent = 2, sortKeys = false, minify = false } = {}) {
     if (this.state.mode !== "json") this.setMode("json", { silent: true });
+    this.pushUndoSnapshot();
     const res = this.renderStructuredPreview(this.mdTextarea.value, { indent, sortKeys, minify, applyToTextarea: true });
     if (res.ok) {
       this.notifyChanged();
@@ -2028,7 +2635,8 @@ export const WordStudio = {
       ".yaml": "application/yaml;charset=utf-8",
       ".yml":  "application/yaml;charset=utf-8",
       ".xml":  "application/xml;charset=utf-8",
-      ".conf": "text/plain;charset=utf-8"
+      ".conf": "text/plain;charset=utf-8",
+      ".toml": "text/plain;charset=utf-8"
     };
     let out;
     if (this.state.mode === "json") {
@@ -2053,7 +2661,16 @@ export const WordStudio = {
   },
 
   importStructuredText(rawText, title = "未命名配置", kind = "json", ext = null, preParsedMeta = null) {
+    if (this._wysiwygInputTimer) { clearTimeout(this._wysiwygInputTimer); this._wysiwygInputTimer = null; }
+    if (this._mdInputTimer) { clearTimeout(this._mdInputTimer); this._mdInputTimer = null; }
+    this.undoStack = [];
+    this.redoStack = [];
+    this._savedRange = null;
     this.exitBigTextMode();
+    const qInp = document.getElementById("json-query-input");
+    if (qInp) qInp.value = "";
+    this.runJsonPathQuery("");
+
     const defaultExtMap = { json: ".json", sql: ".sql", yaml: ".yaml", xml: ".xml", conf: ".conf" };
     const safeText = typeof rawText === "string" ? rawText : "";
     this._sourceVersion++;
@@ -2114,16 +2731,93 @@ export const WordStudio = {
       span.appendChild(frag);
       range.insertNode(span);
     }
+    this.saveEditorSelection();
     this.syncFromWysiwyg();
   },
 
   insertHtmlAtEndOrSelection(html) {
-    this.editor.focus();
+    if (!this.editor) return;
+    this.pushUndoSnapshot();
+    const tpl = document.createElement("template");
+    tpl.innerHTML = String(html ?? "");
+    const frag = tpl.content;
+    if (!frag.firstChild) return;
+
+    const BLOCK_TAGS = new Set(["DIV", "TABLE", "FIGURE", "PRE", "HR", "UL", "OL", "BLOCKQUOTE", "SECTION", "DETAILS", "H1", "H2", "H3", "H4", "H5", "H6", "P"]);
+    const hasBlock = Array.from(frag.children).some(ch => BLOCK_TAGS.has(ch.tagName));
+
     const sel = window.getSelection();
-    if (sel && sel.rangeCount > 0 && this.editor.contains(sel.anchorNode)) {
-      document.execCommand("insertHTML", false, html);
+    const activeInside = sel && sel.rangeCount > 0 && this.editor.contains(sel.anchorNode);
+    if (!activeInside) {
+      this.restoreEditorSelection();
     } else {
-      this.editor.insertAdjacentHTML("beforeend", html);
+      this.editor.focus({ preventScroll: true });
+    }
+
+    const curSel = window.getSelection();
+    let range = (curSel && curSel.rangeCount > 0) ? curSel.getRangeAt(0) : null;
+    const fnSec = this.editor.querySelector("section.word-footnotes");
+    if (range) {
+      const anc = range.commonAncestorContainer;
+      const ancEl = anc.nodeType === 1 ? anc : anc.parentElement;
+      const inNonEditable = ancEl && ancEl !== this.editor && ancEl.closest('[contenteditable="false"]') && this.editor.contains(ancEl.closest('[contenteditable="false"]'));
+      if (!this.editor.contains(anc) || (fnSec && fnSec.contains(anc)) || inNonEditable) {
+        range = null;
+      }
+    }
+
+    const lastInserted = frag.lastChild;
+    if (range) {
+      if (hasBlock) {
+        let topChild = range.startContainer;
+        while (topChild && topChild.parentNode !== this.editor) topChild = topChild.parentNode;
+        if (topChild && topChild.parentNode === this.editor && topChild.tagName === "P" && !topChild.textContent.trim() && !topChild.querySelector("img,svg,hr,input,table")) {
+          this.editor.insertBefore(frag, topChild);
+          topChild.remove();
+        } else if (topChild && topChild.parentNode === this.editor && (topChild.tagName === "P" || /^H[1-6]$/.test(topChild.tagName) || topChild.tagName === "PRE" || topChild.tagName === "TABLE" || topChild.tagName === "FIGURE")) {
+          this.editor.insertBefore(frag, topChild.nextSibling);
+        } else {
+          range.deleteContents();
+          range.insertNode(frag);
+        }
+      } else {
+        range.deleteContents();
+        range.insertNode(frag);
+      }
+    } else {
+      const beforeNode = (fnSec && fnSec.parentNode === this.editor) ? fnSec : null;
+      if (!hasBlock) {
+        const prevEl = beforeNode ? beforeNode.previousElementSibling : this.editor.lastElementChild;
+        if (prevEl && prevEl.tagName === "P" && prevEl.getAttribute("contenteditable") !== "false") {
+          prevEl.appendChild(frag);
+        } else if (beforeNode) {
+          this.editor.insertBefore(frag, beforeNode);
+        } else {
+          this.editor.appendChild(frag);
+        }
+      } else if (beforeNode) {
+        this.editor.insertBefore(frag, beforeNode);
+      } else {
+        this.editor.appendChild(frag);
+      }
+    }
+
+    if (lastInserted && this.editor.contains(lastInserted)) {
+      try {
+        const afterRange = document.createRange();
+        if (lastInserted.nodeType === 1 && lastInserted.tagName === "P" && !lastInserted.firstChild) {
+          afterRange.setStart(lastInserted, 0);
+        } else {
+          afterRange.setStartAfter(lastInserted);
+        }
+        afterRange.collapse(true);
+        if (curSel) {
+          this.editor.focus({ preventScroll: true });
+          curSel.removeAllRanges();
+          curSel.addRange(afterRange);
+        }
+        this._savedRange = afterRange.cloneRange();
+      } catch (_) {}
     }
     this.syncFromWysiwyg();
   },
@@ -2198,12 +2892,14 @@ export const WordStudio = {
     if (tocBox) {
       tocBox.innerHTML = inner;
     } else if (insertIfMissing) {
+      this.pushUndoSnapshot();
       this.editor.insertAdjacentHTML("afterbegin", `<div class="word-toc-box" contenteditable="false">${inner}</div>`);
       showToast("已插入实时自动同步目录（修改正文标题将自动更新，永不脱节）");
     }
   },
 
   oneClickCleanTypography() {
+    this.pushUndoSnapshot();
     this.editor.querySelectorAll("*").forEach(el => {
       if (el.closest(".smart-figure") || el.closest(".word-toc-box") || el.classList.contains("red-header-banner") || el.classList.contains("red-header-rule")) {
         return;
@@ -2468,6 +3164,7 @@ export const WordStudio = {
       document.getElementById("word-find-input")?.focus();
       return;
     }
+    this.pushUndoSnapshot();
     const isSourceMode = this.state.mode === "raw-md" || this.state.mode === "split-md" || this.state.mode === "json";
     if (isSourceMode && this.mdTextarea) {
       if (this.findState.sourceMatches.length === 0) this.runFind({ scroll: false });
@@ -2516,6 +3213,7 @@ export const WordStudio = {
       showToast("正则表达式语法有误", "!");
       return;
     }
+    this.pushUndoSnapshot();
 
     const isSourceMode = this.state.mode === "raw-md" || this.state.mode === "split-md" || this.state.mode === "json";
     if (isSourceMode && this.mdTextarea) {
@@ -2562,8 +3260,9 @@ export const WordStudio = {
     showToast(count > 0 ? `已全部替换 ${count} 处` : `未找到“${findVal}”`);
   },
 
-  /* ---------- Practical Office Word Tools: Page Setup, Hyperlink, Word Count, Case Convert ---------- */
+  /* ---------- Practical Office Word Tools: Page Setup, Header/Footer, Hyperlink, Word Count, Case Convert ---------- */
   openPageSetupModal() {
+    const curSize = String(this.state.pageSize || "A4").toUpperCase() === "LETTER" ? "Letter" : String(this.state.pageSize || "A4").toUpperCase();
     openModal({
       title: "页面设置（纸型 / 方向 / 页边距 / 分栏）",
       bodyHtml: `
@@ -2571,10 +3270,10 @@ export const WordStudio = {
           <div class="dialog-field">
             <label>纸张规格</label>
             <select id="ps-size" class="dialog-input">
-              <option value="A4" ${this.state.pageSize === "A4" ? "selected" : ""}>A4 (210 × 297 mm)</option>
-              <option value="Letter" ${this.state.pageSize === "Letter" ? "selected" : ""}>Letter (8.5 × 11 in)</option>
-              <option value="A3" ${this.state.pageSize === "A3" ? "selected" : ""}>A3 (297 × 420 mm)</option>
-              <option value="B5" ${this.state.pageSize === "B5" ? "selected" : ""}>B5 (176 × 250 mm)</option>
+              <option value="A4" ${curSize === "A4" ? "selected" : ""}>A4 (210 × 297 mm)</option>
+              <option value="Letter" ${curSize === "Letter" ? "selected" : ""}>Letter (8.5 × 11 in)</option>
+              <option value="A3" ${curSize === "A3" ? "selected" : ""}>A3 (297 × 420 mm)</option>
+              <option value="B5" ${curSize === "B5" ? "selected" : ""}>B5 (176 × 250 mm)</option>
             </select>
           </div>
           <div class="dialog-field">
@@ -2589,7 +3288,7 @@ export const WordStudio = {
           <div class="dialog-field">
             <label>页边距</label>
             <select id="ps-margin" class="dialog-input">
-              <option value="standard" ${this.state.pageMargin === "standard" ? "selected" : ""}>标准边距 (上下2.54cm / 左右3.18cm)</option>
+              <option value="standard" ${this.state.pageMargin === "standard" || this.state.pageMargin === "normal" ? "selected" : ""}>标准边距 (上下2.54cm / 左右3.18cm)</option>
               <option value="narrow" ${this.state.pageMargin === "narrow" ? "selected" : ""}>窄边距 (1.27cm，容纳更多内容)</option>
               <option value="wide" ${this.state.pageMargin === "wide" ? "selected" : ""}>宽边距 (阅读 / 批注友好)</option>
               <option value="gbt9704" ${this.state.pageMargin === "gbt9704" ? "selected" : ""}>国标公文边距 GB/T 9704 (上37/下35/左28/右26mm)</option>
@@ -2623,6 +3322,7 @@ export const WordStudio = {
         });
       },
       onConfirm: () => {
+        this.pushUndoSnapshot();
         const size = document.getElementById("ps-size")?.value || "A4";
         const orient = document.getElementById("ps-orient")?.value || "portrait";
         const margin = document.getElementById("ps-margin")?.value || "standard";
@@ -2645,20 +3345,75 @@ export const WordStudio = {
     });
   },
 
-  openLinkModal() {
-    const selText = window.getSelection()?.toString().trim() || "";
+  openHeaderFooterModal() {
     openModal({
-      title: "插入超链接",
+      title: "页眉与页脚设置（支持 DOCX 动态页码双向兼容）",
+      bodyHtml: `
+        <div class="dialog-row">
+          <div class="dialog-field">
+            <label>页眉左侧文字</label>
+            <input type="text" id="whf-hl" class="dialog-input" value="${escapeXml(this.state.headerLeft || "")}" placeholder="如：公司名称 / 报告标题" />
+          </div>
+          <div class="dialog-field">
+            <label>页眉右侧文字</label>
+            <input type="text" id="whf-hr" class="dialog-input" value="${escapeXml(this.state.headerRight || "")}" placeholder="如：内部资料 · 2027" />
+          </div>
+        </div>
+        <div class="dialog-field">
+          <label>页脚说明文字（右侧将自动附带 PAGE / NUMPAGES 动态页码域）</label>
+          <input type="text" id="whf-fl" class="dialog-input" value="${escapeXml(this.state.footerLeft || "")}" placeholder="如：保密等级：公开 · 版权所有" />
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:6px;cursor:pointer;">
+          <input type="checkbox" id="whf-skip-cover" ${this.state.coverSkipPageNum ? "checked" : ""} />
+          <span>首页不同（封面页不显示页眉与页码，对应 Word &lt;w:titlePg/&gt;）</span>
+        </label>
+      `,
+      confirmText: "保存页眉页脚",
+      onConfirm: (body) => {
+        this.pushUndoSnapshot();
+        this.state.headerLeft = (body.querySelector("#whf-hl")?.value || "").trim();
+        this.state.headerRight = (body.querySelector("#whf-hr")?.value || "").trim();
+        this.state.footerLeft = (body.querySelector("#whf-fl")?.value || "").trim();
+        this.state.coverSkipPageNum = !!body.querySelector("#whf-skip-cover")?.checked;
+        const hl = document.getElementById("word-header-left");
+        const hr = document.getElementById("word-header-right");
+        const fl = document.getElementById("word-footer-left");
+        if (hl) hl.textContent = this.state.headerLeft;
+        if (hr) hr.textContent = this.state.headerRight;
+        if (fl) fl.textContent = this.state.footerLeft;
+        const headerBand = hl?.closest(".word-header-zone");
+        if (headerBand) headerBand.style.display = "";
+        document.getElementById("word-btn-cover-skip")?.classList.toggle("active", this.state.coverSkipPageNum);
+        this.updatePageFooterNumbering();
+        this.notifyChanged();
+        showToast("已更新页眉与页脚设置（导出 DOCX 自动写入页眉/页脚与动态页码域）");
+      }
+    });
+  },
+
+  openLinkModal() {
+    this.saveEditorSelection();
+    const selText = (this._savedRange && !this._savedRange.collapsed)
+      ? this._savedRange.toString().trim()
+      : (window.getSelection()?.toString().trim() || "");
+    openModal({
+      title: "插入超链接（支持网页 URL 或文档内 #书签锚点）",
       bodyHtml: `
         <div class="dialog-field"><label>显示文字</label><input id="word-link-text" class="dialog-input" value="${escapeXml(selText || "参考链接")}"/></div>
-        <div class="dialog-field"><label>链接地址 (URL)</label><input id="word-link-url" class="dialog-input" placeholder="https://example.com" value="https://"/></div>
+        <div class="dialog-field"><label>链接地址 (URL 或 #书签名)</label><input id="word-link-url" class="dialog-input" placeholder="https://example.com 或 #关键结论" value="https://"/></div>
       `,
       confirmText: "插入",
       onConfirm: () => {
         const text = document.getElementById("word-link-text")?.value.trim() || "链接";
         const url = document.getElementById("word-link-url")?.value.trim() || "";
-        if (!url || url === "https://") { showToast("请输入有效链接地址", "!"); return; }
-        this.insertHtmlAtEndOrSelection(`<a href="${escapeXml(url)}" target="_blank" rel="noopener" style="color:var(--mod-word);text-decoration:underline;">${escapeXml(text)}</a>`);
+        if (!url || url === "https://" || /^(?:javascript|vbscript|data:text\/html)/i.test(url)) {
+          showToast("请输入有效链接地址", "!");
+          return false;
+        }
+        this.restoreEditorSelection();
+        const isAnchor = url.startsWith("#");
+        const targetAttrs = isAnchor ? "" : ' target="_blank" rel="noopener"';
+        this.insertHtmlAtEndOrSelection(`<a href="${escapeXml(url)}"${targetAttrs} style="color:var(--mod-word);text-decoration:underline;">${escapeXml(text)}</a>`);
         showToast("已插入超链接");
       }
     });
@@ -2702,6 +3457,7 @@ export const WordStudio = {
   },
 
   openCaseConvertModal() {
+    this.saveEditorSelection();
     const transformText = (txt, mode) => {
       if (mode === "upper") return txt.toUpperCase();
       if (mode === "lower") return txt.toLowerCase();
@@ -2732,6 +3488,8 @@ export const WordStudio = {
           btn.onclick = () => {
             const op = btn.getAttribute("data-case-op");
             this.clearFindHighlights();
+            this.pushUndoSnapshot();
+            this.restoreEditorSelection({ requireNonCollapsed: true });
             const sel = window.getSelection();
             if (sel && !sel.isCollapsed && this.editor.contains(sel.anchorNode)) {
               const converted = transformText(sel.toString(), op);
@@ -2777,13 +3535,13 @@ export const WordStudio = {
       return;
     }
     this.commentsEl.innerHTML = this.state.comments.map(c => `
-      <div class="word-comment-card" data-cmt-id="${c.id}">
+      <div class="word-comment-card" data-cmt-id="${escapeXml(c.id)}">
         <div style="display:flex;justify-content:space-between;color:var(--ink-tertiary);margin-bottom:4px;">
-          <span>${c.time}</span>
-          <button type="button" data-resolve-cmt="${c.id}" style="color:var(--status-ok);font-weight:600;font-size:11px;">✓ 解决</button>
+          <span>${escapeXml(c.author ? `${c.author} · ${c.time || ""}` : (c.time || ""))}</span>
+          <button type="button" data-resolve-cmt="${escapeXml(c.id)}" style="color:var(--status-ok);font-weight:600;font-size:11px;">✓ 解决</button>
         </div>
-        <div style="font-size:11px;color:var(--ink-tertiary);margin-bottom:4px;border-left:2px solid var(--accent-gold);padding-left:6px;">“${escapeXml(c.quote)}”</div>
-        <div style="color:var(--ink-primary);font-weight:500;">${escapeXml(c.text)}</div>
+        <div style="font-size:11px;color:var(--ink-tertiary);margin-bottom:4px;border-left:2px solid var(--accent-gold);padding-left:6px;">“${escapeXml(c.quote || "")}”</div>
+        <div style="color:var(--ink-primary);font-weight:500;">${escapeXml(c.text || "")}</div>
       </div>
     `).join("");
 
@@ -2792,6 +3550,7 @@ export const WordStudio = {
         const id = btn.getAttribute("data-resolve-cmt");
         this.state.comments = this.state.comments.filter(x => x.id !== id);
         this.renderComments();
+        this.notifyChanged();
         showToast("批注已解决");
       };
     });
@@ -2910,7 +3669,7 @@ export const WordStudio = {
       this.bigTextBarEl.classList.remove("open");
       this.bigTextBarEl.innerHTML = "";
     }
-    this.editor?.setAttribute("contenteditable", "true");
+    this.editor?.setAttribute("contenteditable", this.state.mode === "wysiwyg" ? "true" : "false");
     document.getElementById("studio-word")?.classList.remove("structured-active");
   },
 
@@ -3124,6 +3883,12 @@ export const WordStudio = {
   },
 
   loadTemplatePayload(payload) {
+    if (this._wysiwygInputTimer) { clearTimeout(this._wysiwygInputTimer); this._wysiwygInputTimer = null; }
+    if (this._mdInputTimer) { clearTimeout(this._mdInputTimer); this._mdInputTimer = null; }
+    this.undoStack = [];
+    this.redoStack = [];
+    this._savedRange = null;
+    this.hideImgQuickBar();
     this.exitBigTextMode();
     if (this.state.mode !== "wysiwyg") this.setMode("wysiwyg", { silent: true, skipRender: true });
     this._largeDocState = null;
@@ -3132,19 +3897,55 @@ export const WordStudio = {
     this.state.coverSkipPageNum = !!payload.coverSkipPageNum;
     this.state.indent2em = !!payload.indent2em;
     this.state.autoNumbered = false;
-    this.state.headerLeft = payload.headerLeft || "AIROFFICE · AIRDOC";
-    this.state.headerRight = payload.headerRight || "2027";
+    this.state.trackChanges = false;
+    this.state.focusParagraph = false;
+    this.state.fluidLayout = false;
+    this.state.pageSize = payload.pageSize || "A4";
+    this.state.pageOrientation = payload.pageOrientation || "portrait";
+    this.state.pageMargin = payload.pageMargin || "standard";
+    this.state.pageColumns = payload.pageColumns || 1;
+    this.state.comments = Array.isArray(payload.comments) ? payload.comments.map(c => ({ ...c })) : [];
+    this.state.headerLeft = payload.headerLeft ?? "AIROFFICE · AIRDOC";
+    this.state.headerRight = payload.headerRight ?? "2027";
+    this.state.footerLeft = payload.footerLeft ?? "";
+    this.state.lockedFont = payload.lockedFont || "DengXian";
+
+    if (this.paperEl) {
+      this.paperEl.style.fontFamily = "";
+      this.paperEl.classList.remove("page-landscape", "margin-narrow", "margin-wide", "margin-gbt9704", "fluid-mode", "focus-para-mode");
+      if (this.state.pageOrientation === "landscape") this.paperEl.classList.add("page-landscape");
+      if (this.state.pageMargin === "narrow") this.paperEl.classList.add("margin-narrow");
+      else if (this.state.pageMargin === "wide") this.paperEl.classList.add("margin-wide");
+      else if (this.state.pageMargin === "gbt9704") this.paperEl.classList.add("margin-gbt9704");
+    }
+    if (this.editor) {
+      this.editor.style.fontFamily = "";
+      this.editor.style.fontSize = "";
+      this.editor.style.lineHeight = "";
+      this.editor.classList.remove("track-changes-active");
+    }
+    this.setColumns(this.state.pageColumns, { silent: true });
+    this.setPageBgColor(payload.pageBgColor || "", { silent: true });
+
     this.editor.innerHTML = payload.html || "<p></p>";
     this.repairBrokenImages();
     this.editor.classList.toggle("indent-2em", this.state.indent2em);
     document.getElementById("word-btn-indent2em")?.classList.toggle("active", this.state.indent2em);
     document.getElementById("word-btn-cover-skip")?.classList.toggle("active", this.state.coverSkipPageNum);
     document.getElementById("word-btn-auto-number")?.classList.remove("active");
+    document.getElementById("word-btn-fluid")?.classList.remove("active");
+    document.getElementById("word-btn-focus-para")?.classList.remove("active");
+    document.getElementById("md-btn-focus")?.classList.remove("active");
+    const tcBtn = document.getElementById("word-btn-track-changes");
+    if (tcBtn) { tcBtn.classList.remove("active"); tcBtn.textContent = "修订追踪模式 (关)"; }
+
     const hl = document.getElementById("word-header-left");
     const hr = document.getElementById("word-header-right");
+    const fl = document.getElementById("word-footer-left");
     if (hl) hl.textContent = this.state.headerLeft;
     if (hr) hr.textContent = this.state.headerRight;
-    const headerBand = hl?.closest(".word-paper-header");
+    if (fl) fl.textContent = this.state.footerLeft;
+    const headerBand = hl?.closest(".word-header-zone");
     if (headerBand) headerBand.style.display = "";
     this.setWatermark(payload.watermark || "");
     this.updatePageFooterNumbering();
@@ -3156,6 +3957,7 @@ export const WordStudio = {
   },
 
   extractBlocksForExport() {
+    this.ensureEditorSyncedFromSource();
     if (this._largeDocState?.fullText) {
       return this._largeDocState.fullText.replace(/\r\n/g, "\n").split(/\n+/).filter(Boolean).map(t => ({ type: "p", text: t }));
     }
@@ -3172,8 +3974,11 @@ export const WordStudio = {
         : (paper?.classList?.contains("margin-wide") ? "wide" : "normal"));
     const hdrEl = this.editor?.querySelector(".docx-running-header");
     const ftrEl = this.editor?.querySelector(".docx-running-footer");
-    const headerText = (hdrEl?.textContent || [this.state.headerLeft, this.state.headerRight].filter(Boolean).join("  ·  ") || "").trim();
-    const footerText = (ftrEl?.textContent || "").trim();
+    const hlDom = (document.getElementById("word-header-left")?.textContent || "").trim();
+    const hrDom = (document.getElementById("word-header-right")?.textContent || "").trim();
+    const flDom = (document.getElementById("word-footer-left")?.textContent || "").trim();
+    const headerText = (hdrEl?.textContent || [hlDom || this.state.headerLeft, hrDom || this.state.headerRight].filter(Boolean).join("  ·  ") || "").trim();
+    const footerText = (ftrEl?.textContent || flDom || this.state.footerLeft || "").trim();
     return {
       title: titleOverride || this.state.title || "未命名文档",
       defaultFont: this.state.lockedFont || "DengXian",
@@ -3183,8 +3988,11 @@ export const WordStudio = {
         margin,
         columns: this.state.pageColumns || 1
       },
+      pageBgColor: this.state.pageBgColor || "",
+      comments: Array.isArray(this.state.comments) ? this.state.comments : [],
       headerText,
       footerText,
+      includePageNumberField: true,
       coverSkipPageNum: !!this.state.coverSkipPageNum
     };
   },
@@ -3217,8 +4025,8 @@ export const WordStudio = {
       return saveFileSmart(`${title}.md`, md, "text/markdown;charset=utf-8", opts);
     }
     if (format === "rtf") {
-      const paras = this.extractBlocksForExport().map(b => b.text || (b.richTable ? b.richTable.rows.map(r => r.cells.map(c => c.text).join(" | ")).join("\n") : (b.rows ? b.rows.map(r => r.join(" | ")).join("\n") : ""))).filter(Boolean);
-      return saveFileSmart(`${title}.rtf`, exportRtfFromText(paras), "application/rtf", opts);
+      const blocks = this.extractBlocksForExport();
+      return saveFileSmart(`${title}.rtf`, exportRtfFromText(blocks), "application/rtf", opts);
     }
     if (format === "pdf") {
       const lines = this.extractBlocksForExport().flatMap(b => b.richTable ? b.richTable.rows.map(r => r.cells.map(c => c.text).join("  |  ")) : (b.rows ? b.rows.map(r => r.join("  |  ")) : [b.text || ""])).filter(Boolean);
@@ -3255,12 +4063,14 @@ export const WordStudio = {
   },
 
   exportRtf() {
-    const paras = this.extractBlocksForExport().map(b => b.text || (b.richTable ? b.richTable.rows.map(r => r.cells.map(c => c.text).join(" | ")).join("\n") : (b.rows ? b.rows.map(r => r.join(" | ")).join("\n") : ""))).filter(Boolean);
-    triggerDownload(`${this.state.title}.rtf`, exportRtfFromText(paras), "application/rtf");
+    this.clearFindHighlights();
+    const blocks = this.extractBlocksForExport();
+    triggerDownload(`${this.state.title}.rtf`, exportRtfFromText(blocks), "application/rtf");
     showToast(`已导出富文本 (${this.state.title}.rtf)`);
   },
 
   exportPdf() {
+    this.clearFindHighlights();
     const lines = this.extractBlocksForExport().flatMap(b => b.richTable ? b.richTable.rows.map(r => r.cells.map(c => c.text).join("  |  ")) : (b.rows ? b.rows.map(r => r.join("  |  ")) : [b.text || ""])).filter(Boolean);
     const docxOpts = this.getDocxExportOptions(this.state.title);
     const pdfBytes = buildPdfBinary(
@@ -3275,6 +4085,12 @@ export const WordStudio = {
   },
 
   async importFile(file, detected = null) {
+    if (this._wysiwygInputTimer) { clearTimeout(this._wysiwygInputTimer); this._wysiwygInputTimer = null; }
+    if (this._mdInputTimer) { clearTimeout(this._mdInputTimer); this._mdInputTimer = null; }
+    this.undoStack = [];
+    this.redoStack = [];
+    this._savedRange = null;
+    this.hideImgQuickBar();
     this.closeFindBar();
     this.exitBigTextMode();
     const name = file.name.toLowerCase();
@@ -3310,20 +4126,62 @@ export const WordStudio = {
     if (this.state.mode !== "wysiwyg") this.setMode("wysiwyg", { silent: true, skipRender: true });
     this._largeDocState = null;
     this.state.autoNumbered = false;
+    this.state.indent2em = false;
+    this.state.coverSkipPageNum = false;
+    this.state.trackChanges = false;
+    this.state.focusParagraph = false;
     this.state.headerLeft = "";
     this.state.headerRight = "";
+    this.state.footerLeft = "";
+    this.state.comments = [];
+    this.setWatermark("");
+    this.setPageBgColor("", { silent: true });
     document.getElementById("word-btn-auto-number")?.classList.remove("active");
+    document.getElementById("word-btn-indent2em")?.classList.remove("active");
+    document.getElementById("word-btn-cover-skip")?.classList.remove("active");
+    document.getElementById("word-btn-focus-para")?.classList.remove("active");
+    document.getElementById("md-btn-focus")?.classList.remove("active");
+    const tcBtn = document.getElementById("word-btn-track-changes");
+    if (tcBtn) { tcBtn.classList.remove("active"); tcBtn.textContent = "修订追踪模式 (关)"; }
+
     const hlEl = document.getElementById("word-header-left");
     const hrEl = document.getElementById("word-header-right");
+    const flEl = document.getElementById("word-footer-left");
     if (hlEl) hlEl.textContent = "";
     if (hrEl) hrEl.textContent = "";
-    const headerBandEl = hlEl?.closest(".word-paper-header");
-    if (headerBandEl) headerBandEl.style.display = "none";
+    if (flEl) flEl.textContent = "";
+    const headerBandEl = hlEl?.closest(".word-header-zone");
+    if (headerBandEl) headerBandEl.style.display = "";
     const paperEl = document.getElementById("word-paper");
-    if (paperEl) paperEl.classList.remove("page-landscape", "margin-narrow", "margin-wide", "margin-gbt9704");
+    if (paperEl) {
+      paperEl.style.fontFamily = "";
+      paperEl.classList.remove("page-landscape", "margin-narrow", "margin-wide", "margin-gbt9704", "focus-para-mode");
+    }
+    if (this.editor) {
+      this.editor.style.fontFamily = "";
+      this.editor.style.fontSize = "";
+      this.editor.style.lineHeight = "";
+      this.editor.classList.remove("indent-2em", "track-changes-active");
+    }
     this.setColumns(1, { silent: true });
 
-    if (kind === "docx" || name.endsWith(".docx")) {
+    if (detected?.isLegacyCfb || kind === "doc-cfb") {
+      const paras = Array.isArray(detected?.cfbParagraphs) ? detected.cfbParagraphs : [];
+      if (paras.length > 0) {
+        this.editor.innerHTML = `<div class="md-callout md-callout-note"><div class="md-callout-head">旧版 Word 97–2003 (.doc) 兼容导入</div><div class="md-callout-body"><p>已离线提取文档正文内容，点击「另存为 .docx」即可升级为现代标准 Word 格式。</p></div></div>`
+          + paras.map(p => `<p>${escapeXml(p)}</p>`).join("");
+      } else {
+        this.editor.innerHTML = `<div class="md-callout md-callout-warning"><div class="md-callout-head">检测到旧版二进制 Word 97–2003 (.doc) 容器</div><div class="md-callout-body"><p>该文件使用早期加密或专用 OLE2 流封装，建议在原软件中另存为标准 <code>.docx</code> 或 <code>.rtf</code> 后打开以保留 100% 版式。</p></div></div><p></p>`;
+      }
+      this.state.title = baseTitle;
+      this.renderComments();
+      this.updatePageFooterNumbering();
+      this.refreshOutlineAndStats();
+      showToast(`已提取旧版 Word 97–2003 (.doc)：${file.name}`);
+      return;
+    }
+
+    if (kind === "docx" || name.endsWith(".docx") || name.endsWith(".docm")) {
       const docxRes = await importDocxWithMeta(detected?.buffer ?? await file.arrayBuffer());
       this.editor.innerHTML = docxRes.html;
       if (paperEl && docxRes.pageSetup) {
@@ -3336,8 +4194,29 @@ export const WordStudio = {
         else if (docxRes.pageSetup.margin === "gbt9704") paperEl.classList.add("margin-gbt9704");
         if (docxRes.pageSetup.columns > 1) this.setColumns(docxRes.pageSetup.columns, { silent: true });
       }
+      if (docxRes.pageBgColor) {
+        this.setPageBgColor(docxRes.pageBgColor, { silent: true });
+      }
+      if (docxRes.coverSkipPageNum) {
+        this.state.coverSkipPageNum = true;
+        document.getElementById("word-btn-cover-skip")?.classList.add("active");
+      }
+      if (docxRes.headerText) {
+        this.state.headerLeft = docxRes.headerText;
+        if (hlEl) hlEl.textContent = docxRes.headerText;
+      }
+      if (docxRes.footerText) {
+        this.state.footerLeft = docxRes.footerText;
+        if (flEl) flEl.textContent = docxRes.footerText;
+      }
+      if (Array.isArray(docxRes.comments) && docxRes.comments.length > 0) {
+        this.state.comments = docxRes.comments.map(c => ({ ...c }));
+      }
       if (docxRes.defaultFont) {
         this.state.lockedFont = docxRes.defaultFont;
+        const cssStack = resolveOfficeFontCss(docxRes.defaultFont);
+        if (paperEl) paperEl.style.fontFamily = cssStack;
+        if (this.editor) this.editor.style.fontFamily = cssStack;
         const fontSel = document.getElementById("word-font-select");
         if (fontSel) ensureFontOptionInSelect(fontSel, docxRes.defaultFont);
       }
@@ -3356,13 +4235,14 @@ export const WordStudio = {
       this.repairBrokenImages();
       this.state.title = baseTitle;
       this.setMode("split-md", { silent: true, skipRender: true });
+      this.renderComments();
+      this.updatePageFooterNumbering();
       this.refreshOutlineAndStats();
       showToast(`已打开${detected?.label ? `（${detected.label}）` : ""}：${file.name}`);
       return;
     } else if (kind === "html" || name.endsWith(".html") || name.endsWith(".htm")) {
       const raw = detected?.text ?? await file.text();
-      const bodyMatch = raw.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
-      this.editor.innerHTML = bodyMatch ? bodyMatch[1] : raw;
+      this.editor.innerHTML = this.sanitizeImportedRichHtml(raw) || "<p></p>";
     } else {
       const txt = detected?.text ?? await file.text();
       if (txt.length > 250_000) {
@@ -3373,9 +4253,11 @@ export const WordStudio = {
     }
     this.repairBrokenImages();
     this.state.title = baseTitle;
+    this.renderComments();
+    this.updatePageFooterNumbering();
     if (this.state.mode !== "wysiwyg" && !this._largeDocState) this.mdTextarea.value = htmlToMarkdown(this.editor);
     this.refreshOutlineAndStats();
-    showToast(`已打开${detected?.label ? `（${detected.label}）` : ""}：${file.name}`);
+    showToast(`已打开${detected?.label ? `（${detected.label}）` : ""}：${file.name}${detected?.macroEnabled ? "（含宏文档，另存为将导出纯净 .docx）" : ""}`);
   },
 
   getSerializableState() {
@@ -3383,6 +4265,12 @@ export const WordStudio = {
       // Never dump bloated generated syntax-highlight/tree DOM or duplicate originalSource into localStorage!
       const { originalSource, ...rest } = this.state;
       return { ...rest, html: "" };
+    }
+    if (this.state.mode === "raw-md" || this.state.mode === "split-md") {
+      const mdVal = this.mdTextarea ? this.mdTextarea.value : "";
+      if (mdVal.length > 500_000) return { ...this.state, html: "", mdValue: "" };
+      const cleanHtml = this.editor ? this.editor.innerHTML.replace(/<mark class="air-find-hit(?:\s+active)?">([\s\S]*?)<\/mark>/gi, "$1") : "";
+      return { ...this.state, html: cleanHtml, mdValue: mdVal };
     }
     if (this._largeDocState?.fullText && this._largeDocState.fullText.length > 500_000) {
       // Skip serializing huge DOM into localStorage on autosave (Vault also caps >1.8MB)
@@ -3392,10 +4280,34 @@ export const WordStudio = {
     return { ...this.state, html: cleanHtml };
   },
 
-  captureTabState() {
-    this.clearFindHighlights?.();
+  captureTabState({ preserveLiveFind = false } = {}) {
+    if (this._wysiwygInputTimer) {
+      clearTimeout(this._wysiwygInputTimer);
+      this._wysiwygInputTimer = null;
+      this.syncFromWysiwyg();
+    }
+    if (this._mdInputTimer) {
+      clearTimeout(this._mdInputTimer);
+      this._mdInputTimer = null;
+      if (this.state.mode === "json" && this.mdTextarea) {
+        this.state.jsonSource = this.mdTextarea.value;
+        this.state.sourceDirty = this.mdTextarea.value !== this.state.originalSource;
+      } else {
+        this.ensureEditorSyncedFromSource();
+      }
+    }
+    if (!preserveLiveFind) {
+      this.clearFindHighlights?.();
+    }
     const isStruct = this.state.mode === "json";
     const isBig = !!this._bigText;
+    const rawHtml = (isStruct || isBig)
+      ? ""
+      : (this.editor
+        ? (preserveLiveFind
+          ? this.editor.innerHTML.replace(/<mark class="air-find-hit(?:\s+active)?">([\s\S]*?)<\/mark>/gi, "$1")
+          : this.editor.innerHTML)
+        : "");
     return {
       state: {
         ...this.state,
@@ -3403,14 +4315,18 @@ export const WordStudio = {
         painterStyle: this.state.painterStyle ? { ...this.state.painterStyle } : null,
         watermarkStyle: this.state.watermarkStyle ? { ...this.state.watermarkStyle } : null
       },
-      html: (isStruct || isBig) ? "" : (this.editor ? this.editor.innerHTML : ""),
+      html: rawHtml,
       mdValue: this.mdTextarea ? this.mdTextarea.value : "",
       editorFontFamily: this.editor?.style?.fontFamily || "",
       editorFontSize: this.editor?.style?.fontSize || "",
+      editorLineHeight: this.editor?.style?.lineHeight || "",
+      paperFontFamily: this.paperEl?.style?.fontFamily || "",
       paperLandscape: this.paperEl?.classList?.contains("page-landscape") || false,
       paperMarginNarrow: this.paperEl?.classList?.contains("margin-narrow") || false,
       paperMarginWide: this.paperEl?.classList?.contains("margin-wide") || false,
       paperMarginGbt: this.paperEl?.classList?.contains("margin-gbt9704") || false,
+      undoStack: Array.isArray(this.undoStack) ? [...this.undoStack] : [],
+      redoStack: Array.isArray(this.redoStack) ? [...this.redoStack] : [],
       _largeDocState: this._largeDocState || null,
       _bigText: this._bigText ? { ...this._bigText } : null,
       _bigTextPageCache: this._bigText ? new Map(this._bigTextPageCache) : null,
@@ -3421,16 +4337,28 @@ export const WordStudio = {
 
   restoreTabState(snap) {
     if (!snap || !snap.state) return;
+    if (this._wysiwygInputTimer) { clearTimeout(this._wysiwygInputTimer); this._wysiwygInputTimer = null; }
+    if (this._mdInputTimer) { clearTimeout(this._mdInputTimer); this._mdInputTimer = null; }
+    this.hideImgQuickBar();
+    this._savedRange = null;
     this.closeFindBar?.();
     if (this.state.structuredFullscreen) this.toggleStructuredFullscreen(false);
     this.exitBigTextMode();
     this._parsedCache = null;
     this._lastStructuredSig = "";
     this._largeDocState = snap._largeDocState || null;
+    this.undoStack = Array.isArray(snap.undoStack) ? [...snap.undoStack] : [];
+    this.redoStack = Array.isArray(snap.redoStack) ? [...snap.redoStack] : [];
+
+    // Reset JSON query bar so previous tab's query never leaks
+    const qInp = document.getElementById("json-query-input");
+    if (qInp) qInp.value = "";
+    this.runJsonPathQuery("");
 
     this.state = {
       ...this.state,
       ...snap.state,
+      footerLeft: snap.state.footerLeft ?? "",
       comments: Array.isArray(snap.state.comments) ? snap.state.comments.map(c => ({ ...c })) : [],
       painterStyle: snap.state.painterStyle ? { ...snap.state.painterStyle } : null,
       watermarkStyle: snap.state.watermarkStyle ? { ...snap.state.watermarkStyle } : { color: "#64748b", opacity: 0.08, angle: -28, fontSize: 28 },
@@ -3438,17 +4366,26 @@ export const WordStudio = {
     };
 
     if (this.paperEl) {
+      this.paperEl.style.fontFamily = snap.paperFontFamily || "";
       this.paperEl.classList.toggle("page-landscape", !!snap.paperLandscape);
       this.paperEl.classList.toggle("margin-narrow", !!snap.paperMarginNarrow);
       this.paperEl.classList.toggle("margin-wide", !!snap.paperMarginWide);
       this.paperEl.classList.toggle("margin-gbt9704", !!snap.paperMarginGbt);
-      this.paperEl.classList.toggle("fluid-layout", !!this.state.fluidLayout);
+      this.paperEl.classList.toggle("fluid-mode", !!this.state.fluidLayout);
+      this.paperEl.classList.toggle("focus-para-mode", !!this.state.focusParagraph);
     }
     if (this.editor) {
       this.editor.style.fontFamily = snap.editorFontFamily || "";
       this.editor.style.fontSize = snap.editorFontSize || "";
+      this.editor.style.lineHeight = snap.editorLineHeight || "";
       this.editor.classList.toggle("indent-2em", !!this.state.indent2em);
       this.editor.classList.toggle("show-pilcrow", !!this.state.showPilcrow);
+      this.editor.classList.toggle("track-changes-active", !!this.state.trackChanges);
+    }
+    const lhSel = document.getElementById("word-lineheight-select");
+    if (lhSel && (snap.editorLineHeight || "1.5")) {
+      const lhVal = snap.editorLineHeight || "1.5";
+      if ([...lhSel.options].some(o => o.value === lhVal)) lhSel.value = lhVal;
     }
     this.setColumns(this.state.pageColumns || 1, { silent: true });
     this.setPageBgColor(this.state.pageBgColor || "", { silent: true });
@@ -3457,11 +4394,19 @@ export const WordStudio = {
     if (fontSel && this.state.lockedFont) {
       ensureFontOptionInSelect(fontSel, this.state.lockedFont);
     }
+    document.getElementById("word-btn-fluid")?.classList.toggle("active", !!this.state.fluidLayout);
     document.getElementById("word-btn-indent2em")?.classList.toggle("active", !!this.state.indent2em);
     document.getElementById("word-btn-cover-skip")?.classList.toggle("active", !!this.state.coverSkipPageNum);
     document.getElementById("word-btn-auto-number")?.classList.toggle("active", !!this.state.autoNumbered);
     document.getElementById("word-btn-pilcrow")?.classList.toggle("active", !!this.state.showPilcrow);
     document.getElementById("word-btn-ruler")?.classList.toggle("active", !!this.state.showRuler);
+    document.getElementById("word-btn-focus-para")?.classList.toggle("active", !!this.state.focusParagraph);
+    document.getElementById("md-btn-focus")?.classList.toggle("active", !!this.state.focusParagraph);
+    const syncBtn = document.getElementById("md-btn-sync-scroll");
+    if (syncBtn) {
+      syncBtn.classList.toggle("active", !!this.state.mdSyncScroll);
+      syncBtn.textContent = this.state.mdSyncScroll ? "✓ 双向同步滚动 (开)" : "双向同步滚动 (关)";
+    }
     const tcBtn = document.getElementById("word-btn-track-changes");
     if (tcBtn) {
       tcBtn.classList.toggle("active", !!this.state.trackChanges);
@@ -3473,15 +4418,19 @@ export const WordStudio = {
     }
     const hl = document.getElementById("word-header-left");
     const hr = document.getElementById("word-header-right");
+    const fl = document.getElementById("word-footer-left");
     if (hl) hl.textContent = this.state.headerLeft || "";
     if (hr) hr.textContent = this.state.headerRight || "";
-    this.setWatermark(this.state.watermark || "");
+    if (fl) fl.textContent = this.state.footerLeft || "";
+    const headerBand = hl?.closest(".word-header-zone");
+    if (headerBand) headerBand.style.display = "";
+    this.setWatermark(this.state.watermark || "", this.state.watermarkStyle);
     this.updatePageFooterNumbering();
     this.renderComments();
 
     if (snap._bigText) {
       this.state.mode = "wysiwyg";
-      this.setMode("wysiwyg", { silent: true });
+      this.setMode("wysiwyg", { silent: true, skipRender: true });
       this._bigText = { ...snap._bigText };
       this._bigTextPageCache = new Map(snap._bigTextPageCache || []);
       document.getElementById("studio-word")?.classList.add("structured-active");
@@ -3498,10 +4447,22 @@ export const WordStudio = {
     } else {
       const targetMode = this.state.mode || "wysiwyg";
       this.state.mode = "wysiwyg";
-      if (this.editor) this.editor.innerHTML = snap.html || "<p></p>";
-      this.setMode(targetMode, { silent: true });
       if ((targetMode === "split-md" || targetMode === "raw-md") && this.mdTextarea) {
-        this.mdTextarea.value = snap.mdValue ?? htmlToMarkdown(this.editor);
+        const mdSrc = (snap.mdValue !== undefined && snap.mdValue !== "")
+          ? snap.mdValue
+          : (snap.state?.mdValue || htmlToMarkdown(snap.html || ""));
+        this.mdTextarea.value = mdSrc;
+        if (this.editor) {
+          this.editor.innerHTML = snap.html || enhanceMarkdownProHtml(markdownToHtml(mdSrc), mdSrc);
+          this.repairBrokenImages();
+        }
+        this.setMode(targetMode, { silent: true, skipRender: true });
+      } else {
+        if (this.editor) {
+          this.editor.innerHTML = snap.html || "<p></p>";
+          this.repairBrokenImages();
+        }
+        this.setMode(targetMode, { silent: true, skipRender: true });
       }
       this.refreshOutlineAndStats();
     }
@@ -3739,6 +4700,7 @@ export const WordStudio = {
   },
 
   openParagraphSetupModal() {
+    this.saveEditorSelection();
     const blk = this._getActiveBlockElement() || this.editor.querySelector("p");
     const cs = blk ? window.getComputedStyle(blk) : null;
     const curAlign = blk?.style?.textAlign || cs?.textAlign || "left";
@@ -3802,6 +4764,7 @@ export const WordStudio = {
       confirmText: "应用到当前段落",
       onConfirm: (body) => {
         if (!blk) return;
+        this.pushUndoSnapshot();
         blk.style.textAlign = body.querySelector("#para-align").value;
         blk.style.marginTop = `${Number(body.querySelector("#para-before").value || 0)}pt`;
         blk.style.marginBottom = `${Number(body.querySelector("#para-after").value || 0)}pt`;
@@ -3828,6 +4791,7 @@ export const WordStudio = {
         if (bdr === "bottom") blk.style.borderBottom = "1.5px solid #334155";
         else if (bdr === "left") { blk.style.borderLeft = "3px solid var(--mod-word)"; blk.style.paddingLeft = "12px"; }
         else if (bdr === "box") { blk.style.border = "1px solid #94a3b8"; blk.style.padding = "8px 12px"; }
+        this.restoreEditorSelection();
         this.syncFromWysiwyg();
         showToast("已更新当前段落排版属性（支持 DOCX 导出）");
       }
@@ -3835,6 +4799,7 @@ export const WordStudio = {
   },
 
   openCustomTableModal() {
+    this.saveEditorSelection();
     openModal({
       title: "插入自定义行列表格",
       bodyHtml: `
@@ -3861,6 +4826,7 @@ export const WordStudio = {
         const trs = Array.from({ length: Math.max(1, rows - 1) }, (_, r) =>
           `<tr>${Array.from({ length: cols }, (_, c) => `<td>单元格 ${r + 1}-${c + 1}</td>`).join("")}</tr>`
         ).join("");
+        this.restoreEditorSelection();
         this.insertHtmlAtEndOrSelection(`<table class="${cls}"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table><p></p>`);
         const tables = this.editor.querySelectorAll("table");
         this.activeTableEl = tables[tables.length - 1] || null;
@@ -3901,6 +4867,7 @@ export const WordStudio = {
   },
 
   insertFootnote() {
+    this.saveEditorSelection();
     openModal({
       title: "插入自动编号脚注",
       bodyHtml: `<div class="dialog-field"><label>脚注注释内容（自动编号并支持 DOCX 导出）</label><textarea class="dialog-input" id="fn-text-inp" rows="3" placeholder="输入引文来源、术语说明或数据注脚..."></textarea></div>`,
@@ -3909,6 +4876,7 @@ export const WordStudio = {
       onConfirm: (body) => {
         const noteText = (body.querySelector("#fn-text-inp")?.value || "").trim();
         if (!noteText) return false;
+        this.restoreEditorSelection();
         const existingCount = this.editor.querySelectorAll(".word-fn-ref").length;
         const id = existingCount + 1;
         this.insertHtmlAtEndOrSelection(`<sup class="word-fn-ref" data-fn-id="${id}"><a href="#word-fn-${id}" title="${escapeXml(noteText)}">[${id}]</a></sup>`);
@@ -3949,6 +4917,7 @@ export const WordStudio = {
   },
 
   insertBookmark() {
+    this.saveEditorSelection();
     openModal({
       title: "插入文档书签锚点",
       bodyHtml: `<div class="dialog-field"><label>书签名称</label><input type="text" class="dialog-input" id="bm-name-inp" placeholder="如：关键结论、财务附录" /></div>`,
@@ -3957,6 +4926,7 @@ export const WordStudio = {
       onConfirm: (body) => {
         const name = (body.querySelector("#bm-name-inp")?.value || "").trim();
         if (!name) return false;
+        this.restoreEditorSelection();
         const safeId = `bm-${name.replace(/[^\w\u4e00-\u9fa5-]/g, "_")}`;
         this.insertHtmlAtEndOrSelection(`<span class="word-bookmark" id="${escapeXml(safeId)}" data-bookmark="${escapeXml(name)}" title="书签：${escapeXml(name)}">🔖${escapeXml(name)}</span> `);
         this.syncFromWysiwyg();
@@ -3966,6 +4936,7 @@ export const WordStudio = {
   },
 
   openSymbolModal() {
+    this.saveEditorSelection();
     const groups = [
       { name: "常用标点与序号", chars: ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩", "「", "」", "『", "』", "【", "】", "§", "※", "℃", "‰", "—", "…", "•", "·"] },
       { name: "数学与公式符号", chars: ["±", "×", "÷", "≠", "≈", "≤", "≥", "∞", "∑", "∏", "√", "∫", "∂", "∆", "π", "α", "β", "γ", "δ", "λ", "μ", "σ", "ω", "∈", "∉", "⊂", "∪", "∩", "∀", "∃"] },
@@ -3987,6 +4958,7 @@ export const WordStudio = {
         body.querySelectorAll(".sym-pick-btn").forEach(btn => {
           btn.onclick = () => {
             const sym = btn.getAttribute("data-sym");
+            this.restoreEditorSelection();
             this.insertHtmlAtEndOrSelection(escapeXml(sym));
             close();
             showToast(`已插入符号 ${sym}`);
@@ -4017,6 +4989,9 @@ export const WordStudio = {
 
   acceptAllRevisions() {
     if (!this.editor) return;
+    const revs = this.editor.querySelectorAll("ins.word-rev-ins, ins, del.word-rev-del, del");
+    if (!revs.length) { showToast("当前文档暂无待处理修订"); return; }
+    this.pushUndoSnapshot();
     let count = 0;
     this.editor.querySelectorAll("ins.word-rev-ins, ins").forEach(el => {
       const parent = el.parentNode;
@@ -4029,11 +5004,14 @@ export const WordStudio = {
       count++;
     });
     this.syncFromWysiwyg();
-    showToast(count > 0 ? `已接受全部 ${count} 处文档修订` : "当前文档暂无待处理修订");
+    showToast(`已接受全部 ${count} 处文档修订`);
   },
 
   rejectAllRevisions() {
     if (!this.editor) return;
+    const revs = this.editor.querySelectorAll("ins.word-rev-ins, ins, del.word-rev-del, del");
+    if (!revs.length) { showToast("当前文档暂无待处理修订"); return; }
+    this.pushUndoSnapshot();
     let count = 0;
     this.editor.querySelectorAll("ins.word-rev-ins, ins").forEach(el => {
       el.remove();
@@ -4046,10 +5024,11 @@ export const WordStudio = {
       count++;
     });
     this.syncFromWysiwyg();
-    showToast(count > 0 ? `已拒绝全部 ${count} 处文档修订` : "当前文档暂无待处理修订");
+    showToast(`已拒绝全部 ${count} 处文档修订`);
   },
 
   openWordContextMenu(x, y, targetEl) {
+    this.saveEditorSelection();
     const menu = this.ctxMenuEl;
     if (!menu) return;
     const revEl = targetEl?.closest?.("ins, del");
@@ -4063,6 +5042,7 @@ export const WordStudio = {
         {
           label: "✓ 接受此项修订",
           act: () => {
+            this.pushUndoSnapshot();
             if (revEl.tagName === "INS") {
               while (revEl.firstChild) revEl.parentNode.insertBefore(revEl.firstChild, revEl);
             }
@@ -4074,6 +5054,7 @@ export const WordStudio = {
         {
           label: "✕ 拒绝此项修订",
           act: () => {
+            this.pushUndoSnapshot();
             if (revEl.tagName === "DEL") {
               while (revEl.firstChild) revEl.parentNode.insertBefore(revEl.firstChild, revEl);
             }
@@ -4087,11 +5068,12 @@ export const WordStudio = {
     }
 
     items.push(
-      { label: "加粗 / 取消加粗 (⌘B)", act: () => { this.editor.focus(); document.execCommand("bold"); this.syncFromWysiwyg(); this.syncToolbarToCursor(); } },
-      { label: "斜体 / 取消斜体 (⌘I)", act: () => { this.editor.focus(); document.execCommand("italic"); this.syncFromWysiwyg(); this.syncToolbarToCursor(); } },
-      { label: "清除选中格式", act: () => { this.editor.focus(); document.execCommand("removeFormat"); this.syncFromWysiwyg(); this.syncToolbarToCursor(); } },
+      { label: "加粗 / 取消加粗 (⌘B)", act: () => { this.restoreEditorSelection(); this.pushUndoSnapshot(); document.execCommand("bold"); this.syncFromWysiwyg(); this.syncToolbarToCursor(); } },
+      { label: "斜体 / 取消斜体 (⌘I)", act: () => { this.restoreEditorSelection(); this.pushUndoSnapshot(); document.execCommand("italic"); this.syncFromWysiwyg(); this.syncToolbarToCursor(); } },
+      { label: "清除选中格式", act: () => { this.restoreEditorSelection(); this.pushUndoSnapshot(); document.execCommand("removeFormat"); this.syncFromWysiwyg(); this.syncToolbarToCursor(); } },
       { sep: true },
       { label: "段落详细设置...", act: () => this.openParagraphSetupModal() },
+      { label: "页眉与页脚设置...", act: () => this.openHeaderFooterModal() },
       { label: "插入超链接...", act: () => this.openLinkModal() },
       { label: "插入批注...", act: () => document.getElementById("word-btn-comment")?.click() },
       { label: "插入脚注 [1]...", act: () => this.insertFootnote() }
@@ -4133,6 +5115,11 @@ export const WordStudio = {
      & AirDoc Notion-Style / Slash Command Palette
      ======================================================================== */
   loadMarkdownDocument({ title = "笔记.md", markdown = "" } = {}) {
+    if (this._wysiwygInputTimer) { clearTimeout(this._wysiwygInputTimer); this._wysiwygInputTimer = null; }
+    if (this._mdInputTimer) { clearTimeout(this._mdInputTimer); this._mdInputTimer = null; }
+    this.undoStack = [];
+    this.redoStack = [];
+    this._savedRange = null;
     this.exitBigTextMode();
     const cleanTitle = String(title || "笔记").replace(/\.[^.]+$/, "") || "笔记";
     this.state.title = cleanTitle;
@@ -4175,6 +5162,7 @@ export const WordStudio = {
       if (!cb) return;
       const idx = Number(cb.getAttribute("data-md-task-idx"));
       if (this.state.mode === "split-md" || this.state.mode === "raw-md") {
+        this.pushUndoSnapshot();
         this.mdTextarea.value = toggleNthMarkdownCheckbox(this.mdTextarea.value, idx, cb.checked);
         this.notifyChanged();
       }
@@ -4285,6 +5273,7 @@ export const WordStudio = {
     if (this.state.mode !== "split-md" && this.state.mode !== "raw-md") {
       this.setMode("split-md", { silent: true });
     }
+    this.pushUndoSnapshot();
     const start = ta.selectionStart ?? ta.value.length;
     const end = ta.selectionEnd ?? ta.value.length;
     const selected = ta.value.slice(start, end);
@@ -4334,6 +5323,7 @@ export const WordStudio = {
     };
     const text = snippets[kind];
     if (!text) return;
+    this.pushUndoSnapshot();
     const ta = this.mdTextarea;
     if (kind === "frontmatter") {
       ta.value = text + ta.value.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
@@ -4365,6 +5355,7 @@ export const WordStudio = {
       `,
       confirmText: "生成并插入表格",
       onConfirm: () => {
+        this.pushUndoSnapshot();
         const cols = Math.max(2, Math.min(8, Number(document.getElementById("mdtb-cols")?.value) || 4));
         const rows = Math.max(1, Math.min(15, Number(document.getElementById("mdtb-rows")?.value) || 3));
         const align = document.getElementById("mdtb-align")?.value || "left";
@@ -4393,6 +5384,7 @@ export const WordStudio = {
       showToast("文档中暂无 # 标题，无法生成目录", "i");
       return;
     }
+    this.pushUndoSnapshot();
     const fmMatch = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(ta.value);
     const insertAt = fmMatch ? fmMatch[0].length : 0;
     ta.value = ta.value.slice(0, insertAt) + toc + "\n" + ta.value.slice(insertAt);
@@ -4408,6 +5400,7 @@ export const WordStudio = {
       showToast("所有 Markdown 管道表格已对齐工整", "i");
       return;
     }
+    this.pushUndoSnapshot();
     ta.value = next;
     ta.dispatchEvent(new Event("input", { bubbles: true }));
     showToast("已一键自动对齐全文所有 Markdown 管道表格");
@@ -4416,6 +5409,7 @@ export const WordStudio = {
   shiftAllMarkdownHeadings(delta = 1) {
     const ta = this.mdTextarea;
     if (!ta) return;
+    this.pushUndoSnapshot();
     ta.value = shiftMarkdownHeadings(ta.value, delta);
     ta.dispatchEvent(new Event("input", { bubbles: true }));
     showToast(delta < 0 ? "已将全文 Markdown 标题整体升级 (H2 → H1)" : "已将全文 Markdown 标题整体降级 (H1 → H2)");
@@ -4470,6 +5464,7 @@ export const WordStudio = {
           btn.addEventListener("click", () => {
             const target = (btn.getAttribute("data-modal-jump") || "").toLowerCase();
             closeModal();
+            this.ensureEditorSyncedFromSource();
             const h = Array.from(this.editor.querySelectorAll("h1, h2, h3, h4")).find(el => (el.textContent || "").toLowerCase().includes(target));
             if (h) { h.scrollIntoView({ behavior: "smooth", block: "center" }); showToast(`已跳转至「${h.textContent.trim()}」`); }
             else showToast(`当前文档暂无匹配章节「${btn.getAttribute("data-modal-jump")}」`, "i");
@@ -4480,6 +5475,7 @@ export const WordStudio = {
   },
 
   async copyMarkdownAsRichHtml() {
+    this.ensureEditorSyncedFromSource();
     const html = this.editor?.innerHTML || "";
     const plain = this.editor?.innerText || "";
     try {
@@ -4500,6 +5496,7 @@ export const WordStudio = {
   },
 
   exportStandaloneHtml() {
+    this.ensureEditorSyncedFromSource();
     const bodyHtml = this.state.mode === "split-md" || this.state.mode === "raw-md"
       ? enhanceMarkdownProHtml(markdownToHtml(this.mdTextarea?.value || ""), this.mdTextarea?.value || "")
       : (this.editor?.innerHTML || "");
@@ -4562,6 +5559,7 @@ export const WordStudio = {
   },
 
   openWordColCardsModal() {
+    this.saveEditorSelection();
     openModal({
       title: "插入多栏内容卡片",
       hideFooter: true,
@@ -4572,8 +5570,8 @@ export const WordStudio = {
         </div>
       `,
       onMount: (body, closeModal) => {
-        body.querySelector("#wcol-pick-2")?.addEventListener("click", () => { closeModal(); this.insertWordColumnCards(2); });
-        body.querySelector("#wcol-pick-3")?.addEventListener("click", () => { closeModal(); this.insertWordColumnCards(3); });
+        body.querySelector("#wcol-pick-2")?.addEventListener("click", () => { closeModal(); this.restoreEditorSelection(); this.insertWordColumnCards(2); });
+        body.querySelector("#wcol-pick-3")?.addEventListener("click", () => { closeModal(); this.restoreEditorSelection(); this.insertWordColumnCards(3); });
       }
     });
   },
@@ -4584,6 +5582,7 @@ export const WordStudio = {
   },
 
   insertTemplateVariable() {
+    this.saveEditorSelection();
     openModal({
       title: "插入模板变量（供邮件合并 / 批量替换）",
       bodyHtml: `<div class="dialog-field"><label>变量名称（将插入为 {{变量名}}）</label><input id="wvar-name" class="dialog-input" value="客户姓名" placeholder="例如：客户姓名、公司名、签约日期"/></div>`,
@@ -4591,6 +5590,7 @@ export const WordStudio = {
       onConfirm: () => {
         const name = (document.getElementById("wvar-name")?.value || "").trim().replace(/[{}]/g, "");
         if (!name) return;
+        this.restoreEditorSelection();
         this.insertHtmlAtEndOrSelection(`<span class="word-tpl-var">{{${escapeXml(name)}}}</span>`);
         showToast(`已插入模板变量 {{${name}}}，可在「审阅 → 邮件合并」中一键批量填充`);
       }
@@ -4613,6 +5613,7 @@ export const WordStudio = {
         const sortParas = (asc) => {
           const ps = Array.from(this.editor.children).filter(el => el.tagName === "P" && el.textContent.trim());
           if (ps.length < 2) { showToast("正文段落不足 2 段，无需排序", "i"); return; }
+          this.pushUndoSnapshot();
           const sorted = [...ps].sort((a, b) => asc ? a.textContent.localeCompare(b.textContent, "zh-CN") : b.textContent.localeCompare(a.textContent, "zh-CN"));
           const parent = ps[0].parentNode;
           const anchor = ps[0];
@@ -4624,6 +5625,7 @@ export const WordStudio = {
         body.querySelector("#wtxt-sort-asc")?.addEventListener("click", () => sortParas(true));
         body.querySelector("#wtxt-sort-desc")?.addEventListener("click", () => sortParas(false));
         body.querySelector("#wtxt-dedup")?.addEventListener("click", () => {
+          this.pushUndoSnapshot();
           const seen = new Set();
           let removed = 0;
           Array.from(this.editor.querySelectorAll("p")).forEach(p => {
@@ -4637,6 +5639,7 @@ export const WordStudio = {
           showToast(removed > 0 ? `已智能清理 ${removed} 个重复段落` : "未检测到重复段落");
         });
         body.querySelector("#wtxt-quotes")?.addEventListener("click", () => {
+          this.pushUndoSnapshot();
           const walker = document.createTreeWalker(this.editor, NodeFilter.SHOW_TEXT, null);
           let count = 0;
           while (walker.nextNode()) {
@@ -4654,6 +5657,7 @@ export const WordStudio = {
   },
 
   openWordCompareModal() {
+    this.ensureEditorSyncedFromSource();
     const currentText = (this.editor?.innerText || "").trim();
     openModal({
       title: "文档版本红线对比（MS Word Compare）",
@@ -4698,6 +5702,7 @@ export const WordStudio = {
         });
         applyBtn?.addEventListener("click", () => {
           if (!lastDiffHtml) return;
+          this.pushUndoSnapshot();
           this.editor.innerHTML = lastDiffHtml;
           this.syncFromWysiwyg();
           closeModal();
@@ -4708,6 +5713,8 @@ export const WordStudio = {
   },
 
   openMailMergeModal() {
+    this.saveEditorSelection();
+    this.ensureEditorSyncedFromSource();
     const html = this.editor?.innerHTML || "";
     const vars = extractTemplateVariables(html);
     if (vars.length === 0) {
@@ -4716,6 +5723,7 @@ export const WordStudio = {
         bodyHtml: `<p style="font-size:13px;color:var(--ink-secondary);line-height:1.6;">当前文档尚未包含 <code>{{变量名}}</code> 占位符。<br/>点击下方按钮立即插入示例变量（如 <code>{{客户姓名}}</code>、<code>{{公司名称}}</code>、<code>{{签约金额}}</code>），随后即可一键批量替换生成定制文档！</p>`,
         confirmText: "插入示例模板变量",
         onConfirm: () => {
+          this.restoreEditorSelection();
           this.insertHtmlAtEndOrSelection(`<p>致 <span class="word-tpl-var">{{客户姓名}}</span>（<span class="word-tpl-var">{{公司名称}}</span>）：感谢贵司确认本项目合作，本次签约总金额为 <span class="word-tpl-var">{{签约金额}}</span>。</p>`);
           setTimeout(() => this.openMailMergeModal(), 60);
         }
@@ -4734,6 +5742,7 @@ export const WordStudio = {
       bodyHtml: `<div class="wmm-fields">${fieldsHtml}</div>`,
       confirmText: "一键批量填充到正文",
       onConfirm: () => {
+        this.pushUndoSnapshot();
         const map = {};
         document.querySelectorAll(".wmm-val-input").forEach(inp => {
           map[inp.getAttribute("data-wmm-var")] = inp.value;
@@ -4842,6 +5851,18 @@ export const WordStudio = {
 
   _parseCurrentJsonForTools() {
     const raw = this.state.mode === "json" ? (this.mdTextarea?.value || "") : (this.state.jsonSource || "");
+    const kind = this.state.structuredKind || "json";
+    if (kind === "yaml") {
+      try { return parseYamlToJson(raw); } catch (_) {}
+    } else if (kind === "xml") {
+      try { return parseXmlToJson(raw); } catch (_) {}
+    } else if (kind === "conf") {
+      try {
+        const res = analyzeStructuredText(raw, "conf");
+        if (res && res.ok && res.value !== undefined) return res.value;
+      } catch (_) {}
+      try { return parseTomlToJson(raw); } catch (_) {}
+    }
     try {
       return JSON.parse(raw);
     } catch (_) {
@@ -4849,13 +5870,19 @@ export const WordStudio = {
     }
   },
 
-  _applyTransformedJsonText(nextText, nextKind = "json", toastMsg = "") {
+  _applyTransformedJsonText(nextText, nextKind = "json", toastMsg = "", nextExt = "") {
+    this.pushUndoSnapshot();
+    const extByKind = { json: ".json", yaml: ".yaml", xml: ".xml", conf: ".toml", sql: ".sql" };
+    const titleByKind = { json: "JSON 源码", yaml: "YAML 源码", xml: "XML 源码", conf: "CONF 源码", sql: "SQL 源码" };
     this.mdTextarea.value = nextText;
     this.state.jsonSource = nextText;
     this.state.structuredKind = nextKind;
+    this.state.structuredExt = nextExt || extByKind[nextKind] || this.state.structuredExt || ".json";
     this.state.sourceDirty = nextText !== this.state.originalSource;
     const kindSel = document.getElementById("struct-kind-select");
     if (kindSel) kindSel.value = nextKind;
+    const hdrTitle = this.mdSplitPane?.querySelector?.(".md-pane-header > span");
+    if (hdrTitle && titleByKind[nextKind]) hdrTitle.textContent = titleByKind[nextKind];
     this._sourceVersion++;
     this._parsedCache = null;
     this.renderStructuredPreview(nextText, { applyToTextarea: false });
@@ -4901,7 +5928,7 @@ export const WordStudio = {
     const raw = this.mdTextarea?.value || "";
     try {
       const { formatted, repaired } = repairBrokenJson(raw);
-      this._applyTransformedJsonText(formatted, "json", repaired ? "已智能修复残缺 JSON 并完成 2 空格整理" : "JSON 语法已完全合法，已完成格式化");
+      this._applyTransformedJsonText(formatted, "json", repaired ? "已智能修复残缺 JSON 并完成 2 空格整理" : "JSON 语法已完全合法，已完成格式化", ".json");
     } catch (err) {
       showToast(`无法自动修复该 JSON：${err.message}`, "!");
     }
@@ -4912,42 +5939,51 @@ export const WordStudio = {
     try {
       let out = "";
       let nextKind = this.state.structuredKind;
+      let nextExt = "";
       let label = "";
       if (target === "escape") {
         out = escapeJsonAsString(raw);
+        nextKind = "json";
+        nextExt = ".json";
         label = "已转义为 JSON 字符串";
       } else if (target === "unescape") {
         out = unescapeJsonString(raw);
         nextKind = "json";
+        nextExt = ".json";
         label = "已反转义并还原为标准 JSON";
       } else if (target === "from-yaml") {
         out = JSON.stringify(parseYamlToJson(raw), null, 2);
         nextKind = "json";
+        nextExt = ".json";
         label = "已将 YAML 解析转换为标准 JSON";
       } else if (target === "from-xml") {
         out = JSON.stringify(parseXmlToJson(raw), null, 2);
         nextKind = "json";
+        nextExt = ".json";
         label = "已将 XML 解析转换为标准 JSON";
       } else if (target === "from-toml") {
         out = JSON.stringify(parseTomlToJson(raw), null, 2);
         nextKind = "json";
+        nextExt = ".json";
         label = "已将 TOML/INI 解析转换为标准 JSON";
       } else if (target === "from-query") {
         out = JSON.stringify(parseQueryStringToJson(raw), null, 2);
         nextKind = "json";
+        nextExt = ".json";
         label = "已将 URL Query 参数解析为 JSON";
       } else if (target === "from-jwt") {
         out = JSON.stringify(decodeJwtToken(raw), null, 2);
         nextKind = "json";
+        nextExt = ".json";
         label = "已离线解码 JWT Header / Payload（零上传）";
       } else {
         const data = this._parseCurrentJsonForTools();
-        if (target === "yaml") { out = jsonToYaml(data); nextKind = "yaml"; label = "已转换为 YAML 格式"; }
-        else if (target === "xml") { out = jsonToXml(data, "root"); nextKind = "xml"; label = "已转换为标准 XML 格式"; }
-        else if (target === "toml") { out = jsonToToml(data); nextKind = "conf"; label = "已转换为 TOML 配置格式"; }
+        if (target === "yaml") { out = jsonToYaml(data); nextKind = "yaml"; nextExt = ".yaml"; label = "已转换为 YAML 格式"; }
+        else if (target === "xml") { out = jsonToXml(data, "root"); nextKind = "xml"; nextExt = ".xml"; label = "已转换为标准 XML 格式"; }
+        else if (target === "toml") { out = jsonToToml(data); nextKind = "conf"; nextExt = ".toml"; label = "已转换为 TOML 配置格式"; }
       }
       if (!out) return;
-      this._applyTransformedJsonText(out, nextKind, label);
+      this._applyTransformedJsonText(out, nextKind, label, nextExt);
     } catch (err) {
       showToast(`格式转换失败：${err.message}`, "!");
     }
@@ -4988,7 +6024,7 @@ export const WordStudio = {
         next = dedup(data);
         msg = "已对 JSON 中所有数组执行深度去重";
       }
-      this._applyTransformedJsonText(JSON.stringify(next, null, 2), "json", msg);
+      this._applyTransformedJsonText(JSON.stringify(next, null, 2), "json", msg, ".json");
     } catch (err) {
       showToast(`JSON 转换失败：${err.message}`, "!");
     }

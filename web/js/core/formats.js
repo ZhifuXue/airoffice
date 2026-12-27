@@ -48,18 +48,79 @@ export function renderMermaidFlowchartSvg(rawCode) {
     return null;
   };
 
+  const parseMermaidEdgeLine = (ln) => {
+    // Handle A -- label --> B and A -. label .-> B first without backtracking
+    const inlineDashArrow = ln.indexOf("-->");
+    if (inlineDashArrow > 0) {
+      const lhs = ln.slice(0, inlineDashArrow).trim();
+      const rhs = ln.slice(inlineDashArrow + 3).trim();
+      if (lhs && rhs) {
+        if (rhs.startsWith("|")) {
+          const endPipe = rhs.indexOf("|", 1);
+          if (endPipe > 0) {
+            const target = rhs.slice(endPipe + 1).trim();
+            const isDotted = lhs.endsWith("-.");
+            const cleanLhs = isDotted ? lhs.slice(0, -2).trim() : lhs;
+            return { fromRaw: cleanLhs, toRaw: target, label: rhs.slice(1, endPipe).trim(), dashed: isDotted };
+          }
+        }
+        const midDash = lhs.indexOf(" -- ");
+        if (midDash > 0) {
+          return { fromRaw: lhs.slice(0, midDash).trim(), toRaw: rhs, label: lhs.slice(midDash + 4).trim(), dashed: false };
+        }
+        const isDotted = lhs.endsWith("-.");
+        const cleanLhs = isDotted ? lhs.slice(0, -2).trim() : lhs;
+        return { fromRaw: cleanLhs, toRaw: rhs, label: "", dashed: isDotted };
+      }
+    }
+    const dottedArrow = ln.indexOf(".->");
+    if (dottedArrow > 0) {
+      const lhs = ln.slice(0, dottedArrow).trim();
+      const rhs = ln.slice(dottedArrow + 3).trim();
+      if (lhs && rhs) {
+        if (rhs.startsWith("|")) {
+          const endPipe = rhs.indexOf("|", 1);
+          if (endPipe > 0) {
+            const cleanLhs = lhs.endsWith("-") ? lhs.slice(0, -1).trim() : lhs;
+            return { fromRaw: cleanLhs, toRaw: rhs.slice(endPipe + 1).trim(), label: rhs.slice(1, endPipe).trim(), dashed: true };
+          }
+        }
+        const midDot = lhs.indexOf(" -. ");
+        if (midDot > 0) {
+          return { fromRaw: lhs.slice(0, midDot).trim(), toRaw: rhs, label: lhs.slice(midDot + 4).trim(), dashed: true };
+        }
+        const cleanLhs = lhs.endsWith("-") ? lhs.slice(0, -1).trim() : lhs;
+        return { fromRaw: cleanLhs, toRaw: rhs, label: "", dashed: true };
+      }
+    }
+    for (const op of ["==>", "---"]) {
+      const idx = ln.indexOf(op);
+      if (idx > 0) {
+        const lhs = ln.slice(0, idx).trim();
+        let rhs = ln.slice(idx + op.length).trim();
+        let label = "";
+        if (rhs.startsWith("|")) {
+          const endPipe = rhs.indexOf("|", 1);
+          if (endPipe > 0) {
+            label = rhs.slice(1, endPipe).trim();
+            rhs = rhs.slice(endPipe + 1).trim();
+          }
+        }
+        if (lhs && rhs) return { fromRaw: lhs, toRaw: rhs, label, dashed: false };
+      }
+    }
+    return null;
+  };
+
   for (let i = 1; i < lines.length; i++) {
     const ln = lines[i];
     if (/^(?:subgraph|end|style|classDef|class|click|linkStyle)\b/i.test(ln)) continue;
-    // Match edges like A[foo] -->|label| B{bar}, A -.-> B, A -- label --> B
-    const edgeRe = /^(.+?)\s*(-->|-\.->|==>|--)\s*(?:\|([^|]*)\|\s*|([^-=>\s][^->]*?)\s*-->\s*)?(.+)$/;
-    const m = ln.match(edgeRe);
-    if (m) {
-      const fromId = registerNode(m[1]);
-      const toId = registerNode(m[5]);
-      const edgeLabel = (m[3] || m[4] || "").trim();
+    const parsedEdge = parseMermaidEdgeLine(ln);
+    if (parsedEdge) {
+      const fromId = registerNode(parsedEdge.fromRaw);
+      const toId = registerNode(parsedEdge.toRaw);
       if (fromId && toId) {
-        edges.push({ from: fromId, to: toId, label: edgeLabel, dashed: m[2] === "-.->" });
+        edges.push({ from: fromId, to: toId, label: parsedEdge.label, dashed: parsedEdge.dashed });
       }
     } else {
       registerNode(ln);
@@ -211,13 +272,31 @@ export function renderMermaidFlowchartSvg(rawCode) {
 
 /* ---------- 1. GFM Markdown -> Rich Semantic HTML ---------- */
 export function markdownToHtml(md) {
-  const lines = String(md ?? "").replace(/\r\n/g, "\n").split("\n");
+  let raw = String(md ?? "").replace(/\r\n/g, "\n");
   const out = [];
+
+  // Strip leading YAML frontmatter and render as clean property card once (no duplicate <hr>)
+  const fmMatch = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(raw);
+  if (fmMatch) {
+    const fmLines = fmMatch[1].split("\n").map(l => l.trim()).filter(Boolean);
+    const pairs = fmLines
+      .map(l => /^([A-Za-z0-9_.\-\u4e00-\u9fa5]+)\s*:\s*(.*)$/.exec(l))
+      .filter(Boolean);
+    if (pairs.length > 0 && pairs.length >= Math.ceil(fmLines.length * 0.6)) {
+      out.push(`<div class="md-frontmatter-card" contenteditable="false"><div class="md-fm-title">文档属性 · YAML Frontmatter</div><div class="md-fm-grid">${pairs.map(m => `<span class="md-fm-key">${escapeXml(m[1])}</span><span class="md-fm-val">${escapeXml(m[2])}</span>`).join("")}</div></div>`);
+      raw = raw.slice(fmMatch[0].length);
+    }
+  }
+
+  const lines = raw.split("\n");
   let inCode = false;
   let codeLang = "";
   let codeBuf = [];
+  let inMath = false;
+  let mathBuf = [];
   let listType = null; // 'ul' | 'ol'
   let tableBuf = [];
+  let quoteBuf = [];
 
   const closeList = () => {
     if (listType) {
@@ -226,17 +305,36 @@ export function markdownToHtml(md) {
     }
   };
 
+  const flushQuote = () => {
+    if (quoteBuf.length === 0) return;
+    out.push(`<blockquote>${quoteBuf.map(l => formatInlineMd(l)).join("<br/>")}</blockquote>`);
+    quoteBuf = [];
+  };
+
   const flushTable = () => {
     if (tableBuf.length === 0) return;
     const rows = tableBuf.map(r =>
       r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(c => c.trim())
     );
     const hasSep = rows.length >= 2 && rows[1].every(c => /^:?-{2,}:?$/.test(c));
+    const colAligns = hasSep
+      ? rows[1].map(c => {
+          const l = c.startsWith(":");
+          const r = c.endsWith(":");
+          if (l && r) return "center";
+          if (r) return "right";
+          return "left";
+        })
+      : [];
+    const alignAttr = (idx) => {
+      const a = colAligns[idx];
+      return a && a !== "left" ? ` style="text-align:${a};"` : "";
+    };
     let html = `<table>`;
     if (hasSep) {
-      html += `<thead><tr>${rows[0].map(c => `<th>${formatInlineMd(c)}</th>`).join("")}</tr></thead><tbody>`;
+      html += `<thead><tr>${rows[0].map((c, idx) => `<th${alignAttr(idx)}>${formatInlineMd(c)}</th>`).join("")}</tr></thead><tbody>`;
       for (let i = 2; i < rows.length; i++) {
-        html += `<tr>${rows[i].map(c => `<td>${formatInlineMd(c)}</td>`).join("")}</tr>`;
+        html += `<tr>${rows[i].map((c, idx) => `<td${alignAttr(idx)}>${formatInlineMd(c)}</td>`).join("")}</tr>`;
       }
       html += `</tbody>`;
     } else {
@@ -257,20 +355,23 @@ export function markdownToHtml(md) {
         return;
       }
     }
-    const langBadge = lang ? `<div style="font-size:11px;color:var(--ink-tertiary);margin-bottom:4px;font-family:var(--font-mono);">${escapeXml(lang)}</div>` : "";
-    out.push(`<pre style="background:hsla(24,12%,50%,0.08);padding:12px 14px;border-radius:8px;overflow-x:auto;font-family:var(--font-mono);font-size:13px;line-height:1.55;margin:14px 0;">${langBadge}<code>${escapeXml(rawCode)}</code></pre>`);
+    const langBadge = lang ? `<div class="code-lang-badge" style="font-size:11px;color:var(--ink-tertiary);margin-bottom:4px;font-family:var(--font-mono);">${escapeXml(lang)}</div>` : "";
+    const langAttr = lang ? ` data-lang="${escapeXml(lang)}"` : "";
+    out.push(`<pre${langAttr} style="background:hsla(24,12%,50%,0.08);padding:12px 14px;border-radius:8px;overflow-x:auto;font-family:var(--font-mono);font-size:13px;line-height:1.55;margin:14px 0;">${langBadge}<code>${escapeXml(rawCode)}</code></pre>`);
   };
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    const trimmed = line.trim();
 
     // Fenced code blocks
-    if (line.trim().startsWith("```")) {
+    if (trimmed.startsWith("```")) {
       closeList();
       flushTable();
+      flushQuote();
       if (!inCode) {
         inCode = true;
-        codeLang = line.trim().slice(3).trim();
+        codeLang = trimmed.slice(3).trim();
         codeBuf = [];
       } else {
         inCode = false;
@@ -284,8 +385,62 @@ export function markdownToHtml(md) {
       continue;
     }
 
+    // Multi-line or single-line $$ ... $$ display LaTeX math block
+    if (inMath) {
+      if (trimmed === "$$" || trimmed.endsWith("$$")) {
+        if (trimmed !== "$$") mathBuf.push(trimmed.slice(0, -2));
+        inMath = false;
+        out.push(`<div class="md-math-raw">${escapeXml(mathBuf.join(" ").trim())}</div>`);
+        mathBuf = [];
+      } else {
+        mathBuf.push(line);
+      }
+      continue;
+    }
+    if (trimmed.startsWith("$$")) {
+      closeList();
+      flushTable();
+      flushQuote();
+      if (trimmed.length > 4 && trimmed.endsWith("$$")) {
+        out.push(`<div class="md-math-raw">${escapeXml(trimmed.slice(2, -2).trim())}</div>`);
+      } else {
+        inMath = true;
+        mathBuf = trimmed.length > 2 ? [trimmed.slice(2)] : [];
+      }
+      continue;
+    }
+
+    // Safe <details><summary>...</summary>...</details> collapsible toggle block
+    if (/^<details(?:\s+open)?\s*>/i.test(trimmed)) {
+      closeList();
+      flushTable();
+      flushQuote();
+      const isOpen = /\bopen\b/i.test(trimmed);
+      const detLines = [trimmed.replace(/^<details(?:\s+open)?\s*>/i, "")];
+      while (i + 1 < lines.length && !/<\/details\s*>/i.test(lines[i])) {
+        i++;
+        detLines.push(lines[i]);
+      }
+      const detRaw = detLines.join("\n").replace(/<\/details\s*>\s*$/i, "");
+      const sumM = /<summary\s*>([\s\S]*?)<\/summary\s*>/i.exec(detRaw);
+      const sumTxt = sumM ? sumM[1].replace(/<[^>]+>/g, "").trim() : "折叠详情";
+      const bodyMd = sumM ? detRaw.slice(sumM.index + sumM[0].length).trim() : detRaw.trim();
+      out.push(`<details class="word-toggle-block"${isOpen ? " open" : ""}><summary>${formatInlineMd(sumTxt)}</summary><div class="word-toggle-body">${markdownToHtml(bodyMd)}</div></details>`);
+      continue;
+    }
+
+    // Blockquote (group consecutive '>' lines into a single <blockquote> so multi-line [!TIP] Callouts work!)
+    if (trimmed.startsWith(">")) {
+      closeList();
+      flushTable();
+      quoteBuf.push(trimmed.replace(/^>\s?/, ""));
+      continue;
+    } else if (quoteBuf.length > 0) {
+      flushQuote();
+    }
+
     // GFM Pipe Table detection
-    if (/^\|.+\|$/.test(line.trim())) {
+    if (/^\|.+\|$/.test(trimmed)) {
       closeList();
       tableBuf.push(line);
       continue;
@@ -294,31 +449,24 @@ export function markdownToHtml(md) {
     }
 
     // Blank line
-    if (!line.trim()) {
+    if (!trimmed) {
       closeList();
       continue;
     }
 
     // Horizontal Rule
-    if (/^(-{3,}|\*{3,}|_{3,})$/.test(line.trim())) {
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
       closeList();
       out.push(`<hr style="border:none;border-top:1px solid hsla(24,12%,50%,0.22);margin:20px 0;"/>`);
       continue;
     }
 
-    // Headings
-    const hMatch = line.match(/^(#{1,4})\s+(.+)$/);
+    // Headings H1 - H6
+    const hMatch = line.match(/^(#{1,6})\s+(.+)$/);
     if (hMatch) {
       closeList();
-      const lvl = Math.min(3, hMatch[1].length);
+      const lvl = Math.min(6, hMatch[1].length);
       out.push(`<h${lvl}>${formatInlineMd(hMatch[2].trim())}</h${lvl}>`);
-      continue;
-    }
-
-    // Blockquote
-    if (line.trim().startsWith(">")) {
-      closeList();
-      out.push(`<blockquote>${formatInlineMd(line.trim().replace(/^>\s?/, ""))}</blockquote>`);
       continue;
     }
 
@@ -352,6 +500,10 @@ export function markdownToHtml(md) {
 
   closeList();
   flushTable();
+  flushQuote();
+  if (inMath && mathBuf.length) {
+    out.push(`<div class="md-math-raw">${escapeXml(mathBuf.join(" ").trim())}</div>`);
+  }
   if (inCode && codeBuf.length) {
     emitCodeBlock(codeLang, codeBuf);
   }
@@ -360,11 +512,16 @@ export function markdownToHtml(md) {
 
 export function formatInlineMd(text) {
   let s = escapeXml(text);
-  // Inline code
-  s = s.replace(/`([^`]+)`/g, `<code style="background:hsla(24,12%,50%,0.1);padding:1px 5px;border-radius:4px;font-family:var(--font-mono);font-size:0.9em;">$1</code>`);
+  // Protect inline code spans first so asterisks/underscores inside `code_name` are untouched
+  const codeSpans = [];
+  s = s.replace(/`([^`]+)`/g, (_, code) => {
+    const idx = codeSpans.length;
+    codeSpans.push(`<code style="background:hsla(24,12%,50%,0.1);padding:1px 5px;border-radius:4px;font-family:var(--font-mono);font-size:0.9em;">${code}</code>`);
+    return `@@MD_IC_${idx}@@`;
+  });
   // Markdown Images ![alt](url)
   s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, src) => {
-    if (/^(?:data:image\/|https?:\/\/)/i.test(src)) {
+    if (/^(?:data:image\/|https?:\/\/|blob:|\.?\/)/i.test(src)) {
       return `<img src="${src}" alt="${alt}" style="max-width:100%;height:auto;border-radius:6px;vertical-align:middle;"/>`;
     }
     return `<span class="inline-doc-chip" title="${alt || "文档附件"}">📄</span>`;
@@ -374,10 +531,17 @@ export function formatInlineMd(text) {
   s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   s = s.replace(/__([^_]+)__/g, "<strong>$1</strong>");
   s = s.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+  s = s.replace(/(^|[\s(])_([^_\s][^_]*?)_(?=[\s).,!?;:，。！？]|$)/g, "$1<em>$2</em>");
   // Strikethrough
   s = s.replace(/~~([^~]+)~~/g, "<del>$1</del>");
-  // Links
-  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, `<a href="$2" target="_blank" rel="noopener" style="color:var(--mod-word);text-decoration:underline;">$1</a>`);
+  // Links (http/https, mailto:, #anchor, relative paths — block javascript:/data:text)
+  s = s.replace(/\[([^\]]+)\]\(([^\s)]+)\)/g, (full, label, href) => {
+    if (/^\s*(?:javascript|vbscript|data):/i.test(href)) return label;
+    const isExt = /^https?:\/\//i.test(href);
+    const targetAttr = isExt ? ` target="_blank" rel="noopener"` : "";
+    return `<a href="${href}"${targetAttr} style="color:var(--mod-word);text-decoration:underline;">${label}</a>`;
+  });
+  s = s.replace(/@@MD_IC_(\d+)@@/g, (_, i) => codeSpans[Number(i)] || "");
   return s;
 }
 
@@ -398,11 +562,20 @@ function inlineNodeToMd(node) {
   if (node.nodeType !== 1) return "";
   const tag = node.tagName.toLowerCase();
   if (tag === "input" && node.type === "checkbox") return "";
-  if (node.classList?.contains("inline-doc-chip")) return "";
+  if (node.classList?.contains("inline-doc-chip") || node.classList?.contains("code-lang-badge")) return "";
+  if (tag === "img") {
+    const src = node.getAttribute("src") || "";
+    const alt = node.getAttribute("alt") || "插图";
+    return src ? `![${alt}](${src})` : "";
+  }
+  if (node.classList?.contains("md-wikilink-pill")) {
+    const target = node.getAttribute("data-md-wikilink") || "";
+    return target ? `[[${target}]]` : (node.textContent || "");
+  }
   const inner = Array.from(node.childNodes).map(inlineNodeToMd).join("");
-  if (tag === "strong" || tag === "b") return `**${inner.trim()}**`;
-  if (tag === "em" || tag === "i") return `*${inner.trim()}*`;
-  if (tag === "del" || tag === "s" || tag === "strike") return `~~${inner.trim()}~~`;
+  if (tag === "strong" || tag === "b") return inner.trim() ? `**${inner.trim()}**` : "";
+  if (tag === "em" || tag === "i") return inner.trim() ? `*${inner.trim()}*` : "";
+  if (tag === "del" || tag === "s" || tag === "strike") return inner.trim() ? `~~${inner.trim()}~~` : "";
   if (tag === "code") return `\`${inner}\``;
   if (tag === "a") return `[${inner}](${node.getAttribute("href") || "#"})`;
   if (tag === "br") return "\n";
@@ -416,20 +589,51 @@ function domNodesToMarkdown(container) {
     if (child.classList && (child.classList.contains("word-toc-box") || child.classList.contains("smart-figure-bar"))) {
       continue;
     }
-    if (child.classList && child.classList.contains("mermaid-diagram-card")) {
+    if (child.classList?.contains("md-frontmatter-card")) {
+      const keys = Array.from(child.querySelectorAll(".md-fm-key")).map(n => n.textContent.trim());
+      const vals = Array.from(child.querySelectorAll(".md-fm-val")).map(n => n.textContent.trim());
+      if (keys.length > 0) {
+        blocks.push(["---", ...keys.map((k, idx) => `${k}: ${vals[idx] || ""}`), "---"].join("\n"));
+      }
+      continue;
+    }
+    if (child.classList?.contains("mermaid-diagram-card")) {
       const rawMermaid = child.getAttribute("data-mermaid-src") || child.querySelector("code")?.textContent || "";
       blocks.push("```mermaid\n" + rawMermaid.trim() + "\n```");
       continue;
     }
-    if (tag === "h1") blocks.push(`# ${inlineNodeToMd(child).trim()}`);
-    else if (tag === "h2") blocks.push(`## ${inlineNodeToMd(child).trim()}`);
-    else if (tag === "h3" || tag === "h4") blocks.push(`### ${inlineNodeToMd(child).trim()}`);
-    else if (tag === "blockquote") blocks.push(`> ${inlineNodeToMd(child).trim()}`);
-    else if (tag === "hr") blocks.push(`---`);
-    else if (tag === "pre") {
+    if (child.classList?.contains("md-callout")) {
+      const kindM = /md-callout-(note|tip|important|warning|caution)/i.exec(child.className);
+      const kind = (kindM ? kindM[1] : "NOTE").toUpperCase();
+      const bodyEl = child.querySelector(".md-callout-body");
+      const bodyLines = (bodyEl ? inlineNodeToMd(bodyEl) : child.textContent || "").trim().split("\n");
+      blocks.push([`> [!${kind}]`, ...bodyLines.map(l => `> ${l}`)].join("\n"));
+      continue;
+    }
+    if (tag === "details" || child.classList?.contains("word-toggle-block")) {
+      const sum = child.querySelector("summary")?.textContent?.trim() || "详情";
+      const bodyEl = child.querySelector(".word-toggle-body");
+      const bodyMd = bodyEl ? domNodesToMarkdown(bodyEl) : "";
+      blocks.push(`<details open>\n<summary>${sum}</summary>\n\n${bodyMd}\n</details>`);
+      continue;
+    }
+    if (child.classList?.contains("word-cols-block")) {
+      const cards = Array.from(child.querySelectorAll(".word-col-card")).map(c => c.textContent.trim()).filter(Boolean);
+      if (cards.length) blocks.push(cards.map(t => `> ${t.replace(/\n+/g, " ")}`).join("\n\n"));
+      continue;
+    }
+    if (/^h[1-6]$/.test(tag)) {
+      const lvl = Number(tag[1]);
+      blocks.push(`${"#".repeat(lvl)} ${inlineNodeToMd(child).trim()}`);
+    } else if (tag === "blockquote") {
+      blocks.push(inlineNodeToMd(child).trim().split("\n").map(l => `> ${l}`).join("\n"));
+    } else if (tag === "hr") {
+      blocks.push(`---`);
+    } else if (tag === "pre") {
+      const lang = child.getAttribute("data-lang") || child.querySelector(".code-lang-badge")?.textContent?.trim() || "";
       const codeEl = child.querySelector("code");
       const rawCode = codeEl ? codeEl.textContent : child.textContent;
-      blocks.push("```\n" + rawCode.trim() + "\n```");
+      blocks.push("```" + lang + "\n" + rawCode.trim() + "\n```");
     } else if (tag === "ul") {
       const items = Array.from(child.querySelectorAll(":scope > li")).map(li => {
         const cb = li.querySelector('input[type="checkbox"]');
@@ -459,7 +663,8 @@ function domNodesToMarkdown(container) {
       }
     } else if (tag === "figure") {
       const cap = child.querySelector("figcaption")?.textContent?.trim() || "插图";
-      blocks.push(`![${cap}](figure)`);
+      const imgSrc = child.querySelector("img")?.getAttribute("src") || "";
+      blocks.push(imgSrc ? `![${cap}](${imgSrc})` : `*${cap}*`);
     } else {
       const txt = inlineNodeToMd(child).trim();
       if (txt) blocks.push(txt);
@@ -473,85 +678,248 @@ export function parseRtfToHtml(rtfText) {
   return decodeRtfRichToHtml(rtfText);
 }
 
-export function exportRtfFromText(paragraphs) {
-  const lines = (paragraphs || []).map(p => {
-    const s = String(p ?? "");
-    let escaped = "";
-    for (let i = 0; i < s.length; i++) {
-      const ch = s[i];
-      const code = s.charCodeAt(i);
-      if (ch === "\\" || ch === "{" || ch === "}") escaped += "\\" + ch;
-      else if (ch === "\r") continue;
-      else if (ch === "\n") escaped += "\\line ";
-      else if (ch === "\t") escaped += "\\tab ";
-      else if (code > 127) {
-        // RTF 1.9 spec strictly requires signed 16-bit integers (-32768..32767) for \uN!
-        const signed = code > 32767 ? code - 65536 : code;
-        escaped += `\\u${signed}?`;
-      } else if (code >= 32) {
-        escaped += ch;
+function escapeRtfUnicodeStr(str) {
+  const s = String(str ?? "");
+  let escaped = "";
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    const code = s.charCodeAt(i);
+    if (ch === "\\" || ch === "{" || ch === "}") escaped += "\\" + ch;
+    else if (ch === "\r") continue;
+    else if (ch === "\n") escaped += "\\line ";
+    else if (ch === "\t") escaped += "\\tab ";
+    else if (code > 127) {
+      // RTF 1.9 spec strictly requires signed 16-bit integers (-32768..32767) for \uN!
+      const signed = code > 32767 ? code - 65536 : code;
+      escaped += `\\u${signed}?`;
+    } else if (code >= 32) {
+      escaped += ch;
+    }
+  }
+  return escaped;
+}
+
+export function exportRtfFromText(paragraphsOrBlocks) {
+  const items = Array.isArray(paragraphsOrBlocks) ? paragraphsOrBlocks : [];
+  const colorList = ["#181715"];
+  const colorIdxMap = new Map([["#181715", 1]]);
+  const registerHexColor = (hex) => {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || "").trim());
+    if (!m) return 0;
+    const norm = `#${m[1].toLowerCase()}`;
+    if (colorIdxMap.has(norm)) return colorIdxMap.get(norm);
+    colorList.push(norm);
+    colorIdxMap.set(norm, colorList.length);
+    return colorList.length;
+  };
+
+  // Pre-scan runs for colors if structured rich blocks were supplied
+  for (const item of items) {
+    if (item && typeof item === "object" && Array.isArray(item.runs)) {
+      for (const r of item.runs) {
+        if (r?.color) registerHexColor(r.color);
       }
     }
-    return `\\pard\\sa120\\sl276\\slmult1\\f0\\fs22 ${escaped}\\par`;
+  }
+
+  const lines = items.map(item => {
+    if (typeof item === "string" || !item || typeof item !== "object") {
+      return `\\pard\\sa120\\sl276\\slmult1\\f0\\fs22 ${escapeRtfUnicodeStr(item)}\\par`;
+    }
+    if ((item.type === "table" || item.type === "rich-table") && (item.rows || item.richTable?.rows)) {
+      const tRows = item.richTable?.rows
+        ? item.richTable.rows.map(r => (r.cells || []).map(c => c.text ?? ""))
+        : item.rows;
+      return (tRows || []).map(row => {
+        const colW = Math.max(1400, Math.floor(9000 / Math.max(1, row.length)));
+        const cellx = row.map((_, ci) => `\\clbrdrt\\brdrs\\brdrw10\\clbrdrl\\brdrs\\brdrw10\\clbrdrb\\brdrs\\brdrw10\\clbrdrr\\brdrs\\brdrw10\\cellx${(ci + 1) * colW}`).join("");
+        const cells = row.map(val => `\\pard\\intbl\\f0\\fs21 ${escapeRtfUnicodeStr(val)}\\cell`).join("");
+        return `\\trowd\\trgaph108${cellx}${cells}\\row`;
+      }).join("\n");
+    }
+    const alignMap = { center: "\\qc", right: "\\qr", justify: "\\qj", left: "\\ql" };
+    const alignCmd = alignMap[item.align] || "";
+    const defFs = item.type === "h1" ? 36 : (item.type === "h2" ? 28 : (item.type === "h3" ? 24 : 22));
+    const defBold = /^h[1-4]$/.test(item.type || "");
+    if (Array.isArray(item.runs) && item.runs.length > 0) {
+      const runStr = item.runs.map(r => {
+        const cmds = ["\\f0"];
+        const fs = r.fontSizePt ? Math.round(r.fontSizePt * 2) : defFs;
+        cmds.push(`\\fs${fs}`);
+        if (r.bold || defBold) cmds.push("\\b");
+        if (r.italic) cmds.push("\\i");
+        if (r.underline) cmds.push("\\ul");
+        if (r.strike) cmds.push("\\strike");
+        const ci = r.color ? registerHexColor(r.color) : 0;
+        if (ci > 0) cmds.push(`\\cf${ci}`);
+        return `{${cmds.join("")} ${escapeRtfUnicodeStr(r.text || "")}}`;
+      }).join("");
+      return `\\pard${alignCmd}\\sa120\\sl276\\slmult1 ${runStr}\\par`;
+    }
+    const bOpen = defBold ? "\\b " : "";
+    const bClose = defBold ? "\\b0" : "";
+    return `\\pard${alignCmd}\\sa120\\sl276\\slmult1\\f0\\fs${defFs} ${bOpen}${escapeRtfUnicodeStr(item.text || "")}${bClose}\\par`;
   });
-  return `{\\rtf1\\ansi\\ansicpg936\\deff0\\nouicompat{\\fonttbl{\\f0\\fnil\\fcharset134 Microsoft YaHei;}{\\f1\\fnil\\fcharset0 Calibri;}}\\viewkind4\\uc1\n${lines.join("\n")}\n}`;
+
+  const colorTblEntries = colorList.map(hex => {
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    return `\\red${r}\\green${g}\\blue${b};`;
+  }).join("");
+
+  return `{\\rtf1\\ansi\\ansicpg936\\deff0\\nouicompat{\\fonttbl{\\f0\\fnil\\fcharset134 Microsoft YaHei;}{\\f1\\fnil\\fcharset0 Calibri;}}{\\colortbl ;${colorTblEntries}}\\viewkind4\\uc1\n${lines.join("\n")}\n}`;
 }
 
 export async function importOdtBuffer(buffer) {
-  const zip = await readZip(buffer);
-  const xml = zip.getText("content.xml");
+  const zip = await readZip(buffer, { lazy: true });
+  const xml = await zip.getTextAsync("content.xml");
   if (!xml) throw new Error("无效的 ODT 文件 (缺少 content.xml)");
   const blocks = [];
-  const matches = xml.match(/<text:(?:h|p)\b[^>]*>[\s\S]*?<\/text:(?:h|p)>/g) || [];
-  for (const m of matches) {
-    const isH = m.startsWith("<text:h");
-    const clean = unescapeXml(m.replace(/<[^>]+>/g, "")).trim();
+  const tokenRe = /<table:table\b[^>]*>[\s\S]*?<\/table:table>|<text:(h|p)\b([^>]*)>([\s\S]*?)<\/text:\1>/g;
+  let m;
+  while ((m = tokenRe.exec(xml)) !== null) {
+    const full = m[0];
+    if (full.startsWith("<table:table")) {
+      const rows = (full.match(/<table:table-row\b[^>]*>[\s\S]*?<\/table:table-row>/g) || []).map((rXml, rIdx) => {
+        const tag = rIdx === 0 ? "th" : "td";
+        const cells = (rXml.match(/<table:table-cell\b[^>]*>[\s\S]*?<\/table:table-cell>/g) || []).map(cXml => {
+          const txt = unescapeXml(cXml.replace(/<[^>]+>/g, "")).trim();
+          return `<${tag}>${escapeXml(txt) || "&nbsp;"}</${tag}>`;
+        }).join("");
+        return `<tr>${cells}</tr>`;
+      }).join("");
+      if (rows) blocks.push(`<div class="docx-table-wrap"><table class="docx-table"><tbody>${rows}</tbody></table></div>`);
+      continue;
+    }
+    const kind = m[1];
+    const attrs = m[2] || "";
+    const inner = m[3] || "";
+    const clean = unescapeXml(inner.replace(/<text:line-break\s*\/?>/g, "\n").replace(/<text:tab\s*\/?>/g, "    ").replace(/<[^>]+>/g, "")).trim();
     if (!clean) continue;
-    blocks.push(isH ? `<h2>${escapeXml(clean)}</h2>` : `<p>${escapeXml(clean)}</p>`);
+    if (kind === "h") {
+      const lvlM = /text:outline-level="(\d+)"/.exec(attrs);
+      const lvl = Math.max(1, Math.min(4, Number(lvlM?.[1] || 2)));
+      blocks.push(`<h${lvl}>${escapeXml(clean)}</h${lvl}>`);
+    } else {
+      blocks.push(`<p>${escapeXml(clean).replace(/\n/g, "<br/>")}</p>`);
+    }
   }
   return blocks.join("\n") || "<p></p>";
 }
 
 export async function importOdsBuffer(buffer) {
-  const zip = await readZip(buffer);
-  const xml = zip.getText("content.xml");
+  const zip = await readZip(buffer, { lazy: true });
+  const xml = await zip.getTextAsync("content.xml");
   if (!xml) throw new Error("无效的 ODS 文件");
-  const cells = {};
-  const rowMatches = xml.match(/<table:table-row\b[^>]*>[\s\S]*?<\/table:table-row>/g) || [];
-  rowMatches.forEach((rXml, rIdx) => {
-    const cMatches = rXml.match(/<table:table-cell\b[^>]*>[\s\S]*?<\/table:table-cell>/g) || [];
-    cMatches.forEach((cXml, cIdx) => {
-      const txt = unescapeXml(cXml.replace(/<[^>]+>/g, "")).trim();
-      if (txt) cells[`${rIdx},${cIdx}`] = { raw: txt };
-    });
+  const tables = xml.match(/<table:table\b[^>]*>[\s\S]*?<\/table:table>/g) || [xml];
+  const sheets = tables.map((tXml, tIdx) => {
+    const nameM = /table:name="([^"]+)"/.exec(tXml);
+    const sheetName = nameM ? unescapeXml(nameM[1]) : `ODS表${tIdx + 1}`;
+    const cells = {};
+    const rowMatches = tXml.match(/<table:table-row\b[^>]*>[\s\S]*?<\/table:table-row>|<table:table-row\b[^>]*\/>/g) || [];
+    let rCursor = 0;
+    for (const rXml of rowMatches) {
+      const rRepM = /table:number-rows-repeated="(\d+)"/.exec(rXml);
+      const rowRepeat = Math.min(64, Math.max(1, Number(rRepM?.[1] || 1)));
+      const cMatches = rXml.match(/<table:table-cell\b[^>]*>[\s\S]*?<\/table:table-cell>|<table:table-cell\b[^>]*\/>/g) || [];
+      let hasAnyInRow = false;
+      const rowCells = [];
+      let cCursor = 0;
+      for (const cXml of cMatches) {
+        const cRepM = /table:number-columns-repeated="(\d+)"/.exec(cXml);
+        const colRepeat = Math.min(256, Math.max(1, Number(cRepM?.[1] || 1)));
+        const isSelfClosing = /\/>\s*$/.test(cXml);
+        const txt = isSelfClosing ? "" : unescapeXml(cXml.replace(/<[^>]+>/g, "")).trim();
+        if (txt) {
+          hasAnyInRow = true;
+          for (let k = 0; k < colRepeat; k++) {
+            rowCells.push({ c: cCursor + k, raw: txt });
+          }
+        }
+        cCursor += colRepeat;
+      }
+      if (hasAnyInRow) {
+        for (let rr = 0; rr < rowRepeat; rr++) {
+          for (const item of rowCells) {
+            cells[`${rCursor + rr},${item.c}`] = { raw: item.raw };
+          }
+        }
+        rCursor += rowRepeat;
+      } else {
+        // Empty repeated rows at bottom of ODS (often 1048500) shouldn't inflate rCursor infinitely
+        if (Number(rRepM?.[1] || 1) < 1000) rCursor += Number(rRepM?.[1] || 1);
+      }
+    }
+    return { name: sheetName, cells };
   });
-  return [{ name: "ODS导入表", cells }];
+  return sheets.length > 0 ? sheets : [{ name: "ODS导入表", cells: {} }];
 }
 
 export async function importOdpBuffer(buffer) {
-  const zip = await readZip(buffer);
-  const xml = zip.getText("content.xml");
+  const zip = await readZip(buffer, { lazy: true });
+  const xml = await zip.getTextAsync("content.xml");
   if (!xml) throw new Error("无效的 ODP 演示文件");
   const pageMatches = xml.match(/<draw:page\b[^>]*>[\s\S]*?<\/draw:page>/g) || [];
   return pageMatches.map((pXml, idx) => {
-    const texts = (pXml.match(/<text:p\b[^>]*>[\s\S]*?<\/text:p>/g) || [])
-      .map(t => unescapeXml(t.replace(/<[^>]+>/g, "")).trim())
-      .filter(Boolean);
+    const frames = pXml.match(/<draw:(?:frame|custom-shape|rect|g)\b[^>]*>[\s\S]*?<\/draw:(?:frame|custom-shape|rect|g)>/g) || [];
+    const elements = [];
+    const cmToPx = (v, scale) => {
+      const m = /([\d.]+)\s*(cm|in|pt|px)/i.exec(String(v || ""));
+      if (!m) return null;
+      const num = Number(m[1]);
+      const u = m[2].toLowerCase();
+      const cm = u === "in" ? num * 2.54 : (u === "pt" ? num * 0.0352778 : (u === "px" ? num * 0.026458 : num));
+      return Math.round(cm * scale);
+    };
+    frames.forEach((fXml, i) => {
+      const texts = (fXml.match(/<text:p\b[^>]*>[\s\S]*?<\/text:p>/g) || [])
+        .map(t => unescapeXml(t.replace(/<[^>]+>/g, "")).trim())
+        .filter(Boolean);
+      if (texts.length === 0) return;
+      const openTag = fXml.slice(0, fXml.indexOf(">") + 1);
+      const x = cmToPx(/svg:x="([^"]+)"/.exec(openTag)?.[1], 960 / 25.4) ?? 68;
+      const y = cmToPx(/svg:y="([^"]+)"/.exec(openTag)?.[1], 540 / 14.29) ?? (64 + elements.length * 74);
+      const w = cmToPx(/svg:width="([^"]+)"/.exec(openTag)?.[1], 960 / 25.4) ?? 820;
+      const h = cmToPx(/svg:height="([^"]+)"/.exec(openTag)?.[1], 540 / 14.29) ?? 64;
+      const isTitle = /presentation:class="(?:title|subtitle)"/i.test(openTag) || elements.length === 0;
+      elements.push({
+        id: `odp_el_${idx}_${i}`,
+        type: isTitle ? "heading" : "text",
+        x: Math.max(16, Math.min(900, x)),
+        y: Math.max(16, Math.min(490, y)),
+        w: Math.max(80, Math.min(920, w)),
+        h: Math.max(36, Math.min(480, h)),
+        text: texts.join("\n"),
+        fontSize: isTitle ? 32 : 18,
+        bold: isTitle,
+        color: "#181715"
+      });
+    });
+    if (elements.length === 0) {
+      const directParas = (pXml.match(/<text:p\b[^>]*>[\s\S]*?<\/text:p>/g) || [])
+        .map(t => unescapeXml(t.replace(/<[^>]+>/g, "")).trim())
+        .filter(Boolean);
+      directParas.forEach((txt, i) => {
+        elements.push({
+          id: `odp_p_${idx}_${i}`,
+          type: i === 0 ? "heading" : "text",
+          x: 68,
+          y: 64 + i * 74,
+          w: 820,
+          h: 60,
+          text: txt,
+          fontSize: i === 0 ? 32 : 18,
+          bold: i === 0,
+          color: "#181715"
+        });
+      });
+    }
     return {
       id: `odp_${idx}`,
       bg: "#ffffff",
       notes: "",
-      elements: texts.map((t, i) => ({
-        id: `odp_el_${idx}_${i}`,
-        type: i === 0 ? "heading" : "text",
-        x: 68,
-        y: 64 + i * 74,
-        w: 820,
-        h: 60,
-        text: t,
-        fontSize: i === 0 ? 34 : 18,
-        color: "#181715"
-      }))
+      elements
     };
   });
 }
@@ -1000,7 +1368,7 @@ export function renderStructuredTreeHtml(value, rootLabel = "root", maxDepth = 1
     budget: { count: 0 },
     lazyStore: opts.lazyStore || null
   };
-  return `<div class="structured-tree">${renderStructuredNodeInternal(value, rootLabel, 0, maxDepth, state, true)}</div>`;
+  return `<div class="structured-tree st-tree">${renderStructuredNodeInternal(value, rootLabel, 0, maxDepth, state, true)}</div>`;
 }
 
 export function hydrateLazyTreeEntry(lazyStore, id, opts = {}) {
@@ -1521,7 +1889,7 @@ export function renderXmlTreeHtml(ast, opts = {}) {
     budget: { count: 0 },
     lazyStore: opts.lazyStore || null
   };
-  return `<div class="structured-tree">${(ast.children || []).map((c, i) => renderXmlNodeInternal(c, 0, state, i === 0)).join("")}</div>`;
+  return `<div class="structured-tree st-tree">${(ast.children || []).map((c, i) => renderXmlNodeInternal(c, 0, state, i === 0)).join("")}</div>`;
 }
 
 export function extractXmlStatsAndOutline(ast) {
@@ -1936,17 +2304,91 @@ const LARGE_TEXT_EXT_KIND = {
   ".conf": "conf", ".cfg": "conf", ".ini": "conf", ".toml": "conf", ".env": "conf", ".properties": "conf"
 };
 
+const CFB_NOISE_TOKENS = /^(?:Root Entry|WordDocument|Workbook|Book|PowerPoint Document|Current User|Pictures|SummaryInformation|DocumentSummaryInformation|CompObj|1Table|0Table|Data|ObjectPool|MsoDataStore|Normal\.dotm?|Times New Roman|Calibri|SimSun|Arial|Microsoft (?:Office )?(?:Word|Excel|PowerPoint).*)$/i;
+
+export function extractLegacyCfbParagraphs(bytes) {
+  const paras = [];
+  const seen = new Set();
+  const pushClean = (raw) => {
+    const cleaned = String(raw || "")
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uFFFD\uF000-\uF8FF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (cleaned.length < 3 || CFB_NOISE_TOKENS.test(cleaned)) return;
+    if (/^[0-9A-Za-z_./:\\-]{1,4}$/.test(cleaned)) return;
+    if (!seen.has(cleaned)) {
+      seen.add(cleaned);
+      paras.push(cleaned);
+    }
+  };
+
+  // 1. Scan UTF-16LE runs (standard storage for CJK & Unicode text inside Office 97-2003 .doc/.xls/.ppt)
+  for (let parity = 0; parity < 2; parity++) {
+    let run = [];
+    let cjkOrAlpha = 0;
+    for (let i = parity; i + 1 < bytes.length; i += 2) {
+      const cp = bytes[i] | (bytes[i + 1] << 8);
+      const isPrintableAscii = cp >= 0x20 && cp <= 0x7e;
+      const isCjk = (cp >= 0x4e00 && cp <= 0x9fff) || (cp >= 0x3000 && cp <= 0x303f) || (cp >= 0xff01 && cp <= 0xff5e);
+      const isBreak = cp === 0x000d || cp === 0x000a;
+      if (isPrintableAscii || isCjk || isBreak) {
+        if (isBreak) {
+          if (run.length >= 4 && cjkOrAlpha >= 2) pushClean(String.fromCharCode(...run));
+          run = [];
+          cjkOrAlpha = 0;
+        } else {
+          run.push(cp);
+          if (isCjk || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122)) cjkOrAlpha++;
+          if (run.length >= 600) {
+            if (cjkOrAlpha >= 4) pushClean(String.fromCharCode(...run));
+            run = [];
+            cjkOrAlpha = 0;
+          }
+        }
+      } else {
+        if (run.length >= 5 && cjkOrAlpha >= 3) pushClean(String.fromCharCode(...run));
+        run = [];
+        cjkOrAlpha = 0;
+      }
+    }
+    if (run.length >= 5 && cjkOrAlpha >= 3) pushClean(String.fromCharCode(...run));
+  }
+
+  // 2. Scan clean single-byte ASCII runs if UTF-16LE yielded very few lines
+  if (paras.length < 4) {
+    let asc = "";
+    for (let i = 512; i < bytes.length; i++) {
+      const b = bytes[i];
+      if ((b >= 0x20 && b <= 0x7e) || b === 0x09) {
+        asc += String.fromCharCode(b);
+      } else {
+        if (asc.length >= 8 && /[A-Za-z]{3,}/.test(asc)) pushClean(asc);
+        asc = "";
+      }
+    }
+    if (asc.length >= 8 && /[A-Za-z]{3,}/.test(asc)) pushClean(asc);
+  }
+  return paras.slice(0, 1200);
+}
+
 export async function detectAdaptiveFileType(file) {
   const name = (file?.name || "").toLowerCase();
   const ext = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "";
   const fileSize = typeof file?.size === "number" ? file.size : 0;
 
-  // 0. Zero-OOM fast-path for huge spreadsheets (> 4 MB .xlsx / .csv / .tsv): inspect only 64KB header!
-  if (fileSize > 4 * 1024 * 1024 && (ext === ".xlsx" || ext === ".csv" || ext === ".tsv") && typeof file.slice === "function") {
+  // 0. Zero-OOM fast-path for huge spreadsheets (> 4 MB .xlsx / .xlsm / .csv / .tsv): inspect only 64KB header!
+  if (fileSize > 4 * 1024 * 1024 && (ext === ".xlsx" || ext === ".xlsm" || ext === ".csv" || ext === ".tsv") && typeof file.slice === "function") {
     const headBuf = await file.slice(0, 65536).arrayBuffer();
     const headBytes = new Uint8Array(headBuf);
-    if (ext === ".xlsx" && headBytes.length >= 4 && headBytes[0] === 0x50 && headBytes[1] === 0x4b && headBytes[2] === 0x03 && headBytes[3] === 0x04) {
-      return { kind: "xlsx", module: "excel", label: "超大 Excel 工作簿 (.xlsx 流式引擎)", isLargeFile: true };
+    if ((ext === ".xlsx" || ext === ".xlsm") && headBytes.length >= 4 && headBytes[0] === 0x50 && headBytes[1] === 0x4b && headBytes[2] === 0x03 && headBytes[3] === 0x04) {
+      return {
+        kind: "xlsx",
+        module: "excel",
+        label: "超大 Excel 工作簿 (.xlsx 流式引擎)",
+        isLargeFile: true,
+        macroEnabled: ext === ".xlsm",
+        originalExt: ext
+      };
     }
     if (ext === ".csv" || ext === ".tsv") {
       return { kind: ext.slice(1), module: "excel", label: ext === ".tsv" ? "超大 TSV 表格 (流式索引)" : "超大 CSV 表格 (流式索引)", isLargeFile: true };
@@ -1974,12 +2416,64 @@ export async function detectAdaptiveFileType(file) {
   if (bytes.length >= 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
     return { kind: "pdf", module: "pdf", label: "PDF 文档", buffer: buf };
   }
+  // 1b. Legacy Microsoft Office 97-2003 OLE2 / CFB binary container (D0 CF 11 E0 A1 B1 1A E1)
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0 &&
+    bytes[4] === 0xa1 && bytes[5] === 0xb1 && bytes[6] === 0x1a && bytes[7] === 0xe1
+  ) {
+    const rawAscii = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.length, 262144)));
+    const isXls = ext === ".xls" || (!ext && /W\x00o\x00r\x00k\x00b\x00o\x00o\x00k|B\x00o\x00o\x00k/.test(rawAscii));
+    const isPpt = ext === ".ppt" || (!ext && /P\x00o\x00w\x00e\x00r\x00P\x00o\x00i\x00n\x00t/.test(rawAscii));
+    const recovered = extractLegacyCfbParagraphs(bytes);
+    if (isXls) {
+      return {
+        kind: "legacy-xls",
+        module: "excel",
+        label: "旧版 Excel 97-2003 (.xls 兼容提取)",
+        isLegacyCfb: true,
+        originalExt: ext || ".xls",
+        recoveredLines: recovered,
+        buffer: buf
+      };
+    }
+    if (isPpt) {
+      return {
+        kind: "legacy-ppt",
+        module: "ppt",
+        label: "旧版 PowerPoint 97-2003 (.ppt 兼容提取)",
+        isLegacyCfb: true,
+        originalExt: ext || ".ppt",
+        recoveredLines: recovered,
+        buffer: buf
+      };
+    }
+    return {
+      kind: "legacy-doc",
+      module: "word",
+      label: "旧版 Word 97-2003 (.doc 兼容提取)",
+      isLegacyCfb: true,
+      originalExt: ext || ".doc",
+      recoveredLines: recovered,
+      buffer: buf
+    };
+  }
   if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
     try {
       const zip = await readZip(buf, { lazy: true });
-      if (zip.has("word/document.xml")) return { kind: "docx", module: "word", label: "Word (.docx)", buffer: buf };
-      if (zip.has("xl/workbook.xml")) return { kind: "xlsx", module: "excel", label: "Excel (.xlsx)", buffer: buf };
-      if (zip.has("ppt/presentation.xml")) return { kind: "pptx", module: "ppt", label: "PowerPoint (.pptx)", buffer: buf };
+      const hasVba = zip.has("word/vbaProject.bin") || zip.has("xl/vbaProject.bin") || zip.has("ppt/vbaProject.bin");
+      if (zip.has("word/document.xml")) {
+        const macro = hasVba || ext === ".docm";
+        return { kind: "docx", module: "word", label: macro ? "Word 启用宏文档 (.docm)" : "Word (.docx)", macroEnabled: macro, originalExt: ext, buffer: buf };
+      }
+      if (zip.has("xl/workbook.xml")) {
+        const macro = hasVba || ext === ".xlsm";
+        return { kind: "xlsx", module: "excel", label: macro ? "Excel 启用宏工作簿 (.xlsm)" : "Excel (.xlsx)", macroEnabled: macro, originalExt: ext, buffer: buf };
+      }
+      if (zip.has("ppt/presentation.xml")) {
+        const macro = hasVba || ext === ".pptm";
+        return { kind: "pptx", module: "ppt", label: macro ? "PowerPoint 启用宏演示 (.pptm)" : "PowerPoint (.pptx)", macroEnabled: macro, originalExt: ext, buffer: buf };
+      }
       const mime = (await zip.getTextAsync("mimetype")).toLowerCase();
       if (mime.includes("spreadsheet")) return { kind: "ods", module: "excel", label: "OpenDocument 表格 (.ods)", buffer: buf };
       if (mime.includes("presentation")) return { kind: "odp", module: "ppt", label: "OpenDocument 演示 (.odp)", buffer: buf };

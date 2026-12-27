@@ -79,12 +79,17 @@ func writeRunningInstance(pid, winPID int) {
 		Version:   AppVersion,
 	}
 	if b, err := json.Marshal(rec); err == nil {
-		_ = os.WriteFile(p, b, 0o644)
+		tmp := p + ".tmp"
+		if os.WriteFile(tmp, b, 0o600) == nil {
+			_ = os.Rename(tmp, p)
+		} else {
+			_ = os.WriteFile(p, b, 0o600)
+		}
 	}
 }
 
 func killProcessByPID(pid int) {
-	if pid <= 1 || pid == os.Getpid() {
+	if pid <= 1 || pid == os.Getpid() || pid == os.Getppid() {
 		return
 	}
 	proc, err := os.FindProcess(pid)

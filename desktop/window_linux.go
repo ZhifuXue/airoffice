@@ -65,25 +65,48 @@ func runPlatformNativeWindow(localURL string) {
 		}
 	}
 	if !linuxShuttingDown.Load() {
-		_ = exec.Command("xdg-open", localURL).Run()
+		if err := exec.Command("xdg-open", localURL).Start(); err == nil {
+			for !linuxShuttingDown.Load() {
+				time.Sleep(500 * time.Millisecond)
+			}
+		}
 	}
 }
 
 func platformSaveFileDialog(defaultFilename string, initialDir string) (string, bool, error) {
+	safeBase := filepath.Base(strings.TrimSpace(defaultFilename))
+	if safeBase == "" || safeBase == "." || safeBase == "/" {
+		safeBase = "Untitled.docx"
+	}
+	defaultTarget := filepath.Join(initialDir, safeBase)
 	if zenity, err := exec.LookPath("zenity"); err == nil {
-		out, zErr := exec.Command(zenity, "--file-selection", "--save", "--confirm-overwrite", "--filename="+filepath.Join(initialDir, defaultFilename)).Output()
+		out, zErr := exec.Command(zenity, "--file-selection", "--save", "--confirm-overwrite", "--filename="+defaultTarget).Output()
 		if zErr != nil {
 			return "", true, nil
 		}
 		return strings.TrimSpace(string(out)), false, nil
 	}
-	return filepath.Join(initialDir, defaultFilename), false, nil
+	if kdialog, err := exec.LookPath("kdialog"); err == nil {
+		out, kErr := exec.Command(kdialog, "--getsavefilename", defaultTarget).Output()
+		if kErr != nil {
+			return "", true, nil
+		}
+		return strings.TrimSpace(string(out)), false, nil
+	}
+	return defaultTarget, false, nil
 }
 
 func platformOpenFileDialog(initialDir string) (string, bool, error) {
 	if zenity, err := exec.LookPath("zenity"); err == nil {
 		out, zErr := exec.Command(zenity, "--file-selection", "--filename="+initialDir+"/").Output()
 		if zErr != nil {
+			return "", true, nil
+		}
+		return strings.TrimSpace(string(out)), false, nil
+	}
+	if kdialog, err := exec.LookPath("kdialog"); err == nil {
+		out, kErr := exec.Command(kdialog, "--getopenfilename", initialDir).Output()
+		if kErr != nil {
 			return "", true, nil
 		}
 		return strings.TrimSpace(string(out)), false, nil
@@ -95,6 +118,23 @@ func platformOpenFilesDialog(initialDir string) ([]string, bool, error) {
 	if zenity, err := exec.LookPath("zenity"); err == nil {
 		out, zErr := exec.Command(zenity, "--file-selection", "--multiple", "--separator=\n", "--filename="+initialDir+"/").Output()
 		if zErr != nil {
+			return nil, true, nil
+		}
+		var paths []string
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			p := strings.TrimSpace(line)
+			if p != "" {
+				paths = append(paths, p)
+			}
+		}
+		if len(paths) == 0 {
+			return nil, true, nil
+		}
+		return paths, false, nil
+	}
+	if kdialog, err := exec.LookPath("kdialog"); err == nil {
+		out, kErr := exec.Command(kdialog, "--getopenfilename", initialDir, "--multiple", "--separate-output").Output()
+		if kErr != nil {
 			return nil, true, nil
 		}
 		var paths []string

@@ -159,16 +159,21 @@ function createSliceReadableStream(bytes, chunkSize = 262144) {
 
 async function decompressBytes(rawSlice, method) {
   if (method === 0) return rawSlice;
-  if (method === 8 && typeof DecompressionStream !== "undefined") {
+  if (method !== 8) {
+    throw new Error(`不支持的 ZIP 压缩算法 (method=${method}，如 Deflate64 / BZip2 / 加密归档)`);
+  }
+  if (typeof DecompressionStream !== "undefined") {
     const stream = createSliceReadableStream(rawSlice).pipeThrough(new DecompressionStream("deflate-raw"));
     const resp = new Response(stream);
     return new Uint8Array(await resp.arrayBuffer());
   }
-  return rawSlice;
+  throw new Error("当前运行环境缺少 DecompressionStream，无法解压 Deflate 数据");
 }
 
 export async function readZip(buffer, options = {}) {
   const lazy = !!options.lazy;
+  const maxEagerEntryBytes = Number(options.maxEagerEntryBytes) || 0;
+  const skipEagerExts = options.skipEagerExts instanceof RegExp ? options.skipEagerExts : null;
   const isBlob = typeof Blob !== "undefined" && buffer instanceof Blob;
 
   if (isBlob) {
@@ -213,7 +218,8 @@ export async function readZip(buffer, options = {}) {
     const extraLen = view.getUint16(cdPos + 30, true);
     const commentLen = view.getUint16(cdPos + 32, true);
     let localOffset = view.getUint32(cdPos + 42, true);
-    const name = decoder.decode(bytes.subarray(cdPos + 46, cdPos + 46 + nameLen));
+    const nameEnd = Math.min(bytes.length, cdPos + 46 + nameLen);
+    const name = decoder.decode(bytes.subarray(cdPos + 46, nameEnd));
 
     if (compSize === 0xffffffff || uncompSize === 0xffffffff || localOffset === 0xffffffff) {
       const ext64 = parseZipExtra64(view, cdPos + 46 + nameLen, extraLen, compSize, uncompSize, localOffset);
@@ -222,17 +228,31 @@ export async function readZip(buffer, options = {}) {
       localOffset = ext64.localOffset;
     }
 
+    cdPos += 46 + nameLen + extraLen + commentLen;
+
+    if (localOffset < 0 || localOffset + 30 > bytes.length) continue;
+    if (view.getUint32(localOffset, true) !== 0x04034b50) continue;
+    if (method !== 0 && method !== 8) {
+      throw new Error(`文件 "${name}" 使用了不支持的 ZIP 压缩算法 (method=${method})`);
+    }
+
     const lNameLen = view.getUint16(localOffset + 26, true);
     const lExtraLen = view.getUint16(localOffset + 28, true);
     const dataStart = localOffset + 30 + lNameLen + lExtraLen;
-    metaMap.set(name, { method, compSize, uncompSize, dataStart });
+    if (dataStart < 0 || dataStart > bytes.length) continue;
+    const safeCompSize = Math.max(0, Math.min(compSize, bytes.length - dataStart));
+    metaMap.set(name, { method, compSize: safeCompSize, uncompSize, dataStart });
 
-    if (!lazy) {
-      const rawSlice = bytes.subarray(dataStart, dataStart + compSize);
+    const skipEager =
+      lazy ||
+      (maxEagerEntryBytes > 0 && uncompSize > maxEagerEntryBytes) ||
+      (skipEagerExts !== null && skipEagerExts.test(name));
+
+    if (!skipEager) {
+      const rawSlice = bytes.subarray(dataStart, dataStart + safeCompSize);
       const dataBytes = await decompressBytes(rawSlice, method);
       entries.set(name, dataBytes);
     }
-    cdPos += 46 + nameLen + extraLen + commentLen;
   }
 
   const getBytesAsync = async (n) => {
@@ -248,6 +268,9 @@ export async function readZip(buffer, options = {}) {
   const getStream = (n) => {
     const m = metaMap.get(n);
     if (!m) return null;
+    if (m.method !== 0 && m.method !== 8) {
+      throw new Error(`不支持的 ZIP 压缩算法 (method=${m.method})`);
+    }
     const rawSlice = bytes.subarray(m.dataStart, m.dataStart + m.compSize);
     const baseStream = createSliceReadableStream(rawSlice);
     if (m.method === 8 && typeof DecompressionStream !== "undefined") {
@@ -324,7 +347,7 @@ export async function readZipFromBlob(blob, options = {}) {
     const extraLen = cdView.getUint16(p + 30, true);
     const commentLen = cdView.getUint16(p + 32, true);
     let localOffset = cdView.getUint32(p + 42, true);
-    const name = decoder.decode(cdBytes.subarray(p + 46, p + 46 + nameLen));
+    const name = decoder.decode(cdBytes.subarray(p + 46, Math.min(cdBytes.length, p + 46 + nameLen)));
 
     if (compSize === 0xffffffff || uncompSize === 0xffffffff || localOffset === 0xffffffff) {
       const ext64 = parseZipExtra64(cdView, p + 46 + nameLen, extraLen, compSize, uncompSize, localOffset);
@@ -333,12 +356,19 @@ export async function readZipFromBlob(blob, options = {}) {
       localOffset = ext64.localOffset;
     }
 
-    metaMap.set(name, { method, compSize, uncompSize, localOffset, dataStart: -1 });
     p += 46 + nameLen + extraLen + commentLen;
+    if (localOffset < 0 || localOffset + 30 > totalSize) continue;
+    if (method !== 0 && method !== 8) {
+      throw new Error(`文件 "${name}" 使用了不支持的 ZIP 压缩算法 (method=${method})`);
+    }
+    metaMap.set(name, { method, compSize, uncompSize, localOffset, dataStart: -1 });
   }
 
   const resolveDataStart = async (m) => {
     if (m.dataStart >= 0) return m.dataStart;
+    if (m.localOffset < 0 || m.localOffset + 30 > totalSize) {
+      throw new Error("无效的本地 ZIP 文件头偏移");
+    }
     const lhdrBuf = await blob.slice(m.localOffset, m.localOffset + 30).arrayBuffer();
     const lv = new DataView(lhdrBuf);
     const lNameLen = lv.getUint16(26, true);
@@ -350,8 +380,11 @@ export async function readZipFromBlob(blob, options = {}) {
   const getStreamAsync = async (n) => {
     const m = metaMap.get(n);
     if (!m) return null;
+    if (m.method !== 0 && m.method !== 8) {
+      throw new Error(`不支持的 ZIP 压缩算法 (method=${m.method})`);
+    }
     const ds = await resolveDataStart(m);
-    const sliceBlob = blob.slice(ds, ds + m.compSize);
+    const sliceBlob = blob.slice(ds, Math.min(totalSize, ds + m.compSize));
     const baseStream = typeof sliceBlob.stream === "function"
       ? sliceBlob.stream()
       : createSliceReadableStream(new Uint8Array(await sliceBlob.arrayBuffer()));
@@ -385,7 +418,7 @@ export async function readZipFromBlob(blob, options = {}) {
     },
     getBytesAsync,
     getStreamAsync,
-    getStream: (n) => null,
+    getStream: () => null,
     getEntryMeta: (n) => metaMap.get(n),
     names: () => Array.from(metaMap.keys())
   };
@@ -421,6 +454,8 @@ export function unescapeXml(str) {
 }
 
 /* ---------- 2. Authentic Word (.docx) Export & Import ---------- */
+const SKIP_OVERSIZED_MEDIA_EXTS = /\.(mp4|mov|avi|wmv|mkv|wav|mp3|m4v|webm|flac|bin)$/i;
+
 export function exportDocxFromBlocks(blocks, titleOrOptions = "AirOffice Document") {
   return buildZip(buildRichDocxFiles(blocks, titleOrOptions));
 }
@@ -428,7 +463,10 @@ export function exportDocxFromBlocks(blocks, titleOrOptions = "AirOffice Documen
 export { extractRichBlocksFromEditor };
 
 export async function importDocxWithMeta(buffer) {
-  const zip = await readZip(buffer);
+  const zip = await readZip(buffer, {
+    maxEagerEntryBytes: 15 * 1024 * 1024,
+    skipEagerExts: SKIP_OVERSIZED_MEDIA_EXTS
+  });
   return importDocxRich(zip);
 }
 
@@ -457,8 +495,8 @@ export function letterToColIndex(letters) {
   return n - 1;
 }
 
-export function exportXlsx(sheets) {
-  return buildZip(buildStyledXlsxFiles(sheets, colIndexToLetter));
+export function exportXlsx(sheets, opts = {}) {
+  return buildZip(buildStyledXlsxFiles(sheets, colIndexToLetter, opts));
 }
 
 export async function importXlsxBuffer(input, options = {}) {
@@ -470,7 +508,7 @@ export function exportCsv(grid2D) {
   const lines = grid2D.map(row =>
     row.map(val => {
       const s = String(val ?? "");
-      if (s.includes(",") || s.includes('"') || s.includes("\n")) {
+      if (s.includes(",") || s.includes('"') || s.includes("\n") || s.includes("\r")) {
         return `"${s.replace(/"/g, '""')}"`;
       }
       return s;
@@ -481,11 +519,12 @@ export function exportCsv(grid2D) {
 }
 
 export function parseCsv(text) {
-  const clean = text.replace(/^\uFEFF/, "");
+  const clean = String(text ?? "").replace(/^\uFEFF/, "");
   const rows = [];
   let row = [];
   let cur = "";
   let inQuotes = false;
+  let fieldQuoted = false;
   for (let i = 0; i < clean.length; i++) {
     const ch = clean[i];
     if (inQuotes) {
@@ -498,14 +537,33 @@ export function parseCsv(text) {
         cur += ch;
       }
     } else {
-      if (ch === '"') inQuotes = true;
-      else if (ch === ",") { row.push(cur); cur = ""; }
-      else if (ch === "\n") { row.push(cur.replace(/\r$/, "")); rows.push(row); row = []; cur = ""; }
-      else cur += ch;
+      if (ch === '"' && cur.length === 0 && !fieldQuoted) {
+        inQuotes = true;
+        fieldQuoted = true;
+      } else if (ch === ",") {
+        row.push(cur);
+        cur = "";
+        fieldQuoted = false;
+      } else if (ch === "\n") {
+        row.push(cur);
+        rows.push(row);
+        row = [];
+        cur = "";
+        fieldQuoted = false;
+      } else if (ch === "\r") {
+        if (clean[i + 1] === "\n") continue;
+        row.push(cur);
+        rows.push(row);
+        row = [];
+        cur = "";
+        fieldQuoted = false;
+      } else {
+        cur += ch;
+      }
     }
   }
-  if (cur.length > 0 || row.length > 0) {
-    row.push(cur.replace(/\r$/, ""));
+  if (cur.length > 0 || row.length > 0 || fieldQuoted) {
+    row.push(cur);
     rows.push(row);
   }
   return rows;
@@ -518,6 +576,7 @@ export async function indexLargeDelimitedFile(file, isTsv = false, onProgress = 
   let offsets = new Float64Array(cap);
   let rowCount = 0;
   let inQuotes = false;
+  let atFieldStart = true;
   let detectedEncoding = "utf-8";
 
   const pushOffset = (off) => {
@@ -550,22 +609,77 @@ export async function indexLargeDelimitedFile(file, isTsv = false, onProgress = 
       if (i < bytes.length) pushOffset(i);
     }
 
-    // Fast SIMD memchr path whenever current chunk has no unclosed or embedded double-quotes!
-    if (isTsv || (!inQuotes && bytes.indexOf(34, i) === -1)) {
+    const isUtf16Le = detectedEncoding === "utf-16le";
+    const isUtf16Be = detectedEncoding === "utf-16be";
+
+    if (isUtf16Le || isUtf16Be) {
+      // Exact 2-byte code-unit scan so CJK high bytes (0x0A) never falsely split rows
+      const delimCode = isTsv ? 9 : 44;
+      for (; i + 1 < bytes.length; i += 2) {
+        const cu = isUtf16Le ? (bytes[i] | (bytes[i + 1] << 8)) : ((bytes[i] << 8) | bytes[i + 1]);
+        if (!isTsv && cu === 34) {
+          if (inQuotes) {
+            if (i + 3 < bytes.length) {
+              const nextCu = isUtf16Le ? (bytes[i + 2] | (bytes[i + 3] << 8)) : ((bytes[i + 2] << 8) | bytes[i + 3]);
+              if (nextCu === 34) { i += 2; continue; }
+            }
+            inQuotes = false;
+          } else if (atFieldStart) {
+            inQuotes = true;
+            atFieldStart = false;
+          }
+        } else if (!inQuotes && cu === delimCode) {
+          atFieldStart = true;
+        } else if (!inQuotes && cu === 10) {
+          const nextRowPos = chunkStart + i + 2;
+          if (nextRowPos < fileSize) pushOffset(nextRowPos);
+          atFieldStart = true;
+        } else if (cu !== 13) {
+          atFieldStart = false;
+        }
+      }
+    } else if (isTsv || (!inQuotes && bytes.indexOf(34, i) === -1)) {
+      // Fast SIMD memchr path whenever current chunk has no unclosed or embedded double-quotes!
       let nl = bytes.indexOf(10, i);
+      let lastNl = -1;
       while (nl !== -1) {
+        lastNl = nl;
         const nextRowPos = chunkStart + nl + 1;
         if (nextRowPos < fileSize) pushOffset(nextRowPos);
         nl = bytes.indexOf(10, nl + 1);
       }
+      if (bytes.length > i) {
+        const tailStart = lastNl >= i ? lastNl + 1 : i;
+        if (tailStart >= bytes.length) {
+          atFieldStart = true;
+        } else {
+          const lastByte = bytes[bytes.length - 1];
+          atFieldStart = lastByte === 44 || lastByte === 10 || (isTsv && lastByte === 9);
+        }
+      }
     } else {
+      const delimByte = isTsv ? 9 : 44;
       for (; i < bytes.length; i++) {
         const b = bytes[i];
         if (b === 34) {
-          inQuotes = !inQuotes;
-        } else if (b === 10 && !inQuotes) {
+          if (inQuotes) {
+            if (i + 1 < bytes.length && bytes[i + 1] === 34) {
+              i++;
+              continue;
+            }
+            inQuotes = false;
+          } else if (atFieldStart) {
+            inQuotes = true;
+            atFieldStart = false;
+          }
+        } else if (!inQuotes && b === delimByte) {
+          atFieldStart = true;
+        } else if (!inQuotes && b === 10) {
           const nextRowPos = chunkStart + i + 1;
           if (nextRowPos < fileSize) pushOffset(nextRowPos);
+          atFieldStart = true;
+        } else if (b !== 13) {
+          atFieldStart = false;
         }
       }
     }
@@ -619,12 +733,15 @@ export async function readDelimitedPage(file, index, startRow, limit = 200) {
 }
 
 /* ---------- 4. Authentic PowerPoint (.pptx) Export & Import ---------- */
-export function exportPptx(slides) {
-  return buildZip(buildRichPptxFiles(slides));
+export function exportPptx(slides, opts = {}) {
+  return buildZip(buildRichPptxFiles(slides, opts));
 }
 
 export async function importPptxBuffer(buffer) {
-  const zip = await readZip(buffer);
+  const zip = await readZip(buffer, {
+    maxEagerEntryBytes: 15 * 1024 * 1024,
+    skipEagerExts: SKIP_OVERSIZED_MEDIA_EXTS
+  });
   return importPptxRich(zip);
 }
 
@@ -681,6 +798,376 @@ function pdfWrapLine(line, maxUnits = 64) {
   return out;
 }
 
+const _sigImageCache = new Map();
+
+export async function preloadPdfAnnotationImages(pages) {
+  if (typeof Image === "undefined" || !Array.isArray(pages)) return;
+  const tasks = [];
+  for (const pg of pages) {
+    for (const a of (pg?.annotations || [])) {
+      if (a?.type === "signature" && a.imgUrl && !_sigImageCache.has(a.imgUrl)) {
+        tasks.push(new Promise((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            _sigImageCache.set(a.imgUrl, img);
+            resolve();
+          };
+          img.onerror = () => resolve();
+          img.src = a.imgUrl;
+        }));
+      }
+    }
+  }
+  if (tasks.length > 0) await Promise.all(tasks);
+}
+
+function formatPdfBatesLabel(bates, pageIdx) {
+  if (!bates?.enabled) return "";
+  const prefix = String(bates.prefix ?? "CONF-");
+  const start = Math.max(0, Number(bates.start) || 1);
+  const pad = Math.max(2, Math.min(8, Number(bates.pad) || 4));
+  return `${prefix}${String(start + pageIdx).padStart(pad, "0")}`;
+}
+
+function strokeSvgPathFallback(ctx, dStr) {
+  const tokens = String(dStr || "").trim().split(/\s+/);
+  ctx.beginPath();
+  for (let i = 0; i < tokens.length; i++) {
+    const cmd = tokens[i];
+    if ((cmd === "M" || cmd === "L") && i + 2 < tokens.length) {
+      const x = Number(tokens[i + 1]);
+      const y = Number(tokens[i + 2]);
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        if (cmd === "M") ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      i += 2;
+    }
+  }
+  ctx.stroke();
+}
+
+export function paintPdfPageToCanvas(ctx, pg, pageIdx, totalSrcPages, pxW, pxH, opts = {}) {
+  const fontStack = '"Calibri", "DengXian", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif';
+  const baseW = opts.frameWidth || 760;
+  const baseH = opts.frameHeight || 1040;
+  const sx = pxW / baseW;
+  const sy = pxH / baseH;
+  const padX = Math.round(64 * sx);
+  const maxTextW = pxW - padX * 2;
+  const watermark = String(opts.watermark ?? pg.watermark ?? "").trim();
+  const bates = opts.bates || pg.bates || null;
+  const showPageNumbers = !!(opts.showPageNumbers ?? pg.showPageNumbers);
+  const sliceIdx = opts.sliceIdx || 0;
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillRect(0, 0, pxW, pxH);
+
+  if (watermark) {
+    ctx.save();
+    ctx.font = `600 ${Math.round(38 * sx)}px ${fontStack}`;
+    ctx.fillStyle = "rgba(148, 163, 184, 0.16)";
+    ctx.textAlign = "center";
+    const positions = [
+      [pxW * 0.28, pxH * 0.24], [pxW * 0.72, pxH * 0.24],
+      [pxW * 0.50, pxH * 0.50],
+      [pxW * 0.28, pxH * 0.76], [pxW * 0.72, pxH * 0.76]
+    ];
+    for (const [wx, wy] of positions) {
+      ctx.save();
+      ctx.translate(wx, wy);
+      ctx.rotate(-Math.PI / 6);
+      ctx.fillText(watermark, 0, 0);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  let y = Math.round(72 * sy);
+  const headerText = String(bates?.headerText || "").trim();
+  if (showPageNumbers || headerText) {
+    ctx.save();
+    ctx.font = `400 ${Math.round(11.5 * sy)}px ${fontStack}`;
+    ctx.fillStyle = "#78716C";
+    if (headerText) {
+      ctx.textAlign = "left";
+      ctx.fillText(headerText, padX, y);
+    }
+    if (showPageNumbers) {
+      ctx.textAlign = "right";
+      ctx.fillText(`${pageIdx + 1} / ${Math.max(1, totalSrcPages)}`, pxW - padX, y);
+    }
+    ctx.strokeStyle = "#E7E5E4";
+    ctx.lineWidth = Math.max(1, sx);
+    ctx.beginPath();
+    ctx.moveTo(padX, y + Math.round(12 * sy));
+    ctx.lineTo(pxW - padX, y + Math.round(12 * sy));
+    ctx.stroke();
+    ctx.restore();
+    y += Math.round(42 * sy);
+  } else {
+    y = Math.round(88 * sy);
+  }
+
+  const wrapCanvasLines = (text, fontStr) => {
+    ctx.font = fontStr;
+    const result = [];
+    for (const raw of String(text ?? "").split("\n")) {
+      if (!raw) { result.push(""); continue; }
+      let cur = "";
+      for (const ch of raw) {
+        if (ctx.measureText(cur + ch).width > maxTextW && cur) {
+          result.push(cur);
+          cur = ch;
+        } else {
+          cur += ch;
+        }
+      }
+      if (cur) result.push(cur);
+    }
+    return result;
+  };
+
+  if (pg.title && sliceIdx === 0) {
+    const titleFont = `700 ${Math.round(21 * sy)}px ${fontStack}`;
+    ctx.font = titleFont;
+    ctx.fillStyle = "#181715";
+    ctx.textAlign = "left";
+    const titleLines = wrapCanvasLines(pg.title, titleFont).slice(0, 3);
+    for (const tl of titleLines) {
+      ctx.fillText(tl, padX, y);
+      y += Math.round(30 * sy);
+    }
+    y += Math.round(10 * sy);
+  }
+
+  const bodyFontSize = Math.round(14.5 * sy);
+  const bodyFont = `400 ${bodyFontSize}px ${fontStack}`;
+  const lineStep = Math.round(25.5 * sy);
+  const drawnLineBoxes = []; // { text, top, bottom, rawIdx }
+
+  const linesToDraw = opts.preWrappedSlice || (() => {
+    const items = [];
+    (pg.textLines || []).forEach((rawLine, rawIdx) => {
+      const wrapped = wrapCanvasLines(rawLine, bodyFont);
+      wrapped.forEach((wl, wIdx) => items.push({ text: wl, rawIdx, isEndOfPara: wIdx === wrapped.length - 1 }));
+    });
+    return items;
+  })();
+
+  ctx.font = bodyFont;
+  ctx.textAlign = "left";
+  for (const item of linesToDraw) {
+    const lineObj = typeof item === "string" ? { text: item, rawIdx: -1, isEndOfPara: false } : item;
+    if (y > pxH - Math.round(58 * sy)) break;
+    const top = y - bodyFontSize;
+    const bottom = y + Math.round(6 * sy);
+    if (lineObj.rawIdx >= 0 && pg.highlightedIdx === lineObj.rawIdx && lineObj.text) {
+      const tw = Math.min(maxTextW, ctx.measureText(lineObj.text).width + 8 * sx);
+      ctx.fillStyle = "#FEF08A";
+      ctx.fillRect(padX - 4 * sx, top - 2 * sy, tw, bodyFontSize + 8 * sy);
+    }
+    ctx.fillStyle = "#23211E";
+    ctx.font = bodyFont;
+    ctx.fillText(lineObj.text, padX, y);
+    drawnLineBoxes.push({ text: lineObj.text, top, bottom, rawIdx: lineObj.rawIdx });
+    y += lineStep + (lineObj.isEndOfPara ? Math.round(8 * sy) : 0);
+  }
+
+  // Freehand SVG Ink Strokes
+  if (sliceIdx === 0 && Array.isArray(pg.inkStrokes) && pg.inkStrokes.length > 0) {
+    for (const st of pg.inkStrokes) {
+      if (!st?.d) continue;
+      ctx.save();
+      ctx.scale(sx, sy);
+      ctx.strokeStyle = st.color || "#DC2626";
+      ctx.lineWidth = Number(st.width) || 2.8;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      if (typeof Path2D !== "undefined") {
+        try {
+          ctx.stroke(new Path2D(st.d));
+        } catch (_) {
+          strokeSvgPathFallback(ctx, st.d);
+        }
+      } else {
+        strokeSvgPathFallback(ctx, st.d);
+      }
+      ctx.restore();
+    }
+  }
+
+  const redactBoxes = [];
+  // All 10 PDF Annotation Types
+  if (sliceIdx === 0 && Array.isArray(pg.annotations)) {
+    for (const a of pg.annotations) {
+      if (!a) continue;
+      const ax = (Number(a.x) || 80) * sx;
+      const ay = (Number(a.y) || 200) * sy;
+      if (a.type === "seal") {
+        const r = 48 * sx;
+        ctx.save();
+        ctx.strokeStyle = "#DC2626";
+        ctx.lineWidth = 3 * sx;
+        ctx.fillStyle = "rgba(254, 226, 226, 0.22)";
+        ctx.beginPath();
+        ctx.arc(ax + r, ay + r, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#DC2626";
+        ctx.textAlign = "center";
+        ctx.font = `700 ${Math.round(13 * sy)}px ${fontStack}`;
+        ctx.fillText("★", ax + r, ay + Math.round(28 * sy));
+        const sLines = String(a.text || "已审核").split("\n").slice(0, 3);
+        sLines.forEach((sl, si) => ctx.fillText(sl, ax + r, ay + Math.round((46 + si * 16) * sy)));
+        ctx.restore();
+      } else if (a.type === "stamp") {
+        const col = a.color || "#15803D";
+        const sw = (Number(a.w) || 184) * sx;
+        const sh = (Number(a.h) || 56) * sy;
+        ctx.save();
+        ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.5 * sx;
+        ctx.fillRect(ax, ay, sw, sh);
+        ctx.strokeRect(ax, ay, sw, sh);
+        ctx.lineWidth = 1 * sx;
+        ctx.strokeRect(ax + 4 * sx, ay + 4 * sy, sw - 8 * sx, sh - 8 * sy);
+        ctx.fillStyle = col;
+        ctx.textAlign = "left";
+        ctx.font = `700 ${Math.round(15 * sy)}px ${fontStack}`;
+        ctx.fillText(`${a.icon || "✓"} ${a.title || "已审阅"}`.slice(0, 18), ax + 12 * sx, ay + 25 * sy);
+        ctx.font = `600 ${Math.round(10 * sy)}px ${fontStack}`;
+        ctx.fillText(`${a.sub || "APPROVED"}${a.date ? ` · ${a.date}` : ""}`.slice(0, 28), ax + 12 * sx, ay + 44 * sy);
+        ctx.restore();
+      } else if (a.type === "sticky") {
+        const sw = (Number(a.w) || 210) * sx;
+        const noteLines = wrapCanvasLines(String(a.text || ""), `400 ${Math.round(12.5 * sy)}px ${fontStack}`).slice(0, 4);
+        const sh = Math.max(54 * sy, (24 + noteLines.length * 17) * sy);
+        ctx.save();
+        ctx.fillStyle = "#FEF3C7";
+        ctx.strokeStyle = "#F59E0B";
+        ctx.lineWidth = 1.8 * sx;
+        ctx.fillRect(ax, ay, sw, sh);
+        ctx.strokeRect(ax, ay, sw, sh);
+        ctx.fillStyle = "#78350F";
+        ctx.textAlign = "left";
+        ctx.font = `500 ${Math.round(12.5 * sy)}px ${fontStack}`;
+        noteLines.forEach((nl, ni) => ctx.fillText(nl, ax + 10 * sx, ay + (22 + ni * 17) * sy));
+        ctx.restore();
+      } else if (a.type === "redact") {
+        const rw = (Number(a.w) || 220) * sx;
+        const rh = (Number(a.h) || 32) * sy;
+        ctx.save();
+        ctx.fillStyle = "#0F172A";
+        ctx.fillRect(ax, ay, rw, rh);
+        ctx.restore();
+        redactBoxes.push({ x1: ax, y1: ay, x2: ax + rw, y2: ay + rh });
+      } else if (a.type === "rect") {
+        const rw = (Number(a.w) || 210) * sx;
+        const rh = (Number(a.h) || 88) * sy;
+        ctx.save();
+        ctx.strokeStyle = a.color || "#DC2626";
+        ctx.lineWidth = 2.6 * sx;
+        ctx.strokeRect(ax, ay, rw, rh);
+        ctx.restore();
+      } else if (a.type === "arrow") {
+        const aw = (Number(a.w) || 130) * sx;
+        const ah = (Number(a.h) || 44) * sy;
+        const x1 = ax + (6 / 130) * aw;
+        const y1 = ay + (36 / 44) * ah;
+        const x2 = ax + (116 / 130) * aw;
+        const y2 = ay + (10 / 44) * ah;
+        ctx.save();
+        ctx.strokeStyle = a.color || "#DC2626";
+        ctx.lineWidth = 3 * sx;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(ax + (102 / 130) * aw, ay + (4 / 44) * ah);
+        ctx.lineTo(ax + (120 / 130) * aw, ay + (9 / 44) * ah);
+        ctx.lineTo(ax + (109 / 130) * aw, ay + (24 / 44) * ah);
+        ctx.stroke();
+        ctx.restore();
+      } else if (a.type === "formfill") {
+        const fSize = Math.round((Number(a.fontSize) || 22) * sy);
+        ctx.save();
+        ctx.fillStyle = a.color || "#15803D";
+        ctx.font = `700 ${fSize}px ${fontStack}`;
+        ctx.textAlign = "left";
+        ctx.fillText(String(a.text || "✓"), ax, ay + fSize);
+        ctx.restore();
+      } else if (a.type === "signature") {
+        const sigImg = a._imgEl || (a.imgUrl ? _sigImageCache.get(a.imgUrl) : null);
+        const sw = (Number(a.w) || 190) * sx;
+        if (sigImg && sigImg.complete && sigImg.naturalWidth > 0) {
+          const ratio = sigImg.naturalHeight / sigImg.naturalWidth;
+          const sh = a.h ? Number(a.h) * sy : sw * ratio;
+          ctx.drawImage(sigImg, ax, ay, sw, sh);
+        } else {
+          const sh = (Number(a.h) || 56) * sy;
+          ctx.save();
+          ctx.strokeStyle = "#1E293B";
+          ctx.lineWidth = 1.5 * sx;
+          ctx.strokeRect(ax, ay, sw, sh);
+          ctx.fillStyle = "#1E293B";
+          ctx.font = `italic 600 ${Math.round(15 * sy)}px ${fontStack}`;
+          ctx.textAlign = "center";
+          ctx.fillText("已附手写电子签名", ax + sw / 2, ay + sh * 0.6);
+          ctx.restore();
+        }
+      } else {
+        // Freetext ("text" or custom)
+        const txt = String(a.text || "");
+        ctx.save();
+        ctx.font = `600 ${Math.round(13 * sy)}px ${fontStack}`;
+        const tw = Math.min(maxTextW, Math.max(80 * sx, ctx.measureText(txt).width + 20 * sx));
+        const th = 28 * sy;
+        ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+        ctx.fillRect(ax, ay, tw, th);
+        ctx.strokeStyle = a.color || "#DC2626";
+        ctx.lineWidth = 1.5 * sx;
+        ctx.setLineDash([5 * sx, 3 * sx]);
+        ctx.strokeRect(ax, ay, tw, th);
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#991B1B";
+        ctx.textAlign = "left";
+        ctx.fillText(txt, ax + 8 * sx, ay + 19 * sy);
+        ctx.restore();
+      }
+    }
+  }
+
+  // Bates Numbering Footer
+  const batesCode = formatPdfBatesLabel(bates, pageIdx);
+  if (batesCode) {
+    ctx.save();
+    ctx.fillStyle = "#475569";
+    ctx.font = `600 ${Math.round(11.5 * sy)}px monospace`;
+    ctx.textAlign = "right";
+    ctx.fillText(batesCode, pxW - padX, pxH - Math.round(28 * sy));
+    ctx.restore();
+  }
+
+  // Scrub any drawn text lines overlapped by a redaction box so searchable PDF layer never leaks secrets
+  const scrubbedLines = [];
+  const redactedRawIndices = new Set();
+  for (const lb of drawnLineBoxes) {
+    const hitRedact = redactBoxes.some(rb => lb.bottom >= rb.y1 + 2 && lb.top <= rb.y2 - 2);
+    if (hitRedact) {
+      if (lb.rawIdx >= 0) redactedRawIndices.add(lb.rawIdx);
+    } else if (lb.text) {
+      scrubbedLines.push(lb.text);
+    }
+  }
+
+  return { scrubbedLines, redactedRawIndices };
+}
+
 export function buildRasterizedTextPages(pages, opts = {}) {
   const srcPages = Array.isArray(pages) && pages.length > 0 ? pages : [{ title: "AirOffice", textLines: [] }];
   if (typeof document === "undefined") return srcPages;
@@ -690,13 +1177,19 @@ export function buildRasterizedTextPages(pages, opts = {}) {
   const heightPt = opts.heightPt || (isLandscape ? 595 : 842);
   const pxW = isLandscape ? 1684 : 1190;
   const pxH = isLandscape ? 1190 : 1684;
-  const watermark = String(opts.watermark || "").trim();
+  const fontStack = '"Calibri", "DengXian", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif';
+  const baseW = opts.frameWidth || 760;
+  const baseH = opts.frameHeight || 1040;
+  const sx = pxW / baseW;
+  const sy = pxH / baseH;
+  const padX = Math.round(64 * sx);
+  const maxTextW = pxW - padX * 2;
   const out = [];
 
-  for (const pg of srcPages) {
+  srcPages.forEach((pg, pageIdx) => {
     if (pg.jpegBytes) {
       out.push(pg);
-      continue;
+      return;
     }
     try {
       const canvas = document.createElement("canvas");
@@ -705,129 +1198,82 @@ export function buildRasterizedTextPages(pages, opts = {}) {
       const ctx = canvas.getContext("2d");
       if (!ctx) {
         out.push(pg);
-        continue;
+        return;
       }
 
-      const fontStack = '"Calibri", "DengXian", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif';
-      const padX = 96;
-      const maxTextW = pxW - padX * 2;
-
-      const wrapCanvasLines = (text, fontStr) => {
-        ctx.font = fontStr;
-        const result = [];
-        for (const raw of String(text ?? "").split("\n")) {
-          if (!raw) { result.push(""); continue; }
+      const bodyFont = `400 ${Math.round(14.5 * sy)}px ${fontStack}`;
+      ctx.font = bodyFont;
+      const allWrapped = [];
+      (pg.textLines || []).forEach((rawLine, rawIdx) => {
+        const subLines = [];
+        for (const raw of String(rawLine ?? "").split("\n")) {
+          if (!raw) { subLines.push(""); continue; }
           let cur = "";
           for (const ch of raw) {
             if (ctx.measureText(cur + ch).width > maxTextW && cur) {
-              result.push(cur);
+              subLines.push(cur);
               cur = ch;
             } else {
               cur += ch;
             }
           }
-          if (cur) result.push(cur);
+          if (cur) subLines.push(cur);
         }
-        return result;
-      };
+        subLines.forEach((wl, wIdx) => {
+          allWrapped.push({ text: wl, rawIdx, isEndOfPara: wIdx === subLines.length - 1 });
+        });
+      });
 
-      const bodyFont = `24px ${fontStack}`;
-      const allWrapped = [];
-      for (const line of (pg.textLines || [])) {
-        allWrapped.push(...wrapCanvasLines(line, bodyFont));
-      }
-      const linesPerPage = isLandscape ? 23 : 36;
+      const linesPerPage = isLandscape ? 22 : 32;
       const pageSlices = [];
       for (let i = 0; i < Math.max(1, allWrapped.length); i += linesPerPage) {
         pageSlices.push(allWrapped.slice(i, i + linesPerPage));
       }
 
-      pageSlices.forEach((sliceLines, sliceIdx) => {
-        ctx.fillStyle = "#FFFFFF";
-        ctx.fillRect(0, 0, pxW, pxH);
+      pageSlices.forEach((sliceItems, sliceIdx) => {
+        const { scrubbedLines, redactedRawIndices } = paintPdfPageToCanvas(
+          ctx,
+          pg,
+          pageIdx,
+          srcPages.length,
+          pxW,
+          pxH,
+          { ...opts, sliceIdx, preWrappedSlice: sliceItems }
+        );
 
-        if (watermark) {
-          ctx.save();
-          ctx.translate(pxW / 2, pxH / 2);
-          ctx.rotate(-Math.PI / 6);
-          ctx.font = `600 68px ${fontStack}`;
-          ctx.fillStyle = "rgba(148, 163, 184, 0.16)";
-          ctx.textAlign = "center";
-          ctx.fillText(watermark, 0, 0);
-          ctx.restore();
-        }
-
-        let y = 104;
-        if (pg.title && sliceIdx === 0) {
-          ctx.font = `700 34px ${fontStack}`;
-          ctx.fillStyle = "#181715";
-          const titleLines = wrapCanvasLines(pg.title, `700 34px ${fontStack}`).slice(0, 2);
-          for (const tl of titleLines) {
-            ctx.fillText(tl, padX, y);
-            y += 46;
-          }
-          ctx.strokeStyle = "#E5E7EB";
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(padX, y - 16);
-          ctx.lineTo(pxW - padX, y - 16);
-          ctx.stroke();
-          y += 22;
-        }
-
-        ctx.font = bodyFont;
-        ctx.fillStyle = "#262626";
-        for (const l of sliceLines) {
-          ctx.fillText(l, padX, y);
-          y += 38;
-        }
-
-        // Paint PDF annotations (red seal, sticky note, redaction) on first slice if provided
-        if (sliceIdx === 0 && Array.isArray(pg.annotations)) {
-          const sx = pxW / 680;
-          const sy = pxH / 960;
-          for (const a of pg.annotations) {
-            const ax = (Number(a.x) || 80) * sx;
-            const ay = (Number(a.y) || 200) * sy;
-            if (a.type === "seal") {
-              ctx.save();
-              ctx.strokeStyle = "#DC2626";
-              ctx.lineWidth = 4;
-              ctx.beginPath();
-              ctx.arc(ax + 70, ay + 70, 64, 0, Math.PI * 2);
-              ctx.stroke();
-              ctx.fillStyle = "#DC2626";
-              ctx.font = `700 18px ${fontStack}`;
-              ctx.textAlign = "center";
-              const sLines = String(a.text || "已审核").split("\n").slice(0, 3);
-              sLines.forEach((sl, si) => ctx.fillText(sl, ax + 70, ay + 56 + si * 22));
-              ctx.restore();
-            } else if (a.type === "sticky") {
-              ctx.save();
-              ctx.fillStyle = "#FEF3C7";
-              ctx.strokeStyle = "#F59E0B";
-              ctx.lineWidth = 2;
-              ctx.fillRect(ax, ay, 280, 74);
-              ctx.strokeRect(ax, ay, 280, 74);
-              ctx.fillStyle = "#78350F";
-              ctx.font = `20px ${fontStack}`;
-              ctx.fillText(String(a.text || "").slice(0, 26), ax + 14, ay + 42);
-              ctx.restore();
-            } else if (a.type === "redact") {
-              ctx.fillStyle = "#0F172A";
-              ctx.fillRect(ax, ay, 240, 36);
-            }
-          }
-        }
+        const annotSearchNotes = sliceIdx === 0
+          ? (pg.annotations || []).map(a => {
+              if (!a || a.type === "redact") return "";
+              if (a.type === "seal") return `[印章: ${String(a.text || "").replace(/\n/g, " ")}]`;
+              if (a.type === "stamp") return `[${a.title || ""} ${a.sub || ""} ${a.date || ""}]`;
+              if (a.type === "sticky") return `[便签: ${a.text || ""}]`;
+              if (a.type === "signature") return "";
+              return String(a.text || "");
+            }).filter(Boolean)
+          : [];
 
         const dataUrl = canvas.toDataURL("image/jpeg", 0.90);
         const b64 = dataUrl.split(",")[1] || "";
         const bin = atob(b64);
         const jpegBytes = new Uint8Array(bin.length);
         for (let k = 0; k < bin.length; k++) jpegBytes[k] = bin.charCodeAt(k);
+
+        const cleanRawTextLines = (pg.textLines || []).map((line, rIdx) =>
+          redactedRawIndices.has(rIdx) ? "[████████ 已脱敏]" : line
+        );
+
         out.push({
           title: sliceIdx === 0 ? (pg.title || "") : `${pg.title || ""} (${sliceIdx + 1})`,
-          textLines: sliceLines,
+          textLines: [...scrubbedLines, ...annotSearchNotes],
+          rawSourcePage: sliceIdx === 0 ? {
+            title: pg.title || "",
+            textLines: cleanRawTextLines,
+            rotation: pg.rotation || 0,
+            highlightedIdx: typeof pg.highlightedIdx === "number" ? pg.highlightedIdx : -1,
+            annotations: (pg.annotations || []).map(a => a?.type === "redact" ? { ...a, text: "████████" } : a),
+            inkStrokes: pg.inkStrokes || []
+          } : null,
+          rotation: pg.rotation || 0,
           jpegBytes,
           pixelWidth: pxW,
           pixelHeight: pxH,
@@ -838,17 +1284,52 @@ export function buildRasterizedTextPages(pages, opts = {}) {
     } catch (_) {
       out.push(pg);
     }
-  }
+  });
   return out;
 }
 
-export function buildPdfBinary(pages, metadataTitle = "AirOffice PDF Document") {
-  // pages: Array<{ title?: string, textLines: string[], jpegBytes?: Uint8Array, widthPt?: number, heightPt?: number }>
-  // Supports BOTH:
-  // 1) Native Adobe-GB1 Type0 CID CJK fonts (UTF-16BE) + Helvetica ASCII so Chinese text NEVER turns into '????' in Acrobat/Preview/WPS/Poppler!
-  // 2) Dual-layer high-DPI Canvas JPEG + invisible searchable CJK text layer when jpegBytes is supplied!
-  // 3) Embedded lossless JSON payload so AirOffice PDF->Word round-trips 100% faithfully!
-  const srcPages = Array.isArray(pages) && pages.length > 0 ? pages : [{ title: metadataTitle, textLines: [] }];
+export async function buildRasterizedTextPagesAsync(pages, opts = {}) {
+  await preloadPdfAnnotationImages(pages);
+  return buildRasterizedTextPages(pages, opts);
+}
+
+function scrubPageRedactionsForPdf(pg) {
+  const annots = Array.isArray(pg.annotations) ? pg.annotations : [];
+  const redacts = annots.filter(a => a && a.type === "redact");
+  if (redacts.length === 0) return pg;
+  const rawLines = Array.isArray(pg.textLines) ? [...pg.textLines] : [];
+  for (const r of redacts) {
+    if (typeof r.lineIdx === "number" && r.lineIdx >= 0 && r.lineIdx < rawLines.length) {
+      rawLines[r.lineIdx] = "[████████ 已脱敏]";
+    } else if (r.targetText) {
+      for (let i = 0; i < rawLines.length; i++) {
+        rawLines[i] = String(rawLines[i] || "").split(String(r.targetText)).join("████████");
+      }
+    } else if (Number.isFinite(Number(r.y))) {
+      // Estimate covered line index on 760x1040 page frame (title ~128px, ~39px per paragraph)
+      const ry1 = Number(r.y);
+      const ry2 = ry1 + (Number(r.h) || 32);
+      for (let i = 0; i < rawLines.length; i++) {
+        const ly = 132 + i * 38;
+        if (ly + 18 >= ry1 && ly - 14 <= ry2) {
+          rawLines[i] = "[████████ 已脱敏]";
+        }
+      }
+    }
+  }
+  return {
+    ...pg,
+    textLines: rawLines,
+    annotations: annots.map(a => a?.type === "redact" ? { ...a, text: "████████" } : a)
+  };
+}
+
+export function buildPdfBinary(pages, metadataTitle = "AirOffice PDF Document", opts = {}) {
+  // pages: Array<{ title?: string, textLines: string[], jpegBytes?: Uint8Array, widthPt?: number, heightPt?: number, rotation?: number }>
+  const rawPages = Array.isArray(pages) && pages.length > 0 ? pages : [{ title: metadataTitle, textLines: [] }];
+  const srcPages = opts.scrubRedactions === false
+    ? rawPages
+    : rawPages.map(p => p.rawSourcePage ? p : scrubPageRedactionsForPdf(p));
 
   // Auto-paginate long text-only pages so content beyond line 38 is never truncated
   const expandedPages = [];
@@ -899,21 +1380,38 @@ export function buildPdfBinary(pages, metadataTitle = "AirOffice PDF Document") 
 
   // Fixed Objects:
   // 1: Catalog, 2: Pages, 3: Helvetica (ASCII /F1), 4: Atelier lossless payload,
-  // 5: Info dictionary (UTF-16BE Title), 6: Type0 CID CJK Font (/F2), 7: CIDFontType0 Descendant
-  const pageStartId = 8;
+  // 5: Info dictionary, 6: Type0 CID CJK Font (/F2), 7: CIDFontType0 Descendant
+  let nextId = 8;
   const pageObjIds = [];
-  let nextId = pageStartId;
 
   const preparedPages = expandedPages.map((p) => {
     const pageId = nextId++;
     const contentId = nextId++;
     const imgId = p.jpegBytes ? nextId++ : null;
     pageObjIds.push(pageId);
-    return { ...p, pageId, contentId, imgId, w: p.widthPt || 595, h: p.heightPt || 842 };
+    const rot = ((Number(p.rotation) || 0) % 360 + 360) % 360;
+    return {
+      ...p,
+      pageId,
+      contentId,
+      imgId,
+      rotation: [90, 180, 270].includes(rot) ? rot : 0,
+      w: p.widthPt || 595,
+      h: p.heightPt || 842
+    };
   });
 
+  const validBookmarks = Array.isArray(opts.bookmarks)
+    ? opts.bookmarks.filter(b => b && b.label).map(b => ({
+        label: String(b.label),
+        pageIdx: Math.max(0, Math.min(pageObjIds.length - 1, Number(b.pageIdx) || 0))
+      }))
+    : [];
+  const outlinesRootId = validBookmarks.length > 0 ? nextId++ : null;
+  const outlineItemIds = validBookmarks.map(() => nextId++);
+
   startObj(1);
-  pushStr(`<< /Type /Catalog /Pages 2 0 R /AtelierPayload 4 0 R >>`);
+  pushStr(`<< /Type /Catalog /Pages 2 0 R /AtelierPayload 4 0 R${outlinesRootId ? ` /Outlines ${outlinesRootId} 0 R` : ""} >>`);
   endObj();
 
   startObj(2);
@@ -924,19 +1422,47 @@ export function buildPdfBinary(pages, metadataTitle = "AirOffice PDF Document") 
   pushStr(`<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>`);
   endObj();
 
-  const payloadJson = JSON.stringify({
+  const atelierPages = [];
+  for (const p of srcPages) {
+    if (p.rawSourcePage) {
+      atelierPages.push(p.rawSourcePage);
+    } else if (!p.jpegBytes || srcPages.length === 1) {
+      atelierPages.push({
+        title: p.title || "",
+        textLines: p.textLines || [],
+        rotation: p.rotation || 0,
+        highlightedIdx: typeof p.highlightedIdx === "number" ? p.highlightedIdx : -1,
+        annotations: p.annotations || [],
+        inkStrokes: p.inkStrokes || []
+      });
+    }
+  }
+  const payloadObj = {
     title: metadataTitle,
-    pages: srcPages.map(p => ({ title: p.title || "", textLines: p.textLines || [] }))
-  });
-  const payloadBytes = encoder.encode(payloadJson);
+    watermark: opts.watermark || "",
+    showPageNumbers: !!opts.showPageNumbers,
+    meta: opts.meta || null,
+    bates: opts.bates || null,
+    bookmarks: opts.bookmarks || [],
+    pages: atelierPages.length > 0
+      ? atelierPages
+      : srcPages.map(p => ({ title: p.title || "", textLines: p.textLines || [] }))
+  };
+  const payloadBytes = encoder.encode(JSON.stringify(payloadObj));
   startObj(4);
   pushStr(`<< /Type /AtelierData /Length ${payloadBytes.length} >>\nstream\n`);
   pushBytes(payloadBytes);
   pushStr(`\nendstream`);
   endObj();
 
+  const meta = opts.meta || {};
+  const infoParts = [`/Title <${pdfStrToUtf16BeHex(metadataTitle, true)}>`];
+  if (meta.author) infoParts.push(`/Author <${pdfStrToUtf16BeHex(meta.author, true)}>`);
+  if (meta.subject) infoParts.push(`/Subject <${pdfStrToUtf16BeHex(meta.subject, true)}>`);
+  if (meta.keywords) infoParts.push(`/Keywords <${pdfStrToUtf16BeHex(meta.keywords, true)}>`);
+  infoParts.push(`/Producer (AirOffice)`, `/Creator (AirOffice)`);
   startObj(5);
-  pushStr(`<< /Title <${pdfStrToUtf16BeHex(metadataTitle, true)}> /Producer (AirOffice) /Creator (AirOffice) >>`);
+  pushStr(`<< ${infoParts.join(" ")} >>`);
   endObj();
 
   startObj(6);
@@ -950,9 +1476,8 @@ export function buildPdfBinary(pages, metadataTitle = "AirOffice PDF Document") 
   for (const pg of preparedPages) {
     let streamStr = "";
     if (pg.imgId && pg.jpegBytes) {
-      // Visual 150-DPI JPEG layer + invisible (3 Tr) searchable CJK text layer for Ctrl+F / copy!
       streamStr = `q\n${pg.w} 0 0 ${pg.h} 0 0 cm\n/Im1 Do\nQ\n`;
-      const searchLines = [pg.title, ...(pg.textLines || [])].filter(Boolean).slice(0, 42);
+      const searchLines = [pg.title, ...(pg.textLines || [])].filter(Boolean).slice(0, 46);
       if (searchLines.length > 0) {
         streamStr += `BT\n3 Tr\n52 ${Math.max(100, pg.h - 60)} Td\n16 TL\n`;
         for (const line of searchLines) {
@@ -987,9 +1512,25 @@ export function buildPdfBinary(pages, metadataTitle = "AirOffice PDF Document") 
     }
 
     const xObjPart = pg.imgId ? ` /XObject << /Im1 ${pg.imgId} 0 R >>` : "";
+    const rotPart = pg.rotation ? ` /Rotate ${pg.rotation}` : "";
     startObj(pg.pageId);
-    pushStr(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pg.w} ${pg.h}] /Resources << /Font << /F1 3 0 R /F2 6 0 R >>${xObjPart} >> /Contents ${pg.contentId} 0 R >>`);
+    pushStr(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pg.w} ${pg.h}]${rotPart} /Resources << /Font << /F1 3 0 R /F2 6 0 R >>${xObjPart} >> /Contents ${pg.contentId} 0 R >>`);
     endObj();
+  }
+
+  if (outlinesRootId && outlineItemIds.length > 0) {
+    startObj(outlinesRootId);
+    pushStr(`<< /Type /Outlines /First ${outlineItemIds[0]} 0 R /Last ${outlineItemIds[outlineItemIds.length - 1]} 0 R /Count ${outlineItemIds.length} >>`);
+    endObj();
+    validBookmarks.forEach((bm, idx) => {
+      const itemId = outlineItemIds[idx];
+      const prevPart = idx > 0 ? ` /Prev ${outlineItemIds[idx - 1]} 0 R` : "";
+      const nextPart = idx + 1 < outlineItemIds.length ? ` /Next ${outlineItemIds[idx + 1]} 0 R` : "";
+      const destPageId = pageObjIds[bm.pageIdx] || pageObjIds[0];
+      startObj(itemId);
+      pushStr(`<< /Title <${pdfStrToUtf16BeHex(bm.label, true)}> /Parent ${outlinesRootId} 0 R${prevPart}${nextPart} /Dest [${destPageId} 0 R /Fit] >>`);
+      endObj();
+    });
   }
 
   const xrefOffset = byteLength;
@@ -1010,59 +1551,545 @@ export function buildPdfBinary(pages, metadataTitle = "AirOffice PDF Document") 
   return result;
 }
 
-export function parsePdfBuffer(buffer) {
-  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-  const rawText = decoder.decode(bytes);
-  if (!rawText.startsWith("%PDF-")) {
+/* --- PDF Generic Stream, ToUnicode CMap, Hex/Literal & FlateDecode Parser --- */
+const latin1Decoder = new TextDecoder("latin1");
+
+function decodePdfUtf16BeHex(cleanHex) {
+  const hex = cleanHex.startsWith("FEFF") ? cleanHex.slice(4) : cleanHex;
+  let out = "";
+  for (let i = 0; i + 3 < hex.length; i += 4) {
+    const code = parseInt(hex.slice(i, i + 4), 16);
+    if (!Number.isNaN(code) && code > 0) out += String.fromCharCode(code);
+  }
+  return out;
+}
+
+function decodePdfLiteralString(inner) {
+  let raw = "";
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (ch !== "\\") {
+      raw += ch;
+      continue;
+    }
+    const next = inner[++i];
+    if (next === undefined) break;
+    if (next === "n") raw += "\n";
+    else if (next === "r") raw += "\r";
+    else if (next === "t") raw += "\t";
+    else if (next === "b") raw += "\b";
+    else if (next === "f") raw += "\f";
+    else if (next === "\r") {
+      if (inner[i + 1] === "\n") i++;
+    } else if (next === "\n") {
+      // ignore escaped newline continuation
+    } else if (next >= "0" && next <= "7") {
+      let oct = next;
+      if (inner[i + 1] >= "0" && inner[i + 1] <= "7") oct += inner[++i];
+      if (inner[i + 1] >= "0" && inner[i + 1] <= "7") oct += inner[++i];
+      raw += String.fromCharCode(parseInt(oct, 8) & 0xff);
+    } else {
+      raw += next;
+    }
+  }
+  if (raw.length >= 2 && raw.charCodeAt(0) === 0xfe && raw.charCodeAt(1) === 0xff) {
+    let u = "";
+    for (let i = 2; i + 1 < raw.length; i += 2) {
+      u += String.fromCharCode((raw.charCodeAt(i) << 8) | raw.charCodeAt(i + 1));
+    }
+    return u;
+  }
+  return raw;
+}
+
+function decodePdfHexToken(rawHex, cmap) {
+  let clean = String(rawHex || "").replace(/\s+/g, "").toUpperCase();
+  if (!clean) return "";
+  if (clean.length % 2 === 1) clean += "0";
+  if (clean.startsWith("FEFF")) return decodePdfUtf16BeHex(clean);
+
+  if (cmap && cmap.size > 0) {
+    // Try 4-hex CID lookup first if CMap contains 4-hex keys, then 2-hex
+    const has4 = cmap._has4;
+    const has2 = cmap._has2;
+    let mapped = "";
+    let pos = 0;
+    let hits = 0;
+    while (pos < clean.length) {
+      if (has4 && pos + 4 <= clean.length) {
+        const k4 = clean.slice(pos, pos + 4);
+        if (cmap.has(k4)) {
+          mapped += cmap.get(k4);
+          pos += 4;
+          hits++;
+          continue;
+        }
+      }
+      if (has2 && pos + 2 <= clean.length) {
+        const k2 = clean.slice(pos, pos + 2);
+        if (cmap.has(k2)) {
+          mapped += cmap.get(k2);
+          pos += 2;
+          hits++;
+          continue;
+        }
+      }
+      if (pos + 4 <= clean.length && has4) {
+        mapped += decodePdfUtf16BeHex(clean.slice(pos, pos + 4));
+        pos += 4;
+      } else {
+        const b = parseInt(clean.slice(pos, pos + 2), 16);
+        if (b >= 0x20) mapped += String.fromCharCode(b);
+        pos += 2;
+      }
+    }
+    if (hits > 0) return mapped;
+  }
+
+  if (clean.length % 4 === 0) {
+    // Check if UTF-16BE CJK or ASCII pairs
+    return decodePdfUtf16BeHex(clean);
+  }
+  let s = "";
+  for (let i = 0; i + 1 < clean.length; i += 2) {
+    const b = parseInt(clean.slice(i, i + 2), 16);
+    if (b >= 0x20) s += String.fromCharCode(b);
+  }
+  return s;
+}
+
+function parseToUnicodeCMapInto(cmapText, cmap) {
+  if (!cmapText || (!cmapText.includes("beginbfchar") && !cmapText.includes("beginbfrange"))) return;
+  const bfCharBlocks = cmapText.match(/beginbfchar[\s\S]*?endbfchar/g) || [];
+  for (const blk of bfCharBlocks) {
+    const pairRe = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g;
+    let m;
+    while ((m = pairRe.exec(blk)) !== null) {
+      const k = m[1].toUpperCase();
+      const v = decodePdfUtf16BeHex(m[2].toUpperCase().padStart(4, "0"));
+      if (v) {
+        cmap.set(k, v);
+        if (k.length === 4) cmap._has4 = true;
+        if (k.length === 2) cmap._has2 = true;
+      }
+    }
+  }
+  const bfRangeBlocks = cmapText.match(/beginbfrange[\s\S]*?endbfrange/g) || [];
+  for (const blk of bfRangeBlocks) {
+    const rangeRe = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(?:<([0-9A-Fa-f]+)>|\[([^\]]*)\])/g;
+    let m;
+    while ((m = rangeRe.exec(blk)) !== null) {
+      const keyLen = m[1].length;
+      const startCode = parseInt(m[1], 16);
+      const endCode = Math.min(startCode + 4096, parseInt(m[2], 16));
+      if (m[3]) {
+        let dstCode = parseInt(m[3], 16);
+        for (let c = startCode; c <= endCode; c++, dstCode++) {
+          const k = c.toString(16).toUpperCase().padStart(keyLen, "0");
+          cmap.set(k, String.fromCodePoint(dstCode));
+        }
+      } else if (m[4]) {
+        const items = m[4].match(/<([0-9A-Fa-f]+)>/g) || [];
+        for (let idx = 0; idx < items.length && startCode + idx <= endCode; idx++) {
+          const k = (startCode + idx).toString(16).toUpperCase().padStart(keyLen, "0");
+          const hexVal = items[idx].slice(1, -1).toUpperCase().padStart(4, "0");
+          cmap.set(k, decodePdfUtf16BeHex(hexVal));
+        }
+      }
+      if (keyLen === 4) cmap._has4 = true;
+      if (keyLen === 2) cmap._has2 = true;
+    }
+  }
+}
+
+function extractTextLinesFromPdfContentStream(contentStr, cmap) {
+  const lines = [];
+  let curLine = "";
+  const flushLine = () => {
+    const t = curLine.replace(/\s+/g, " ").trim();
+    if (t) lines.push(t);
+    curLine = "";
+  };
+
+  let i = 0;
+  const n = contentStr.length;
+  const readParenLiteral = () => {
+    i++; // skip '('
+    let depth = 1;
+    let buf = "";
+    while (i < n && depth > 0) {
+      const ch = contentStr[i++];
+      if (ch === "\\" && i < n) {
+        buf += "\\" + contentStr[i++];
+      } else if (ch === "(") {
+        depth++;
+        buf += "(";
+      } else if (ch === ")") {
+        depth--;
+        if (depth > 0) buf += ")";
+      } else {
+        buf += ch;
+      }
+    }
+    return decodePdfLiteralString(buf);
+  };
+
+  const readHexLiteral = () => {
+    const end = contentStr.indexOf(">", i + 1);
+    if (end === -1) { i = n; return ""; }
+    const hex = contentStr.slice(i + 1, end);
+    i = end + 1;
+    return decodePdfHexToken(hex, cmap);
+  };
+
+  let pendingText = "";
+  while (i < n) {
+    const ch = contentStr[i];
+    if (ch === "%") {
+      const nl = contentStr.indexOf("\n", i + 1);
+      i = nl === -1 ? n : nl + 1;
+      continue;
+    }
+    if (ch === "(") {
+      pendingText = readParenLiteral();
+      continue;
+    }
+    if (ch === "<" && contentStr[i + 1] !== "<") {
+      pendingText = readHexLiteral();
+      continue;
+    }
+    if (ch === "[") {
+      i++;
+      let arrText = "";
+      while (i < n && contentStr[i] !== "]") {
+        const c2 = contentStr[i];
+        if (c2 === "(") {
+          arrText += readParenLiteral();
+        } else if (c2 === "<" && contentStr[i + 1] !== "<") {
+          arrText += readHexLiteral();
+        } else if (c2 === "-" || (c2 >= "0" && c2 <= "9") || c2 === ".") {
+          let numStr = "";
+          while (i < n && /[-0-9.]/.test(contentStr[i])) numStr += contentStr[i++];
+          const kern = Number(numStr);
+          if (Number.isFinite(kern) && kern < -180 && arrText && !arrText.endsWith(" ")) {
+            arrText += " ";
+          }
+        } else {
+          i++;
+        }
+      }
+      if (contentStr[i] === "]") i++;
+      pendingText = arrText;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    if (ch === "<" && contentStr[i + 1] === "<") {
+      i += 2;
+      continue;
+    }
+    if (ch === ">" && contentStr[i + 1] === ">") {
+      i += 2;
+      continue;
+    }
+    if (ch === "/") {
+      i++;
+      while (i < n && !/[\s()<>[\]{}/%]/.test(contentStr[i])) i++;
+      continue;
+    }
+    let tok = "";
+    while (i < n && !/[\s()<>[\]{}/%]/.test(contentStr[i])) tok += contentStr[i++];
+    if (tok === "Tj" || tok === "TJ") {
+      curLine += pendingText;
+      pendingText = "";
+    } else if (tok === "'" || tok === '"') {
+      flushLine();
+      curLine += pendingText;
+      pendingText = "";
+    } else if (tok === "T*" || tok === "Td" || tok === "TD" || tok === "ET") {
+      flushLine();
+    }
+  }
+  flushLine();
+  return lines;
+}
+
+function scanPdfObjects(bytes, rawLatin1) {
+  const objects = new Map();
+  const objOrder = [];
+  const objRe = /(?:^|[\r\n\s])(\d+)\s+\d+\s+obj\b/g;
+  let m;
+  while ((m = objRe.exec(rawLatin1)) !== null) {
+    const id = Number(m[1]);
+    const bodyStart = m.index + m[0].length;
+    const endObjPos = rawLatin1.indexOf("endobj", bodyStart);
+    if (endObjPos === -1) continue;
+    const chunkStr = rawLatin1.slice(bodyStart, endObjPos);
+    const streamKw = chunkStr.indexOf("stream");
+    let dictStr = chunkStr;
+    let streamStart = -1;
+    let streamEnd = -1;
+    if (streamKw !== -1) {
+      // Ensure 'stream' is not part of a dictionary key like /Subtype
+      const before = streamKw > 0 ? chunkStr[streamKw - 1] : " ";
+      const afterPos = streamKw + 6;
+      const after = chunkStr[afterPos];
+      if (!/[A-Za-z/]/.test(before) && (after === "\n" || after === "\r")) {
+        dictStr = chunkStr.slice(0, streamKw);
+        const relDataStart = after === "\r" && chunkStr[afterPos + 1] === "\n" ? afterPos + 2 : afterPos + 1;
+        const endStreamRel = chunkStr.lastIndexOf("endstream");
+        if (endStreamRel > relDataStart) {
+          streamStart = bodyStart + relDataStart;
+          streamEnd = bodyStart + endStreamRel;
+          while (streamEnd > streamStart && (bytes[streamEnd - 1] === 10 || bytes[streamEnd - 1] === 13)) {
+            streamEnd--;
+          }
+        }
+      }
+    }
+    const entry = { id, dictStr, streamStart, streamEnd };
+    objects.set(id, entry);
+    objOrder.push(entry);
+    objRe.lastIndex = endObjPos + 6;
+  }
+  return { objects, objOrder };
+}
+
+function parsePdfInfoDict(objects, rawLatin1) {
+  const meta = { title: "", author: "", subject: "", keywords: "" };
+  const trailerIdx = rawLatin1.lastIndexOf("trailer");
+  const searchArea = trailerIdx !== -1 ? rawLatin1.slice(trailerIdx) : rawLatin1.slice(Math.max(0, rawLatin1.length - 4096));
+  const infoRef = searchArea.match(/\/Info\s+(\d+)\s+\d+\s+R/);
+  const infoObj = infoRef ? objects.get(Number(infoRef[1])) : null;
+  const dict = infoObj ? infoObj.dictStr : "";
+  if (!dict) return meta;
+
+  const readField = (key) => {
+    const hexM = dict.match(new RegExp(`\\/${key}\\s*<([0-9A-Fa-f\\s]+)>`));
+    if (hexM) return decodePdfHexToken(hexM[1], null).trim();
+    const litM = dict.match(new RegExp(`\\/${key}\\s*\\(([^()\\\\]*(?:\\\\.[^()\\\\]*)*)\\)`));
+    if (litM) return decodePdfLiteralString(litM[1]).trim();
+    return "";
+  };
+  meta.title = readField("Title");
+  meta.author = readField("Author");
+  meta.subject = readField("Subject");
+  meta.keywords = readField("Keywords");
+  return meta;
+}
+
+function parsePdfCore(bytes, rawLatin1, prebuiltScan = null, decompressedStreams = null) {
+  if (!rawLatin1.slice(0, 1024).includes("%PDF-")) {
     throw new Error("不是有效的 PDF 文件头 (%PDF-)");
   }
 
-  // 1. Check for lossless AtelierPayload stream first
-  const payloadMarker = rawText.indexOf("/Type /AtelierData");
+  // 1. Lossless /AtelierData payload check (exact byte offsets via Latin1, decoded as UTF-8)
+  const payloadMarker = rawLatin1.indexOf("/Type /AtelierData");
   if (payloadMarker !== -1) {
-    const streamStart = rawText.indexOf("stream\n", payloadMarker);
-    const streamEnd = rawText.indexOf("\nendstream", streamStart);
-    if (streamStart !== -1 && streamEnd !== -1) {
-      try {
-        const jsonStr = rawText.slice(streamStart + 7, streamEnd);
-        const parsed = JSON.parse(jsonStr);
-        if (Array.isArray(parsed.pages) && parsed.pages.length > 0) {
-          return parsed;
-        }
-      } catch (_) { /* fall through to generic PDF parser */ }
+    let sStart = rawLatin1.indexOf("stream\n", payloadMarker);
+    let hdrLen = 7;
+    const sStartCrLf = rawLatin1.indexOf("stream\r\n", payloadMarker);
+    if (sStartCrLf !== -1 && (sStart === -1 || sStartCrLf < sStart)) {
+      sStart = sStartCrLf;
+      hdrLen = 8;
+    }
+    if (sStart !== -1) {
+      const sEnd = rawLatin1.indexOf("endstream", sStart + hdrLen);
+      if (sEnd !== -1) {
+        let trimEnd = sEnd;
+        while (trimEnd > sStart + hdrLen && (bytes[trimEnd - 1] === 10 || bytes[trimEnd - 1] === 13)) trimEnd--;
+        try {
+          const jsonStr = decoder.decode(bytes.subarray(sStart + hdrLen, trimEnd));
+          const parsed = JSON.parse(jsonStr);
+          if (Array.isArray(parsed.pages) && parsed.pages.length > 0) {
+            return parsed;
+          }
+        } catch (_) { /* fall through to generic PDF parser */ }
+      }
     }
   }
 
-  // 2. Generic PDF page count & text literal extractor
-  const countMatch = rawText.match(/\/Type\s*\/Pages[\s\S]*?\/Count\s+(\d+)/);
-  const pageCount = countMatch ? Math.max(1, Math.min(50, Number(countMatch[1]))) : 1;
+  const { objects, objOrder } = prebuiltScan || scanPdfObjects(bytes, rawLatin1);
+  const infoMeta = parsePdfInfoDict(objects, rawLatin1);
 
-  const extractedLiterals = [];
-  const tjMatches = rawText.match(/\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj/g) || [];
-  for (const m of tjMatches) {
-    const inner = m.replace(/^\(/, "").replace(/\)\s*Tj$/, "")
-      .replace(/\\\(/g, "(").replace(/\\\)/g, ")").replace(/\\\\/g, "\\");
-    if (inner.trim()) extractedLiterals.push(inner.trim());
+  const getObjStreamText = (obj) => {
+    if (!obj) return "";
+    if (decompressedStreams && decompressedStreams.has(obj.id)) {
+      return latin1Decoder.decode(decompressedStreams.get(obj.id));
+    }
+    if (obj.streamStart >= 0 && obj.streamEnd > obj.streamStart && !/\/Filter\b/.test(obj.dictStr)) {
+      return rawLatin1.slice(obj.streamStart, obj.streamEnd);
+    }
+    return "";
+  };
+
+  // 2. Build ToUnicode CMap across all non-image font CMap streams
+  const cmap = new Map();
+  for (const obj of objOrder) {
+    if (/\/Subtype\s*\/Image\b|\/DCTDecode\b/.test(obj.dictStr)) continue;
+    const stText = getObjStreamText(obj);
+    if (stText && (stText.includes("beginbfchar") || stText.includes("beginbfrange"))) {
+      parseToUnicodeCMapInto(stText, cmap);
+    }
   }
 
+  // 3. Collect all /Type /Page objects in order (no artificial 50-page cap!)
+  const pageObjs = objOrder.filter(o => /\/Type\s*\/Page\b(?!s)/.test(o.dictStr));
   const pages = [];
-  const perPage = Math.max(1, Math.ceil(extractedLiterals.length / pageCount));
-  for (let i = 0; i < pageCount; i++) {
-    const slice = extractedLiterals.slice(i * perPage, (i + 1) * perPage);
-    pages.push({
-      title: `PDF 第 ${i + 1} 页`,
-      textLines: slice.length > 0
-        ? slice
-        : [`已载入本地 PDF 文档（第 ${i + 1} / ${pageCount} 页）`, "可直接在当前页面添加高亮、签名、防伪水印、涂黑脱敏或一键转 Word 编辑。"]
+
+  if (pageObjs.length > 0) {
+    pageObjs.forEach((pObj, idx) => {
+      const rotM = pObj.dictStr.match(/\/Rotate\s+(-?\d+)/);
+      const rawRot = rotM ? ((Number(rotM[1]) % 360) + 360) % 360 : 0;
+      const rotation = [90, 180, 270].includes(rawRot) ? rawRot : 0;
+
+      const contentIds = [];
+      const arrM = pObj.dictStr.match(/\/Contents\s*\[([^\]]+)\]/);
+      if (arrM) {
+        const refRe = /(\d+)\s+\d+\s+R/g;
+        let rm;
+        while ((rm = refRe.exec(arrM[1])) !== null) contentIds.push(Number(rm[1]));
+      } else {
+        const singleM = pObj.dictStr.match(/\/Contents\s+(\d+)\s+\d+\s+R/);
+        if (singleM) contentIds.push(Number(singleM[1]));
+      }
+
+      const lines = [];
+      for (const cid of contentIds) {
+        const cObj = objects.get(cid);
+        if (!cObj || /\/Subtype\s*\/Image\b|\/DCTDecode\b/.test(cObj.dictStr)) continue;
+        const stText = getObjStreamText(cObj);
+        if (stText) {
+          lines.push(...extractTextLinesFromPdfContentStream(stText, cmap));
+        }
+      }
+
+      pages.push({
+        title: `PDF 第 ${idx + 1} 页`,
+        rotation,
+        textLines: lines.length > 0
+          ? lines
+          : [`已载入本地 PDF 文档（第 ${idx + 1} / ${pageObjs.length} 页）`, "可直接在当前页面添加高亮、签名、防伪水印、涂黑脱敏或一键转 Word 编辑。"]
+      });
     });
+  } else {
+    const countMatch = rawLatin1.match(/\/Type\s*\/Pages[\s\S]{0,400}?\/Count\s+(\d+)/);
+    const pageCount = countMatch ? Math.max(1, Math.min(2000, Number(countMatch[1]))) : 1;
+    const allLines = [];
+    for (const obj of objOrder) {
+      if (/\/Subtype\s*\/Image\b|\/DCTDecode\b/.test(obj.dictStr)) continue;
+      const stText = getObjStreamText(obj);
+      if (stText && stText.includes("BT")) {
+        allLines.push(...extractTextLinesFromPdfContentStream(stText, cmap));
+      }
+    }
+    const perPage = Math.max(1, Math.ceil(allLines.length / pageCount));
+    for (let i = 0; i < pageCount; i++) {
+      const slice = allLines.slice(i * perPage, (i + 1) * perPage);
+      pages.push({
+        title: `PDF 第 ${i + 1} 页`,
+        rotation: 0,
+        textLines: slice.length > 0
+          ? slice
+          : [`已载入本地 PDF 文档（第 ${i + 1} / ${pageCount} 页）`, "可直接在当前页面添加高亮、签名、防伪水印、涂黑脱敏或一键转 Word 编辑。"]
+      });
+    }
   }
-  return { title: "导入的 PDF 文档", pages };
+
+  return {
+    title: infoMeta.title || "导入的 PDF 文档",
+    meta: {
+      author: infoMeta.author || "",
+      subject: infoMeta.subject || "",
+      keywords: infoMeta.keywords || ""
+    },
+    pages
+  };
+}
+
+async function inflatePdfFlateBytes(rawSlice) {
+  if (typeof DecompressionStream === "undefined" || !rawSlice || rawSlice.length === 0) return null;
+  const tryMode = async (mode, slice) => {
+    const stream = createSliceReadableStream(slice).pipeThrough(new DecompressionStream(mode));
+    const resp = new Response(stream);
+    return new Uint8Array(await resp.arrayBuffer());
+  };
+  try {
+    return await tryMode("deflate", rawSlice);
+  } catch (_) {
+    try {
+      const stripped = (rawSlice.length > 2 && (rawSlice[0] & 0x0f) === 0x08) ? rawSlice.subarray(2) : rawSlice;
+      return await tryMode("deflate-raw", stripped);
+    } catch (_2) {
+      return null;
+    }
+  }
+}
+
+export function parsePdfBuffer(buffer) {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  const rawLatin1 = latin1Decoder.decode(bytes);
+  return parsePdfCore(bytes, rawLatin1, null, null);
+}
+
+export async function parsePdfBufferAsync(buffer) {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  const rawLatin1 = latin1Decoder.decode(bytes);
+  if (!rawLatin1.slice(0, 1024).includes("%PDF-")) {
+    throw new Error("不是有效的 PDF 文件头 (%PDF-)");
+  }
+  if (rawLatin1.includes("/Type /AtelierData")) {
+    return parsePdfCore(bytes, rawLatin1, null, null);
+  }
+
+  const scan = scanPdfObjects(bytes, rawLatin1);
+  const decompressedStreams = new Map();
+
+  for (const obj of scan.objOrder) {
+    if (obj.streamStart < 0 || obj.streamEnd <= obj.streamStart) continue;
+    if (/\/Subtype\s*\/Image\b|\/DCTDecode\b|\/JPXDecode\b|\/CCITTFaxDecode\b/.test(obj.dictStr)) continue;
+    if (!/\/FlateDecode\b/.test(obj.dictStr)) continue;
+    if (obj.streamEnd - obj.streamStart > 16 * 1024 * 1024) continue;
+    const inflated = await inflatePdfFlateBytes(bytes.subarray(obj.streamStart, obj.streamEnd));
+    if (inflated && inflated.length > 0) {
+      decompressedStreams.set(obj.id, inflated);
+      // Unpack PDF 1.5+ /Type /ObjStm compressed object streams so /Type /Page dictionaries inside are discovered
+      if (/\/Type\s*\/ObjStm\b/.test(obj.dictStr)) {
+        const nM = obj.dictStr.match(/\/N\s+(\d+)/);
+        const firstM = obj.dictStr.match(/\/First\s+(\d+)/);
+        if (nM && firstM) {
+          const count = Math.min(4000, Number(nM[1]));
+          const firstOff = Number(firstM[1]);
+          const stmText = latin1Decoder.decode(inflated);
+          const hdrTokens = stmText.slice(0, firstOff).trim().split(/\s+/);
+          const pairs = [];
+          for (let k = 0; k + 1 < hdrTokens.length && pairs.length < count; k += 2) {
+            pairs.push({ id: Number(hdrTokens[k]), off: firstOff + Number(hdrTokens[k + 1]) });
+          }
+          for (let k = 0; k < pairs.length; k++) {
+            const subId = pairs[k].id;
+            const subStart = pairs[k].off;
+            const subEnd = k + 1 < pairs.length ? pairs[k + 1].off : stmText.length;
+            if (!scan.objects.has(subId) && subStart >= 0 && subEnd > subStart) {
+              const subEntry = { id: subId, dictStr: stmText.slice(subStart, subEnd), streamStart: -1, streamEnd: -1 };
+              scan.objects.set(subId, subEntry);
+              scan.objOrder.push(subEntry);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return parsePdfCore(bytes, rawLatin1, scan, decompressedStreams);
 }
 
 /* ---------- 6. Streaming Multi-Million-Line Text / SQL / Log Indexer ---------- */
 export async function indexLargeTextFile(file, onProgress) {
   const fileSize = typeof file?.size === "number" ? file.size : 0;
-  const chunkSize = 2 * 1024 * 1024;
+  const chunkSize = 16 * 1024 * 1024;
   let cap = 65536;
   let offsets = new Float64Array(cap);
   let count = 0;
@@ -1098,12 +2125,29 @@ export async function indexLargeTextFile(file, onProgress) {
       if (idx < fileSize) pushOffset(idx);
       sampleText = decodeTextBytesAuto(bytes.subarray(idx, Math.min(bytes.length, idx + 8192)), detectedEncoding);
     }
-    while (idx < bytes.length) {
-      const nl = bytes.indexOf(10, idx);
-      if (nl === -1) break;
-      const nextOff = pos + nl + 1;
-      if (nextOff < fileSize) pushOffset(nextOff);
-      idx = nl + 1;
+
+    if (detectedEncoding === "utf-16le") {
+      for (; idx + 1 < bytes.length; idx += 2) {
+        if (bytes[idx] === 10 && bytes[idx + 1] === 0) {
+          const nextOff = pos + idx + 2;
+          if (nextOff < fileSize) pushOffset(nextOff);
+        }
+      }
+    } else if (detectedEncoding === "utf-16be") {
+      for (; idx + 1 < bytes.length; idx += 2) {
+        if (bytes[idx] === 0 && bytes[idx + 1] === 10) {
+          const nextOff = pos + idx + 2;
+          if (nextOff < fileSize) pushOffset(nextOff);
+        }
+      }
+    } else {
+      while (idx < bytes.length) {
+        const nl = bytes.indexOf(10, idx);
+        if (nl === -1) break;
+        const nextOff = pos + nl + 1;
+        if (nextOff < fileSize) pushOffset(nextOff);
+        idx = nl + 1;
+      }
     }
     pos = end;
     if (typeof onProgress === "function") {
@@ -1149,7 +2193,17 @@ export async function readLargeTextPage(file, index, startLine = 0, limit = 200,
       const relEnd = (i + 1 < clampedHi) ? (offsets[i + 1] - startByte) : bytes.length;
       if (relStart < 0 || relStart > bytes.length) continue;
       let segEnd = Math.min(bytes.length, relEnd);
-      while (segEnd > relStart && (bytes[segEnd - 1] === 10 || bytes[segEnd - 1] === 13)) segEnd--;
+      if (enc === "utf-16le") {
+        while (segEnd - relStart >= 2 && (bytes[segEnd - 2] === 10 || bytes[segEnd - 2] === 13) && bytes[segEnd - 1] === 0) {
+          segEnd -= 2;
+        }
+      } else if (enc === "utf-16be") {
+        while (segEnd - relStart >= 2 && bytes[segEnd - 2] === 0 && (bytes[segEnd - 1] === 10 || bytes[segEnd - 1] === 13)) {
+          segEnd -= 2;
+        }
+      } else {
+        while (segEnd > relStart && (bytes[segEnd - 1] === 10 || bytes[segEnd - 1] === 13)) segEnd--;
+      }
       out.push({ l: i, text: lineDec.decode(bytes.subarray(relStart, segEnd)) });
     }
     return out;

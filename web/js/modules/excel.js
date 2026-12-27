@@ -20,7 +20,7 @@ import {
   saveFileSmart,
   escapeXml
 } from "../core/codecs.js";
-import { importOdsBuffer, jsonToSheetCells } from "../core/formats.js";
+import { importOdsBuffer, jsonToSheetCells, extractLegacyCfbParagraphs } from "../core/formats.js";
 import { executeSqlOnSheets, formatSqlText } from "../core/sql.js";
 import {
   formatExcelNumber,
@@ -78,7 +78,7 @@ export function parseLiteralCellValue(raw) {
   return s;
 }
 
-/* ---------- 2. Formula Ref Shifting & Autocomplete Catalog (115+ Functions) ---------- */
+/* /* ---------- 2. Formula Ref Shifting & Autocomplete Catalog (115+ Functions) ---------- */
 export function shiftFormulaRefs(formula, dr, dc) {
   const s = String(formula ?? "");
   if (!s.startsWith("=") || (dr === 0 && dc === 0)) return s;
@@ -108,14 +108,207 @@ export function shiftFormulaRefs(formula, dr, dc) {
       continue;
     }
     const rest = s.slice(i);
-    // Match optional sheet prefix + cell ref (avoid matching function names followed by '(')
-    const m = rest.match(/^(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?![A-Za-z0-9_(])/);
+    // Match cell ref (never match function names followed by '(' or sheet names followed by '!')
+    const m = rest.match(/^(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?![A-Za-z0-9_(!])/);
     if (m && (i === 1 || !/[A-Za-z0-9_.]/.test(s[i - 1]))) {
       const [, cLock, colStr, rLock, rowStr] = m;
       const newC = cLock ? letterToColIndex(colStr) : Math.max(0, letterToColIndex(colStr) + dc);
       const newR = rLock ? Number(rowStr) - 1 : Math.max(0, Number(rowStr) - 1 + dr);
       out += `${cLock}${colIndexToLetter(newC)}${rLock}${newR + 1}`;
       i += m[0].length;
+      continue;
+    }
+    out += s[i++];
+  }
+  return out;
+}
+
+export function shiftA1RangeStringForStructure(rangeStr, axis, index, delta) {
+  const s = String(rangeStr ?? "").trim();
+  if (!s) return s;
+  let sheetPrefix = "";
+  let refBody = s;
+  const bang = s.lastIndexOf("!");
+  if (bang > 0) {
+    sheetPrefix = s.slice(0, bang + 1);
+    refBody = s.slice(bang + 1);
+  }
+  const shiftCoord = (coordStr, isEnd = false) => {
+    const m = coordStr.match(/^(\$?)([A-Za-z]{1,3})(\$?)(\d+)$/);
+    if (!m) return coordStr;
+    const [, cLock, colStr, rLock, rowStr] = m;
+    let c = letterToColIndex(colStr);
+    let r = Number(rowStr) - 1;
+    if (axis === "row") {
+      if (delta > 0) {
+        if (r >= index) r += delta;
+      } else if (delta < 0) {
+        const delCount = -delta;
+        if (r >= index && r < index + delCount) {
+          r = isEnd ? Math.max(0, index - 1) : index;
+        } else if (r >= index + delCount) {
+          r += delta;
+        }
+      }
+    } else if (axis === "col") {
+      if (delta > 0) {
+        if (c >= index) c += delta;
+      } else if (delta < 0) {
+        const delCount = -delta;
+        if (c >= index && c < index + delCount) {
+          c = isEnd ? Math.max(0, index - 1) : index;
+        } else if (c >= index + delCount) {
+          c += delta;
+        }
+      }
+    }
+    return `${cLock}${colIndexToLetter(Math.max(0, c))}${rLock}${Math.max(1, r + 1)}`;
+  };
+  const chunks = refBody.split(/\s+/).map(part => {
+    const segs = part.split(":");
+    if (segs.length === 2) {
+      const a = parseCellRef(segs[0]);
+      const b = parseCellRef(segs[1]);
+      if (a && b && delta < 0) {
+        const delEnd = index + (-delta) - 1;
+        if (axis === "row" && Math.min(a.r, b.r) >= index && Math.max(a.r, b.r) <= delEnd) return "#REF!";
+        if (axis === "col" && Math.min(a.c, b.c) >= index && Math.max(a.c, b.c) <= delEnd) return "#REF!";
+      }
+      return `${shiftCoord(segs[0], false)}:${shiftCoord(segs[1], true)}`;
+    }
+    if (delta < 0) {
+      const p = parseCellRef(segs[0]);
+      const delEnd = index + (-delta) - 1;
+      if (p && axis === "row" && p.r >= index && p.r <= delEnd) return "#REF!";
+      if (p && axis === "col" && p.c >= index && p.c <= delEnd) return "#REF!";
+    }
+    return shiftCoord(segs[0], false);
+  });
+  if (chunks.includes("#REF!")) return "#REF!";
+  return sheetPrefix + chunks.join(" ");
+}
+
+export function shiftFormulaForStructure(formula, { targetSheetName = "", formulaSheetName = "", axis = "row", index = 0, delta = 1 } = {}) {
+  const s = String(formula ?? "");
+  if (!s.startsWith("=") || delta === 0) return s;
+  const targetNorm = String(targetSheetName || "").trim().toLowerCase();
+  const ownerNorm = String(formulaSheetName || "").trim().toLowerCase();
+  let out = "=";
+  let i = 1;
+
+  const shiftTokenRef = (refTok) => shiftA1RangeStringForStructure(refTok, axis, index, delta);
+
+  while (i < s.length) {
+    if (s[i] === '"') {
+      let j = i + 1;
+      while (j < s.length) {
+        if (s[j] === '"' && s[j + 1] === '"') { j += 2; continue; }
+        if (s[j] === '"') { j++; break; }
+        j++;
+      }
+      out += s.slice(i, j);
+      i = j;
+      continue;
+    }
+    // Quoted sheet prefix: 'Sheet Name'!A1:B10 or 'Sheet Name'!A1
+    if (s[i] === "'") {
+      let j = i + 1;
+      let shName = "";
+      while (j < s.length) {
+        if (s[j] === "'" && s[j + 1] === "'") { shName += "'"; j += 2; continue; }
+        if (s[j] === "'") { j++; break; }
+        shName += s[j++];
+      }
+      if (s[j] === "!") {
+        const refM = s.slice(j + 1).match(/^\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?(?![A-Za-z0-9_(!])/);
+        if (refM) {
+          const matchesTarget = shName.trim().toLowerCase() === targetNorm;
+          const shifted = matchesTarget ? shiftTokenRef(refM[0]) : refM[0];
+          out += shifted === "#REF!" ? "#REF!" : `${s.slice(i, j + 1)}${shifted}`;
+          i = j + 1 + refM[0].length;
+          continue;
+        }
+      }
+      out += s.slice(i, j);
+      i = j;
+      continue;
+    }
+
+    const rest = s.slice(i);
+    // Unquoted sheet prefix: Sheet2!A1:B10 or 汇总!A1
+    const crossM = rest.match(/^([\u4e00-\u9fffA-Za-z_][\u4e00-\u9fffA-Za-z0-9_.-]*)!(\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?)(?![A-Za-z0-9_(!])/);
+    if (crossM && (i === 1 || !/[A-Za-z0-9_.]/.test(s[i - 1]))) {
+      const shName = crossM[1];
+      const refPart = crossM[2];
+      const matchesTarget = shName.trim().toLowerCase() === targetNorm;
+      const shifted = matchesTarget ? shiftTokenRef(refPart) : refPart;
+      out += shifted === "#REF!" ? "#REF!" : `${shName}!${shifted}`;
+      i += crossM[0].length;
+      continue;
+    }
+
+    // Local sheet range or cell ref: A1:B10 or $A$5
+    const localM = rest.match(/^(\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?)(?![A-Za-z0-9_(!])/);
+    if (localM && (i === 1 || !/[A-Za-z0-9_.!]/.test(s[i - 1]))) {
+      const matchesTarget = !targetNorm || ownerNorm === targetNorm;
+      out += matchesTarget ? shiftTokenRef(localM[1]) : localM[1];
+      i += localM[0].length;
+      continue;
+    }
+
+    out += s[i++];
+  }
+  return out;
+}
+
+export function formatSheetPrefixForFormula(sheetName) {
+  const name = String(sheetName || "");
+  if (/^[\u4e00-\u9fffA-Za-z_][\u4e00-\u9fffA-Za-z0-9_.-]*$/.test(name) && !/^[A-Za-z]{1,3}\d+$/.test(name)) {
+    return `${name}!`;
+  }
+  return `'${name.replace(/'/g, "''")}'!`;
+}
+
+export function rewriteSheetRenameInFormulaText(expr, oldName, newName) {
+  const s = String(expr ?? "");
+  if (!oldName || !newName || oldName === newName) return s;
+  const oldLower = String(oldName).trim().toLowerCase();
+  const newPrefix = formatSheetPrefixForFormula(newName);
+  let out = "";
+  let i = 0;
+  while (i < s.length) {
+    if (s[i] === '"') {
+      let j = i + 1;
+      while (j < s.length) {
+        if (s[j] === '"' && s[j + 1] === '"') { j += 2; continue; }
+        if (s[j] === '"') { j++; break; }
+        j++;
+      }
+      out += s.slice(i, j);
+      i = j;
+      continue;
+    }
+    if (s[i] === "'") {
+      let j = i + 1;
+      let shName = "";
+      while (j < s.length) {
+        if (s[j] === "'" && s[j + 1] === "'") { shName += "'"; j += 2; continue; }
+        if (s[j] === "'") { j++; break; }
+        shName += s[j++];
+      }
+      if (s[j] === "!" && shName.trim().toLowerCase() === oldLower) {
+        out += newPrefix;
+        i = j + 1;
+        continue;
+      }
+      out += s.slice(i, j);
+      i = j;
+      continue;
+    }
+    const crossM = s.slice(i).match(/^([\u4e00-\u9fffA-Za-z_][\u4e00-\u9fffA-Za-z0-9_.-]*)!/);
+    if (crossM && (i === 0 || !/[A-Za-z0-9_.]/.test(s[i - 1])) && crossM[1].trim().toLowerCase() === oldLower) {
+      out += newPrefix;
+      i += crossM[0].length;
       continue;
     }
     out += s[i++];
@@ -132,13 +325,13 @@ export const EXCEL_FUNCTION_CATALOG = [
   { name: "INDEX", syntax: "INDEX(区域, 行号, [列号])", cat: "查找", desc: "返回区域中指定行列位置的单元格值" },
   { name: "MATCH", syntax: "MATCH(查找值, 查找区域, [匹配类型0/1/-1])", cat: "查找", desc: "返回目标值在区域中的相对位置" },
   { name: "CHOOSE", syntax: "CHOOSE(索引号, 值1, 值2, ...)", cat: "查找", desc: "根据索引号从参数列表中选值" },
-  { name: "INDIRECT", syntax: "INDIRECT(引用文本)", cat: "查找", desc: "将文本字符串动态解析为单元格引用" },
-  { name: "OFFSET", syntax: "OFFSET(基点, 行偏移, 列偏移)", cat: "查找", desc: "返回相对参考位置的偏移单元格" },
+  { name: "INDIRECT", syntax: "INDIRECT(引用文本)", cat: "查找", desc: "将文本字符串动态解析为单元格或名称引用" },
+  { name: "OFFSET", syntax: "OFFSET(基点, 行偏移, 列偏移, [高度], [宽度])", cat: "查找", desc: "返回相对参考位置的偏移单元格或二维区域" },
   { name: "ROW", syntax: "ROW([引用])", cat: "查找", desc: "返回单元格的行号" },
   { name: "COLUMN", syntax: "COLUMN([引用])", cat: "查找", desc: "返回单元格的列号" },
   { name: "ROWS", syntax: "ROWS(区域)", cat: "查找", desc: "返回区域包含的行数" },
   { name: "COLUMNS", syntax: "COLUMNS(区域)", cat: "查找", desc: "返回区域包含的列数" },
-  { name: "ADDRESS", syntax: "ADDRESS(行号, 列号, [绝对类型])", cat: "查找", desc: "按行列号生成单元格地址文本" },
+  { name: "ADDRESS", syntax: "ADDRESS(行号, 列号, [绝对类型], [A1样式], [工作表名])", cat: "查找", desc: "按行列号生成单元格地址文本" },
   { name: "UNIQUE", syntax: "UNIQUE(区域)", cat: "查找", desc: "提取区域中的唯一不重复值" },
   { name: "SORT", syntax: "SORT(区域, [排序列], [升序1/降序-1])", cat: "查找", desc: "对区域内容进行排序" },
   { name: "FILTER", syntax: "FILTER(区域, 条件数组, [无结果时])", cat: "查找", desc: "按条件筛选区域数据" },
@@ -149,7 +342,7 @@ export const EXCEL_FUNCTION_CATALOG = [
   { name: "SUMIFS", syntax: "SUMIFS(求和区域, 条件区域1, 条件1, ...)", cat: "数学", desc: "按多个条件求和" },
   { name: "SUMPRODUCT", syntax: "SUMPRODUCT(数组1, [数组2], ...)", cat: "数学", desc: "数组对应元素相乘并求和" },
   { name: "SUMSQ", syntax: "SUMSQ(数值1, ...)", cat: "数学", desc: "计算参数的平方和" },
-  { name: "SUBTOTAL", syntax: "SUBTOTAL(功能代码, 区域)", cat: "数学", desc: "分类汇总（1平均/2计数/4最大/5最小/9求和）" },
+  { name: "SUBTOTAL", syntax: "SUBTOTAL(功能代码, 区域)", cat: "数学", desc: "动态筛选分类汇总（1~11自动忽略筛选行，101~111同时忽略隐藏行）" },
   { name: "PRODUCT", syntax: "PRODUCT(数值1, ...)", cat: "数学", desc: "计算所有参数乘积" },
   { name: "ROUND", syntax: "ROUND(数值, 小数位数)", cat: "数学", desc: "四舍五入到指定位数" },
   { name: "ROUNDUP", syntax: "ROUNDUP(数值, 小数位数)", cat: "数学", desc: "远离零值向上舍入" },
@@ -219,6 +412,7 @@ export const EXCEL_FUNCTION_CATALOG = [
   { name: "TEXTJOIN", syntax: "TEXTJOIN(分隔符, 忽略空值, 文本1, ...)", cat: "文本", desc: "用指定分隔符合并文本" },
   { name: "TEXT", syntax: "TEXT(数值, 格式代码)", cat: "文本", desc: "按自定义格式代码将数值转为文本" },
   { name: "VALUE", syntax: "VALUE(文本)", cat: "文本", desc: "将数字文本转为数值" },
+  { name: "NUMBERVALUE", syntax: "NUMBERVALUE(文本, [小数分隔符], [千分位符])", cat: "文本", desc: "按自定义小数/千分位符将文本转为数值" },
   { name: "LEFT", syntax: "LEFT(文本, [字符数])", cat: "文本", desc: "从左侧截取指定字符" },
   { name: "RIGHT", syntax: "RIGHT(文本, [字符数])", cat: "文本", desc: "从右侧截取指定字符" },
   { name: "MID", syntax: "MID(文本, 起始位, 长度)", cat: "文本", desc: "从指定位置截取子串" },
@@ -255,12 +449,12 @@ export const EXCEL_FUNCTION_CATALOG = [
   { name: "SECOND", syntax: "SECOND(时间)", cat: "日期", desc: "提取秒 (0~59)" },
   { name: "WEEKDAY", syntax: "WEEKDAY(日期, [返回类型1/2])", cat: "日期", desc: "返回星期几（类型2为周一=1..周日=7）" },
   { name: "WEEKNUM", syntax: "WEEKNUM(日期)", cat: "日期", desc: "返回一年中的第几周" },
-  { name: "DATEDIF", syntax: "DATEDIF(开始日期, 结束日期, \"Y\"/\"M\"/\"D\")", cat: "日期", desc: "计算两日期间隔年/月/天数" },
+  { name: "DATEDIF", syntax: "DATEDIF(开始日期, 结束日期, \"Y\"/\"M\"/\"D\"/\"YM\"/\"MD\"/\"YD\")", cat: "日期", desc: "计算两日期间隔年/月/天数" },
   { name: "DAYS", syntax: "DAYS(结束日期, 开始日期)", cat: "日期", desc: "计算两个日期之间的天数差" },
   { name: "EDATE", syntax: "EDATE(开始日期, 月数)", cat: "日期", desc: "返回增减指定月数后的日期" },
   { name: "EOMONTH", syntax: "EOMONTH(开始日期, 月数)", cat: "日期", desc: "返回增减月数后的月末日期" },
-  { name: "NETWORKDAYS", syntax: "NETWORKDAYS(开始日期, 结束日期)", cat: "日期", desc: "计算两日期之间的工作日天数" },
-  { name: "WORKDAY", syntax: "WORKDAY(开始日期, 工作日数)", cat: "日期", desc: "返回增减工作日后的目标日期" },
+  { name: "NETWORKDAYS", syntax: "NETWORKDAYS(开始日期, 结束日期, [节假日])", cat: "日期", desc: "计算两日期之间的工作日天数（支持排除节假日）" },
+  { name: "WORKDAY", syntax: "WORKDAY(开始日期, 工作日数, [节假日])", cat: "日期", desc: "返回增减工作日后的目标日期（支持排除节假日）" },
   { name: "YEARFRAC", syntax: "YEARFRAC(开始日期, 结束日期)", cat: "日期", desc: "计算两日期占全年比例" },
   // Logical & Info
   { name: "IF", syntax: "IF(条件, 真值, 假值)", cat: "逻辑", desc: "条件判断分支" },
@@ -325,7 +519,7 @@ function toNum(v) {
 }
 
 function isErrorValue(v) {
-  return typeof v === "string" && /^#(DIV\/0!|N\/A|NAME\?|NULL!|NUM!|REF!|VALUE!|CYCLE!|ERR!)/.test(v);
+  return typeof v === "string" && /^#(DIV\/0!|N\/A|NAME\?|NULL!|NUM!|REF!|VALUE!|CYCLE!|CALC!|ERR!)/.test(v);
 }
 
 function excelWildcardToRegex(pattern) {
@@ -402,12 +596,29 @@ function parseExcelDateInput(v) {
       if (p) return new Date(Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second));
     }
   }
-  const ymd = s.match(/^(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+  // Standalone time string: HH:MM[:SS] [AM/PM]
+  const tmOnly = s.match(/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?(?:\s*(AM|PM))?$/i);
+  if (tmOnly) {
+    let hh = Number(tmOnly[1]);
+    const mm = Number(tmOnly[2]);
+    const ss = Number(tmOnly[3] || 0);
+    const ampm = (tmOnly[4] || "").toUpperCase();
+    if (ampm === "PM" && hh < 12) hh += 12;
+    else if (ampm === "AM" && hh === 12) hh = 0;
+    if (hh >= 0 && hh < 24 && mm >= 0 && mm < 60 && ss >= 0 && ss < 60) {
+      return new Date(Date.UTC(1900, 0, 1, hh, mm, ss));
+    }
+  }
+  const ymd = s.match(/^(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?(?:[T\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
   if (ymd) {
     return new Date(Date.UTC(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]), Number(ymd[4] || 0), Number(ymd[5] || 0), Number(ymd[6] || 0)));
   }
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function isStrictIsoDateString(v) {
+  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.trim());
 }
 
 function dateToIsoYmd(d) {
@@ -438,9 +649,28 @@ function computeSheetBounds(cellsMap) {
   return { maxR, maxC };
 }
 
-export function recalcSheetCells(cells, allSheets = null, namedRanges = null) {
+function isSheetRowFilteredOut(sheet, r) {
+  const af = sheet?.autoFilter;
+  if (!af || !af.colFilters || r <= af.r1) return false;
+  const filterCols = Object.keys(af.colFilters);
+  if (filterCols.length === 0) return false;
+  for (const colKey of filterCols) {
+    const allowed = af.colFilters[colKey];
+    if (!Array.isArray(allowed)) continue;
+    const cell = sheet.cells?.[`${r},${Number(colKey)}`];
+    const rawDisp = cell && cell.value !== undefined && cell.value !== null && cell.value !== ""
+      ? String(cell.value).trim()
+      : String(cell?.raw ?? "").trim();
+    const disp = rawDisp || "(空白)";
+    if (!allowed.includes(disp)) return true;
+  }
+  return false;
+}
+
+export function recalcSheetCells(cells, allSheets = null, namedRanges = null, sheetMeta = null) {
   const memo = new Map();
   const visiting = new Set();
+  const rangeCache = new Map();
   const diagnostics = [];
   const nameEntries = namedRanges && typeof namedRanges === "object"
     ? Object.entries(namedRanges).filter(([k, v]) => k && v).sort((a, b) => b[0].length - a[0].length)
@@ -448,23 +678,23 @@ export function recalcSheetCells(cells, allSheets = null, namedRanges = null) {
 
   const expandNamedRanges = (expr) => {
     if (nameEntries.length === 0) return expr;
-    // Substitute defined names outside quoted strings
     const parts = expr.split(/("(?:[^"]|"")*"|'(?:[^']|'')*')/g);
     return parts.map((seg, idx) => {
       if (idx % 2 === 1) return seg;
       let s = seg;
       for (const [nKey, nRef] of nameEntries) {
         const esc = nKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        s = s.replace(new RegExp(`(?<![A-Za-z0-9_!.])${esc}(?![A-Za-z0-9_(])`, "gi"), String(nRef));
+        s = s.replace(new RegExp(`(?<![A-Za-z0-9_!.])${esc}(?![A-Za-z0-9_(!])`, "gi"), String(nRef));
       }
       return s;
     }).join("");
   };
 
+  const fallbackSheet = { name: "__current__", ...(sheetMeta && typeof sheetMeta === "object" ? sheetMeta : {}), cells };
   const sheetList = Array.isArray(allSheets) && allSheets.length > 0
     ? allSheets
-    : [{ name: "__current__", cells }];
-  const currentSheetObj = sheetList.find(s => s && s.cells === cells) || { name: "__current__", cells };
+    : [fallbackSheet];
+  const currentSheetObj = sheetList.find(s => s && s.cells === cells) || fallbackSheet;
   const sheetBoundsCache = new Map();
 
   const findSheetByName = (nameRaw) => {
@@ -484,6 +714,14 @@ export function recalcSheetCells(cells, allSheets = null, namedRanges = null) {
     const sh = findSheetByName(sheetName);
     if (!sh || !sh.cells) return "";
     return sh.cells[`${r},${c}`]?.raw ?? "";
+  };
+
+  const isRowExcludedBySubtotal = (r, includeManualHidden, sheetName = "") => {
+    const sh = findSheetByName(sheetName);
+    if (!sh) return false;
+    if (isSheetRowFilteredOut(sh, r)) return true;
+    if (includeManualHidden && sh.hiddenRows?.[r]) return true;
+    return false;
   };
 
   const getVal = (r, c, sheetName = "") => {
@@ -515,9 +753,16 @@ export function recalcSheetCells(cells, allSheets = null, namedRanges = null) {
 
     visiting.add(mKey);
     try {
-      const boundGetVal = (rr, cc, sn = "") => getVal(rr, cc, sn || (sh === currentSheetObj ? "" : sh.name));
-      boundGetVal.getBounds = (sn = "") => getBounds(sn || (sh === currentSheetObj ? "" : sh.name));
-      boundGetVal.getRaw = (rr, cc, sn = "") => getCellRaw(rr, cc, sn || (sh === currentSheetObj ? "" : sh.name));
+      const defaultSn = sh === currentSheetObj ? "" : sh.name;
+      const boundGetVal = (rr, cc, sn = "") => getVal(rr, cc, sn || defaultSn);
+      boundGetVal.getBounds = (sn = "") => getBounds(sn || defaultSn);
+      boundGetVal.getRaw = (rr, cc, sn = "") => getCellRaw(rr, cc, sn || defaultSn);
+      boundGetVal.isRowExcludedBySubtotal = (rr, incHid, sn = "") => isRowExcludedBySubtotal(rr, incHid, sn || defaultSn);
+      boundGetVal.namedRanges = namedRanges || null;
+      boundGetVal.rangeCache = rangeCache;
+      boundGetVal.hasActiveVisit = () => visiting.size > 1;
+      boundGetVal.defaultSheet = defaultSn;
+
       const exprBody = expandNamedRanges(raw.slice(1).trim());
 
       // Built-in Google Sheets / Excel SPARKLINE(range[, "line"|"bar"[, "#color"]])
@@ -550,8 +795,12 @@ export function recalcSheetCells(cells, allSheets = null, namedRanges = null) {
         return cell.value;
       }
 
-      const val = evalExpr(exprBody, boundGetVal, { r, c });
-      if (typeof val === "string" && val.startsWith("#") && cell.cachedValue !== undefined && !String(cell.cachedValue).startsWith("#")) {
+      let val = evalExpr(exprBody, boundGetVal, { r, c });
+      if (Array.isArray(val)) {
+        val = Array.isArray(val[0]) ? (val[0][0] ?? "") : (val[0] ?? "");
+      }
+      // Only fall back to cachedValue for unsupported Excel functions (#NAME?), never mask real #DIV/0!, #N/A, #VALUE!, #REF!
+      if (val === "#NAME?" && cell.cachedValue !== undefined && !String(cell.cachedValue).startsWith("#")) {
         cell.value = cell.cachedValue;
         cell.isIdShield = false;
         cell.errorHint = "";
@@ -560,11 +809,11 @@ export function recalcSheetCells(cells, allSheets = null, namedRanges = null) {
       }
       cell.value = val;
       cell.isIdShield = false;
-      cell.errorHint = typeof val === "string" && val.startsWith("#") ? `公式诊断 (${colIndexToLetter(c)}${r + 1}): 请检查参数范围或除零` : "";
+      cell.errorHint = typeof val === "string" && val.startsWith("#") ? `公式诊断 (${colIndexToLetter(c)}${r + 1}): ${val}` : "";
       memo.set(mKey, val);
       return val;
     } catch (err) {
-      if (cell.cachedValue !== undefined) {
+      if (cell.cachedValue !== undefined && !String(cell.cachedValue).startsWith("#")) {
         cell.value = cell.cachedValue;
         cell.isIdShield = false;
         cell.errorHint = "";
@@ -582,8 +831,9 @@ export function recalcSheetCells(cells, allSheets = null, namedRanges = null) {
   };
 
   for (const key of Object.keys(cells)) {
-    const [r, c] = key.split(",").map(Number);
-    getVal(r, c);
+    const comma = key.indexOf(",");
+    if (comma <= 0) continue;
+    getVal(Number(key.slice(0, comma)), Number(key.slice(comma + 1)));
   }
   return diagnostics;
 }
@@ -615,6 +865,11 @@ function tokenizeFormula(expr) {
         else { sheetName += expr[j++]; }
       }
       if (expr[j] === "!") {
+        if (expr.slice(j + 1, j + 6).toUpperCase() === "#REF!") {
+          tokens.push({ type: "ERR", value: "#REF!" });
+          i = j + 6;
+          continue;
+        }
         const refM = expr.slice(j + 1).match(/^(?:\$?[A-Za-z]+\$?\d+(?::\$?[A-Za-z]+\$?\d+)?|\$?[A-Za-z]+:\$?[A-Za-z]+|\$?\d+:\$?\d+)/);
         if (refM) {
           const refPart = refM[0];
@@ -624,6 +879,14 @@ function tokenizeFormula(expr) {
         }
       }
       throw new Error(`无效的工作表引用 '${sheetName}'`);
+    }
+    if (ch === "#") {
+      const errM = expr.slice(i).match(/^#(DIV\/0!|N\/A|NAME\?|NULL!|NUM!|REF!|VALUE!|CYCLE!|CALC!|ERR!)/i);
+      if (errM) {
+        tokens.push({ type: "ERR", value: errM[0].toUpperCase() });
+        i += errM[0].length;
+        continue;
+      }
     }
     const two = expr.slice(i, i + 2);
     if (["<=", ">=", "<>"].includes(two)) {
@@ -648,17 +911,21 @@ function tokenizeFormula(expr) {
       i += rowRangeM[0].length;
       continue;
     }
-    const numMatch = expr.slice(i).match(/^\d+(\.\d+)?(?![A-Za-z])/);
+    const numMatch = expr.slice(i).match(/^\d+(\.\d+)?(?:[eE][+-]?\d+)?(?![A-Za-z])/);
     if (numMatch) {
       tokens.push({ type: "NUM", value: Number(numMatch[0]) });
       i += numMatch[0].length;
       continue;
     }
     // Unquoted cross-sheet ref (including Unicode Chinese sheet names): Sheet2!A1:B10 or 汇总!A1
-    const crossM = expr.slice(i).match(/^([\u4e00-\u9fffA-Za-z_][\u4e00-\u9fffA-Za-z0-9_.-]*)!(\$?[A-Za-z]+\$?\d+(?::\$?[A-Za-z]+\$?\d+)?|\$?[A-Za-z]+:\$?[A-Za-z]+|\$?\d+:\$?\d+)/);
+    const crossM = expr.slice(i).match(/^([\u4e00-\u9fffA-Za-z_][\u4e00-\u9fffA-Za-z0-9_.-]*)!(#REF!|\$?[A-Za-z]+\$?\d+(?::\$?[A-Za-z]+\$?\d+)?|\$?[A-Za-z]+:\$?[A-Za-z]+|\$?\d+:\$?\d+)/i);
     if (crossM) {
       const refPart = crossM[2];
-      tokens.push({ type: refPart.includes(":") ? "RANGE" : "CELLREF", value: refPart, sheet: crossM[1] });
+      if (refPart.toUpperCase() === "#REF!") {
+        tokens.push({ type: "ERR", value: "#REF!" });
+      } else {
+        tokens.push({ type: refPart.includes(":") ? "RANGE" : "CELLREF", value: refPart, sheet: crossM[1] });
+      }
       i += crossM[0].length;
       continue;
     }
@@ -686,20 +953,36 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
   const peek = () => tokens[pos];
   const consume = () => tokens[pos++];
 
-  const resolveRange2D = (rangeTokenVal, sheetName = "") => {
+  // Skip an unevaluated argument expression cleanly (for lazy IF / IFERROR / IFNA)
+  const skipArgTokens = () => {
+    let depth = 0;
+    while (pos < tokens.length) {
+      const tk = tokens[pos];
+      if (tk.type === "(") { depth++; pos++; }
+      else if (tk.type === ")") {
+        if (depth === 0) break;
+        depth--;
+        pos++;
+      } else if (tk.type === "," && depth === 0) {
+        break;
+      } else {
+        pos++;
+      }
+    }
+  };
+
+  const parseRangeBounds = (rangeTokenVal, sheetName = "") => {
     const [p1, p2] = String(rangeTokenVal).split(":");
     let a = parseCellRef(p1);
     let b = parseCellRef(p2);
     const bounds = typeof getVal.getBounds === "function" ? getVal.getBounds(sheetName) : { maxR: 200, maxC: 26 };
     if (!a && !b) {
-      // Whole-column range A:C
       const cm1 = p1.match(/^\$?([A-Za-z]+)$/);
       const cm2 = p2.match(/^\$?([A-Za-z]+)$/);
       if (cm1 && cm2) {
         a = { r: 0, c: letterToColIndex(cm1[1]) };
         b = { r: Math.min(bounds.maxR, 5000), c: letterToColIndex(cm2[1]) };
       } else {
-        // Whole-row range 1:3
         const rm1 = p1.match(/^\$?(\d+)$/);
         const rm2 = p2.match(/^\$?(\d+)$/);
         if (rm1 && rm2) {
@@ -708,14 +991,44 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         }
       }
     }
-    if (!a || !b) return [];
-    const r1 = Math.min(a.r, b.r), r2 = Math.max(a.r, b.r);
-    const c1 = Math.min(a.c, b.c), c2 = Math.max(a.c, b.c);
+    if (!a || !b) return null;
+    return {
+      r1: Math.min(a.r, b.r),
+      r2: Math.max(a.r, b.r),
+      c1: Math.min(a.c, b.c),
+      c2: Math.max(a.c, b.c)
+    };
+  };
+
+  const resolveRange2D = (rangeTokenVal, sheetName = "", subtotalOpts = null) => {
+    const rb = parseRangeBounds(rangeTokenVal, sheetName);
+    if (!rb) return [];
+    const effSheet = sheetName || getVal.defaultSheet || "";
+    const cacheKey = !subtotalOpts && getVal.rangeCache
+      ? `${effSheet}!${rb.r1},${rb.c1}:${rb.r2},${rb.c2}`
+      : "";
+    if (cacheKey && getVal.rangeCache.has(cacheKey)) {
+      return getVal.rangeCache.get(cacheKey);
+    }
     const grid = [];
-    for (let r = r1; r <= r2; r++) {
+    for (let r = rb.r1; r <= rb.r2; r++) {
+      if (subtotalOpts && typeof getVal.isRowExcludedBySubtotal === "function") {
+        if (getVal.isRowExcludedBySubtotal(r, subtotalOpts.includeManualHidden, sheetName)) continue;
+      }
       const row = [];
-      for (let c = c1; c <= c2; c++) row.push(getVal(r, c, sheetName));
+      for (let c = rb.c1; c <= rb.c2; c++) {
+        if (subtotalOpts && typeof getVal.getRaw === "function") {
+          const cellRaw = String(getVal.getRaw(r, c, sheetName) || "").trim();
+          if (/^=SUBTOTAL\s*\(/i.test(cellRaw)) continue;
+        }
+        row.push(getVal(r, c, sheetName));
+      }
       grid.push(row);
+    }
+    grid._topLeft = { r: rb.r1, c: rb.c1 };
+    // Cache resolved range once no recursive cycle check is mid-flight inside the range
+    if (cacheKey && (!getVal.hasActiveVisit || !getVal.hasActiveVisit())) {
+      getVal.rangeCache.set(cacheKey, grid);
     }
     return grid;
   };
@@ -735,9 +1048,16 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
     return flat;
   };
 
+  const firstErrorInFlat = (rawArgs) => {
+    for (const v of flattenArgs(rawArgs)) {
+      if (isErrorValue(v)) return v;
+    }
+    return null;
+  };
+
   const numericValues = (rawArgs) =>
     flattenArgs(rawArgs)
-      .filter(v => v !== "" && v !== null && v !== undefined && typeof v !== "boolean" && !isProtectedLongId(v))
+      .filter(v => v !== "" && v !== null && v !== undefined && typeof v !== "boolean" && !isProtectedLongId(v) && !isErrorValue(v))
       .map(v => Number(v))
       .filter(n => Number.isFinite(n));
 
@@ -746,6 +1066,8 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
     while (peek() && peek().type === "OP" && ["=", "<>", "<", ">", "<=", ">="].includes(peek().value)) {
       const op = consume().value;
       const right = parseConcat();
+      if (isErrorValue(left)) return left;
+      if (isErrorValue(right)) return right;
       const ln = Number(left), rn = Number(right);
       const cmpNum = left !== "" && right !== "" && typeof left !== "boolean" && typeof right !== "boolean"
         && Number.isFinite(ln) && Number.isFinite(rn) && !isProtectedLongId(left) && !isProtectedLongId(right);
@@ -764,6 +1086,8 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
     while (peek() && peek().type === "OP" && peek().value === "&") {
       consume();
       const right = parseAddSub();
+      if (isErrorValue(left)) return left;
+      if (isErrorValue(right)) return right;
       left = String(left ?? "") + String(right ?? "");
     }
     return left;
@@ -776,6 +1100,29 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
       const right = parseMulDiv();
       if (isErrorValue(left)) return left;
       if (isErrorValue(right)) return right;
+      // Excel-style ISO date arithmetic: "2026-05-01" + 5 -> "2026-05-06", "2026-05-10" - "2026-05-01" -> 9
+      const lIso = isStrictIsoDateString(left) ? parseExcelDateInput(left) : null;
+      const rIso = isStrictIsoDateString(right) ? parseExcelDateInput(right) : null;
+      if (lIso && rIso && op === "-") {
+        left = Math.round((lIso.getTime() - rIso.getTime()) / 86400000);
+        continue;
+      }
+      if (lIso && !rIso) {
+        const bNum = toNum(right);
+        if (!Number.isNaN(bNum)) {
+          const nextD = new Date(lIso.getTime() + (op === "+" ? bNum : -bNum) * 86400000);
+          left = dateToIsoYmd(nextD);
+          continue;
+        }
+      }
+      if (!lIso && rIso && op === "+") {
+        const aNum = toNum(left);
+        if (!Number.isNaN(aNum)) {
+          const nextD = new Date(rIso.getTime() + aNum * 86400000);
+          left = dateToIsoYmd(nextD);
+          continue;
+        }
+      }
       const a = toNum(left), b = toNum(right);
       if (Number.isNaN(a) || Number.isNaN(b)) return "#VALUE!";
       left = op === "+" ? a + b : a - b;
@@ -809,7 +1156,11 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
       const right = parseUnary();
       if (isErrorValue(left)) return left;
       if (isErrorValue(right)) return right;
-      left = Math.pow(toNum(left), toNum(right));
+      const a = toNum(left), b = toNum(right);
+      if (Number.isNaN(a) || Number.isNaN(b)) return "#VALUE!";
+      const res = Math.pow(a, b);
+      if (!Number.isFinite(res)) return "#NUM!";
+      left = res;
     }
     return left;
   }
@@ -817,13 +1168,22 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
   function parseUnary() {
     if (peek() && peek().type === "OP" && (peek().value === "-" || peek().value === "+")) {
       const op = consume().value;
-      const v = toNum(parseUnary());
-      return op === "-" ? -v : v;
+      const inner = parseUnary();
+      if (isErrorValue(inner)) return inner;
+      if (op === "+") {
+        // In Excel, unary + (=+A1) preserves strings/booleans untouched!
+        return inner;
+      }
+      const v = toNum(inner);
+      return Number.isNaN(v) ? "#VALUE!" : -v;
     }
     let val = parsePrimary();
     while (peek() && peek().type === "PERCENT") {
       consume();
-      val = toNum(val) / 100;
+      if (isErrorValue(val)) return val;
+      const n = toNum(val);
+      if (Number.isNaN(n)) return "#VALUE!";
+      val = n / 100;
     }
     return val;
   }
@@ -831,6 +1191,7 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
   function parsePrimary() {
     const tk = peek();
     if (!tk) return 0;
+    if (tk.type === "ERR") { consume(); return tk.value; }
     if (tk.type === "NUM") { consume(); return tk.value; }
     if (tk.type === "STR") { consume(); return tk.value; }
     if (tk.type === "RANGE") { consume(); return resolveRange2D(tk.value, tk.sheet || ""); }
@@ -859,7 +1220,7 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
 
       if (peek() && peek().type === "(") {
         consume();
-        // Special forms needing raw token ref inspection
+        // Special forms needing raw token ref inspection or lazy branch evaluation
         if (upper === "FORMULATEXT") {
           const refTok = peek();
           let rawRes = "#N/A";
@@ -880,58 +1241,146 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
             return upper === "ROW" ? curCoord.r + 1 : curCoord.c + 1;
           }
           const refTok = peek();
-          if (refTok && (refTok.type === "IDENT" || refTok.type === "CELLREF" || refTok.type === "RANGE")) {
+          const nextAfter = tokens[pos + 1];
+          if (refTok && (refTok.type === "IDENT" || refTok.type === "CELLREF" || refTok.type === "RANGE") && (!nextAfter || nextAfter.type === ")")) {
             consume();
             const firstPart = refTok.value.split(":")[0];
             const cRef = parseCellRef(firstPart);
             if (peek()?.type === ")") consume();
             if (cRef) return upper === "ROW" ? cRef.r + 1 : cRef.c + 1;
           }
+          // Nested expression like ROW(OFFSET(A1,2,3)) or ROW(INDIRECT("B5"))
+          const evaluated = parseComparison();
           if (peek()?.type === ")") consume();
+          if (isErrorValue(evaluated)) return evaluated;
+          if (evaluated && typeof evaluated === "object" && evaluated._topLeft) {
+            return upper === "ROW" ? evaluated._topLeft.r + 1 : evaluated._topLeft.c + 1;
+          }
           return upper === "ROW" ? curCoord.r + 1 : curCoord.c + 1;
         }
         if (upper === "OFFSET") {
           const refTok = peek();
           let baseCoord = null;
+          let baseH = 1, baseW = 1;
           let baseSheet = "";
-          if (refTok && (refTok.type === "IDENT" || refTok.type === "CELLREF")) {
+          if (refTok && (refTok.type === "IDENT" || refTok.type === "CELLREF" || refTok.type === "RANGE")) {
             consume();
-            baseCoord = parseCellRef(refTok.value);
             baseSheet = refTok.sheet || "";
+            if (refTok.value.includes(":")) {
+              const rb = parseRangeBounds(refTok.value, baseSheet);
+              if (rb) {
+                baseCoord = { r: rb.r1, c: rb.c1 };
+                baseH = rb.r2 - rb.r1 + 1;
+                baseW = rb.c2 - rb.c1 + 1;
+              }
+            } else {
+              baseCoord = parseCellRef(refTok.value);
+            }
           }
           if (peek()?.type === ",") consume();
-          const dRow = toNum(parseComparison());
-          let dCol = 0;
-          if (peek()?.type === ",") { consume(); dCol = toNum(parseComparison()); }
+          const dRowRaw = parseComparison();
+          let dColRaw = 0;
+          if (peek()?.type === ",") { consume(); dColRaw = parseComparison(); }
+          let hRaw = null, wRaw = null;
+          if (peek()?.type === ",") { consume(); hRaw = parseComparison(); }
+          if (peek()?.type === ",") { consume(); wRaw = parseComparison(); }
           while (peek() && peek().type === ",") { consume(); parseComparison(); }
           if (peek()?.type === ")") consume();
+          if (isErrorValue(dRowRaw)) return dRowRaw;
+          if (isErrorValue(dColRaw)) return dColRaw;
+          if (hRaw !== null && isErrorValue(hRaw)) return hRaw;
+          if (wRaw !== null && isErrorValue(wRaw)) return wRaw;
           if (!baseCoord) return "#REF!";
-          const nr = baseCoord.r + dRow, nc = baseCoord.c + dCol;
-          if (nr < 0 || nc < 0) return "#REF!";
-          return getVal(nr, nc, baseSheet);
+          const nr = baseCoord.r + Math.trunc(toNum(dRowRaw));
+          const nc = baseCoord.c + Math.trunc(toNum(dColRaw));
+          const h = hRaw !== null && hRaw !== "" ? Math.trunc(toNum(hRaw)) : baseH;
+          const w = wRaw !== null && wRaw !== "" ? Math.trunc(toNum(wRaw)) : baseW;
+          if (nr < 0 || nc < 0 || h < 1 || w < 1) return "#REF!";
+          if (h === 1 && w === 1) return getVal(nr, nc, baseSheet);
+          const grid = [];
+          for (let rr = nr; rr < nr + h; rr++) {
+            const row = [];
+            for (let cc = nc; cc < nc + w; cc++) row.push(getVal(rr, cc, baseSheet));
+            grid.push(row);
+          }
+          grid._topLeft = { r: nr, c: nc };
+          return grid;
+        }
+        if (upper === "SUBTOTAL") {
+          const codeRaw = parseComparison();
+          if (isErrorValue(codeRaw)) {
+            while (peek() && peek().type !== ")") { if (peek().type === ",") consume(); else skipArgTokens(); }
+            if (peek()?.type === ")") consume();
+            return codeRaw;
+          }
+          const rawCode = Math.trunc(toNum(codeRaw));
+          const includeManualHidden = rawCode >= 100;
+          const subArgs = [rawCode];
+          while (peek() && peek().type === ",") {
+            consume();
+            const rTok = peek();
+            const afterRTok = tokens[pos + 1];
+            if (rTok && rTok.type === "RANGE" && (!afterRTok || afterRTok.type === "," || afterRTok.type === ")")) {
+              consume();
+              subArgs.push(resolveRange2D(rTok.value, rTok.sheet || "", { includeManualHidden }));
+            } else {
+              subArgs.push(parseComparison());
+            }
+          }
+          if (peek()?.type === ")") consume();
+          return invokeExcelFunction("SUBTOTAL", subArgs, curCoord);
         }
         if (upper === "IF") {
           const cond = parseComparison();
-          if (peek()?.type === ",") consume();
-          const tVal = parseComparison();
-          let fVal = false;
-          if (peek()?.type === ",") { consume(); fVal = parseComparison(); }
+          if (isErrorValue(cond)) {
+            while (peek() && peek().type !== ")") { if (peek().type === ",") consume(); else skipArgTokens(); }
+            if (peek()?.type === ")") consume();
+            return cond;
+          }
+          const truthy = Boolean(cond && cond !== 0 && cond !== "FALSE");
+          let res = false;
+          if (peek()?.type === ",") {
+            consume();
+            if (truthy) {
+              res = peek()?.type === "," || peek()?.type === ")" ? 0 : parseComparison();
+            } else {
+              skipArgTokens();
+            }
+          }
+          if (peek()?.type === ",") {
+            consume();
+            if (!truthy) {
+              res = peek()?.type === ")" ? 0 : parseComparison();
+            } else {
+              skipArgTokens();
+            }
+          }
           if (peek()?.type === ")") consume();
-          return Boolean(cond && cond !== 0 && cond !== "FALSE") ? tVal : fVal;
+          return res;
         }
         if (upper === "IFERROR") {
           const v = parseComparison();
-          if (peek()?.type === ",") consume();
-          const fallback = parseComparison();
+          const isErr = isErrorValue(v) || Number.isNaN(v);
+          let fallback = "";
+          if (peek()?.type === ",") {
+            consume();
+            if (isErr) fallback = parseComparison();
+            else skipArgTokens();
+          }
           if (peek()?.type === ")") consume();
-          return isErrorValue(v) || Number.isNaN(v) ? fallback : v;
+          return isErr ? fallback : v;
         }
         if (upper === "IFNA") {
           const v = parseComparison();
-          if (peek()?.type === ",") consume();
-          const fallback = parseComparison();
+          const isNa = v === "#N/A";
+          let fallback = "";
+          if (peek()?.type === ",") {
+            consume();
+            if (isNa) fallback = parseComparison();
+            else skipArgTokens();
+          }
           if (peek()?.type === ")") consume();
-          return v === "#N/A" ? fallback : v;
+          return isNa ? fallback : v;
         }
 
         const args = [];
@@ -954,6 +1403,26 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
   }
 
   function invokeExcelFunction(fn, args, coord) {
+    // Functions that deliberately inspect or tolerate error values
+    const errorTolerant = new Set([
+      "ISERROR", "ISERR", "ISNA", "ISBLANK", "ISNUMBER", "ISTEXT", "ISLOGICAL",
+      "IFERROR", "IFNA", "TYPE", "ERROR.TYPE", "COUNT", "COUNTA", "COUNTBLANK", "COUNTIF", "COUNTIFS"
+    ]);
+    if (!errorTolerant.has(fn)) {
+      const errInArgs = firstErrorInFlat(args);
+      if (errInArgs) return errInArgs;
+    }
+
+    const parseHolidaySet = (holidayArg) => {
+      const set = new Set();
+      if (holidayArg === undefined || holidayArg === null || holidayArg === "") return set;
+      for (const item of flattenArgs([holidayArg])) {
+        const hd = parseExcelDateInput(item);
+        if (hd) set.add(dateToIsoYmd(hd));
+      }
+      return set;
+    };
+
     switch (fn) {
       /* --- Core Aggregation & Math --- */
       case "SUM": return numericValues(args).reduce((a, b) => a + b, 0);
@@ -970,8 +1439,20 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
       case "COUNT": return numericValues(args).length;
       case "COUNTA": return flattenArgs(args).filter(v => v !== "" && v != null).length;
       case "COUNTBLANK": return flattenArgs(args).filter(v => v === "" || v == null).length;
-      case "MIN": { const nums = numericValues(args); return nums.length ? Math.min(...nums) : 0; }
-      case "MAX": { const nums = numericValues(args); return nums.length ? Math.max(...nums) : 0; }
+      case "MIN": {
+        const nums = numericValues(args);
+        if (!nums.length) return 0;
+        let m = nums[0];
+        for (let i = 1; i < nums.length; i++) if (nums[i] < m) m = nums[i];
+        return m;
+      }
+      case "MAX": {
+        const nums = numericValues(args);
+        if (!nums.length) return 0;
+        let m = nums[0];
+        for (let i = 1; i < nums.length; i++) if (nums[i] > m) m = nums[i];
+        return m;
+      }
       case "MEDIAN": {
         const nums = numericValues(args).sort((a, b) => a - b);
         if (!nums.length) return 0;
@@ -1093,20 +1574,37 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         }
         return total;
       }
-      case "ROUND": { const n = toNum(args[0]), d = args.length > 1 ? toNum(args[1]) : 0, f = Math.pow(10, d); return Math.round((n + Number.EPSILON) * f) / f; }
-      case "ROUNDUP": { const n = toNum(args[0]), d = args.length > 1 ? toNum(args[1]) : 0, f = Math.pow(10, d); return (n >= 0 ? Math.ceil(n * f) : Math.floor(n * f)) / f; }
-      case "ROUNDDOWN":
-      case "TRUNC": { const n = toNum(args[0]), d = args.length > 1 ? toNum(args[1]) : 0, f = Math.pow(10, d); return Math.trunc(n * f) / f; }
-      case "INT": return Math.floor(toNum(args[0]));
-      case "CEILING": {
-        const n = toNum(args[0]), sig = args.length > 1 ? toNum(args[1]) : 1;
-        if (sig === 0) return 0;
-        return Math.ceil(n / sig) * sig;
+      case "ROUND": {
+        const n = toNum(args[0]);
+        if (Number.isNaN(n)) return "#VALUE!";
+        const d = args.length > 1 ? Math.trunc(toNum(args[1])) : 0;
+        if (Number.isNaN(d)) return "#VALUE!";
+        const f = Math.pow(10, d);
+        const sign = n < 0 ? -1 : 1;
+        return (sign * Math.round((Math.abs(n) + Number.EPSILON) * f)) / f;
       }
-      case "FLOOR": {
-        const n = toNum(args[0]), sig = args.length > 1 ? toNum(args[1]) : 1;
+      case "ROUNDUP": { const n = toNum(args[0]), d = args.length > 1 ? Math.trunc(toNum(args[1])) : 0, f = Math.pow(10, d); return (n >= 0 ? Math.ceil(n * f) : Math.floor(n * f)) / f; }
+      case "ROUNDDOWN":
+      case "TRUNC": { const n = toNum(args[0]), d = args.length > 1 ? Math.trunc(toNum(args[1])) : 0, f = Math.pow(10, d); return Math.trunc(n * f) / f; }
+      case "INT": return Math.floor(toNum(args[0]));
+      case "CEILING":
+      case "CEILING.MATH": {
+        const n = toNum(args[0]), sig = args.length > 1 ? toNum(args[1]) : (n < 0 ? -1 : 1);
+        if (Number.isNaN(n) || Number.isNaN(sig)) return "#VALUE!";
+        if (sig === 0 || n === 0) return 0;
+        if (fn === "CEILING" && ((n > 0 && sig < 0) || (n < 0 && sig > 0))) return "#NUM!";
+        const absSig = Math.abs(sig);
+        return sig < 0 ? -Math.ceil(Math.abs(n) / absSig) * absSig : Math.ceil(n / absSig) * absSig;
+      }
+      case "FLOOR":
+      case "FLOOR.MATH": {
+        const n = toNum(args[0]), sig = args.length > 1 ? toNum(args[1]) : (n < 0 ? -1 : 1);
+        if (Number.isNaN(n) || Number.isNaN(sig)) return "#VALUE!";
+        if (n === 0) return 0;
         if (sig === 0) return "#DIV/0!";
-        return Math.floor(n / sig) * sig;
+        if (fn === "FLOOR" && ((n > 0 && sig < 0) || (n < 0 && sig > 0))) return "#NUM!";
+        const absSig = Math.abs(sig);
+        return sig < 0 ? -Math.floor(Math.abs(n) / absSig) * absSig : Math.floor(n / absSig) * absSig;
       }
       case "MROUND": {
         const n = toNum(args[0]), mult = toNum(args[1]);
@@ -1185,10 +1683,38 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
       }
 
       /* --- Logical & Info --- */
-      case "AND": return flattenArgs(args).every(v => Boolean(v && v !== 0 && v !== "FALSE"));
-      case "OR": return flattenArgs(args).some(v => Boolean(v && v !== 0 && v !== "FALSE"));
-      case "XOR": return flattenArgs(args).filter(v => Boolean(v && v !== 0 && v !== "FALSE")).length % 2 === 1;
-      case "NOT": return !Boolean(args[0] && args[0] !== 0 && args[0] !== "FALSE");
+      case "AND":
+      case "OR":
+      case "XOR": {
+        const bools = [];
+        for (const arg of args) {
+          if (Array.isArray(arg)) {
+            for (const v of flattenArgs([arg])) {
+              if (typeof v === "boolean") bools.push(v);
+              else if (typeof v === "number" && Number.isFinite(v)) bools.push(v !== 0);
+            }
+          } else {
+            if (typeof arg === "boolean") bools.push(arg);
+            else if (typeof arg === "number" && Number.isFinite(arg)) bools.push(arg !== 0);
+            else if (typeof arg === "string") {
+              const up = arg.trim().toUpperCase();
+              if (up === "TRUE") bools.push(true);
+              else if (up === "FALSE") bools.push(false);
+              else if (arg !== "" && Number.isFinite(Number(arg))) bools.push(Number(arg) !== 0);
+              else if (arg !== "") return "#VALUE!";
+            }
+          }
+        }
+        if (bools.length === 0) return "#VALUE!";
+        if (fn === "AND") return bools.every(Boolean);
+        if (fn === "OR") return bools.some(Boolean);
+        return bools.filter(Boolean).length % 2 === 1;
+      }
+      case "NOT": {
+        const v = args[0];
+        if (typeof v === "string" && v !== "" && !["TRUE", "FALSE"].includes(v.trim().toUpperCase()) && !Number.isFinite(Number(v))) return "#VALUE!";
+        return !Boolean(v && v !== 0 && String(v).trim().toUpperCase() !== "FALSE");
+      }
       case "IFS": { for (let i = 0; i + 1 < args.length; i += 2) { if (args[i] && args[i] !== "FALSE") return args[i + 1]; } return "#N/A"; }
       case "SWITCH": {
         const expr = args[0];
@@ -1207,6 +1733,10 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
       case "ISEVEN": return Math.trunc(toNum(args[0])) % 2 === 0;
       case "ISODD": return Math.abs(Math.trunc(toNum(args[0]))) % 2 === 1;
       case "NA": return "#N/A";
+      case "ERROR.TYPE": {
+        const map = { "#NULL!": 1, "#DIV/0!": 2, "#VALUE!": 3, "#REF!": 4, "#NAME?": 5, "#NUM!": 6, "#N/A": 7, "#CALC!": 14 };
+        return map[args[0]] || "#N/A";
+      }
       case "TYPE": {
         const v = args[0];
         if (Array.isArray(v)) return 64;
@@ -1217,7 +1747,7 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
       }
 
       /* --- Conditional Aggregations (Wildcard-Ready) --- */
-      case "COUNTIF": return flattenArgs([args[0]]).filter(v => matchesCriteria(v, args[1])).length;
+      case "COUNTIF": return flattenArgs([args[0]]).filter(v => !isErrorValue(v) && matchesCriteria(v, args[1])).length;
       case "SUMIF": {
         const rangeVals = flattenArgs([args[0]]);
         const sumVals = args.length >= 3 ? flattenArgs([args[2]]) : rangeVals;
@@ -1267,15 +1797,17 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         const vals = flattenArgs([args[0]]);
         const pairs = [];
         for (let i = 1; i + 1 < args.length; i += 2) pairs.push([flattenArgs([args[i]]), args[i + 1]]);
-        const matched = [];
+        let found = false, best = fn === "MAXIFS" ? -Infinity : Infinity;
         for (let idx = 0; idx < vals.length; idx++) {
           if (pairs.every(([rng, crit]) => matchesCriteria(rng[idx], crit))) {
             const n = Number(vals[idx]);
-            if (Number.isFinite(n) && vals[idx] !== "") matched.push(n);
+            if (Number.isFinite(n) && vals[idx] !== "") {
+              found = true;
+              if (fn === "MAXIFS" ? n > best : n < best) best = n;
+            }
           }
         }
-        if (!matched.length) return 0;
-        return fn === "MAXIFS" ? Math.max(...matched) : Math.min(...matched);
+        return found ? best : 0;
       }
       case "COUNTIFS": {
         const pairs = [];
@@ -1284,30 +1816,34 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         const len = pairs[0][0].length;
         let cnt = 0;
         for (let idx = 0; idx < len; idx++) {
-          if (pairs.every(([rng, crit]) => matchesCriteria(rng[idx], crit))) cnt++;
+          if (pairs.every(([rng, crit]) => !isErrorValue(rng[idx]) && matchesCriteria(rng[idx], crit))) cnt++;
         }
         return cnt;
       }
       case "SUBTOTAL": {
-        const code = toNum(args[0]) % 100;
-        const nums = numericValues(args.slice(1));
+        const rawCode = Math.trunc(toNum(args[0]));
+        const code = rawCode >= 100 ? rawCode - 100 : rawCode;
+        if (code < 1 || code > 11) return "#VALUE!";
+        const subSlices = args.slice(1);
+        const nums = numericValues(subSlices);
         if (code === 1) return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : "#DIV/0!";
         if (code === 2) return nums.length;
-        if (code === 3) return flattenArgs(args.slice(1)).filter(v => v !== "" && v != null).length;
-        if (code === 4) return nums.length ? Math.max(...nums) : 0;
-        if (code === 5) return nums.length ? Math.min(...nums) : 0;
-        if (code === 6) return nums.reduce((a, b) => a * b, 1);
-        if (code === 7) return invokeExcelFunction("STDEV.S", args.slice(1), coord);
-        if (code === 8) return invokeExcelFunction("STDEV.P", args.slice(1), coord);
+        if (code === 3) return flattenArgs(subSlices).filter(v => v !== "" && v != null).length;
+        if (code === 4) return invokeExcelFunction("MAX", subSlices, coord);
+        if (code === 5) return invokeExcelFunction("MIN", subSlices, coord);
+        if (code === 6) return nums.length ? nums.reduce((a, b) => a * b, 1) : 0;
+        if (code === 7) return invokeExcelFunction("STDEV.S", subSlices, coord);
+        if (code === 8) return invokeExcelFunction("STDEV.P", subSlices, coord);
         if (code === 9) return nums.reduce((a, b) => a + b, 0);
-        if (code === 10) return invokeExcelFunction("VAR.S", args.slice(1), coord);
-        if (code === 11) return invokeExcelFunction("VAR.P", args.slice(1), coord);
-        return nums.reduce((a, b) => a + b, 0);
+        if (code === 10) return invokeExcelFunction("VAR.S", subSlices, coord);
+        if (code === 11) return invokeExcelFunction("VAR.P", subSlices, coord);
+        return "#VALUE!";
       }
 
       /* --- Lookup & Reference --- */
       case "VLOOKUP": {
-        const key = args[0], grid = Array.isArray(args[1]) ? args[1] : [[args[1]]], colIdx = Math.max(1, toNum(args[2])) - 1;
+        const key = args[0], grid = Array.isArray(args[1]) ? args[1] : [[args[1]]], colIdx = Math.trunc(toNum(args[2])) - 1;
+        if (colIdx < 0) return "#VALUE!";
         const approx = args.length >= 4 ? Boolean(args[3] && args[3] !== 0 && args[3] !== "FALSE") : false;
         if (!approx) {
           for (const row of grid) {
@@ -1325,7 +1861,8 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         return bestRow ? (bestRow[colIdx] !== undefined ? bestRow[colIdx] : "#REF!") : "#N/A";
       }
       case "HLOOKUP": {
-        const key = args[0], grid = Array.isArray(args[1]) ? args[1] : [[args[1]]], rowIdx = Math.max(1, toNum(args[2])) - 1;
+        const key = args[0], grid = Array.isArray(args[1]) ? args[1] : [[args[1]]], rowIdx = Math.trunc(toNum(args[2])) - 1;
+        if (rowIdx < 0) return "#VALUE!";
         const approx = args.length >= 4 ? Boolean(args[3] && args[3] !== 0 && args[3] !== "FALSE") : false;
         const firstRow = grid[0] || [];
         if (!approx) {
@@ -1374,7 +1911,10 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
       }
       case "INDEX": {
         const grid = Array.isArray(args[0]) ? args[0] : [[args[0]]];
-        return grid[Math.max(1, toNum(args[1] ?? 1)) - 1]?.[Math.max(1, toNum(args[2] ?? 1)) - 1] ?? "#REF!";
+        const rIdx = Math.trunc(toNum(args[1] ?? 1)) - 1;
+        const cIdx = Math.trunc(toNum(args[2] ?? 1)) - 1;
+        if (rIdx < 0 || cIdx < 0) return "#VALUE!";
+        return grid[rIdx]?.[cIdx] ?? "#REF!";
       }
       case "MATCH": {
         const key = args[0], arr = flattenArgs([args[1]]);
@@ -1399,9 +1939,19 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         return (idx >= 1 && idx < args.length) ? args[idx] : "#VALUE!";
       }
       case "INDIRECT": {
-        const refText = String(args[0] ?? "").trim();
-        const crossM = refText.match(/^(?:'([^']+)'|([^!]+))!(.+)$/);
-        const sn = crossM ? (crossM[1] || crossM[2]) : "";
+        let refText = String(args[0] ?? "").trim();
+        if (!refText) return "#REF!";
+        // Resolve workbook named ranges first
+        if (getVal.namedRanges && typeof getVal.namedRanges === "object") {
+          for (const [nKey, nRef] of Object.entries(getVal.namedRanges)) {
+            if (nKey.toLowerCase() === refText.toLowerCase()) {
+              refText = String(nRef).trim();
+              break;
+            }
+          }
+        }
+        const crossM = refText.match(/^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/);
+        const sn = crossM ? (crossM[1] ? crossM[1].replace(/''/g, "'") : crossM[2]) : "";
         const targetRef = crossM ? crossM[3] : refText;
         if (targetRef.includes(":")) return resolveRange2D(targetRef, sn);
         const cRef = parseCellRef(targetRef);
@@ -1410,12 +1960,21 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
       case "ROWS": return Array.isArray(args[0]) ? args[0].length : 1;
       case "COLUMNS": return Array.isArray(args[0]) && Array.isArray(args[0][0]) ? args[0][0].length : 1;
       case "ADDRESS": {
-        const r = Math.trunc(toNum(args[0])), c = Math.trunc(toNum(args[1])), absType = args.length >= 3 ? Math.trunc(toNum(args[2])) : 1;
-        if (r < 1 || c < 1) return "#VALUE!";
+        const r = Math.trunc(toNum(args[0])), c = Math.trunc(toNum(args[1]));
+        const absType = args.length >= 3 && args[2] !== "" ? Math.trunc(toNum(args[2])) : 1;
+        const a1Style = args.length >= 4 && args[3] !== "" ? Boolean(args[3] && args[3] !== 0 && String(args[3]).toUpperCase() !== "FALSE") : true;
+        const sheetText = args.length >= 5 && args[4] !== "" ? String(args[4]) : "";
+        if (r < 1 || c < 1 || absType < 1 || absType > 4) return "#VALUE!";
+        const prefix = sheetText ? formatSheetPrefixForFormula(sheetText) : "";
+        if (!a1Style) {
+          const rPart = (absType === 1 || absType === 2) ? `R${r}` : `R[${r}]`;
+          const cPart = (absType === 1 || absType === 3) ? `C${c}` : `C[${c}]`;
+          return `${prefix}${rPart}${cPart}`;
+        }
         const colL = colIndexToLetter(c - 1);
         const cLock = (absType === 1 || absType === 3) ? "$" : "";
         const rLock = (absType === 1 || absType === 2) ? "$" : "";
-        return `${cLock}${colL}${rLock}${r}`;
+        return `${prefix}${cLock}${colL}${rLock}${r}`;
       }
       case "UNIQUE": {
         const seen = new Set(), out = [];
@@ -1474,12 +2033,27 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         if (Number.isFinite(n) && val !== "") return formatExcelNumber(n, fmt, 0, false);
         return String(val ?? "");
       }
-      case "VALUE":
-      case "NUMBERVALUE": {
-        const clean = String(args[0] ?? "").replace(/[,¥￥$€£%\s]/g, "");
+      case "VALUE": {
+        const rawS = String(args[0] ?? "").trim();
+        if (!rawS) return "#VALUE!";
+        const clean = rawS.replace(/[,¥￥$€£%\s]/g, "");
         const n = Number(clean);
-        if (!Number.isFinite(n)) return "#VALUE!";
-        return String(args[0] ?? "").includes("%") ? n / 100 : n;
+        if (!Number.isFinite(n) || clean === "") return "#VALUE!";
+        return rawS.includes("%") ? n / 100 : n;
+      }
+      case "NUMBERVALUE": {
+        let rawS = String(args[0] ?? "").trim();
+        if (!rawS) return 0;
+        const decSep = args.length >= 2 && String(args[1] ?? "") !== "" ? String(args[1])[0] : ".";
+        const grpSep = args.length >= 3 && String(args[2] ?? "") !== "" ? String(args[2])[0] : (decSep === "," ? "." : ",");
+        if (decSep === grpSep) return "#VALUE!";
+        let pctCount = 0;
+        rawS = rawS.replace(/%/g, () => { pctCount++; return ""; }).replace(/[¥￥$€£\s]/g, "");
+        if (grpSep) rawS = rawS.split(grpSep).join("");
+        if (decSep !== ".") rawS = rawS.split(decSep).join(".");
+        const n = Number(rawS);
+        if (!Number.isFinite(n) || rawS === "") return "#VALUE!";
+        return pctCount > 0 ? n / Math.pow(100, pctCount) : n;
       }
       case "LEFT": return String(args[0] ?? "").slice(0, args.length > 1 ? Math.max(0, toNum(args[1])) : 1);
       case "RIGHT": { const s = String(args[0] ?? ""), len = args.length > 1 ? toNum(args[1]) : 1; return len <= 0 ? "" : s.slice(-len); }
@@ -1531,6 +2105,38 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         const idx = src.indexOf(d);
         return idx === -1 ? (args.length >= 6 ? args[5] : "#N/A") : src.slice(idx + d.length);
       }
+      case "TEXTSPLIT": {
+        const src = String(args[0] ?? ""), colD = String(args[1] ?? ",");
+        if (!colD) return [src];
+        return [src.split(colD)];
+      }
+      case "REGEXEXTRACT": {
+        const src = String(args[0] ?? "").slice(0, 32768), pat = String(args[1] ?? "");
+        if (!pat || pat.length > 512) return "#VALUE!";
+        try {
+          const flags = args.length >= 4 && Number(args[3]) === 1 ? "i" : "";
+          const m = new RegExp(pat, flags).exec(src);
+          if (!m) return "#N/A";
+          return m.length > 1 && m[1] !== undefined ? m[1] : m[0];
+        } catch (_) { return "#VALUE!"; }
+      }
+      case "REGEXTEST":
+      case "REGEXMATCH": {
+        const src = String(args[0] ?? "").slice(0, 32768), pat = String(args[1] ?? "");
+        if (!pat || pat.length > 512) return "#VALUE!";
+        try {
+          const flags = args.length >= 3 && Number(args[2]) === 1 ? "i" : "";
+          return new RegExp(pat, flags).test(src);
+        } catch (_) { return "#VALUE!"; }
+      }
+      case "REGEXREPLACE": {
+        const src = String(args[0] ?? "").slice(0, 32768), pat = String(args[1] ?? ""), rep = String(args[2] ?? "");
+        if (!pat || pat.length > 512) return "#VALUE!";
+        try {
+          const flags = args.length >= 5 && Number(args[4]) === 1 ? "gi" : "g";
+          return src.replace(new RegExp(pat, flags), rep);
+        } catch (_) { return "#VALUE!"; }
+      }
       case "TRIM": return String(args[0] ?? "").trim().replace(/\s+/g, " ");
       case "CLEAN": return String(args[0] ?? "").replace(/[\x00-\x1F]/g, "");
       case "UPPER": return String(args[0] ?? "").toUpperCase();
@@ -1562,7 +2168,12 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         const d = new Date(Date.UTC(Math.trunc(toNum(args[0])), Math.trunc(toNum(args[1])) - 1, Math.trunc(toNum(args[2]))));
         return dateToIsoYmd(d);
       }
-      case "TIME": return ((toNum(args[0]) * 3600 + toNum(args[1]) * 60 + toNum(args[2])) % 86400) / 86400;
+      case "TIME": return (((toNum(args[0]) * 3600 + toNum(args[1]) * 60 + toNum(args[2])) % 86400) + 86400) % 86400 / 86400;
+      case "TIMEVALUE": {
+        const d = parseExcelDateInput(args[0]);
+        if (!d) return "#VALUE!";
+        return (d.getUTCHours() * 3600 + d.getUTCMinutes() * 60 + d.getUTCSeconds()) / 86400;
+      }
       case "DATEVALUE": { const d = parseExcelDateInput(args[0]); return d ? dateToExcelSerial(d) : "#VALUE!"; }
       case "YEAR": { const d = parseExcelDateInput(args[0]); return d ? d.getUTCFullYear() : "#VALUE!"; }
       case "MONTH": { const d = parseExcelDateInput(args[0]); return d ? d.getUTCMonth() + 1 : "#VALUE!"; }
@@ -1593,18 +2204,30 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
       }
       case "DATEDIF": {
         const d1 = parseExcelDateInput(args[0]), d2 = parseExcelDateInput(args[1]);
-        const unit = String(args[2] ?? "D").toUpperCase();
+        const unit = String(args[2] ?? "D").trim().toUpperCase();
         if (!d1 || !d2 || d1 > d2) return "#NUM!";
-        if (unit === "D") return Math.round((d2 - d1) / 86400000);
+        const u1 = Date.UTC(d1.getUTCFullYear(), d1.getUTCMonth(), d1.getUTCDate());
+        const u2 = Date.UTC(d2.getUTCFullYear(), d2.getUTCMonth(), d2.getUTCDate());
+        if (unit === "D") return Math.round((u2 - u1) / 86400000);
         let years = d2.getUTCFullYear() - d1.getUTCFullYear();
         let months = d2.getUTCMonth() - d1.getUTCMonth();
         let days = d2.getUTCDate() - d1.getUTCDate();
-        if (days < 0) months--;
+        if (days < 0) {
+          months--;
+          const prevMonthDays = new Date(Date.UTC(d2.getUTCFullYear(), d2.getUTCMonth(), 0)).getUTCDate();
+          days += prevMonthDays;
+        }
         if (months < 0) { years--; months += 12; }
         if (unit === "Y") return years;
         if (unit === "M") return years * 12 + months;
         if (unit === "YM") return months;
-        return Math.round((d2 - d1) / 86400000);
+        if (unit === "MD") return days;
+        if (unit === "YD") {
+          let anniv = Date.UTC(d2.getUTCFullYear(), d1.getUTCMonth(), d1.getUTCDate());
+          if (anniv > u2) anniv = Date.UTC(d2.getUTCFullYear() - 1, d1.getUTCMonth(), d1.getUTCDate());
+          return Math.round((u2 - anniv) / 86400000);
+        }
+        return "#NUM!";
       }
       case "EDATE": {
         const d = parseExcelDateInput(args[0]), m = Math.trunc(toNum(args[1]));
@@ -1621,26 +2244,29 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
       case "NETWORKDAYS": {
         const d1 = parseExcelDateInput(args[0]), d2 = parseExcelDateInput(args[1]);
         if (!d1 || !d2) return "#VALUE!";
+        const holidays = parseHolidaySet(args[2]);
         const sign = d2 >= d1 ? 1 : -1;
         const start = new Date(Date.UTC((sign > 0 ? d1 : d2).getUTCFullYear(), (sign > 0 ? d1 : d2).getUTCMonth(), (sign > 0 ? d1 : d2).getUTCDate()));
         const end = new Date(Date.UTC((sign > 0 ? d2 : d1).getUTCFullYear(), (sign > 0 ? d2 : d1).getUTCMonth(), (sign > 0 ? d2 : d1).getUTCDate()));
         let cnt = 0;
         for (let cur = new Date(start); cur <= end; cur.setUTCDate(cur.getUTCDate() + 1)) {
           const wd = cur.getUTCDay();
-          if (wd !== 0 && wd !== 6) cnt++;
+          if (wd !== 0 && wd !== 6 && !holidays.has(dateToIsoYmd(cur))) cnt++;
         }
         return cnt * sign;
       }
       case "WORKDAY": {
         const d = parseExcelDateInput(args[0]);
-        let days = Math.trunc(toNum(args[1]));
-        if (!d) return "#VALUE!";
+        const days = Math.trunc(toNum(args[1]));
+        if (!d || Number.isNaN(days)) return "#VALUE!";
+        const holidays = parseHolidaySet(args[2]);
         const step = days >= 0 ? 1 : -1;
         let rem = Math.abs(days);
         const cur = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
         while (rem > 0) {
           cur.setUTCDate(cur.getUTCDate() + step);
-          if (cur.getUTCDay() !== 0 && cur.getUTCDay() !== 6) rem--;
+          const wd = cur.getUTCDay();
+          if (wd !== 0 && wd !== 6 && !holidays.has(dateToIsoYmd(cur))) rem--;
         }
         return dateToIsoYmd(cur);
       }
@@ -1653,6 +2279,7 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
       /* --- Financial Functions --- */
       case "PMT": {
         const rate = toNum(args[0]), nper = toNum(args[1]), pv = toNum(args[2]), fv = args.length >= 4 ? toNum(args[3]) : 0, type = args.length >= 5 ? toNum(args[4]) : 0;
+        if (nper === 0) return "#DIV/0!";
         if (rate === 0) return -(pv + fv) / nper;
         const pvif = Math.pow(1 + rate, nper);
         let pmt = -(rate * (pv * pvif + fv)) / (pvif - 1);
@@ -1673,9 +2300,11 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
       }
       case "NPER": {
         const rate = toNum(args[0]), pmt = toNum(args[1]), pv = toNum(args[2]), fv = args.length >= 4 ? toNum(args[3]) : 0, type = args.length >= 5 ? toNum(args[4]) : 0;
-        if (rate === 0) return -(pv + fv) / pmt;
+        if (rate === 0) return pmt === 0 ? "#DIV/0!" : -(pv + fv) / pmt;
         const p = pmt * (1 + rate * type);
-        return Math.log((p - fv * rate) / (p + pv * rate)) / Math.log(1 + rate);
+        const ratio = (p - fv * rate) / (p + pv * rate);
+        if (ratio <= 0) return "#NUM!";
+        return Math.log(ratio) / Math.log(1 + rate);
       }
       case "RATE": {
         const nper = toNum(args[0]), pmt = toNum(args[1]), pv = toNum(args[2]), fv = args.length >= 4 ? toNum(args[3]) : 0, type = args.length >= 5 ? toNum(args[4]) : 0;
@@ -1696,7 +2325,7 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         const rate = toNum(args[0]), per = Math.trunc(toNum(args[1])), nper = toNum(args[2]), pv = toNum(args[3]), fv = args.length >= 5 ? toNum(args[4]) : 0;
         if (per < 1 || per > nper) return "#NUM!";
         const pmt = invokeExcelFunction("PMT", [rate, nper, pv, fv, 0], coord);
-        const bal = pv * Math.pow(1 + rate, per - 1) + pmt * ((Math.pow(1 + rate, per - 1) - 1) / rate);
+        const bal = rate === 0 ? (pv + pmt * (per - 1)) : (pv * Math.pow(1 + rate, per - 1) + pmt * ((Math.pow(1 + rate, per - 1) - 1) / rate));
         const ipmt = -bal * rate;
         return fn === "IPMT" ? ipmt : (pmt - ipmt);
       }
@@ -1721,7 +2350,7 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         }
         return Number.isFinite(r) ? r : "#NUM!";
       }
-      case "SLN": return (toNum(args[0]) - toNum(args[1])) / toNum(args[2]);
+      case "SLN": { const life = toNum(args[2]); return life === 0 ? "#DIV/0!" : (toNum(args[0]) - toNum(args[1])) / life; }
       case "DB":
       case "DDB": {
         const cost = toNum(args[0]), salvage = toNum(args[1]), life = toNum(args[2]), period = Math.trunc(toNum(args[3]));
@@ -1743,11 +2372,88 @@ export function evalExpr(exprStr, getVal, curCoord = { r: 0, c: 0 }) {
         const v = args[0];
         return v === "#N/A" ? (args[1] ?? "") : v;
       }
-      default: return `#NAME?(${fn})`;
+      default: return "#NAME?";
     }
   }
 
   return parseComparison();
+}
+
+function parseClipboardTsvMatrix(rawText) {
+  const s = String(rawText ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  if (!s) return [];
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let inQuotes = false;
+  let atCellStart = true;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (s[i + 1] === '"') { cell += '"'; i++; }
+        else inQuotes = false;
+      } else {
+        cell += ch;
+      }
+      continue;
+    }
+    if (atCellStart && ch === '"') {
+      inQuotes = true;
+      atCellStart = false;
+      continue;
+    }
+    if (ch === "\t") {
+      row.push(cell);
+      cell = "";
+      atCellStart = true;
+      continue;
+    }
+    if (ch === "\n") {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+      atCellStart = true;
+      continue;
+    }
+    cell += ch;
+    atCellStart = false;
+  }
+  if (inQuotes || cell !== "" || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  if (rows.length > 0 && rows[rows.length - 1].length === 1 && rows[rows.length - 1][0] === "" && s.endsWith("\n")) {
+    rows.pop();
+  }
+  return rows;
+}
+
+function parseClipboardHtmlTable(htmlStr) {
+  if (!htmlStr || !/<table[\s>]/i.test(htmlStr) || typeof DOMParser === "undefined") return null;
+  try {
+    const doc = new DOMParser().parseFromString(htmlStr, "text/html");
+    const tbl = doc.querySelector("table");
+    if (!tbl) return null;
+    const out = [];
+    tbl.querySelectorAll("tr").forEach(tr => {
+      const row = [];
+      tr.querySelectorAll("th, td").forEach(td => {
+        const clone = td.cloneNode(true);
+        clone.querySelectorAll("script, style").forEach(n => n.remove());
+        clone.querySelectorAll("br").forEach(br => br.replaceWith("\n"));
+        const raw = (clone.textContent || "").replace(/\r\n/g, "\n").trim();
+        const bold = td.tagName === "TH" || /font-weight\s*:\s*(?:bold|[6-9]00)/i.test(td.getAttribute("style") || "") || !!td.querySelector("b, strong");
+        const bgM = (td.getAttribute("style") || "").match(/background(?:-color)?\s*:\s*(#[0-9a-fA-F]{3,6}|rgb\([^)]+\))/i);
+        row.push({ raw, bold, bg: bgM ? bgM[1] : "" });
+      });
+      if (row.length > 0) out.push(row);
+    });
+    return out.length > 0 ? out : null;
+  } catch (_) {
+    return null;
+  }
 }
 
 /* ---------- 3. Interactive AirSheet Studio Controller ---------- */
@@ -1758,6 +2464,14 @@ export const ExcelStudio = {
   MIN_COLS: 12,
   PAGE_ROWS: 150,
   pageStartRow: 0,
+  _bound: false,
+  _domCellMap: new Map(),
+  _prevSelBounds: null,
+  _prevActiveKey: "",
+  _prevCbBounds: null,
+  _dragSelRaf: 0,
+  _statsRaf: 0,
+  _condPrecompCache: null,
   _filterTimer: null,
   _bigPageCache: null,
   _bigPageLRU: new Map(),
@@ -1820,10 +2534,21 @@ export const ExcelStudio = {
     this.filterPopoverEl = document.getElementById("excel-filter-popover");
     this.ctxMenuEl = document.getElementById("excel-context-menu");
 
-    this.bindGridDelegation();
-    this.bindToolbar();
-    this.bindSqlConsole();
+    if (!this._bound) {
+      this._bound = true;
+      this.bindGridDelegation();
+      this.bindToolbar();
+      this.bindSqlConsole();
+    }
     this.recalcAndRender();
+  },
+
+  guardSheetEditable(sheet = this.currentSheet()) {
+    if (sheet?.protected) {
+      showToast("当前工作表已开启只读保护（可在「视图 → 工作表只读保护」解除）", "!");
+      return false;
+    }
+    return true;
   },
 
   closeExcelOverlays() {
@@ -1853,6 +2578,15 @@ export const ExcelStudio = {
     this.tableEl.addEventListener("mousedown", (e) => {
       if (e.button === 2) return; // Handled by contextmenu
       this.closeExcelOverlays();
+
+      // 0. Internal sheet hyperlink click (#Sheet2!A1)
+      const hlAnchor = e.target.closest("a.cell-hyperlink[data-internal-ref]");
+      if (hlAnchor) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.jumpToNameBoxAddress(hlAnchor.getAttribute("data-internal-ref"));
+        return;
+      }
 
       // 1. Column resize handle drag
       const colResizer = e.target.closest(".excel-col-resizer");
@@ -1884,6 +2618,7 @@ export const ExcelStudio = {
       if (e.target.closest(".excel-fill-handle")) {
         e.preventDefault();
         e.stopPropagation();
+        if (!this.guardSheetEditable()) return;
         const bounds = this.normalizedSelection();
         this._fillDrag = { src: bounds, target: { ...bounds } };
         return;
@@ -1904,6 +2639,7 @@ export const ExcelStudio = {
       if (dvBtn) {
         e.preventDefault();
         e.stopPropagation();
+        if (!this.guardSheetEditable()) return;
         const r = Number(dvBtn.getAttribute("data-dv-r"));
         const c = Number(dvBtn.getAttribute("data-dv-c"));
         this.openCellValidationPicker(r, c, dvBtn);
@@ -1945,6 +2681,7 @@ export const ExcelStudio = {
 
       const td = e.target.closest("td[data-r]");
       if (!td) return;
+      if (td.querySelector("#excel-active-editor")) return;
       const r = Number(td.getAttribute("data-r"));
       const c = Number(td.getAttribute("data-c"));
       if (this.editingCoord && (this.editingCoord.r !== r || this.editingCoord.c !== c)) {
@@ -1968,7 +2705,6 @@ export const ExcelStudio = {
         const r = Number(td.getAttribute("data-r"));
         const c = Number(td.getAttribute("data-c"));
         const s = this._fillDrag.src;
-        // Decide whether fill is primarily vertical or horizontal (just like Excel)
         const vDist = r > s.r2 ? (r - s.r2) : (r < s.r1 ? (s.r1 - r) : 0);
         const hDist = c > s.c2 ? (c - s.c2) : (c < s.c1 ? (s.c1 - c) : 0);
         if (vDist >= hDist) {
@@ -1997,12 +2733,16 @@ export const ExcelStudio = {
       if (this.state.selection.r2 === r && this.state.selection.c2 === c) return;
       this.state.selection.r2 = r;
       this.state.selection.c2 = c;
-      this.highlightSelectionInDom();
-      this.updateFormulaBarAndStats();
+      if (!this._dragSelRaf) {
+        this._dragSelRaf = requestAnimationFrame(() => {
+          this._dragSelRaf = 0;
+          this.highlightSelectionInDom();
+          this.updateFormulaBarAndStats({ deferSummary: true });
+        });
+      }
     });
 
     this.tableEl.addEventListener("dblclick", (e) => {
-      // Double-click column resizer -> autofit that single column
       const colResizer = e.target.closest(".excel-col-resizer");
       if (colResizer) {
         e.preventDefault();
@@ -2010,7 +2750,6 @@ export const ExcelStudio = {
         this.autoFitSingleColumn(Number(colResizer.getAttribute("data-resize-col")));
         return;
       }
-      // Double-click row resizer -> reset row height
       const rowResizer = e.target.closest(".excel-row-resizer");
       if (rowResizer) {
         e.preventDefault();
@@ -2020,7 +2759,6 @@ export const ExcelStudio = {
         if (sheet?.rowHeights) { delete sheet.rowHeights[r]; this.renderGrid(); this.notifyChanged(); }
         return;
       }
-      // Double-click fill handle -> auto-fill down to adjacent column's bottom row!
       if (e.target.closest(".excel-fill-handle")) {
         e.preventDefault();
         e.stopPropagation();
@@ -2111,6 +2849,12 @@ export const ExcelStudio = {
       }
       if (this.isSelecting) {
         this.isSelecting = false;
+        if (this._dragSelRaf) {
+          cancelAnimationFrame(this._dragSelRaf);
+          this._dragSelRaf = 0;
+        }
+        this.highlightSelectionInDom();
+        this.updateFormulaBarAndStats();
         if (this._formatPainterStyle) {
           this.applyFormatPainterToSelection();
         }
@@ -2180,11 +2924,38 @@ export const ExcelStudio = {
     return this.state.sheets[this.state.activeSheetIdx] || this.state.sheets[0];
   },
 
+  _serializeUndoPayload() {
+    const cur = this.currentSheet();
+    if (cur && Object.keys(this.state.colWidths || {}).length > 0) {
+      cur.colWidths = { ...this.state.colWidths };
+    }
+    return JSON.stringify({
+      sheets: this.state.sheets,
+      namedRanges: this.state.namedRanges || {},
+      activeSheetIdx: this.state.activeSheetIdx
+    });
+  },
+
+  _applyUndoPayload(rawJson) {
+    const parsed = JSON.parse(rawJson);
+    if (Array.isArray(parsed)) {
+      this.state.sheets = parsed;
+    } else if (parsed && Array.isArray(parsed.sheets)) {
+      this.state.sheets = parsed.sheets;
+      this.state.namedRanges = parsed.namedRanges && typeof parsed.namedRanges === "object" ? { ...parsed.namedRanges } : {};
+      if (Number.isInteger(parsed.activeSheetIdx)) {
+        this.state.activeSheetIdx = parsed.activeSheetIdx;
+      }
+    }
+    this.state.activeSheetIdx = Math.max(0, Math.min(this.state.activeSheetIdx, this.state.sheets.length - 1));
+    this.syncActiveSheetLayout();
+  },
+
   pushUndoSnapshot() {
     if (this.isBigSheet()) return;
     const cellCount = Object.keys(this.currentSheet()?.cells || {}).length;
     if (cellCount > 10_000) return;
-    const snap = JSON.stringify(this.state.sheets);
+    const snap = this._serializeUndoPayload();
     if (this.undoStack[this.undoStack.length - 1] !== snap) {
       this.undoStack.push(snap);
       if (this.undoStack.length > 40) this.undoStack.shift();
@@ -2197,8 +2968,8 @@ export const ExcelStudio = {
       showToast("已回到最早编辑步骤", "i");
       return;
     }
-    this.redoStack.push(JSON.stringify(this.state.sheets));
-    this.state.sheets = JSON.parse(this.undoStack.pop());
+    this.redoStack.push(this._serializeUndoPayload());
+    this._applyUndoPayload(this.undoStack.pop());
     this.recalcAndRender();
     showToast("已撤销上一步表格编辑（独立历史栈，绝不跨表误撤！）");
     this.notifyChanged();
@@ -2209,15 +2980,39 @@ export const ExcelStudio = {
       showToast("没有可重做的操作", "i");
       return;
     }
-    this.undoStack.push(JSON.stringify(this.state.sheets));
-    this.state.sheets = JSON.parse(this.redoStack.pop());
+    this.undoStack.push(this._serializeUndoPayload());
+    this._applyUndoPayload(this.redoStack.pop());
     this.recalcAndRender();
     showToast("已重做表格操作");
     this.notifyChanged();
   },
 
+  detectAutoSumRange(r, c) {
+    const sheet = this.currentSheet();
+    if (!sheet || this.isBigSheet(sheet)) return null;
+    const isNumCell = (rr, cc) => {
+      const cell = sheet.cells[`${rr},${cc}`];
+      if (!cell || cell.isIdShield) return false;
+      const v = cell.value ?? cell.raw;
+      return v !== "" && v != null && Number.isFinite(Number(v));
+    };
+    // 1. Contiguous numeric cells directly above
+    if (r > 0 && isNumCell(r - 1, c)) {
+      let top = r - 1;
+      while (top > 0 && isNumCell(top - 1, c)) top--;
+      return `${colIndexToLetter(c)}${top + 1}:${colIndexToLetter(c)}${r}`;
+    }
+    // 2. Contiguous numeric cells directly to the left
+    if (c > 0 && isNumCell(r, c - 1)) {
+      let left = c - 1;
+      while (left > 0 && isNumCell(r, left - 1)) left--;
+      return `${colIndexToLetter(left)}${r + 1}:${colIndexToLetter(c - 1)}${r + 1}`;
+    }
+    return null;
+  },
+
   bindToolbar() {
-    // Editable Name Box (jump to C20, A1:D10, or Sheet2!B5)
+    // Editable Name Box (jump to C20, A1:D10, Sheet2!B5, or Named Range)
     if (this.coordBox) {
       this.coordBox.addEventListener("keydown", (e) => {
         if (e.key === "Enter") {
@@ -2243,6 +3038,7 @@ export const ExcelStudio = {
     if (this.formulaInput) {
       this.formulaInput.addEventListener("input", () => this.updateFormulaAutocomplete());
       this.formulaInput.addEventListener("keydown", (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
         if (this.fnAcEl?.classList.contains("open") && this._fnAcState.items.length > 0) {
           if (e.key === "ArrowDown") {
             e.preventDefault();
@@ -2271,6 +3067,15 @@ export const ExcelStudio = {
             return;
           }
         }
+        if (e.key === "Enter" && e.altKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          const start = this.formulaInput.selectionStart ?? this.formulaInput.value.length;
+          const end = this.formulaInput.selectionEnd ?? start;
+          this.formulaInput.value = this.formulaInput.value.slice(0, start) + "\n" + this.formulaInput.value.slice(end);
+          try { this.formulaInput.setSelectionRange(start + 1, start + 1); } catch {}
+          return;
+        }
         if (e.key === "Enter") {
           e.preventDefault();
           e.stopPropagation();
@@ -2280,9 +3085,14 @@ export const ExcelStudio = {
           const didAutoClose = balanced !== this.formulaInput.value;
           this._skipNextFormulaChange = true;
           this.setCellRaw(r, c, balanced);
+          if (balanced.includes("\n") && !this.isBigSheet()) {
+            const sh = this.currentSheet();
+            const cell = sh?.cells?.[`${r},${c}`];
+            if (cell && !cell.wrap) { cell.wrap = true; this.renderGrid(); }
+          }
           if (didAutoClose) showToast("已静默自动补全公式缺失的右括号（零烦人报错音！）");
           this.formulaInput.blur();
-          this.moveActiveCell(1, 0);
+          this.moveActiveCell(e.shiftKey ? -1 : 1, 0);
           setTimeout(() => { this._skipNextFormulaChange = false; }, 0);
         }
       });
@@ -2310,16 +3120,20 @@ export const ExcelStudio = {
     const freezeBtn = document.getElementById("excel-btn-freeze");
     if (freezeBtn) {
       freezeBtn.onclick = () => {
+        const sheet = this.currentSheet();
         if (!this.state.freezeHeader) {
           this.state.freezeHeader = true;
           this.state.freezeFirstCol = false;
+          if (sheet) sheet.freeze = { row: 1, col: 0 };
           showToast("已锁定首行表头：向下滚动千行表头始终置顶可见！");
         } else if (!this.state.freezeFirstCol) {
           this.state.freezeFirstCol = true;
+          if (sheet) sheet.freeze = { row: 1, col: 1 };
           showToast("已同时锁定「首行表头 + 首列维度」");
         } else {
           this.state.freezeHeader = false;
           this.state.freezeFirstCol = false;
+          if (sheet) sheet.freeze = null;
           showToast("已解除表头与首列冻结");
         }
         freezeBtn.classList.toggle("active", this.state.freezeHeader || this.state.freezeFirstCol);
@@ -2345,16 +3159,17 @@ export const ExcelStudio = {
 
     document.getElementById("excel-btn-unhide-all")?.addEventListener("click", () => {
       const sheet = this.currentSheet();
-      if (!sheet) return;
+      if (!sheet || !this.guardSheetEditable(sheet)) return;
       const hidC = Object.keys(sheet.hiddenCols || {}).filter(k => sheet.hiddenCols[k]).length;
       const hidR = Object.keys(sheet.hiddenRows || {}).filter(k => sheet.hiddenRows[k]).length;
       if (hidC === 0 && hidR === 0) {
         showToast("当前工作表没有隐藏的行或列");
         return;
       }
+      this.pushUndoSnapshot();
       sheet.hiddenCols = {};
       sheet.hiddenRows = {};
-      this.renderGrid();
+      this.recalcAndRender();
       this.notifyChanged();
       showToast(`已展开全部隐藏行列（${hidC} 列，${hidR} 行）`);
     });
@@ -2372,8 +3187,30 @@ export const ExcelStudio = {
 
     document.querySelectorAll("[data-excel-quickfn]").forEach(btn => {
       btn.onclick = () => {
+        if (!this.guardSheetEditable()) return;
         const fn = btn.getAttribute("data-excel-quickfn");
         const { r1, c1, r2, c2 } = this.normalizedSelection();
+        const isSingle = r1 === r2 && c1 === c2;
+        const curRaw = String(this.currentSheet()?.cells?.[`${r1},${c1}`]?.raw || "").trim();
+
+        if (fn === "IFERROR") {
+          const inner = curRaw.startsWith("=") ? curRaw.slice(1) : `${colIndexToLetter(c1)}${r1 + 1}`;
+          this.setCellRaw(r1, c1, `=IFERROR(${inner},0)`);
+          showToast(`已为 ${colIndexToLetter(c1)}${r1 + 1} 包裹 IFERROR 容错公式`);
+          return;
+        }
+
+        // Smart AutoSum: when single empty/formula cell is selected, detect contiguous numbers above or left!
+        if (isSingle && (curRaw === "" || curRaw.startsWith("=")) && ["SUM", "AVERAGE", "COUNT", "MAX", "MIN"].includes(fn)) {
+          const autoRange = this.detectAutoSumRange(r1, c1);
+          if (autoRange) {
+            this.setCellRaw(r1, c1, `=${fn}(${autoRange})`);
+            this.selectSingleCell(r1, c1);
+            showToast(`已智能识别相邻数据区并在 ${colIndexToLetter(c1)}${r1 + 1} 生成 =${fn}(${autoRange})`);
+            return;
+          }
+        }
+
         const rangeRef = `${colIndexToLetter(c1)}${r1 + 1}:${colIndexToLetter(c2)}${r2 + 1}`;
         const targetR = Math.min(this.ROWS - 1, r2 + 1);
         let formula = `=${fn}(${rangeRef})`;
@@ -2383,13 +3220,6 @@ export const ExcelStudio = {
         else if (fn === "SUMIF") formula = `=SUMIF(${rangeRef},">0")`;
         else if (fn === "SUMIFS") formula = `=SUMIFS(${rangeRef},${rangeRef},">0")`;
         else if (fn === "COUNTIF") formula = `=COUNTIF(${rangeRef},">0")`;
-        else if (fn === "IFERROR") {
-          const curRaw = String(this.currentSheet()?.cells?.[`${r1},${c1}`]?.raw || "");
-          const inner = curRaw.startsWith("=") ? curRaw.slice(1) : `${colIndexToLetter(c1)}${r1 + 1}`;
-          this.setCellRaw(r1, c1, `=IFERROR(${inner},0)`);
-          showToast(`已为 ${colIndexToLetter(c1)}${r1 + 1} 包裹 IFERROR 容错公式`);
-          return;
-        }
         this.setCellRaw(targetR, c1, formula);
         this.selectSingleCell(targetR, c1);
         showToast(`已在 ${colIndexToLetter(c1)}${targetR + 1} 生成 ${fn} 公式`);
@@ -2416,8 +3246,25 @@ export const ExcelStudio = {
     document.querySelectorAll("[data-excel-bdr]").forEach(btn => {
       btn.onclick = () => this.applyBorderPreset(btn.getAttribute("data-excel-bdr"));
     });
-    document.getElementById("excel-fg-color")?.addEventListener("input", (e) => this.setSelectionProp("color", e.target.value));
-    document.getElementById("excel-bg-color")?.addEventListener("input", (e) => this.setSelectionProp("bg", e.target.value));
+    const bindColorInput = (id, prop) => {
+      const inp = document.getElementById(id);
+      if (!inp) return;
+      let snapTaken = false;
+      inp.addEventListener("mousedown", () => { snapTaken = false; });
+      inp.addEventListener("input", (e) => {
+        if (!this.guardSheetEditable()) return;
+        if (!snapTaken) { this.pushUndoSnapshot(); snapTaken = true; }
+        this.setSelectionProp(prop, e.target.value, { skipUndo: true });
+      });
+      inp.addEventListener("change", (e) => {
+        if (!this.guardSheetEditable()) return;
+        if (!snapTaken) this.pushUndoSnapshot();
+        snapTaken = false;
+        this.setSelectionProp(prop, e.target.value, { skipUndo: true });
+      });
+    };
+    bindColorInput("excel-fg-color", "color");
+    bindColorInput("excel-bg-color", "bg");
     document.getElementById("excel-btn-clear-fmt")?.addEventListener("click", () => this.clearSelectionFormats());
     document.getElementById("excel-btn-clear-all")?.addEventListener("click", () => this.clearSelectionAll());
     document.getElementById("excel-btn-condfmt")?.addEventListener("click", () => this.openConditionalFormatModal());
@@ -2433,6 +3280,7 @@ export const ExcelStudio = {
     if (excelFontSel) {
       excelFontSel.innerHTML = buildOfficeFontOptionsHtml("DengXian");
       excelFontSel.onchange = () => {
+        if (!this.guardSheetEditable()) { this.syncToolbarToActiveCell(); return; }
         this.setSelectionProp("fontFamily", excelFontSel.value);
         showToast(`单元格字体已设为：${excelFontSel.options[excelFontSel.selectedIndex]?.text || excelFontSel.value}`);
       };
@@ -2441,6 +3289,7 @@ export const ExcelStudio = {
     if (excelFsSel) {
       excelFsSel.innerHTML = buildOfficeFontSizeOptionsHtml(11, "num", false);
       excelFsSel.onchange = () => {
+        if (!this.guardSheetEditable()) { this.syncToolbarToActiveCell(); return; }
         const sz = Number(excelFsSel.value);
         if (Number.isFinite(sz) && sz >= 6) {
           this.setSelectionProp("fontSize", sz);
@@ -2452,6 +3301,7 @@ export const ExcelStudio = {
     const fmtSel = document.getElementById("excel-numfmt-select");
     if (fmtSel) {
       fmtSel.onchange = () => {
+        if (!this.guardSheetEditable()) { this.syncToolbarToActiveCell(); return; }
         if (fmtSel.value === "custom") {
           this.openCustomNumFmtModal();
           return;
@@ -2487,11 +3337,11 @@ export const ExcelStudio = {
 
     document.getElementById("excel-btn-sort-asc")?.addEventListener("click", () => this.sortByActiveColumn(true));
     document.getElementById("excel-btn-sort-desc")?.addEventListener("click", () => this.sortByActiveColumn(false));
-    document.getElementById("excel-btn-dedupe")?.addEventListener("click", () => this.deduplicateRows());
+    document.getElementById("excel-btn-dedupe")?.addEventListener("click", () => this.openDeduplicateModal());
     document.getElementById("excel-btn-trim")?.addEventListener("click", () => this.cleanAllWhitespace());
 
     // Excel Cell-Level Find & Replace controls
-    this.findState = { query: "", caseSensitive: false, exactMatch: false, matches: [], activeIdx: -1 };
+    this.findState = { query: "", caseSensitive: false, exactMatch: false, scope: "all", matches: [], activeIdx: -1 };
     document.getElementById("excel-btn-find")?.addEventListener("click", () => {
       const bar = document.getElementById("excel-find-bar");
       if (bar?.classList.contains("open")) this.closeFindBar();
@@ -2512,11 +3362,13 @@ export const ExcelStudio = {
         this._xlFindTimer = setTimeout(() => this.runFind({ jump: true }), 90);
       });
       xlFindInp.addEventListener("keydown", (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === "Enter") { e.preventDefault(); this.navigateFind(e.shiftKey ? -1 : 1); }
         else if (e.key === "Escape") { e.preventDefault(); this.closeFindBar(); }
       });
     }
     document.getElementById("excel-replace-input")?.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "Enter") { e.preventDefault(); this.executeReplaceOne(); }
       else if (e.key === "Escape") { e.preventDefault(); this.closeFindBar(); }
     });
@@ -2530,6 +3382,15 @@ export const ExcelStudio = {
     document.getElementById("excel-find-exact")?.addEventListener("click", (e) => {
       this.findState.exactMatch = !this.findState.exactMatch;
       e.currentTarget.classList.toggle("active", this.findState.exactMatch);
+      this.runFind({ jump: true });
+    });
+    document.getElementById("excel-find-scope")?.addEventListener("click", (e) => {
+      const order = ["all", "values", "formulas"];
+      const labels = { all: "全部", values: "仅值", formulas: "公式" };
+      const next = order[(order.indexOf(this.findState.scope || "all") + 1) % order.length];
+      this.findState.scope = next;
+      e.currentTarget.textContent = labels[next];
+      e.currentTarget.classList.toggle("active", next !== "all");
       this.runFind({ jump: true });
     });
     document.getElementById("excel-replace-one")?.addEventListener("click", () => this.executeReplaceOne());
@@ -2582,6 +3443,10 @@ export const ExcelStudio = {
       this.state.showChart = !this.state.showChart;
       this.renderChart();
     });
+    document.getElementById("excel-chart-close")?.addEventListener("click", () => {
+      this.state.showChart = false;
+      this.renderChart();
+    });
 
     document.querySelectorAll("[data-chart-type]").forEach(btn => {
       btn.onclick = () => {
@@ -2594,6 +3459,8 @@ export const ExcelStudio = {
     document.getElementById("excel-btn-pivot")?.addEventListener("click", () => this.openInstantPivotModal());
 
     document.getElementById("excel-btn-add-sheet")?.addEventListener("click", () => {
+      const prevSheet = this.currentSheet();
+      if (prevSheet) prevSheet.colWidths = { ...this.state.colWidths };
       this.pushUndoSnapshot();
       const idx = this.state.sheets.length + 1;
       this.state.sheets.push({
@@ -2606,6 +3473,7 @@ export const ExcelStudio = {
       });
       this.state.activeSheetIdx = this.state.sheets.length - 1;
       this.pageStartRow = 0;
+      this.syncActiveSheetLayout();
       this.recalcAndRender();
       showToast(`已新建工作表 ${idx}`);
     });
@@ -2615,48 +3483,99 @@ export const ExcelStudio = {
     document.getElementById("excel-export-json")?.addEventListener("click", () => this.exportAsJson());
     document.getElementById("excel-export-pdf")?.addEventListener("click", () => this.exportAsPdf());
 
-    // Multi-Cell Matrix Clipboard Paste (supports internal formula shifting & cut/move + external TSV)
+    // Multi-Cell Matrix Clipboard Paste (supports internal formula shifting, HTML <table>, & RFC-4180 multiline TSV)
     document.addEventListener("paste", (e) => {
       if (!document.getElementById("studio-excel")?.classList.contains("active")) return;
-      if (this.editingCoord || ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) return;
+      if (this.editingCoord || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+      if (document.querySelector(".modal-backdrop.open")) return;
       const text = e.clipboardData?.getData("text/plain");
-      if (!text && !this._clipboardInternal) return;
+      const html = e.clipboardData?.getData("text/html");
+      if (!text && !html && !this._clipboardInternal) return;
       e.preventDefault();
+      if (!this.guardSheetEditable()) return;
       if (this._clipboardInternal && (!text || text === this._clipboardInternal.tsv)) {
         this.pasteInternalClipboard(this.state.purePasteOnly);
         return;
       }
+      if (this.isBigSheet()) {
+        showToast("超大流式表格仅支持单格原地编辑", "i");
+        return;
+      }
       this.pushUndoSnapshot();
-      const lines = text.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
       const sheet = this.currentSheet();
       const { r: sr, c: sc } = this.state.activeCell;
       let count = 0;
+      let rowTotal = 0;
       const MAX_COLS = 100;
-      for (let dr = 0; dr < lines.length; dr++) {
-        const cols = lines[dr].split("\t");
-        const colLim = Math.min(cols.length, MAX_COLS - sc);
-        for (let dc = 0; dc < colLim; dc++) {
-          const tr = sr + dr;
-          const tc = sc + dc;
-          const key = `${tr},${tc}`;
-          const prevCell = sheet.cells[key];
-          const prev = this.state.purePasteOnly
-            ? (prevCell ? { bold: prevCell.bold, bg: prevCell.bg } : {})
-            : (prevCell || {});
-          sheet.cells[key] = { ...prev, raw: cols[dc].trim() };
-          count++;
+
+      const htmlMatrix = !this.state.purePasteOnly ? parseClipboardHtmlTable(html) : null;
+      if (htmlMatrix) {
+        rowTotal = htmlMatrix.length;
+        for (let dr = 0; dr < htmlMatrix.length; dr++) {
+          const cols = htmlMatrix[dr];
+          const colLim = Math.min(cols.length, MAX_COLS - sc);
+          for (let dc = 0; dc < colLim; dc++) {
+            const tr = sr + dr, tc = sc + dc, key = `${tr},${tc}`;
+            const item = cols[dc];
+            const prev = sheet.cells[key] || {};
+            const nextCell = {
+              ...prev,
+              raw: item.raw,
+              ...(item.bold ? { bold: true } : {}),
+              ...(item.bg ? { bg: item.bg } : {}),
+              ...(item.raw.includes("\n") ? { wrap: true } : {})
+            };
+            delete nextCell.cachedValue;
+            delete nextCell.richRuns;
+            sheet.cells[key] = nextCell;
+            count++;
+          }
+        }
+      } else {
+        const matrix = parseClipboardTsvMatrix(text);
+        rowTotal = matrix.length;
+        for (let dr = 0; dr < matrix.length; dr++) {
+          const cols = matrix[dr];
+          const colLim = Math.min(cols.length, MAX_COLS - sc);
+          for (let dc = 0; dc < colLim; dc++) {
+            const tr = sr + dr;
+            const tc = sc + dc;
+            const key = `${tr},${tc}`;
+            const prevCell = sheet.cells[key];
+            const prev = this.state.purePasteOnly
+              ? (prevCell ? { bold: prevCell.bold, bg: prevCell.bg } : {})
+              : (prevCell || {});
+            const rawVal = cols[dc].includes("\n") ? cols[dc] : cols[dc].trim();
+            const nextCell = { ...prev, raw: rawVal };
+            if (rawVal.includes("\n")) nextCell.wrap = true;
+            delete nextCell.cachedValue;
+            delete nextCell.richRuns;
+            sheet.cells[key] = nextCell;
+            count++;
+          }
         }
       }
       this.recalcAndRender();
-      showToast(`已极速纯值粘贴 ${count.toLocaleString()} 个单元格（${lines.length.toLocaleString()} 行）`);
+      showToast(`已极速粘贴 ${count.toLocaleString()} 个单元格（${rowTotal.toLocaleString()} 行）`);
       this.notifyChanged();
+    });
+
+    // Direct CJK IME typing on selected cell without needing double-click or F2 first
+    document.addEventListener("compositionstart", () => {
+      if (!document.getElementById("studio-excel")?.classList.contains("active")) return;
+      if (this.editingCoord || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+      if (document.querySelector(".modal-backdrop.open")) return;
+      if (this.state.altView !== "grid") return;
+      if (!this.guardSheetEditable()) return;
+      this.startInlineEdit(this.state.activeCell.r, this.state.activeCell.c, { initialText: "" });
     });
 
     // Full Excel Keyboard Navigation, Selection, Shortcuts & Direct Typing
     document.addEventListener("keydown", (e) => {
       if (!document.getElementById("studio-excel")?.classList.contains("active")) return;
+      if (e.isComposing || e.keyCode === 229) return;
       if (this.editingCoord || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
-      if (document.getElementById("modal-backdrop")?.classList.contains("open")) return;
+      if (document.querySelector(".modal-backdrop.open")) return;
 
       const mod = e.ctrlKey || e.metaKey;
       const keyLow = e.key.toLowerCase();
@@ -2664,14 +3583,13 @@ export const ExcelStudio = {
       if (mod && keyLow === "c") { e.preventDefault(); this.copySelectionToClipboard(false); return; }
       if (mod && keyLow === "x") { e.preventDefault(); this.copySelectionToClipboard(true); return; }
       if (mod && keyLow === "v" && this._clipboardInternal) {
-        // Native paste event handles system clipboard; fallback if triggered synthetically
         return;
       }
-      if (mod && keyLow === "z" && !e.shiftKey) { e.preventDefault(); this.undo(); return; }
-      if (mod && (keyLow === "y" || (e.shiftKey && keyLow === "z"))) { e.preventDefault(); this.redo(); return; }
-      if (mod && keyLow === "b") { e.preventDefault(); this.toggleSelectionProp("bold"); return; }
-      if (mod && keyLow === "i") { e.preventDefault(); this.toggleSelectionProp("italic"); return; }
-      if (mod && keyLow === "u") { e.preventDefault(); this.toggleSelectionProp("underline"); return; }
+      if (mod && keyLow === "z" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); this.undo(); return; }
+      if (mod && (keyLow === "y" || (e.shiftKey && keyLow === "z"))) { e.preventDefault(); e.stopPropagation(); this.redo(); return; }
+      if (mod && keyLow === "b") { e.preventDefault(); e.stopPropagation(); this.toggleSelectionProp("bold"); return; }
+      if (mod && keyLow === "i") { e.preventDefault(); e.stopPropagation(); this.toggleSelectionProp("italic"); return; }
+      if (mod && keyLow === "u") { e.preventDefault(); e.stopPropagation(); this.toggleSelectionProp("underline"); return; }
       if (mod && keyLow === "d") { e.preventDefault(); this.fillDownSelection(); return; }
       if (mod && keyLow === "r") { e.preventDefault(); this.fillRightSelection(); return; }
       if (mod && keyLow === "a") { e.preventDefault(); this.selectSmartDataRegion(); return; }
@@ -2693,6 +3611,7 @@ export const ExcelStudio = {
       }
       if (e.key === "F2") {
         e.preventDefault();
+        if (!this.guardSheetEditable()) return;
         this.startInlineEdit(this.state.activeCell.r, this.state.activeCell.c, { selectAll: false });
         return;
       }
@@ -2726,12 +3645,14 @@ export const ExcelStudio = {
       }
       if (e.key === "Enter") {
         e.preventDefault();
+        if (!this.guardSheetEditable()) return;
         this.startInlineEdit(this.state.activeCell.r, this.state.activeCell.c);
         return;
       }
       // Direct typing into active cell (just like real Excel!)
       if (!mod && !e.altKey && e.key.length === 1 && !/[\x00-\x1F]/.test(e.key)) {
         e.preventDefault();
+        if (!this.guardSheetEditable()) return;
         this.startInlineEdit(this.state.activeCell.r, this.state.activeCell.c, { initialText: e.key });
       }
     });
@@ -2739,6 +3660,7 @@ export const ExcelStudio = {
 
   copySelectionToClipboard(isCut = false) {
     const sheet = this.currentSheet();
+    if (isCut && !this.guardSheetEditable(sheet)) return;
     const bounds = this.normalizedSelection();
     const { r1, c1, r2, c2 } = bounds;
     const rowLim = Math.min(r2, r1 + 2000);
@@ -2748,14 +3670,20 @@ export const ExcelStudio = {
       const vals = [];
       const rowCells = [];
       for (let c = c1; c <= c2; c++) {
+        let strVal = "";
         if (this.isBigSheet(sheet)) {
-          const v = this.getCellRawForSheet(sheet, r, c);
-          vals.push(v);
-          rowCells.push({ raw: v });
+          strVal = String(this.getCellRawForSheet(sheet, r, c) ?? "");
+          rowCells.push({ raw: strVal });
         } else {
           const cell = sheet.cells[`${r},${c}`];
-          vals.push(cell ? String(cell.value ?? cell.raw ?? "") : "");
+          strVal = cell ? String(cell.value ?? cell.raw ?? "") : "";
           rowCells.push(cell ? JSON.parse(JSON.stringify(cell)) : null);
+        }
+        // RFC-4180 quote cells containing newlines, tabs, or double quotes
+        if (strVal.includes("\n") || strVal.includes("\t") || strVal.includes('"')) {
+          vals.push(`"${strVal.replace(/"/g, '""')}"`);
+        } else {
+          vals.push(strVal);
         }
       }
       lines.push(vals.join("\t"));
@@ -2780,7 +3708,11 @@ export const ExcelStudio = {
 
   pasteInternalClipboard(valuesOnly = false) {
     const cb = this._clipboardInternal;
-    if (!cb || this.isBigSheet()) return;
+    if (!cb) {
+      this.pasteExternalFallback(valuesOnly);
+      return;
+    }
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r: sr, c: sc } = this.state.activeCell;
@@ -2789,7 +3721,7 @@ export const ExcelStudio = {
     const srcSheet = this.state.sheets[cb.sheetIdx];
     let count = 0;
 
-    if (cb.isCut && srcSheet && !srcSheet.isBig) {
+    if (cb.isCut && srcSheet && !srcSheet.isBig && !srcSheet.protected) {
       for (let r = cb.bounds.r1; r <= cb.bounds.r2; r++) {
         for (let c = cb.bounds.c1; c <= cb.bounds.c2; c++) {
           delete srcSheet.cells[`${r},${c}`];
@@ -2828,6 +3760,36 @@ export const ExcelStudio = {
     this.notifyChanged();
   },
 
+  async pasteExternalFallback(valuesOnly = true) {
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
+    try {
+      const txt = (await navigator.clipboard?.readText?.()) || "";
+      if (!txt) { showToast("剪贴板暂无可粘贴的表格文本", "i"); return; }
+      const matrix = parseClipboardTsvMatrix(txt);
+      if (!matrix.length) return;
+      this.pushUndoSnapshot();
+      const sheet = this.currentSheet();
+      const { r: sr, c: sc } = this.state.activeCell;
+      let count = 0;
+      for (let dr = 0; dr < matrix.length; dr++) {
+        const cols = matrix[dr];
+        for (let dc = 0; dc < Math.min(cols.length, 100 - sc); dc++) {
+          const k = `${sr + dr},${sc + dc}`;
+          const prevCell = sheet.cells[k];
+          const prev = valuesOnly ? (prevCell ? { bold: prevCell.bold, bg: prevCell.bg } : {}) : (prevCell || {});
+          const rawVal = cols[dc].includes("\n") ? cols[dc] : cols[dc].trim();
+          sheet.cells[k] = { ...prev, raw: rawVal, ...(rawVal.includes("\n") ? { wrap: true } : {}) };
+          count++;
+        }
+      }
+      this.recalcAndRender();
+      this.notifyChanged();
+      showToast(`已粘贴 ${count} 个单元格`);
+    } catch (_) {
+      showToast("请使用快捷键 ⌘V / Ctrl+V 执行剪贴板粘贴", "i");
+    }
+  },
+
   stepPage(delta) {
     const total = this.isBigSheet()
       ? (this._bigPageCache?.totalLogicalRows ?? this.ROWS)
@@ -2840,7 +3802,7 @@ export const ExcelStudio = {
       this.pageStartRow = next;
       if (this.isBigSheet()) this.fetchAndRenderBigPage();
       else this.renderGrid();
-      this.tableEl?.parentElement?.scrollTo({ top: 0 });
+      this.gridContainerEl?.scrollTo({ top: 0 });
     }
   },
 
@@ -2851,17 +3813,23 @@ export const ExcelStudio = {
     for (let c = 0; c < this.COLS; c++) {
       let maxVisualChars = 6;
       for (let r = 0; r < sampleLimit; r++) {
-        const cell = sheet.cells[`${r},${c}`];
-        const disp = this.formatDisplayValue(cell);
+        const disp = this.isBigSheet(sheet)
+          ? String(this.getCellRawForSheet(sheet, r, c))
+          : this.formatDisplayValue(sheet.cells[`${r},${c}`]);
         if (!disp) continue;
-        const cjk = (disp.match(/[\u4e00-\u9fa5]/g) || []).length;
-        const visualLen = disp.length + cjk * 0.85 + (cell?.isIdShield ? 4 : 0);
-        if (visualLen > maxVisualChars) maxVisualChars = visualLen;
+        const lines = String(disp).split("\n");
+        for (const ln of lines) {
+          const cjk = (ln.match(/[\u4e00-\u9fa5]/g) || []).length;
+          const visualLen = ln.length + cjk * 0.85 + (!this.isBigSheet(sheet) && sheet.cells[`${r},${c}`]?.isIdShield ? 4 : 0);
+          if (visualLen > maxVisualChars) maxVisualChars = visualLen;
+        }
       }
       widths[c] = Math.min(280, Math.max(88, Math.round(maxVisualChars * 8.4 + 22)));
     }
     this.state.colWidths = widths;
+    if (sheet) sheet.colWidths = { ...widths };
     this.renderGrid();
+    this.notifyChanged();
     showToast("已一键自适应全部列宽：长数字与长标题完整展开，彻底消灭 ### 截断！");
   },
 
@@ -2870,11 +3838,15 @@ export const ExcelStudio = {
     return { r1: Math.min(r1, r2), c1: Math.min(c1, c2), r2: Math.max(r1, r2), c2: Math.max(c1, c2) };
   },
 
-  selectSingleCell(r, c) {
+  selectSingleCell(r, c, { ensureVisible = false } = {}) {
     this.state.activeCell = { r, c };
     this.state.selection = { r1: r, c1: c, r2: r, c2: c };
-    this.updateFormulaBarAndStats();
     this.highlightSelectionInDom();
+    this.updateFormulaBarAndStats();
+    if (ensureVisible) {
+      const td = this._domCellMap.get(`${r},${c}`) || this.tableEl?.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
+      td?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
   },
 
   moveActiveCell(dr, dc) {
@@ -2910,16 +3882,49 @@ export const ExcelStudio = {
         return;
       }
     }
-    this.selectSingleCell(nr, nc);
+    this.selectSingleCell(nr, nc, { ensureVisible: true });
+  },
+
+  validateCellValueAgainstRules(sheet, r, c, valStr) {
+    if (!sheet || this.isBigSheet(sheet) || valStr === "" || valStr.startsWith("=")) return { ok: true };
+    const dv = this.getCellValidation(sheet, r, c);
+    if (!dv) return { ok: true };
+    if (dv.type === "list") {
+      const opts = this.resolveValidationOptions(sheet, dv);
+      if (opts.length > 0 && !opts.some(o => o === valStr.trim())) {
+        return { ok: false, message: `输入值「${valStr}」不在数据验证下拉列表中（可选：${opts.slice(0, 5).join(" / ")}）` };
+      }
+    } else if (dv.type === "decimal" || dv.type === "whole" || dv.type === "integer") {
+      const n = Number(valStr);
+      if (!Number.isFinite(n) || ((dv.type === "whole" || dv.type === "integer") && !Number.isInteger(n))) {
+        return { ok: false, message: `数据验证要求输入${dv.type === "decimal" ? "有效数值" : "整数"}` };
+      }
+      const minV = Number(dv.formula1);
+      const maxV = Number(dv.formula2);
+      const op = (dv.operator || "between").toLowerCase();
+      if (op === "between" && Number.isFinite(minV) && Number.isFinite(maxV) && (n < minV || n > maxV)) {
+        return { ok: false, message: `输入值 ${n} 超出数据验证允许范围 (${minV} ~ ${maxV})` };
+      }
+      if (op === "greaterthan" && Number.isFinite(minV) && !(n > minV)) {
+        return { ok: false, message: `输入值必须大于 ${minV}` };
+      }
+      if (op === "lessthan" && Number.isFinite(minV) && !(n < minV)) {
+        return { ok: false, message: `输入值必须小于 ${minV}` };
+      }
+    }
+    return { ok: true };
   },
 
   setCellRaw(r, c, rawVal) {
     const sheet = this.currentSheet();
-    if (sheet?.protected) {
-      showToast("当前工作表已开启只读保护（可在「视图 → 工作表只读保护」解除）", "!");
-      return;
-    }
+    if (!this.guardSheetEditable(sheet)) return false;
     const valStr = autoBalanceFormulaParens(String(rawVal ?? ""));
+    const dvCheck = this.validateCellValueAgainstRules(sheet, r, c, valStr);
+    if (!dvCheck.ok) {
+      showToast(dvCheck.message, "!");
+      this.updateFormulaBarAndStats();
+      return false;
+    }
     if (this.isBigSheet(sheet)) {
       sheet.edits = sheet.edits || {};
       sheet.edits[`${r},${c}`] = valStr;
@@ -2944,25 +3949,27 @@ export const ExcelStudio = {
       }
       this.renderGrid();
       this.updateFormulaBarAndStats();
-      return;
+      return true;
     }
     const key = `${r},${c}`;
     const prevRaw = sheet.cells[key]?.raw ?? "";
-    if (prevRaw === valStr) return;
+    if (prevRaw === valStr) return true;
     this.pushUndoSnapshot();
     const existing = { ...(sheet.cells[key] || {}) };
     delete existing.cachedValue;
     delete existing.richRuns;
+    if (valStr.includes("\n")) existing.wrap = true;
     sheet.cells[key] = { ...existing, raw: valStr };
     this.recalcAndRender();
     if (isProtectedLongId(rawVal)) {
       showToast("已自动启用「智能编码精度护盾」：18 位身份证与含 E 编码原样保存，绝不变科学计数法！");
     }
     this.notifyChanged();
+    return true;
   },
 
   toggleSelectionProp(prop) {
-    if (this.isBigSheet()) return;
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
@@ -2983,23 +3990,29 @@ export const ExcelStudio = {
     this.notifyChanged();
   },
 
-  setSelectionProp(prop, val) {
-    if (this.isBigSheet()) return;
-    this.pushUndoSnapshot();
+  setSelectionProp(prop, val, { skipUndo = false } = {}) {
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
+    if (!skipUndo) this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
     for (let r = r1; r <= r2; r++) {
       for (let c = c1; c <= c2; c++) {
         const k = `${r},${c}`;
-        sheet.cells[k] = { ...(sheet.cells[k] || { raw: "" }), [prop]: val };
+        const nextCell = { ...(sheet.cells[k] || { raw: "" }), [prop]: val };
+        if (prop === "color" || prop === "fontFamily" || prop === "fontSize") {
+          delete nextCell.richRuns;
+        }
+        sheet.cells[k] = nextCell;
       }
     }
-    this.recalcAndRender();
+    this.renderGrid();
+    this.syncToolbarToActiveCell();
     this.notifyChanged();
   },
 
   clearSelectionValues() {
     const sheet = this.currentSheet();
+    if (!this.guardSheetEditable(sheet)) return;
     const { r1, c1, r2, c2 } = this.normalizedSelection();
     if (this.isBigSheet(sheet)) {
       for (let r = r1; r <= r2; r++) {
@@ -3010,7 +4023,12 @@ export const ExcelStudio = {
     this.pushUndoSnapshot();
     for (let r = r1; r <= r2; r++) {
       for (let c = c1; c <= c2; c++) {
-        if (sheet.cells[`${r},${c}`]) sheet.cells[`${r},${c}`].raw = "";
+        const cell = sheet.cells[`${r},${c}`];
+        if (cell) {
+          cell.raw = "";
+          delete cell.cachedValue;
+          delete cell.richRuns;
+        }
       }
     }
     this.recalcAndRender();
@@ -3018,7 +4036,7 @@ export const ExcelStudio = {
   },
 
   oneClickParseIdCards() {
-    this.pushUndoSnapshot();
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     const sheet = this.currentSheet();
     let idCol = -1;
     for (const [k, cell] of Object.entries(sheet.cells)) {
@@ -3028,10 +4046,25 @@ export const ExcelStudio = {
       }
     }
     if (idCol < 0) {
-      idCol = this.state.activeCell.c;
+      const candC = this.state.activeCell.c;
+      let colHasAnyData = false;
+      for (let r = 0; r < this.ROWS; r++) {
+        if (String(sheet.cells[`${r},${candC}`]?.raw || "").trim() !== "") {
+          colHasAnyData = true;
+          break;
+        }
+      }
+      if (colHasAnyData) {
+        showToast("当前工作表中未检测到 18 位身份证号列", "i");
+        return;
+      }
+      this.pushUndoSnapshot();
+      idCol = candC;
       sheet.cells[`0,${idCol}`] = { raw: "18位身份证号", bold: true };
       sheet.cells[`1,${idCol}`] = { raw: "31010419940816252X" };
       sheet.cells[`2,${idCol}`] = { raw: "110108199211053819" };
+    } else {
+      this.pushUndoSnapshot();
     }
 
     let outCol = Math.min(this.COLS - 3, idCol + 1);
@@ -3043,6 +4076,7 @@ export const ExcelStudio = {
     sheet.cells[`0,${outCol + 1}`] = { raw: "年龄", bold: true, bg: "#eef6f2" };
     sheet.cells[`0,${outCol + 2}`] = { raw: "性别", bold: true, bg: "#eef6f2" };
 
+    const curYear = new Date().getFullYear();
     let parsedCount = 0;
     for (let r = 1; r < this.ROWS; r++) {
       const s = String(sheet.cells[`${r},${idCol}`]?.raw || "").trim();
@@ -3050,7 +4084,7 @@ export const ExcelStudio = {
         const yyyy = s.slice(6, 10), mm = s.slice(10, 12), dd = s.slice(12, 14);
         const genderCode = Number(s[16]);
         sheet.cells[`${r},${outCol}`] = { raw: `${yyyy}-${mm}-${dd}` };
-        sheet.cells[`${r},${outCol + 1}`] = { raw: String(2026 - Number(yyyy)) };
+        sheet.cells[`${r},${outCol + 1}`] = { raw: String(Math.max(0, curYear - Number(yyyy))) };
         sheet.cells[`${r},${outCol + 2}`] = { raw: genderCode % 2 === 1 ? "男" : "女" };
         parsedCount++;
       }
@@ -3061,21 +4095,54 @@ export const ExcelStudio = {
   },
 
   mergeCurrentSelection() {
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
+    const merges = Array.isArray(sheet.merges) ? sheet.merges : [];
+    const overlaps = (m) => !(m.r2 < r1 || m.r1 > r2 || m.c2 < c1 || m.c1 > c2);
+    const existingOverlap = merges.filter(overlaps);
+
+    // Toggle unmerge if selection exactly matches an existing merge or single-clicks a merged anchor
+    if (existingOverlap.length > 0 && (
+      (r1 === r2 && c1 === c2)
+      || existingOverlap.some(m => m.r1 === r1 && m.c1 === c1 && m.r2 === r2 && m.c2 === c2)
+    )) {
+      this.pushUndoSnapshot();
+      sheet.merges = merges.filter(m => !overlaps(m));
+      this.renderGrid();
+      showToast("已取消合并单元格");
+      this.notifyChanged();
+      return;
+    }
+
     if (r1 === r2 && c1 === c2) {
-      showToast("请拖动框选至少 2 个单元格进行合并", "i");
+      showToast("请拖动框选至少 2 个单元格进行合并（再次点击可取消合并）", "i");
       return;
     }
     this.pushUndoSnapshot();
-    sheet.merges = (sheet.merges || []).filter(m => !(m.r1 === r1 && m.c1 === c1));
+    // Preserve first non-empty value into top-left anchor if top-left is empty
+    const anchorKey = `${r1},${c1}`;
+    if (!sheet.cells[anchorKey]?.raw) {
+      outerVal: for (let r = r1; r <= r2; r++) {
+        for (let c = c1; c <= c2; c++) {
+          const val = sheet.cells[`${r},${c}`]?.raw;
+          if (val !== undefined && val !== "") {
+            sheet.cells[anchorKey] = { ...(sheet.cells[anchorKey] || {}), raw: val };
+            break outerVal;
+          }
+        }
+      }
+    }
+    // Remove any overlapping merges before adding the new merge so OOXML never gets conflicting <mergeCell>
+    sheet.merges = merges.filter(m => !overlaps(m));
     sheet.merges.push({ r1, c1, r2, c2 });
-    this.renderGrid();
-    showToast("已合并单元格（随时可点击「拆解合并并填充」恢复可排序状态）");
+    this.recalcAndRender();
+    showToast("已合并单元格（再次点击「合并单元格」即可取消合并，或用「拆解合并并填充」）");
     this.notifyChanged();
   },
 
   unmergeAndAutoFillDown() {
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const merges = sheet.merges || [];
@@ -3113,6 +4180,7 @@ export const ExcelStudio = {
   },
 
   sortByActiveColumn(asc = true) {
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const sortCol = this.state.activeCell.c;
@@ -3122,7 +4190,7 @@ export const ExcelStudio = {
       for (let c = 0; c < this.COLS; c++) {
         const raw = String(sheet.cells[`${r},${c}`]?.raw || "");
         if (raw) hasData = true;
-        if (/^=(SUM|AVERAGE|COUNTA|COUNTIF|SUMIF)\(/i.test(raw)) isSummaryRow = true;
+        if (/^=(SUM|AVERAGE|COUNTA|COUNTIF|SUMIF|SUBTOTAL)\(/i.test(raw)) isSummaryRow = true;
       }
       if (hasData && !isSummaryRow) dataRowIndices.push(r);
     }
@@ -3133,7 +4201,7 @@ export const ExcelStudio = {
       for (let c = 0; c < this.COLS; c++) {
         if (sheet.cells[`${r},${c}`]) rowCells[c] = { ...sheet.cells[`${r},${c}`] };
       }
-      return { sortVal: sheet.cells[`${r},${sortCol}`]?.value ?? "", rowCells };
+      return { origR: r, sortVal: sheet.cells[`${r},${sortCol}`]?.value ?? "", rowCells };
     });
 
     snapshots.sort((a, b) => {
@@ -3145,7 +4213,13 @@ export const ExcelStudio = {
 
     dataRowIndices.forEach((targetR, idx) => {
       for (let c = 0; c < this.COLS; c++) delete sheet.cells[`${targetR},${c}`];
-      for (const [cStr, cellObj] of Object.entries(snapshots[idx].rowCells)) {
+      const snap = snapshots[idx];
+      const dr = targetR - snap.origR;
+      for (const [cStr, cellObj] of Object.entries(snap.rowCells)) {
+        if (dr !== 0 && typeof cellObj.raw === "string" && cellObj.raw.startsWith("=")) {
+          cellObj.raw = shiftFormulaRefs(cellObj.raw, dr, 0);
+          delete cellObj.cachedValue;
+        }
         sheet.cells[`${targetR},${cStr}`] = cellObj;
       }
     });
@@ -3155,24 +4229,86 @@ export const ExcelStudio = {
     this.notifyChanged();
   },
 
-  deduplicateRows() {
+  openDeduplicateModal() {
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
+    const sheet = this.currentSheet();
+    const { maxC } = computeSheetBounds(sheet.cells || {});
+    const colLim = Math.max(0, Math.min(this.COLS - 1, maxC));
+    const cols = [];
+    for (let c = 0; c <= colLim; c++) {
+      const hdr = String(sheet.cells[`0,${c}`]?.value ?? sheet.cells[`0,${c}`]?.raw ?? "").trim();
+      cols.push({ c, label: hdr ? `${colIndexToLetter(c)} 列 · ${hdr}` : `${colIndexToLetter(c)} 列` });
+    }
+    openModal({
+      title: "删除重复项（可选对比列）",
+      bodyHtml: `
+        <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;margin-bottom:10px;font-weight:600;">
+          <input type="checkbox" id="xl-dedup-hdr" checked /> 数据包含首行表头（表头不参与去重）
+        </label>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:12px;color:var(--ink-secondary);">
+          <span>勾选用于判定重复的列：</span>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-sm" id="xl-dedup-all">全选</button>
+            <button type="button" class="btn btn-sm" id="xl-dedup-cur">仅当前列</button>
+          </div>
+        </div>
+        <div style="max-height:220px;overflow-y:auto;border:1px solid var(--border-subtle);border-radius:8px;padding:8px;display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          ${cols.map(col => `
+            <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
+              <input type="checkbox" class="xl-dedup-col-chk" value="${col.c}" checked />
+              <span>${escapeXml(col.label)}</span>
+            </label>
+          `).join("")}
+        </div>
+      `,
+      confirmText: "立即删除重复行",
+      onMount: (body) => {
+        body.querySelector("#xl-dedup-all")?.addEventListener("click", () => {
+          body.querySelectorAll(".xl-dedup-col-chk").forEach(ch => { ch.checked = true; });
+        });
+        body.querySelector("#xl-dedup-cur")?.addEventListener("click", () => {
+          const curC = String(this.state.activeCell.c);
+          body.querySelectorAll(".xl-dedup-col-chk").forEach(ch => { ch.checked = ch.value === curC; });
+        });
+      },
+      onConfirm: (body) => {
+        const picked = [...body.querySelectorAll(".xl-dedup-col-chk:checked")].map(ch => Number(ch.value));
+        if (picked.length === 0) {
+          showToast("请至少勾选 1 个用于判定重复的列", "!");
+          return false;
+        }
+        const hasHdr = !!body.querySelector("#xl-dedup-hdr")?.checked;
+        this.deduplicateRows(picked, hasHdr);
+      }
+    });
+  },
+
+  deduplicateRows(keyCols = null, hasHeader = true) {
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
+    const checkCols = Array.isArray(keyCols) && keyCols.length > 0
+      ? keyCols
+      : Array.from({ length: this.COLS }, (_, i) => i);
     const seen = new Set();
     let removed = 0;
     const keptRows = [];
     for (let r = 0; r < this.ROWS; r++) {
-      const sigParts = [];
       let nonEmpty = false;
       for (let c = 0; c < this.COLS; c++) {
-        const v = String(sheet.cells[`${r},${c}`]?.raw || "").trim();
-        if (v) nonEmpty = true;
-        sigParts.push(v);
+        if (String(sheet.cells[`${r},${c}`]?.raw || "").trim()) { nonEmpty = true; break; }
       }
       if (!nonEmpty) continue;
-      const sig = sigParts.join("\x1F");
-      if (r > 0 && seen.has(sig)) removed++;
-      else {
+      if (hasHeader && r === 0) {
+        const hdrCopy = {};
+        for (let c = 0; c < this.COLS; c++) if (sheet.cells[`0,${c}`]) hdrCopy[c] = sheet.cells[`0,${c}`];
+        keptRows.push(hdrCopy);
+        continue;
+      }
+      const sig = checkCols.map(c => String(sheet.cells[`${r},${c}`]?.value ?? sheet.cells[`${r},${c}`]?.raw ?? "").trim()).join("\x1F");
+      if (seen.has(sig)) {
+        removed++;
+      } else {
         seen.add(sig);
         const rowCopy = {};
         for (let c = 0; c < this.COLS; c++) {
@@ -3186,10 +4322,12 @@ export const ExcelStudio = {
       for (const [cStr, cell] of Object.entries(rowObj)) sheet.cells[`${rIdx},${cStr}`] = cell;
     });
     this.recalcAndRender();
+    this.notifyChanged();
     showToast(removed > 0 ? `已一键剔除 ${removed} 行重复记录` : "扫描完成：当前数据表无重复行");
   },
 
   cleanAllWhitespace() {
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     let cleaned = 0;
@@ -3203,80 +4341,141 @@ export const ExcelStudio = {
       }
     }
     this.recalcAndRender();
+    this.notifyChanged();
     showToast(`已清洗 ${cleaned} 处首尾隐藏空格与零宽字符（VLOOKUP/XLOOKUP 不再因隐形空格报错！）`);
   },
 
   openInstantPivotModal() {
     const sheet = this.currentSheet();
-    let catCol = 0, valCol = 1;
-    for (let c = 0; c < this.COLS; c++) {
+    const { maxC } = computeSheetBounds(sheet.cells || {});
+    const colLim = Math.max(1, Math.min(this.COLS - 1, maxC));
+    let catCol = 0, valCol = Math.min(1, colLim);
+    for (let c = 0; c <= colLim; c++) {
       const sample = sheet.cells[`1,${c}`]?.value;
       if (typeof sample === "string" && sample && !isProtectedLongId(sample)) catCol = c;
       if (typeof sample === "number" && Number.isFinite(sample)) valCol = c;
     }
-    const groups = new Map();
-    for (let r = 1; r < this.ROWS; r++) {
-      const rawFormula = String(sheet.cells[`${r},${valCol}`]?.raw || "");
-      if (/^=SUM\(/i.test(rawFormula)) continue;
-      const cat = String(sheet.cells[`${r},${catCol}`]?.value ?? "").trim();
-      const num = Number(sheet.cells[`${r},${valCol}`]?.value);
-      if (!cat || !Number.isFinite(num)) continue;
-      const g = groups.get(cat) || { count: 0, sum: 0 };
-      g.count++;
-      g.sum += num;
-      groups.set(cat, g);
+    const colOptions = [];
+    for (let c = 0; c <= colLim; c++) {
+      const h = String(sheet.cells[`0,${c}`]?.value ?? sheet.cells[`0,${c}`]?.raw ?? "").trim();
+      colOptions.push({ c, label: h ? `${colIndexToLetter(c)} 列 · ${h}` : `${colIndexToLetter(c)} 列` });
     }
 
-    const catHeader = sheet.cells[`0,${catCol}`]?.value || `${colIndexToLetter(catCol)}列`;
-    const valHeader = sheet.cells[`0,${valCol}`]?.value || `${colIndexToLetter(valCol)}列`;
-    const rowsHtml = Array.from(groups.entries()).map(([k, g]) => `
-      <tr>
-        <td style="padding:7px 10px;border-bottom:1px solid var(--border-hairline);font-weight:500;">${escapeXml(k)}</td>
-        <td style="padding:7px 10px;border-bottom:1px solid var(--border-hairline);text-align:right;font-family:var(--font-mono);">${g.count}</td>
-        <td style="padding:7px 10px;border-bottom:1px solid var(--border-hairline);text-align:right;font-family:var(--font-mono);font-weight:600;">${g.sum.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}</td>
-        <td style="padding:7px 10px;border-bottom:1px solid var(--border-hairline);text-align:right;font-family:var(--font-mono);">${(g.sum / g.count).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}</td>
-      </tr>
-    `).join("") || `<tr><td colspan="4" style="padding:14px;text-align:center;color:var(--ink-tertiary);">暂无可聚合的分类与数值列</td></tr>`;
+    const computeGroups = (cCat, cVal) => {
+      const groups = new Map();
+      for (let r = 1; r < this.ROWS; r++) {
+        const rawFormula = String(sheet.cells[`${r},${cVal}`]?.raw || "");
+        if (/^=(SUM|SUBTOTAL|AVERAGE)\(/i.test(rawFormula)) continue;
+        const cat = String(sheet.cells[`${r},${cCat}`]?.value ?? "").trim();
+        const rawV = sheet.cells[`${r},${cVal}`]?.value;
+        if (!cat) continue;
+        const num = Number(rawV);
+        const g = groups.get(cat) || { count: 0, numCount: 0, sum: 0, min: Infinity, max: -Infinity };
+        g.count++;
+        if (rawV !== "" && rawV != null && Number.isFinite(num)) {
+          g.numCount++;
+          g.sum += num;
+          if (num < g.min) g.min = num;
+          if (num > g.max) g.max = num;
+        }
+        groups.set(cat, g);
+      }
+      return groups;
+    };
 
-    openModal({
-      title: `一键数据透视汇总（按「${catHeader}」统计「${valHeader}」 · 直接生成普通数值表免 GETPIVOTDATA 烦恼）`,
-      bodyHtml: `<table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+    let activeGroups = computeGroups(catCol, valCol);
+
+    const buildTableHtml = (cCat, cVal, groups) => {
+      const catHeader = sheet.cells[`0,${cCat}`]?.value || `${colIndexToLetter(cCat)}列`;
+      const valHeader = sheet.cells[`0,${cVal}`]?.value || `${colIndexToLetter(cVal)}列`;
+      const rowsHtml = Array.from(groups.entries()).map(([k, g]) => `
+        <tr>
+          <td style="padding:7px 10px;border-bottom:1px solid var(--border-hairline);font-weight:500;">${escapeXml(k)}</td>
+          <td style="padding:7px 10px;border-bottom:1px solid var(--border-hairline);text-align:right;font-family:var(--font-mono);">${g.count}</td>
+          <td style="padding:7px 10px;border-bottom:1px solid var(--border-hairline);text-align:right;font-family:var(--font-mono);font-weight:600;">${g.sum.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}</td>
+          <td style="padding:7px 10px;border-bottom:1px solid var(--border-hairline);text-align:right;font-family:var(--font-mono);">${(g.numCount ? g.sum / g.numCount : 0).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}</td>
+        </tr>
+      `).join("") || `<tr><td colspan="4" style="padding:14px;text-align:center;color:var(--ink-tertiary);">暂无可聚合的分类与数值列</td></tr>`;
+      return `<table style="width:100%;border-collapse:collapse;font-size:12.5px;">
         <thead><tr style="background:var(--bg-subtle);">
           <th style="padding:8px 10px;text-align:left;">维度 (${escapeXml(String(catHeader))})</th>
           <th style="padding:8px 10px;text-align:right;">计数</th>
-          <th style="padding:8px 10px;text-align:right;">求和汇总</th>
+          <th style="padding:8px 10px;text-align:right;">求和 (${escapeXml(String(valHeader))})</th>
           <th style="padding:8px 10px;text-align:right;">均值</th>
         </tr></thead>
         <tbody>${rowsHtml}</tbody>
-      </table>`,
+      </table>`;
+    };
+
+    openModal({
+      title: "数据透视汇总（自由选择分组维度与统计字段 · 直接输出标准表格）",
+      bodyHtml: `
+        <div class="dialog-row" style="margin-bottom:10px;">
+          <div class="dialog-field">
+            <label>行分组维度列</label>
+            <select class="dialog-input" id="xl-piv-cat">
+              ${colOptions.map(o => `<option value="${o.c}" ${o.c === catCol ? "selected" : ""}>${escapeXml(o.label)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="dialog-field">
+            <label>数值聚合列</label>
+            <select class="dialog-input" id="xl-piv-val">
+              ${colOptions.map(o => `<option value="${o.c}" ${o.c === valCol ? "selected" : ""}>${escapeXml(o.label)}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        <div id="xl-piv-preview-wrap" style="max-height:260px;overflow-y:auto;border:1px solid var(--border-subtle);border-radius:8px;">
+          ${buildTableHtml(catCol, valCol, activeGroups)}
+        </div>
+      `,
       confirmText: "插入为新透视工作表",
+      onMount: (body) => {
+        const catSel = body.querySelector("#xl-piv-cat");
+        const valSel = body.querySelector("#xl-piv-val");
+        const wrap = body.querySelector("#xl-piv-preview-wrap");
+        const refresh = () => {
+          catCol = Number(catSel.value);
+          valCol = Number(valSel.value);
+          activeGroups = computeGroups(catCol, valCol);
+          wrap.innerHTML = buildTableHtml(catCol, valCol, activeGroups);
+        };
+        catSel?.addEventListener("change", refresh);
+        valSel?.addEventListener("change", refresh);
+      },
       onConfirm: () => {
-        if (groups.size === 0) return;
+        if (activeGroups.size === 0) return;
+        const prevSheet = this.currentSheet();
+        if (prevSheet) prevSheet.colWidths = { ...this.state.colWidths };
         this.pushUndoSnapshot();
+        const catHeader = sheet.cells[`0,${catCol}`]?.value || `${colIndexToLetter(catCol)}列`;
+        const valHeader = sheet.cells[`0,${valCol}`]?.value || `${colIndexToLetter(valCol)}列`;
         const pCells = {
           "0,0": { raw: String(catHeader), bold: true, bg: "#eef6f2" },
           "0,1": { raw: "记录数", bold: true, bg: "#eef6f2" },
           "0,2": { raw: `${valHeader}(求和)`, bold: true, bg: "#eef6f2" },
           "0,3": { raw: `${valHeader}(均值)`, bold: true, bg: "#eef6f2" }
         };
-        Array.from(groups.entries()).forEach(([k, g], i) => {
+        Array.from(activeGroups.entries()).forEach(([k, g], i) => {
           const r = i + 1;
           pCells[`${r},0`] = { raw: k };
           pCells[`${r},1`] = { raw: String(g.count) };
           pCells[`${r},2`] = { raw: String(Math.round(g.sum * 100) / 100) };
-          pCells[`${r},3`] = { raw: String(Math.round((g.sum / g.count) * 100) / 100) };
+          pCells[`${r},3`] = { raw: String(Math.round((g.numCount ? g.sum / g.numCount : 0) * 100) / 100) };
         });
-        this.state.sheets.push({ name: "透视汇总表", merges: [], cells: pCells });
+        this.state.sheets.push({ name: `透视汇总_${this.state.sheets.length + 1}`, merges: [], cells: pCells });
         this.state.activeSheetIdx = this.state.sheets.length - 1;
+        this.pageStartRow = 0;
+        this.syncActiveSheetLayout();
         this.recalcAndRender();
-        showToast("已生成独立「透视汇总表」标签页（支持普通坐标引用，绝不产生讨厌的 GETPIVOTDATA！）");
+        this.notifyChanged();
+        showToast("已生成独立「透视汇总」标签页（支持普通坐标引用，绝不产生讨厌的 GETPIVOTDATA！）");
       }
     });
   },
 
   /* ---------- Practical Office Excel Tools: Row/Col Ops, Decimals, Split, Transpose, Fill Blanks ---------- */
   adjustDecimals(delta) {
-    if (this.isBigSheet()) return;
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
@@ -3285,7 +4484,19 @@ export const ExcelStudio = {
         const k = `${r},${c}`;
         const cell = sheet.cells[k];
         if (!cell) continue;
-        const cur = Number.isInteger(cell.decimals) ? cell.decimals : 2;
+        let cur = cell.decimals;
+        if (!Number.isInteger(cur)) {
+          if (cell.fmt === "integer") cur = 0;
+          else if (cell.fmt === "percent") cur = 1;
+          else if (["currency", "accounting", "fixed2"].includes(cell.fmt)) cur = 2;
+          else if (typeof cell.value === "number" && Number.isFinite(cell.value)) {
+            const s = String(Math.round(cell.value * 10000) / 10000);
+            const dot = s.indexOf(".");
+            cur = dot >= 0 ? s.length - dot - 1 : 0;
+          } else {
+            cur = 2;
+          }
+        }
         cell.decimals = Math.max(0, Math.min(6, cur + delta));
       }
     }
@@ -3293,94 +4504,215 @@ export const ExcelStudio = {
     this.notifyChanged();
   },
 
-  insertRowAtActive() {
-    if (this.isBigSheet()) { showToast("超大表只读结构暂不支持插入整行", "i"); return; }
-    this.pushUndoSnapshot();
+  applyStructuralShift(axis, index, delta) {
     const sheet = this.currentSheet();
-    const targetR = this.state.activeCell.r;
+    if (!sheet) return;
+    const sheetName = sheet.name || "";
+
+    // 1. Shift cell coordinates on the active sheet
     const nextCells = {};
-    for (const [k, v] of Object.entries(sheet.cells)) {
-      const [r, c] = k.split(",").map(Number);
-      nextCells[r >= targetR ? `${r + 1},${c}` : k] = v;
+    for (const [k, v] of Object.entries(sheet.cells || {})) {
+      const comma = k.indexOf(",");
+      if (comma <= 0) continue;
+      const r = Number(k.slice(0, comma));
+      const c = Number(k.slice(comma + 1));
+      if (axis === "row") {
+        if (delta < 0 && r >= index && r < index + (-delta)) continue;
+        const nr = r >= index ? r + delta : r;
+        nextCells[`${nr},${c}`] = v;
+      } else {
+        if (delta < 0 && c >= index && c < index + (-delta)) continue;
+        const nc = c >= index ? c + delta : c;
+        nextCells[`${r},${nc}`] = v;
+      }
     }
     sheet.cells = nextCells;
-    if (Array.isArray(sheet.merges)) {
-      sheet.merges.forEach(m => { if (m.r1 >= targetR) { m.r1++; m.r2++; } else if (m.r2 >= targetR) m.r2++; });
+
+    // 2. Shift formula references across ALL sheets in the workbook (local & cross-sheet!)
+    for (const sh of this.state.sheets) {
+      if (!sh || sh.isBig || !sh.cells) continue;
+      for (const cell of Object.values(sh.cells)) {
+        if (cell && typeof cell.raw === "string" && cell.raw.startsWith("=")) {
+          const updated = shiftFormulaForStructure(cell.raw, {
+            targetSheetName: sheetName,
+            formulaSheetName: sh.name || "",
+            axis,
+            index,
+            delta
+          });
+          if (updated !== cell.raw) {
+            cell.raw = updated;
+            delete cell.cachedValue;
+          }
+        }
+      }
     }
+
+    // 3. Shift workbook namedRanges referencing this sheet
+    if (this.state.namedRanges && typeof this.state.namedRanges === "object") {
+      for (const [nKey, nRef] of Object.entries(this.state.namedRanges)) {
+        const refStr = String(nRef || "");
+        const bang = refStr.lastIndexOf("!");
+        if (bang > 0) {
+          const refSh = refStr.slice(0, bang).replace(/^'+|'+$/g, "").replace(/''/g, "'").trim();
+          if (refSh.toLowerCase() !== sheetName.trim().toLowerCase()) continue;
+        }
+        const shifted = shiftA1RangeStringForStructure(refStr, axis, index, delta);
+        if (shifted !== "#REF!") this.state.namedRanges[nKey] = shifted;
+      }
+    }
+
+    // 4. Shift merges
+    if (Array.isArray(sheet.merges)) {
+      const nextMerges = [];
+      for (const m of sheet.merges) {
+        if (!m) continue;
+        let { r1, c1, r2, c2 } = m;
+        if (axis === "row") {
+          if (delta > 0) {
+            if (r1 >= index) { r1 += delta; r2 += delta; }
+            else if (r2 >= index) { r2 += delta; }
+          } else {
+            const delEnd = index + (-delta) - 1;
+            if (r1 >= index && r2 <= delEnd) continue;
+            if (r1 > delEnd) r1 += delta;
+            else if (r1 >= index) r1 = index;
+            if (r2 > delEnd) r2 += delta;
+            else if (r2 >= index) r2 = Math.max(r1, index - 1);
+          }
+        } else {
+          if (delta > 0) {
+            if (c1 >= index) { c1 += delta; c2 += delta; }
+            else if (c2 >= index) { c2 += delta; }
+          } else {
+            const delEnd = index + (-delta) - 1;
+            if (c1 >= index && c2 <= delEnd) continue;
+            if (c1 > delEnd) c1 += delta;
+            else if (c1 >= index) c1 = index;
+            if (c2 > delEnd) c2 += delta;
+            else if (c2 >= index) c2 = Math.max(c1, index - 1);
+          }
+        }
+        if (r2 > r1 || c2 > c1) nextMerges.push({ r1, c1, r2, c2 });
+      }
+      sheet.merges = nextMerges;
+    }
+
+    // 5. Shift rowHeights / colWidths / hiddenRows / hiddenCols / dataBarsCol / heatScaleCol / freeze / autoFilter / validations / condRules
+    const shiftIndexMap = (obj) => {
+      if (!obj || typeof obj !== "object") return obj;
+      const out = {};
+      for (const [kStr, val] of Object.entries(obj)) {
+        const idx = Number(kStr);
+        if (!Number.isFinite(idx)) continue;
+        if (delta < 0 && idx >= index && idx < index + (-delta)) continue;
+        out[idx >= index ? idx + delta : idx] = val;
+      }
+      return out;
+    };
+    if (axis === "row") {
+      if (sheet.rowHeights) sheet.rowHeights = shiftIndexMap(sheet.rowHeights);
+      if (sheet.hiddenRows) sheet.hiddenRows = shiftIndexMap(sheet.hiddenRows);
+      if (sheet.freeze?.row > index) sheet.freeze = { ...sheet.freeze, row: Math.max(0, sheet.freeze.row + delta) };
+    } else {
+      this.state.colWidths = shiftIndexMap(this.state.colWidths) || {};
+      sheet.colWidths = { ...this.state.colWidths };
+      if (sheet.hiddenCols) sheet.hiddenCols = shiftIndexMap(sheet.hiddenCols);
+      if (this.state.dataBarsCol >= 0) {
+        if (delta < 0 && this.state.dataBarsCol >= index && this.state.dataBarsCol < index + (-delta)) this.state.dataBarsCol = -1;
+        else if (this.state.dataBarsCol >= index) this.state.dataBarsCol += delta;
+        sheet.dataBarsCol = this.state.dataBarsCol;
+      }
+      if (this.state.heatScaleCol >= 0) {
+        if (delta < 0 && this.state.heatScaleCol >= index && this.state.heatScaleCol < index + (-delta)) this.state.heatScaleCol = -1;
+        else if (this.state.heatScaleCol >= index) this.state.heatScaleCol += delta;
+        sheet.heatScaleCol = this.state.heatScaleCol;
+      }
+      if (sheet.freeze?.col > index) sheet.freeze = { ...sheet.freeze, col: Math.max(0, sheet.freeze.col + delta) };
+    }
+    if (sheet.autoFilter) {
+      const af = sheet.autoFilter;
+      if (axis === "row") {
+        if (af.r1 >= index) af.r1 = Math.max(0, af.r1 + delta);
+        if (af.r2 >= index) af.r2 = Math.max(af.r1, af.r2 + delta);
+      } else {
+        if (af.c1 >= index) af.c1 = Math.max(0, af.c1 + delta);
+        if (af.c2 >= index) af.c2 = Math.max(af.c1, af.c2 + delta);
+        if (af.colFilters) af.colFilters = shiftIndexMap(af.colFilters);
+      }
+      af.ref = `${colIndexToLetter(af.c1)}${af.r1 + 1}:${colIndexToLetter(af.c2)}${af.r2 + 1}`;
+    }
+    if (Array.isArray(sheet.validations)) {
+      sheet.validations = sheet.validations.map(v => {
+        if (!v?.sqref) return v;
+        const sqref = shiftA1RangeStringForStructure(v.sqref, axis, index, delta);
+        return sqref === "#REF!" ? null : { ...v, sqref };
+      }).filter(Boolean);
+    }
+    if (Array.isArray(sheet.condRules)) {
+      sheet.condRules = sheet.condRules.map(rule => {
+        if (!rule?.range) return rule;
+        const range = shiftA1RangeStringForStructure(rule.range, axis, index, delta);
+        return range === "#REF!" ? null : { ...rule, range };
+      }).filter(Boolean);
+    }
+  },
+
+  insertRowAtActive(offset = 0) {
+    if (this.isBigSheet()) { showToast("超大表只读结构暂不支持插入整行", "i"); return; }
+    if (!this.guardSheetEditable()) return;
+    this.pushUndoSnapshot();
+    const targetR = this.state.activeCell.r + offset;
+    this.applyStructuralShift("row", targetR, 1);
     this.recalcAndRender();
-    showToast(`已在第 ${targetR + 1} 行上方插入新行`);
+    showToast(offset > 0 ? `已在第 ${this.state.activeCell.r + 1} 行下方插入新行` : `已在第 ${targetR + 1} 行上方插入新行`);
     this.notifyChanged();
+  },
+
+  insertRowBelowActive() {
+    this.insertRowAtActive(1);
   },
 
   deleteActiveRow() {
     if (this.isBigSheet()) { showToast("超大表暂不支持删除整行", "i"); return; }
+    if (!this.guardSheetEditable()) return;
     this.pushUndoSnapshot();
-    const sheet = this.currentSheet();
     const targetR = this.state.activeCell.r;
-    const nextCells = {};
-    for (const [k, v] of Object.entries(sheet.cells)) {
-      const [r, c] = k.split(",").map(Number);
-      if (r === targetR) continue;
-      nextCells[r > targetR ? `${r - 1},${c}` : k] = v;
-    }
-    sheet.cells = nextCells;
-    if (Array.isArray(sheet.merges)) {
-      sheet.merges = sheet.merges.filter(m => !(m.r1 === targetR && m.r2 === targetR)).map(m => ({
-        ...m,
-        r1: m.r1 > targetR ? m.r1 - 1 : m.r1,
-        r2: m.r2 >= targetR ? Math.max(m.r1, m.r2 - 1) : m.r2
-      }));
-    }
+    this.applyStructuralShift("row", targetR, -1);
     this.recalcAndRender();
-    showToast(`已删除第 ${targetR + 1} 行`);
+    showToast(`已删除第 ${targetR + 1} 行（相关公式与区域已自动平移）`);
     this.notifyChanged();
   },
 
-  insertColAtActive() {
+  insertColAtActive(offset = 0) {
     if (this.isBigSheet()) { showToast("超大表暂不支持插入整列", "i"); return; }
+    if (!this.guardSheetEditable()) return;
     this.pushUndoSnapshot();
-    const sheet = this.currentSheet();
-    const targetC = this.state.activeCell.c;
-    const nextCells = {};
-    for (const [k, v] of Object.entries(sheet.cells)) {
-      const [r, c] = k.split(",").map(Number);
-      nextCells[c >= targetC ? `${r},${c + 1}` : k] = v;
-    }
-    sheet.cells = nextCells;
-    if (Array.isArray(sheet.merges)) {
-      sheet.merges.forEach(m => { if (m.c1 >= targetC) { m.c1++; m.c2++; } else if (m.c2 >= targetC) m.c2++; });
-    }
+    const targetC = this.state.activeCell.c + offset;
+    this.applyStructuralShift("col", targetC, 1);
     this.recalcAndRender();
-    showToast(`已在 ${colIndexToLetter(targetC)} 列左侧插入新列`);
+    showToast(offset > 0 ? `已在 ${colIndexToLetter(this.state.activeCell.c)} 列右侧插入新列` : `已在 ${colIndexToLetter(targetC)} 列左侧插入新列`);
     this.notifyChanged();
+  },
+
+  insertColRightAtActive() {
+    this.insertColAtActive(1);
   },
 
   deleteActiveCol() {
     if (this.isBigSheet()) { showToast("超大表暂不支持删除整列", "i"); return; }
+    if (!this.guardSheetEditable()) return;
     this.pushUndoSnapshot();
-    const sheet = this.currentSheet();
     const targetC = this.state.activeCell.c;
-    const nextCells = {};
-    for (const [k, v] of Object.entries(sheet.cells)) {
-      const [r, c] = k.split(",").map(Number);
-      if (c === targetC) continue;
-      nextCells[c > targetC ? `${r},${c - 1}` : k] = v;
-    }
-    sheet.cells = nextCells;
-    if (Array.isArray(sheet.merges)) {
-      sheet.merges = sheet.merges.filter(m => !(m.c1 === targetC && m.c2 === targetC)).map(m => ({
-        ...m,
-        c1: m.c1 > targetC ? m.c1 - 1 : m.c1,
-        c2: m.c2 >= targetC ? Math.max(m.c1, m.c2 - 1) : m.c2
-      }));
-    }
+    this.applyStructuralShift("col", targetC, -1);
     this.recalcAndRender();
-    showToast(`已删除 ${colIndexToLetter(targetC)} 列`);
+    showToast(`已删除 ${colIndexToLetter(targetC)} 列（相关公式与区域已自动平移）`);
     this.notifyChanged();
   },
 
   openTextToColumnsModal() {
     if (this.isBigSheet()) { showToast("超大表暂不支持就地分列", "i"); return; }
+    if (!this.guardSheetEditable()) return;
     const col = this.state.activeCell.c;
     openModal({
       title: `数据分列（${colIndexToLetter(col)} 列）`,
@@ -3401,7 +4733,6 @@ export const ExcelStudio = {
       confirmText: "执行分列",
       onConfirm: () => {
         const delim = document.getElementById("xl-split-delim")?.value || ",";
-        this.pushUndoSnapshot();
         const sheet = this.currentSheet();
         let splitRows = 0;
         let maxParts = 1;
@@ -3417,19 +4748,14 @@ export const ExcelStudio = {
           }
         }
         if (splitRows === 0) { showToast(`未在 ${colIndexToLetter(col)} 列找到分隔符“${delim}”`, "i"); return; }
+        this.pushUndoSnapshot();
         const extraCols = maxParts - 1;
-        // Shift columns to the right of `col` so existing data is never overwritten!
-        const nextCells = {};
-        for (const [k, v] of Object.entries(sheet.cells)) {
-          const [r, c] = k.split(",").map(Number);
-          nextCells[c > col ? `${r},${c + extraCols}` : k] = v;
-        }
+        this.applyStructuralShift("col", col + 1, extraCols);
         for (const item of parsed) {
           item.parts.forEach((p, idx) => {
-            nextCells[`${item.r},${col + idx}`] = { ...(nextCells[`${item.r},${col + idx}`] || {}), raw: p.trim() };
+            sheet.cells[`${item.r},${col + idx}`] = { ...(sheet.cells[`${item.r},${col + idx}`] || {}), raw: p.trim() };
           });
         }
-        sheet.cells = nextCells;
         this.recalcAndRender();
         showToast(`已将 ${colIndexToLetter(col)} 列拆分为 ${maxParts} 列（共处理 ${splitRows} 行）`);
         this.notifyChanged();
@@ -3439,6 +4765,7 @@ export const ExcelStudio = {
 
   transposeCurrentSheet() {
     if (this.isBigSheet()) { showToast("超大表暂不支持行列转置", "i"); return; }
+    if (!this.guardSheetEditable()) return;
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const nextCells = {};
@@ -3458,6 +4785,7 @@ export const ExcelStudio = {
 
   openFillBlanksModal() {
     if (this.isBigSheet()) { showToast("超大表暂不支持批量填白", "i"); return; }
+    if (!this.guardSheetEditable()) return;
     const col = this.state.activeCell.c;
     openModal({
       title: `填充空白单元格（${colIndexToLetter(col)} 列）`,
@@ -3556,6 +4884,7 @@ export const ExcelStudio = {
     }
 
     const sheet = this.currentSheet();
+    const scope = this.findState.scope || "all";
     const hits = [];
     if (this.isBigSheet(sheet)) {
       const rows = this._bigPageCache?.rows || [];
@@ -3571,10 +4900,19 @@ export const ExcelStudio = {
       for (const k of keys) {
         const cell = sheet.cells[k];
         if (!cell) continue;
-        const text = this.formatDisplayValue(cell) || String(cell.raw ?? "");
-        if (this.cellMatchesFind(text, query) || this.cellMatchesFind(cell.raw, query)) {
-          const [r, c] = k.split(",").map(Number);
-          coords.push({ r, c });
+        const rawStr = String(cell.raw ?? "");
+        const dispText = this.formatDisplayValue(cell) || rawStr;
+        let matched = false;
+        if (scope === "formulas") {
+          matched = rawStr.startsWith("=") && this.cellMatchesFind(rawStr, query);
+        } else if (scope === "values") {
+          matched = this.cellMatchesFind(dispText, query);
+        } else {
+          matched = this.cellMatchesFind(dispText, query) || this.cellMatchesFind(rawStr, query);
+        }
+        if (matched) {
+          const comma = k.indexOf(",");
+          coords.push({ r: Number(k.slice(0, comma)), c: Number(k.slice(comma + 1)) });
         }
       }
       coords.sort((a, b) => (a.r - b.r) || (a.c - b.c));
@@ -3607,7 +4945,7 @@ export const ExcelStudio = {
       this.selectSingleCell(hit.r, hit.c);
       this.applyFindHighlightInDom();
     }
-    const td = this.tableEl?.querySelector(`td[data-r="${hit.r}"][data-c="${hit.c}"]`);
+    const td = this._domCellMap.get(`${hit.r},${hit.c}`) || this.tableEl?.querySelector(`td[data-r="${hit.r}"][data-c="${hit.c}"]`);
     td?.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
     const countEl = document.getElementById("excel-find-count");
     if (countEl && this.findState.matches.length > 0) {
@@ -3643,6 +4981,7 @@ export const ExcelStudio = {
   },
 
   executeReplaceOne() {
+    if (!this.guardSheetEditable()) return;
     const query = document.getElementById("excel-find-input")?.value || "";
     const repVal = document.getElementById("excel-replace-input")?.value || "";
     if (!query) { showToast("请输入要查找的内容", "!"); return; }
@@ -3659,6 +4998,7 @@ export const ExcelStudio = {
   },
 
   executeReplaceAll() {
+    if (!this.guardSheetEditable()) return;
     const query = document.getElementById("excel-find-input")?.value || "";
     const repVal = document.getElementById("excel-replace-input")?.value || "";
     if (!query) { showToast("请输入要查找的内容", "!"); return; }
@@ -3676,7 +5016,9 @@ export const ExcelStudio = {
           this.setCellRaw(hit.r, hit.c, nextRaw);
         } else {
           const k = `${hit.r},${hit.c}`;
-          sheet.cells[k] = { ...(sheet.cells[k] || {}), raw: nextRaw };
+          const nextCell = { ...(sheet.cells[k] || {}), raw: nextRaw };
+          delete nextCell.cachedValue;
+          sheet.cells[k] = nextCell;
         }
         count++;
       }
@@ -3703,7 +5045,8 @@ export const ExcelStudio = {
       if (cell.fmt === "date") return formatExcelNumber(v, "yyyy-mm-dd", 14, !!cell.date1904);
       if (cell.fmt === "accounting") {
         if (v === 0) return "¥  -";
-        const absF = Math.abs(v).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const dec = Number.isInteger(cell.decimals) ? cell.decimals : 2;
+        const absF = Math.abs(v).toLocaleString("zh-CN", { minimumFractionDigits: dec, maximumFractionDigits: dec });
         return v < 0 ? `¥ (${absF})` : `¥ ${absF}`;
       }
       if (Number.isInteger(cell.decimals)) {
@@ -3757,8 +5100,8 @@ export const ExcelStudio = {
     if (sheet.freeze) {
       const fRows = Number(sheet.freeze.row ?? sheet.freeze.rows ?? 0) || 0;
       const fCols = Number(sheet.freeze.col ?? sheet.freeze.cols ?? 0) || 0;
-      this.state.freezeHeader = fRows === 1 && !row0HasVerticalMerge;
-      this.state.freezeFirstCol = fCols > 0;
+      this.state.freezeHeader = fRows >= 1 && !row0HasVerticalMerge;
+      this.state.freezeFirstCol = fCols >= 1;
     } else if (sheet.isImported || row0HasVerticalMerge || (Array.isArray(sheet.cellXfs) && sheet.cellXfs.length > 1)) {
       this.state.freezeHeader = false;
       this.state.freezeFirstCol = false;
@@ -3798,7 +5141,16 @@ export const ExcelStudio = {
     }
 
     this._bigPageCache = null;
-    // Cross-sheet formula + Named Ranges support
+    // Recalculate sibling non-big sheets first so multi-hop cross-sheet formulas stay 100% synced
+    if (this.state.sheets.length > 1) {
+      for (let i = 0; i < this.state.sheets.length; i++) {
+        if (i === this.state.activeSheetIdx) continue;
+        const sib = this.state.sheets[i];
+        if (sib && !sib.isBig && sib.cells) {
+          recalcSheetCells(sib.cells, this.state.sheets, this.state.namedRanges);
+        }
+      }
+    }
     const diags = recalcSheetCells(sheet.cells, this.state.sheets, this.state.namedRanges);
     if (this.diagPill) {
       if (diags.length > 0) {
@@ -4040,7 +5392,11 @@ export const ExcelStudio = {
         const removed = this.state.sheets[idx]?.name || `Sheet${idx + 1}`;
         this.pushUndoSnapshot();
         this.state.sheets.splice(idx, 1);
-        this.state.activeSheetIdx = Math.max(0, Math.min(this.state.activeSheetIdx, this.state.sheets.length - 1));
+        if (idx < this.state.activeSheetIdx) {
+          this.state.activeSheetIdx = Math.max(0, this.state.activeSheetIdx - 1);
+        } else {
+          this.state.activeSheetIdx = Math.max(0, Math.min(this.state.activeSheetIdx, this.state.sheets.length - 1));
+        }
         this.pageStartRow = 0;
         this._bigPageLRU.clear();
         this.syncActiveSheetLayout();
@@ -4084,17 +5440,119 @@ export const ExcelStudio = {
             setTimeout(() => { inp?.focus(); inp?.select(); }, 20);
           },
           onConfirm: (body) => {
-            const val = (body.querySelector("#rename-sheet-inp")?.value || "").trim();
+            const val = (body.querySelector("#rename-sheet-inp")?.value || "").replace(/[:\\/?*\[\]]/g, "").trim();
             if (!val) return false;
+            if (val === cur.name) return true;
+            if (this.state.sheets.some((s, i) => i !== idx && s && s.name.trim().toLowerCase() === val.toLowerCase())) {
+              showToast(`已存在同名工作表「${val}」，请换一个名称`, "!");
+              return false;
+            }
+            const oldName = cur.name;
             this.pushUndoSnapshot();
             cur.name = val;
-            this.renderSheetTabs();
+            for (const sh of this.state.sheets) {
+              if (!sh || sh.isBig || !sh.cells) continue;
+              for (const cell of Object.values(sh.cells)) {
+                if (cell && typeof cell.raw === "string" && cell.raw.startsWith("=")) {
+                  const updated = rewriteSheetRenameInFormulaText(cell.raw, oldName, val);
+                  if (updated !== cell.raw) {
+                    cell.raw = updated;
+                    delete cell.cachedValue;
+                  }
+                }
+              }
+            }
+            if (this.state.namedRanges && typeof this.state.namedRanges === "object") {
+              const qNew = /[^A-Za-z0-9_\u4e00-\u9fa5]/.test(val) ? `'${val.replace(/'/g, "''")}'` : val;
+              for (const [k, refStr] of Object.entries(this.state.namedRanges)) {
+                const bang = String(refStr || "").lastIndexOf("!");
+                if (bang > 0) {
+                  const refSh = refStr.slice(0, bang).replace(/^'+|'+$/g, "").replace(/''/g, "'").trim();
+                  if (refSh.toLowerCase() === oldName.trim().toLowerCase()) {
+                    this.state.namedRanges[k] = `${qNew}!${refStr.slice(bang + 1)}`;
+                  }
+                }
+              }
+            }
+            this.recalcAndRender();
             this.notifyChanged();
-            showToast(`工作表已重命名为「${val}」`);
+            showToast(`工作表已重命名为「${val}」（跨表公式引用已自动同步）`);
           }
         });
       };
     });
+  },
+
+  _rebuildDomCellMap() {
+    this._domCellMap.clear();
+    this._prevSelBounds = null;
+    this._prevActiveKey = "";
+    this._prevCbBounds = null;
+    if (!this.tableEl) return;
+    const tds = this.tableEl.querySelectorAll("td[data-r]");
+    for (let i = 0; i < tds.length; i++) {
+      const td = tds[i];
+      this._domCellMap.set(`${td.getAttribute("data-r")},${td.getAttribute("data-c")}`, td);
+    }
+  },
+
+  _precomputeCondRules(sheet) {
+    if (!Array.isArray(sheet?.condRules) || sheet.condRules.length === 0) return [];
+    const compiled = [];
+    for (const rule of sheet.condRules) {
+      if (!rule || !rule.range) continue;
+      const parts = String(rule.range).split(":");
+      const a = parseCellRef(parts[0]);
+      const b = parseCellRef(parts[1] || parts[0]);
+      if (!a || !b) continue;
+      const r1 = Math.min(a.r, b.r), r2 = Math.max(a.r, b.r);
+      const c1 = Math.min(a.c, b.c), c2 = Math.max(a.c, b.c);
+      let mean = NaN;
+      let dupCounts = null;
+      const area = (r2 - r1 + 1) * (c2 - c1 + 1);
+      if (rule.type === "aboveAvg") {
+        let sum = 0, cnt = 0;
+        if (area > 800) {
+          for (const [k, cell] of Object.entries(sheet.cells || {})) {
+            const comma = k.indexOf(",");
+            const rr = Number(k.slice(0, comma)), cc = Number(k.slice(comma + 1));
+            if (rr >= r1 && rr <= r2 && cc >= c1 && cc <= c2) {
+              const v = cell?.value;
+              if (typeof v === "number" && Number.isFinite(v)) { sum += v; cnt++; }
+            }
+          }
+        } else {
+          for (let rr = r1; rr <= r2; rr++) {
+            for (let cc = c1; cc <= c2; cc++) {
+              const v = sheet.cells[`${rr},${cc}`]?.value;
+              if (typeof v === "number" && Number.isFinite(v)) { sum += v; cnt++; }
+            }
+          }
+        }
+        if (cnt > 0) mean = sum / cnt;
+      } else if (rule.type === "duplicate") {
+        dupCounts = new Map();
+        if (area > 800) {
+          for (const [k, cell] of Object.entries(sheet.cells || {})) {
+            const comma = k.indexOf(",");
+            const rr = Number(k.slice(0, comma)), cc = Number(k.slice(comma + 1));
+            if (rr >= r1 && rr <= r2 && cc >= c1 && cc <= c2) {
+              const s = String(cell?.value ?? "");
+              if (s !== "") dupCounts.set(s, (dupCounts.get(s) || 0) + 1);
+            }
+          }
+        } else {
+          for (let rr = r1; rr <= r2; rr++) {
+            for (let cc = c1; cc <= c2; cc++) {
+              const s = String(sheet.cells[`${rr},${cc}`]?.value ?? "");
+              if (s !== "") dupCounts.set(s, (dupCounts.get(s) || 0) + 1);
+            }
+          }
+        }
+      }
+      compiled.push({ rule, r1, c1, r2, c2, mean, dupCounts });
+    }
+    return compiled;
   },
 
   renderSheetDrawings(sheet) {
@@ -4234,7 +5692,6 @@ export const ExcelStudio = {
             if (!hiddenCols[cc]) visMergeCols.push(cc);
           }
           if (visMergeCols.length === 0) continue;
-          // Ensure rows are contiguous in rendered page
           let contRows = 1;
           const firstIdx = rowPosMap.get(visMergeRows[0]);
           while (contRows < visMergeRows.length && rowPosMap.get(visMergeRows[contRows]) === firstIdx + contRows) {
@@ -4374,6 +5831,7 @@ export const ExcelStudio = {
       }
       parts.push(`</tbody>`);
       this.tableEl.innerHTML = parts.join("");
+      this._rebuildDomCellMap();
       this.highlightSelectionInDom();
       this.renderPagerBar(cache.totalLogicalRows, cache.truncated);
       return;
@@ -4398,6 +5856,7 @@ export const ExcelStudio = {
     const hasColFilters = !!(af && af.colFilters && Object.keys(af.colFilters).length > 0);
     const hasValidations = Array.isArray(sheet.validations) && sheet.validations.length > 0;
     const hasCondRules = Array.isArray(sheet.condRules) && sheet.condRules.length > 0;
+    const precompCondRules = hasCondRules ? this._precomputeCondRules(sheet) : null;
 
     // Build windowed visible row indices (max PAGE_ROWS = 150 rows in DOM)
     let totalLogicalRows = this.ROWS;
@@ -4508,7 +5967,7 @@ export const ExcelStudio = {
         const isNum = cell && typeof cell.value === "number" && Number.isFinite(cell.value) && !cell.isIdShield;
         const align = cell?.align || (isNum ? "right" : "left");
 
-        const condStyle = hasCondRules ? this.evaluateCellCondFormat(sheet, r, c, cell) : null;
+        const condStyle = hasCondRules ? this.evaluateCellCondFormat(sheet, r, c, cell, precompCondRules) : null;
         const effBg = condStyle?.bg || cell?.bg || "";
         const effColor = condStyle?.color || cell?.color || "";
         const effBold = !!(condStyle?.bold || cell?.bold);
@@ -4588,8 +6047,12 @@ export const ExcelStudio = {
           : (Array.isArray(cell?.richRuns) && cell.richRuns.length > 0 && disp === String(cell.raw ?? ""))
             ? this.renderCellRichRunsHtml(cell.richRuns, isDarkBg)
             : escapeXml(disp);
-        if (cell?.hyperlink && /^(?:https?:\/\/|mailto:)/i.test(cell.hyperlink) && disp) {
-          contentHtml = `<a class="cell-hyperlink" href="${escapeXml(cell.hyperlink)}" target="_blank" rel="noopener noreferrer" title="${escapeXml(cell.hyperlink)}">${contentHtml}</a>`;
+        if (cell?.hyperlink && disp) {
+          if (/^(?:https?:\/\/|mailto:)/i.test(cell.hyperlink)) {
+            contentHtml = `<a class="cell-hyperlink" href="${escapeXml(cell.hyperlink)}" target="_blank" rel="noopener noreferrer" title="${escapeXml(cell.hyperlink)}">${contentHtml}</a>`;
+          } else if (cell.hyperlink.startsWith("#") && cell.hyperlink.length > 1) {
+            contentHtml = `<a class="cell-hyperlink" href="${escapeXml(cell.hyperlink)}" data-internal-ref="${escapeXml(cell.hyperlink.slice(1))}" title="跳转至 ${escapeXml(cell.hyperlink.slice(1))}">${contentHtml}</a>`;
+          }
         }
 
         // AutoFilter dropdown button on header row
@@ -4619,6 +6082,7 @@ export const ExcelStudio = {
     }
     parts.push(`</tbody>`);
     this.tableEl.innerHTML = parts.join("");
+    this._rebuildDomCellMap();
 
     this.highlightSelectionInDom();
     this.applyFindHighlightInDom();
@@ -4889,22 +6353,61 @@ export const ExcelStudio = {
 
   highlightSelectionInDom() {
     if (!this.tableEl) return;
+    if (!this._domCellMap || this._domCellMap.size === 0) {
+      this._rebuildDomCellMap();
+    }
+    const map = this._domCellMap;
     const { r1, c1, r2, c2 } = this.normalizedSelection();
     const { r: ar, c: ac } = this.state.activeCell;
     const cb = this._clipboardInternal && this._clipboardInternal.sheetIdx === this.state.activeSheetIdx
       ? this._clipboardInternal : null;
+
     this.tableEl.querySelectorAll(".excel-fill-handle").forEach(el => el.remove());
-    this.tableEl.querySelectorAll("td[data-r]").forEach(td => {
-      const r = Number(td.getAttribute("data-r"));
-      const c = Number(td.getAttribute("data-c"));
-      td.classList.toggle("in-selection", r >= r1 && r <= r2 && c >= c1 && c <= c2);
-      td.classList.toggle("active-cell", r === ar && c === ac);
-      const inCb = !!(cb && r >= cb.bounds.r1 && r <= cb.bounds.r2 && c >= cb.bounds.c1 && c <= cb.bounds.c2);
-      td.classList.toggle("copy-source", inCb && !cb.isCut);
-      td.classList.toggle("cut-source", inCb && cb.isCut);
+
+    const forEachInBounds = (b, fn) => {
+      if (!b) return;
+      const area = (b.r2 - b.r1 + 1) * (b.c2 - b.c1 + 1);
+      if (area <= map.size) {
+        for (let r = b.r1; r <= b.r2; r++) {
+          for (let c = b.c1; c <= b.c2; c++) {
+            const td = map.get(`${r},${c}`);
+            if (td) fn(td, r, c);
+          }
+        }
+      } else {
+        for (const [key, td] of map.entries()) {
+          const comma = key.indexOf(",");
+          const r = Number(key.slice(0, comma));
+          const c = Number(key.slice(comma + 1));
+          if (r >= b.r1 && r <= b.r2 && c >= b.c1 && c <= b.c2) fn(td, r, c);
+        }
+      }
+    };
+
+    // Clear previous selection, active cell, and clipboard highlights in O(prev_area)
+    forEachInBounds(this._prevSelBounds, (td) => td.classList.remove("in-selection"));
+    if (this._prevActiveKey) {
+      map.get(this._prevActiveKey)?.classList.remove("active-cell");
+    }
+    forEachInBounds(this._prevCbBounds, (td) => {
+      td.classList.remove("copy-source", "cut-source");
     });
+
+    // Apply current selection, active cell, and clipboard highlights in O(cur_area)
+    forEachInBounds({ r1, c1, r2, c2 }, (td) => td.classList.add("in-selection"));
+    const activeKey = `${ar},${ac}`;
+    map.get(activeKey)?.classList.add("active-cell");
+    if (cb && cb.bounds) {
+      const cls = cb.isCut ? "cut-source" : "copy-source";
+      forEachInBounds(cb.bounds, (td) => td.classList.add(cls));
+    }
+
+    this._prevSelBounds = { r1, c1, r2, c2 };
+    this._prevActiveKey = activeKey;
+    this._prevCbBounds = cb && cb.bounds ? { ...cb.bounds } : null;
+
     if (!this.isBigSheet() && !this.editingCoord) {
-      const brTd = this.tableEl.querySelector(`td[data-r="${r2}"][data-c="${c2}"]`);
+      const brTd = map.get(`${r2},${c2}`) || this.tableEl.querySelector(`td[data-r="${r2}"][data-c="${c2}"]`);
       if (brTd) {
         const handle = document.createElement("span");
         handle.className = "excel-fill-handle";
@@ -4915,14 +6418,22 @@ export const ExcelStudio = {
   },
 
   startInlineEdit(r, c, opts = {}) {
+    if (!this.guardSheetEditable()) return;
     const { selectAll = true, initialText = null } = opts || {};
-    const td = this.tableEl?.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
+    const td = this._domCellMap.get(`${r},${c}`) || this.tableEl?.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
     if (!td) return;
     this.editingCoord = { r, c };
     const raw = this.getCellRawForSheet(this.currentSheet(), r, c);
-    td.innerHTML = `<input type="text" class="excel-cell-editor" id="excel-active-editor"/>`;
-    const inp = td.querySelector("input");
+    td.innerHTML = `<textarea class="excel-cell-editor" id="excel-active-editor" rows="1"></textarea>`;
+    const inp = td.querySelector("textarea");
     inp.value = initialText !== null ? String(initialText) : raw;
+    const syncEditorHeight = () => {
+      inp.style.height = "100%";
+      if (inp.value.includes("\n") && inp.scrollHeight > td.clientHeight) {
+        inp.style.height = `${Math.min(220, inp.scrollHeight + 4)}px`;
+      }
+    };
+    syncEditorHeight();
     inp.focus();
     if (initialText === null && selectAll) {
       inp.select();
@@ -4930,7 +6441,23 @@ export const ExcelStudio = {
       const len = inp.value.length;
       try { inp.setSelectionRange(len, len); } catch {}
     }
+    inp.addEventListener("input", () => {
+      syncEditorHeight();
+      if (this.formulaInput) this.formulaInput.value = inp.value;
+    });
     inp.onkeydown = (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Enter" && e.altKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        const start = inp.selectionStart ?? inp.value.length;
+        const end = inp.selectionEnd ?? start;
+        inp.value = inp.value.slice(0, start) + "\n" + inp.value.slice(end);
+        try { inp.setSelectionRange(start + 1, start + 1); } catch {}
+        syncEditorHeight();
+        if (this.formulaInput) this.formulaInput.value = inp.value;
+        return;
+      }
       if (e.key === "Enter") {
         e.preventDefault();
         e.stopPropagation();
@@ -4942,9 +6469,11 @@ export const ExcelStudio = {
         this.commitInlineEdit();
         this.moveActiveCell(0, e.shiftKey ? -1 : 1);
       } else if (e.key === "Escape") {
+        e.preventDefault();
         e.stopPropagation();
         this.editingCoord = null;
         this.renderGrid();
+        this.updateFormulaBarAndStats();
       }
     };
     inp.onblur = () => {
@@ -4959,9 +6488,80 @@ export const ExcelStudio = {
     const val = inp ? inp.value : "";
     this.editingCoord = null;
     this.setCellRaw(r, c, val);
+    if (val.includes("\n") && !this.isBigSheet()) {
+      const sh = this.currentSheet();
+      const cell = sh?.cells?.[`${r},${c}`];
+      if (cell && !cell.wrap) {
+        cell.wrap = true;
+        this.renderGrid();
+      }
+    }
   },
 
-  updateFormulaBarAndStats() {
+  _renderSelectionSummaryPills() {
+    const sheet = this.currentSheet();
+    const summaryEl = document.getElementById("excel-selection-summary");
+    if (!summaryEl || !sheet || this.isBigSheet(sheet)) {
+      if (summaryEl) summaryEl.style.display = "none";
+      return;
+    }
+    const excelActive = !!document.getElementById("studio-excel")?.classList.contains("active");
+    if (!excelActive) {
+      summaryEl.style.display = "none";
+      return;
+    }
+    const { r1, c1, r2, c2 } = this.normalizedSelection();
+    const vals = [];
+    const area = (r2 - r1 + 1) * (c2 - c1 + 1);
+    if (area > 400) {
+      for (const [k, cell] of Object.entries(sheet.cells || {})) {
+        if (!cell || cell.value === "" || cell.value == null) continue;
+        const comma = k.indexOf(",");
+        const rr = Number(k.slice(0, comma));
+        const cc = Number(k.slice(comma + 1));
+        if (rr >= r1 && rr <= r2 && cc >= c1 && cc <= c2) {
+          vals.push(cell.isIdShield ? String(cell.value) : cell.value);
+        }
+      }
+    } else {
+      for (let rr = r1; rr <= r2; rr++) {
+        for (let cc = c1; cc <= c2; cc++) {
+          const cell = sheet.cells[`${rr},${cc}`];
+          if (cell && cell.value !== "" && cell.value != null) {
+            vals.push(cell.isIdShield ? String(cell.value) : cell.value);
+          }
+        }
+      }
+    }
+    const summary = computeExcelSelectionSummary(vals);
+    if (summary.count > 0) {
+      const fmtN = (n) => Number(n).toLocaleString("zh-CN", { maximumFractionDigits: 4 });
+      const pills = [{ label: "计数", val: String(summary.count), disp: String(summary.count) }];
+      if (summary.numCount > 0) {
+        pills.push({ label: "求和", val: String(summary.sum), disp: fmtN(summary.sum) });
+        pills.push({ label: "均值", val: String(summary.avg), disp: fmtN(summary.avg) });
+        if (summary.numCount > 1) {
+          pills.push({ label: "最小", val: String(summary.min), disp: fmtN(summary.min) });
+          pills.push({ label: "最大", val: String(summary.max), disp: fmtN(summary.max) });
+        }
+      }
+      summaryEl.innerHTML = pills.map(p =>
+        `<button type="button" class="xl-sum-pill" data-copy-stat="${escapeXml(p.val)}" title="点击复制${p.label}值 (${escapeXml(p.val)})"><span class="xl-sum-k">${p.label}</span><span class="xl-sum-v">${escapeXml(p.disp)}</span></button>`
+      ).join("");
+      summaryEl.querySelectorAll("[data-copy-stat]").forEach(btn => {
+        btn.onclick = async () => {
+          const v = btn.getAttribute("data-copy-stat") || "";
+          try { await navigator.clipboard.writeText(v); } catch (_) {}
+          showToast(`已复制汇总值：${v}`);
+        };
+      });
+      summaryEl.style.display = "inline-flex";
+    } else {
+      summaryEl.style.display = "none";
+    }
+  },
+
+  updateFormulaBarAndStats({ deferSummary = false } = {}) {
     const { r, c } = this.state.activeCell;
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
@@ -4975,7 +6575,7 @@ export const ExcelStudio = {
         this.coordBox.textContent = refLabel;
       }
     }
-    if (this.formulaInput && document.activeElement !== this.formulaInput) {
+    if (this.formulaInput && document.activeElement !== this.formulaInput && !this.editingCoord) {
       this.formulaInput.value = this.getCellRawForSheet(sheet, r, c);
     }
 
@@ -4991,50 +6591,27 @@ export const ExcelStudio = {
       return;
     }
 
-    const vals = [];
-    for (let rr = r1; rr <= r2; rr++) {
-      for (let cc = c1; cc <= c2; cc++) {
-        const cell = sheet.cells[`${rr},${cc}`];
-        if (cell && cell.value !== "" && cell.value != null) {
-          vals.push(cell.isIdShield ? String(cell.value) : cell.value);
-        }
-      }
-    }
-    const summary = computeExcelSelectionSummary(vals);
     if (statEl && excelActive) {
       statEl.textContent = `${refLabel} · ${this.ROWS.toLocaleString()} 行 × ${this.COLS} 列`;
     }
-    if (summaryEl) {
-      if (excelActive && summary.count > 0) {
-        const fmtN = (n) => Number(n).toLocaleString("zh-CN", { maximumFractionDigits: 4 });
-        const pills = [{ label: "计数", val: String(summary.count), disp: String(summary.count) }];
-        if (summary.numCount > 0) {
-          pills.push({ label: "求和", val: String(summary.sum), disp: fmtN(summary.sum) });
-          pills.push({ label: "均值", val: String(summary.avg), disp: fmtN(summary.avg) });
-          if (summary.numCount > 1) {
-            pills.push({ label: "最小", val: String(summary.min), disp: fmtN(summary.min) });
-            pills.push({ label: "最大", val: String(summary.max), disp: fmtN(summary.max) });
-          }
-        }
-        summaryEl.innerHTML = pills.map(p =>
-          `<button type="button" class="xl-sum-pill" data-copy-stat="${escapeXml(p.val)}" title="点击复制${p.label}值 (${escapeXml(p.val)})"><span class="xl-sum-k">${p.label}</span><span class="xl-sum-v">${escapeXml(p.disp)}</span></button>`
-        ).join("");
-        summaryEl.querySelectorAll("[data-copy-stat]").forEach(btn => {
-          btn.onclick = async () => {
-            const v = btn.getAttribute("data-copy-stat") || "";
-            try { await navigator.clipboard.writeText(v); } catch (_) {}
-            showToast(`已复制汇总值：${v}`);
-          };
-        });
-        summaryEl.style.display = "inline-flex";
-      } else {
-        summaryEl.style.display = "none";
+    if (deferSummary) {
+      if (this._statsRaf) cancelAnimationFrame(this._statsRaf);
+      this._statsRaf = requestAnimationFrame(() => {
+        this._statsRaf = 0;
+        this._renderSelectionSummaryPills();
+      });
+    } else {
+      if (this._statsRaf) {
+        cancelAnimationFrame(this._statsRaf);
+        this._statsRaf = 0;
       }
+      this._renderSelectionSummaryPills();
     }
     this.syncToolbarToActiveCell();
   },
 
   renderChart() {
+    document.getElementById("excel-btn-chart")?.classList.toggle("active", !!this.state.showChart);
     if (!this.chartPanel || !this.chartSvgWrap) return;
     this.chartPanel.classList.toggle("open", this.state.showChart);
     if (!this.state.showChart) return;
@@ -5116,6 +6693,13 @@ export const ExcelStudio = {
     this._bigPageLRU.clear();
     this.pageStartRow = 0;
     this.state.colWidths = {};
+    this.state.isLegacyCfb = false;
+    this.state.macroEnabled = false;
+    this.state.originalExt = "";
+    this.state.namedRanges = payload.namedRanges ? { ...payload.namedRanges } : {};
+    this.state.formulaAudit = null;
+    document.getElementById("excel-btn-audit-formula")?.classList.remove("active");
+    if (this.state.altView !== "grid") this.setAltView("grid", { silent: true });
     this.state.title = payload.title || "未命名轻氧表格";
     this.state.showChart = false;
     this.state.chartType = payload.chartType || "bar";
@@ -5165,6 +6749,26 @@ export const ExcelStudio = {
     return grid;
   },
 
+  _prepareWorkbookForXlsxExport() {
+    const sheet = this.currentSheet();
+    if (sheet) {
+      sheet.colWidths = { ...this.state.colWidths };
+      if (this.state.freezeHeader || this.state.freezeFirstCol) {
+        const prevRow = Number(sheet.freeze?.row ?? sheet.freeze?.rows ?? 0) || 0;
+        const prevCol = Number(sheet.freeze?.col ?? sheet.freeze?.cols ?? 0) || 0;
+        sheet.freeze = {
+          row: this.state.freezeHeader ? Math.max(1, prevRow) : 0,
+          col: this.state.freezeFirstCol ? Math.max(1, prevCol) : 0
+        };
+      } else {
+        sheet.freeze = null;
+      }
+    }
+    this.state.sheets.forEach((s, i) => { if (s) s.isActiveTab = i === this.state.activeSheetIdx; });
+    this.state.sheets.namedRanges = { ...(this.state.namedRanges || {}) };
+    return this.state.sheets;
+  },
+
   async saveDocument({ format = "xlsx", baseName = "", directPath = "", saveAs = false } = {}) {
     const title = (baseName || this.state.title || "未命名表格").trim();
     if (baseName) this.state.title = title;
@@ -5206,14 +6810,7 @@ export const ExcelStudio = {
       const pdfBytes = buildPdfBinary(buildRasterizedTextPages([{ title, textLines: lines }], { landscape: true }), title);
       return saveFileSmart(`${title}.pdf`, pdfBytes, "application/pdf", opts);
     }
-    if (sheet) {
-      sheet.colWidths = { ...this.state.colWidths };
-      sheet.freeze = (this.state.freezeHeader || this.state.freezeFirstCol)
-        ? { row: this.state.freezeHeader ? 1 : 0, col: this.state.freezeFirstCol ? 1 : 0 }
-        : null;
-    }
-    this.state.sheets.forEach((s, i) => { if (s) s.isActiveTab = i === this.state.activeSheetIdx; });
-    const bytes = exportXlsx(this.state.sheets);
+    const bytes = exportXlsx(this._prepareWorkbookForXlsxExport());
     return saveFileSmart(`${title}.xlsx`, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", opts);
   },
 
@@ -5222,15 +6819,7 @@ export const ExcelStudio = {
       showToast("超大表格请使用「导出 .csv」流式直存磁盘，避免浏览器内存溢出", "i");
       return;
     }
-    const sheet = this.currentSheet();
-    if (sheet) {
-      sheet.colWidths = { ...this.state.colWidths };
-      sheet.freeze = (this.state.freezeHeader || this.state.freezeFirstCol)
-        ? { row: this.state.freezeHeader ? 1 : 0, col: this.state.freezeFirstCol ? 1 : 0 }
-        : null;
-    }
-    this.state.sheets.forEach((s, i) => { if (s) s.isActiveTab = i === this.state.activeSheetIdx; });
-    const bytes = exportXlsx(this.state.sheets);
+    const bytes = exportXlsx(this._prepareWorkbookForXlsxExport());
     triggerDownload(`${this.state.title}.xlsx`, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     showToast(`已导出标准 Excel 工作簿 (${this.state.title}.xlsx)`);
   },
@@ -5314,6 +6903,13 @@ export const ExcelStudio = {
     this.pageStartRow = 0;
     this.state.filterQuery = "";
     this.state.colWidths = {};
+    this.state.isLegacyCfb = false;
+    this.state.macroEnabled = /\.(xlsm)$/i.test(meta.filename || "");
+    this.state.originalExt = "";
+    this.state.namedRanges = {};
+    this.state.formulaAudit = null;
+    document.getElementById("excel-btn-audit-formula")?.classList.remove("active");
+    if (this.state.altView !== "grid") this.setAltView("grid", { silent: true });
     this.state.dataBarsCol = -1;
     this.state.heatScaleCol = -1;
     this.state.activeCell = { r: 0, c: 0 };
@@ -5358,7 +6954,7 @@ export const ExcelStudio = {
     this.state.title = (meta.filename || "大数据表格").replace(/\.[^.]+$/, "");
     this.syncActiveSheetLayout();
     this.recalcAndRender();
-    const scroller = this.tableEl?.closest(".excel-grid-scroll");
+    const scroller = this.gridContainerEl || document.getElementById("excel-grid-container");
     if (scroller) { scroller.scrollTop = 0; scroller.scrollLeft = 0; }
     const firstRows = this.state.sheets[0]?.totalRows || 0;
     showToast(`⚡ 流式引擎已就绪：${meta.filename}（${firstRows.toLocaleString()} 行 × ${this.COLS} 列）`);
@@ -5374,6 +6970,13 @@ export const ExcelStudio = {
     this.pageStartRow = 0;
     this.state.filterQuery = "";
     this.state.colWidths = {};
+    this.state.isLegacyCfb = !!(detected?.isLegacyCfb || kind === "legacy-xls" || name.endsWith(".xls"));
+    this.state.macroEnabled = !!(detected?.macroEnabled || name.endsWith(".xlsm"));
+    this.state.originalExt = detected?.originalExt || "";
+    this.state.namedRanges = {};
+    this.state.formulaAudit = null;
+    document.getElementById("excel-btn-audit-formula")?.classList.remove("active");
+    if (this.state.altView !== "grid") this.setAltView("grid", { silent: true });
     this.state.dataBarsCol = -1;
     this.state.heatScaleCol = -1;
     this.state.activeCell = { r: 0, c: 0 };
@@ -5389,13 +6992,31 @@ export const ExcelStudio = {
       }
     };
 
-    if (kind === "xlsx" || name.endsWith(".xlsx")) {
-      // Stream directly from Blob for large .xlsx (>4MB) to avoid giant contiguous ArrayBuffer!
+    if (detected?.isLegacyCfb || kind === "legacy-xls" || name.endsWith(".xls")) {
+      const lines = Array.isArray(detected?.recoveredLines)
+        ? detected.recoveredLines
+        : extractLegacyCfbParagraphs(new Uint8Array(detected?.buffer ?? await file.arrayBuffer()));
+      const cells = {
+        "0,0": { raw: `兼容提取数据（源格式：Excel 97-2003 .xls，保存时将另存为标准 .xlsx）`, bold: true, bg: "#fef3c7", color: "#92400e" }
+      };
+      lines.forEach((ln, idx) => {
+        const cols = String(ln).includes("\t") ? String(ln).split("\t") : [String(ln)];
+        cols.slice(0, 26).forEach((val, c) => {
+          if (val.trim()) cells[`${idx + 1},${c}`] = { raw: val.trim() };
+        });
+      });
+      this.state.isLegacyCfb = true;
+      this.state.sheets = [{ name: "兼容提取工作表", merges: [], isImported: true, dataBarsCol: -1, heatScaleCol: -1, cells }];
+    } else if (kind === "xlsx" || name.endsWith(".xlsx") || name.endsWith(".xlsm")) {
+      // Stream directly from Blob for large .xlsx / .xlsm (>4MB) to avoid giant contiguous ArrayBuffer!
       const useBlobStream = typeof Blob !== "undefined" && file instanceof Blob && !detected?.buffer;
       const source = useBlobStream ? file : (detected?.buffer ?? file);
       const sheets = await importXlsxBuffer(source, {
         onProgress: ({ sheetName, rowsParsed }) => updateProgress(`⚡ 流式解析 ${sheetName}：${rowsParsed.toLocaleString()} 行...`)
       });
+      this.state.namedRanges = (sheets && sheets.namedRanges && typeof sheets.namedRanges === "object")
+        ? { ...sheets.namedRanges }
+        : {};
       this.state.sheets = sheets.map(s => ({ ...s, merges: s.merges || [], dataBarsCol: -1, heatScaleCol: -1 }));
     } else if (kind === "ods" || name.endsWith(".ods")) {
       this.state.sheets = (await importOdsBuffer(detected?.buffer ?? await file.arrayBuffer())).map(s => ({ ...s, merges: [], isImported: true, dataBarsCol: -1, heatScaleCol: -1 }));
@@ -5427,7 +7048,7 @@ export const ExcelStudio = {
       } else {
         const text = detected?.text ?? await file.text();
         const rows = isTsv
-          ? text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n").filter(l => l !== "").map(l => l.split("\t"))
+          ? parseCsv(text, "\t")
           : parseCsv(text);
         if (rows.length > 20_000) {
           const bigRows = rows.map(r => r.join("\x1f"));
@@ -5465,10 +7086,12 @@ export const ExcelStudio = {
     this.state.title = file.name.replace(/\.[^.]+$/, "") || "导入数据表";
     this.syncActiveSheetLayout();
     this.recalcAndRender();
-    const scroller = this.tableEl?.closest(".excel-grid-scroll");
+    const scroller = this.gridContainerEl || document.getElementById("excel-grid-container");
     if (scroller) { scroller.scrollTop = 0; scroller.scrollLeft = 0; }
     const rowNote = this.ROWS > this.PAGE_ROWS ? `（${this.ROWS.toLocaleString()} 行 · 流式分页）` : "";
-    showToast(`已载入 ${file.name}${rowNote}`);
+    showToast(this.state.isLegacyCfb
+      ? `已兼容提取旧版 Excel (${file.name}) 内容，保存时将另存为 .xlsx`
+      : `已载入 ${file.name}${rowNote}`);
   },
 
   getSerializableState() {
@@ -5479,17 +7102,24 @@ export const ExcelStudio = {
     if (totalCells > 15_000) {
       return { title: this.state.title, sheets: [] };
     }
-    return this.state;
+    const { formulaAudit: _omitAudit, ...cleanState } = this.state;
+    return cleanState;
   },
 
   captureTabState() {
-    const scroller = this.tableEl?.closest(".excel-grid-scroll");
+    const scroller = this.gridContainerEl || document.getElementById("excel-grid-container");
+    const curSheet = this.currentSheet();
+    if (curSheet && !curSheet.isBig) {
+      curSheet.colWidths = { ...(this.state.colWidths || {}) };
+    }
     const clonedSheets = (this.state.sheets || []).map(s => (
       s && s.isBig ? s : JSON.parse(JSON.stringify(s))
     ));
     return {
       state: {
         ...this.state,
+        formulaAudit: null,
+        namedRanges: { ...(this.state.namedRanges || {}) },
         activeCell: { ...(this.state.activeCell || { r: 0, c: 0 }) },
         selection: { ...(this.state.selection || { r1: 0, c1: 0, r2: 0, c2: 0 }) },
         colWidths: { ...(this.state.colWidths || {}) },
@@ -5513,6 +7143,7 @@ export const ExcelStudio = {
   restoreTabState(snap) {
     if (!snap || !snap.state) return;
     this.closeFindBar?.();
+    this.closeExcelOverlays?.();
     this.editingCoord = null;
     const restoredSheets = (snap.state.sheets || []).map(s => (
       s && s.isBig ? s : JSON.parse(JSON.stringify(s))
@@ -5520,11 +7151,14 @@ export const ExcelStudio = {
     this.state = {
       ...this.state,
       ...snap.state,
+      formulaAudit: null,
+      namedRanges: { ...(snap.state.namedRanges || {}) },
       activeCell: { ...(snap.state.activeCell || { r: 0, c: 0 }) },
       selection: { ...(snap.state.selection || { r1: 0, c1: 0, r2: 0, c2: 0 }) },
       colWidths: { ...(snap.state.colWidths || {}) },
       sheets: restoredSheets.length ? restoredSheets : [{ name: "Sheet1", merges: [], cells: {} }]
     };
+    document.getElementById("excel-btn-audit-formula")?.classList.remove("active");
     this.ROWS = snap.ROWS || this.MIN_ROWS;
     this.COLS = snap.COLS || this.MIN_COLS;
     this.pageStartRow = snap.pageStartRow || 0;
@@ -5538,10 +7172,11 @@ export const ExcelStudio = {
     if (sqlInp && typeof snap.sqlQuery === "string") sqlInp.value = snap.sqlQuery;
     if (typeof this.toggleSqlPanel === "function") this.toggleSqlPanel(!!snap.sqlOpen);
 
+    this.setAltView(this.state.altView || "grid", { silent: true });
     this.syncActiveSheetLayout();
     this.recalcAndRender();
     requestAnimationFrame(() => {
-      const scroller = this.tableEl?.closest(".excel-grid-scroll");
+      const scroller = this.gridContainerEl || document.getElementById("excel-grid-container");
       if (scroller) {
         scroller.scrollTop = snap.scrollTop || 0;
         scroller.scrollLeft = snap.scrollLeft || 0;
@@ -5594,15 +7229,33 @@ export const ExcelStudio = {
     }
     const fmtSel = document.getElementById("excel-numfmt-select");
     if (fmtSel) {
-      const fVal = cell?.fmt || "general";
+      let fVal = cell?.fmt || "";
+      if (!fVal && (cell?.numFmtCode || cell?.numFmtId)) {
+        const code = String(cell.numFmtCode || "").toLowerCase();
+        const id = Number(cell.numFmtId) || 0;
+        if (id === 49 || code === "@") fVal = "text";
+        else if (id === 9 || id === 10 || code.includes("%")) fVal = "percent";
+        else if ((id >= 14 && id <= 22) || /[ymd年]/.test(code.replace(/"[^"]*"/g, ""))) fVal = "date";
+        else if (id === 11 || id === 48 || /e[+-]/i.test(code)) fVal = "scientific";
+        else if ([5, 6, 7, 8, 42, 44].includes(id) || /[¥$€£]/.test(code)) fVal = "currency";
+        else if (id === 3 || id === 4 || code.includes("#,##0")) fVal = "thousands";
+      }
+      fVal = fVal || "general";
       if ([...fmtSel.options].some(o => o.value === fVal)) fmtSel.value = fVal;
       else fmtSel.value = "general";
     }
   },
 
   jumpToNameBoxAddress(addrStr) {
-    const raw = String(addrStr || "").trim();
+    let raw = String(addrStr || "").trim();
     if (!raw) return;
+    // Resolve Defined Names (Named Ranges) first (case-insensitive)
+    if (this.state.namedRanges && typeof this.state.namedRanges === "object") {
+      const nrHit = Object.entries(this.state.namedRanges).find(([k]) => k.toLowerCase() === raw.toLowerCase());
+      if (nrHit && nrHit[1]) {
+        raw = String(nrHit[1]).replace(/^=/, "").trim();
+      }
+    }
     let targetSheetIdx = this.state.activeSheetIdx;
     let refPart = raw;
     const bangIdx = raw.lastIndexOf("!");
@@ -5616,7 +7269,7 @@ export const ExcelStudio = {
     const p1 = parseCellRef(parts[0]);
     const p2 = parts[1] ? parseCellRef(parts[1]) : p1;
     if (!p1 || !p2) {
-      showToast(`无效的单元格地址：${raw}（示例：C20、A1:D10、Sheet2!B5）`, "!");
+      showToast(`无效的单元格地址或名称：${addrStr}（示例：C20、A1:D10、Sheet2!B5）`, "!");
       this.updateFormulaBarAndStats();
       return;
     }
@@ -5637,7 +7290,7 @@ export const ExcelStudio = {
     this.state.activeCell = { r: r1, c: c1 };
     this.state.selection = { r1, c1, r2, c2 };
     this.recalcAndRender();
-    const td = this.tableEl?.querySelector(`td[data-r="${r1}"][data-c="${c1}"]`);
+    const td = this._domCellMap.get(`${r1},${c1}`) || this.tableEl?.querySelector(`td[data-r="${r1}"][data-c="${c1}"]`);
     td?.scrollIntoView({ block: "nearest", inline: "nearest" });
   },
 
@@ -5720,6 +7373,7 @@ export const ExcelStudio = {
   },
 
   openFunctionCatalogModal() {
+    if (!this.guardSheetEditable()) return;
     const cats = ["全部", ...new Set(EXCEL_FUNCTION_CATALOG.map(f => f.cat))];
     openModal({
       title: `插入 Excel 函数（内置 ${EXCEL_FUNCTION_CATALOG.length} 个常用函数）`,
@@ -5771,7 +7425,7 @@ export const ExcelStudio = {
             };
             row.ondblclick = () => {
               selectedFn = EXCEL_FUNCTION_CATALOG.find(x => x.name === row.getAttribute("data-fn-name")) || selectedFn;
-              document.getElementById("modal-confirm")?.click();
+              document.getElementById("universal-modal-confirm")?.click();
             };
           });
         };
@@ -5796,11 +7450,12 @@ export const ExcelStudio = {
   highlightFillPreviewInDom() {
     if (!this.tableEl || !this._fillDrag) return;
     const { r1, c1, r2, c2 } = this._fillDrag.target;
-    this.tableEl.querySelectorAll("td[data-r]").forEach(td => {
-      const r = Number(td.getAttribute("data-r"));
-      const c = Number(td.getAttribute("data-c"));
+    for (const [key, td] of this._domCellMap.entries()) {
+      const comma = key.indexOf(",");
+      const r = Number(key.slice(0, comma));
+      const c = Number(key.slice(comma + 1));
       td.classList.toggle("fill-preview", r >= r1 && r <= r2 && c >= c1 && c <= c2);
-    });
+    }
   },
 
   computeNextSeriesValue(srcRaws, stepOffset) {
@@ -5860,7 +7515,7 @@ export const ExcelStudio = {
   },
 
   applySmartFillDrag(src, target) {
-    if (this.isBigSheet()) return;
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     let count = 0;
@@ -5962,10 +7617,9 @@ export const ExcelStudio = {
   },
 
   doubleClickFillHandleDown() {
-    if (this.isBigSheet()) return;
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     const sheet = this.currentSheet();
     const src = this.normalizedSelection();
-    // Look at adjacent left column (or right column) to determine bottom contiguous row
     const neighborCol = src.c1 > 0 ? src.c1 - 1 : src.c2 + 1;
     let lastRow = src.r2;
     for (let r = src.r2 + 1; r < this.ROWS; r++) {
@@ -5981,7 +7635,7 @@ export const ExcelStudio = {
   },
 
   fillDownSelection() {
-    if (this.isBigSheet()) return;
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     const sel = this.normalizedSelection();
     if (sel.r2 <= sel.r1) {
       if (sel.r1 === 0) return;
@@ -5992,7 +7646,7 @@ export const ExcelStudio = {
   },
 
   fillRightSelection() {
-    if (this.isBigSheet()) return;
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     const sel = this.normalizedSelection();
     if (sel.c2 <= sel.c1) {
       if (sel.c1 === 0) return;
@@ -6062,6 +7716,7 @@ export const ExcelStudio = {
 
   applyFormatPainterToSelection() {
     if (!this._formatPainterStyle || this.isBigSheet()) return;
+    if (!this.guardSheetEditable()) { this.cancelFormatPainter(); return; }
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
@@ -6099,7 +7754,7 @@ export const ExcelStudio = {
   },
 
   adjustSelectionIndent(delta) {
-    if (this.isBigSheet()) return;
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
@@ -6116,7 +7771,7 @@ export const ExcelStudio = {
   },
 
   applyBorderPreset(preset) {
-    if (this.isBigSheet()) return;
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
@@ -6131,7 +7786,7 @@ export const ExcelStudio = {
         if (preset === "all") {
           cur.borders = { top: thin, right: thin, bottom: thin, left: thin };
           cur.border = true;
-        } else if (preset === "outer" || preset === "thick-outer") {
+        } else if (preset === "outside" || preset === "outer" || preset === "thick-outer") {
           const line = preset === "thick-outer" ? thick : thin;
           if (r === r1) b.top = line;
           if (r === r2) b.bottom = line;
@@ -6141,7 +7796,7 @@ export const ExcelStudio = {
         } else if (preset === "bottom") {
           if (r === r2) b.bottom = thin;
           cur.borders = b;
-        } else if (preset === "top-double-bottom") {
+        } else if (preset === "double-bottom" || preset === "top-double-bottom") {
           if (r === r1) b.top = thin;
           if (r === r2) b.bottom = dblBottom;
           cur.borders = b;
@@ -6158,7 +7813,7 @@ export const ExcelStudio = {
   },
 
   applySelectionNumFmt(fmtVal) {
-    if (this.isBigSheet()) return;
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
@@ -6176,6 +7831,7 @@ export const ExcelStudio = {
   },
 
   openCustomNumFmtModal() {
+    if (!this.guardSheetEditable()) return;
     const sheet = this.currentSheet();
     const { r, c } = this.state.activeCell;
     const curCode = sheet?.cells?.[`${r},${c}`]?.numFmtCode || "#,##0.00";
@@ -6221,7 +7877,7 @@ export const ExcelStudio = {
   },
 
   clearSelectionFormats() {
-    if (this.isBigSheet()) return;
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
@@ -6238,6 +7894,7 @@ export const ExcelStudio = {
   },
 
   clearSelectionAll() {
+    if (!this.guardSheetEditable()) return;
     if (this.isBigSheet()) { this.clearSelectionValues(); return; }
     this.pushUndoSnapshot();
     const sheet = this.currentSheet();
@@ -6322,12 +7979,13 @@ export const ExcelStudio = {
       showToast("超大流式表格请直接使用顶部全局筛选框或 SQL 控制台", "i");
       return;
     }
+    if (!this.guardSheetEditable()) return;
     const sheet = this.currentSheet();
     this.pushUndoSnapshot();
     if (sheet.autoFilter) {
       sheet.autoFilter = null;
       document.getElementById("excel-btn-autofilter")?.classList.remove("active");
-      this.renderGrid();
+      this.recalcAndRender();
       this.notifyChanged();
       showToast("已关闭列头自动筛选并恢复全部行");
       return;
@@ -6353,7 +8011,7 @@ export const ExcelStudio = {
       colFilters: {}
     };
     document.getElementById("excel-btn-autofilter")?.classList.add("active");
-    this.renderGrid();
+    this.recalcAndRender();
     this.notifyChanged();
     showToast(`已开启列头筛选 (${sheet.autoFilter.ref})：点击表头 ▾ 即可多选筛选或排序`);
   },
@@ -6364,7 +8022,6 @@ export const ExcelStudio = {
     if (r <= af.r1) return true;
     const filterCols = Object.keys(af.colFilters);
     if (filterCols.length === 0) return true;
-    // Empty rows past data table stay visible
     let hasAny = false;
     for (let c = af.c1; c <= af.c2; c++) {
       if (String(sheet.cells[`${r},${c}`]?.raw ?? "").trim() !== "") { hasAny = true; break; }
@@ -6467,7 +8124,7 @@ export const ExcelStudio = {
       if (af.colFilters) delete af.colFilters[col];
       pop.style.display = "none";
       this.pageStartRow = 0;
-      this.renderGrid();
+      this.recalcAndRender();
       this.notifyChanged();
       showToast(`已清除 ${colIndexToLetter(col)} 列筛选`);
     };
@@ -6477,7 +8134,7 @@ export const ExcelStudio = {
       else af.colFilters[col] = [...checked];
       pop.style.display = "none";
       this.pageStartRow = 0;
-      this.renderGrid();
+      this.recalcAndRender();
       this.notifyChanged();
       showToast(`已按 ${colIndexToLetter(col)} 列筛选（选中 ${checked.size} 项）`);
     };
@@ -6485,7 +8142,7 @@ export const ExcelStudio = {
 
   /* ---------- Conditional Formatting Rules ---------- */
   openConditionalFormatModal() {
-    if (this.isBigSheet()) return;
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
     const rangeRef = `${colIndexToLetter(c1)}${r1 + 1}:${colIndexToLetter(c2)}${r2 + 1}`;
@@ -6545,7 +8202,7 @@ export const ExcelStudio = {
           sheet.condRules = [];
           this.renderGrid();
           this.notifyChanged();
-          document.getElementById("modal-cancel")?.click();
+          document.getElementById("universal-modal-cancel")?.click();
           showToast("已清空全部条件格式规则");
         });
       },
@@ -6571,46 +8228,26 @@ export const ExcelStudio = {
     });
   },
 
-  evaluateCellCondFormat(sheet, r, c, cell) {
+  evaluateCellCondFormat(sheet, r, c, cell, precompRules = null) {
     if (!cell || !Array.isArray(sheet?.condRules) || sheet.condRules.length === 0) return null;
-    for (const rule of sheet.condRules) {
-      if (!rule || !rule.range) continue;
-      const parts = rule.range.split(":");
-      const a = parseCellRef(parts[0]);
-      const b = parseCellRef(parts[1] || parts[0]);
-      if (!a || !b) continue;
-      const r1 = Math.min(a.r, b.r), r2 = Math.max(a.r, b.r);
-      const c1 = Math.min(a.c, b.c), c2 = Math.max(a.c, b.c);
-      if (r < r1 || r > r2 || c < c1 || c > c2) continue;
+    const compiled = Array.isArray(precompRules) ? precompRules : this._precomputeCondRules(sheet);
+    const val = cell.value;
+    const str = String(val ?? "");
+    if (str === "") return null;
+    const num = typeof val === "number" ? val : Number(val);
 
-      const val = cell.value;
-      const num = typeof val === "number" ? val : Number(val);
-      const str = String(val ?? "");
-      if (str === "") continue;
+    for (let i = 0; i < compiled.length; i++) {
+      const entry = compiled[i];
+      if (r < entry.r1 || r > entry.r2 || c < entry.c1 || c > entry.c2) continue;
+      const rule = entry.rule;
       let hit = false;
       if (rule.type === "gt" && Number.isFinite(num)) hit = num > Number(rule.v1);
       else if (rule.type === "lt" && Number.isFinite(num)) hit = num < Number(rule.v1);
       else if (rule.type === "between" && Number.isFinite(num)) hit = num >= Number(rule.v1) && num <= Number(rule.v2);
       else if (rule.type === "eq") hit = str.toLowerCase() === String(rule.v1).toLowerCase() || (Number.isFinite(num) && num === Number(rule.v1));
       else if (rule.type === "contains") hit = str.toLowerCase().includes(String(rule.v1).toLowerCase());
-      else if (rule.type === "aboveAvg" && Number.isFinite(num)) {
-        let sum = 0, cnt = 0;
-        for (let rr = r1; rr <= r2; rr++) {
-          for (let cc = c1; cc <= c2; cc++) {
-            const v = sheet.cells[`${rr},${cc}`]?.value;
-            if (typeof v === "number" && Number.isFinite(v)) { sum += v; cnt++; }
-          }
-        }
-        hit = cnt > 0 && num > sum / cnt;
-      } else if (rule.type === "duplicate") {
-        let dupCnt = 0;
-        for (let rr = r1; rr <= r2; rr++) {
-          for (let cc = c1; cc <= c2; cc++) {
-            if (String(sheet.cells[`${rr},${cc}`]?.value ?? "") === str) dupCnt++;
-          }
-        }
-        hit = dupCnt > 1;
-      }
+      else if (rule.type === "aboveAvg" && Number.isFinite(num)) hit = Number.isFinite(entry.mean) && num > entry.mean;
+      else if (rule.type === "duplicate") hit = !!(entry.dupCounts && (entry.dupCounts.get(str) || 0) > 1);
       if (hit) return { bg: rule.bg, color: rule.color, bold: rule.bold };
     }
     return null;
@@ -6618,7 +8255,7 @@ export const ExcelStudio = {
 
   /* ---------- Data Validation Dropdowns & Constraints ---------- */
   openDataValidationModal() {
-    if (this.isBigSheet()) return;
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     const sheet = this.currentSheet();
     const { r1, c1, r2, c2 } = this.normalizedSelection();
     const sqref = (r1 === r2 && c1 === c2)
@@ -6659,7 +8296,7 @@ export const ExcelStudio = {
           sheet.validations = (sheet.validations || []).filter(v => v !== existing);
           this.renderGrid();
           this.notifyChanged();
-          document.getElementById("modal-cancel")?.click();
+          document.getElementById("universal-modal-cancel")?.click();
           showToast("已移除数据验证规则");
         });
       },
@@ -6755,7 +8392,7 @@ export const ExcelStudio = {
 
   /* ---------- Comments, Hyperlinks & Multi-Level Sort ---------- */
   openCellCommentModal() {
-    if (this.isBigSheet()) return;
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     const sheet = this.currentSheet();
     const { r, c } = this.state.activeCell;
     const coord = `${colIndexToLetter(c)}${r + 1}`;
@@ -6780,7 +8417,7 @@ export const ExcelStudio = {
   },
 
   openCellHyperlinkModal() {
-    if (this.isBigSheet()) return;
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     const sheet = this.currentSheet();
     const { r, c } = this.state.activeCell;
     const coord = `${colIndexToLetter(c)}${r + 1}`;
@@ -6788,15 +8425,15 @@ export const ExcelStudio = {
     openModal({
       title: `插入 / 编辑超链接 (${coord})`,
       bodyHtml: `
-        <div class="dialog-field"><label>显示文本</label><input type="text" class="dialog-input" id="hl-text-inp" value="${escapeXml(cur.raw || "")}" placeholder="如：查看官网文档" /></div>
-        <div class="dialog-field"><label>目标网址 (https:// 或 mailto:，留空则移除超链接)</label><input type="text" class="dialog-input" id="hl-url-inp" value="${escapeXml(cur.hyperlink || "")}" placeholder="https://example.com" /></div>
+        <div class="dialog-field"><label>显示文本</label><input type="text" class="dialog-input" id="hl-text-inp" value="${escapeXml(cur.raw || "")}" placeholder="如：查看官网文档 或 跳至明细表" /></div>
+        <div class="dialog-field"><label>目标链接（支持 https://、mailto: 或工作簿内跳转如 #Sheet2!A1，留空移除）</label><input type="text" class="dialog-input" id="hl-url-inp" value="${escapeXml(cur.hyperlink || "")}" placeholder="https://example.com 或 #Sheet2!A1" /></div>
       `,
       onMount: (body) => setTimeout(() => body.querySelector("#hl-url-inp")?.focus(), 20),
       onConfirm: (body) => {
         const txt = (body.querySelector("#hl-text-inp")?.value || "").trim();
         const url = (body.querySelector("#hl-url-inp")?.value || "").trim();
-        if (url && !/^(?:https?:\/\/|mailto:)/i.test(url)) {
-          showToast("请输入以 https://、http:// 或 mailto: 开头的有效链接", "!");
+        if (url && !/^(?:https?:\/\/|mailto:|#.+)/i.test(url)) {
+          showToast("请输入以 https://、http://、mailto: 或 #Sheet!A1 开头的有效链接", "!");
           return false;
         }
         this.pushUndoSnapshot();
@@ -6820,7 +8457,7 @@ export const ExcelStudio = {
   },
 
   openMultiLevelSortModal() {
-    if (this.isBigSheet()) return;
+    if (this.isBigSheet() || !this.guardSheetEditable()) return;
     const sheet = this.currentSheet();
     const colOpts = [];
     for (let c = 0; c < this.COLS; c++) {
@@ -6902,29 +8539,37 @@ export const ExcelStudio = {
     if (!menu) return;
     const { r, c } = this.state.activeCell;
     const items = kind === "col" ? [
-      { label: "在左侧插入列", act: () => this.insertColAtActive() },
+      { label: "在左侧插入列", act: () => this.insertColAtActive(0) },
+      { label: "在右侧插入列", act: () => this.insertColAtActive(1) },
       { label: "删除当前列", act: () => this.deleteActiveCol() },
       { label: "自适应列宽", act: () => this.autoFitSingleColumn(c) },
       { sep: true },
       { label: "升序排序本列 (A→Z)", act: () => this.sortByActiveColumn(true) },
       { label: "降序排序本列 (Z→A)", act: () => this.sortByActiveColumn(false) },
       { sep: true },
-      { label: "隐藏此列", act: () => { const s = this.currentSheet(); s.hiddenCols = s.hiddenCols || {}; s.hiddenCols[c] = true; this.renderGrid(); this.notifyChanged(); } },
+      { label: "隐藏此列", act: () => { if (!this.guardSheetEditable()) return; this.pushUndoSnapshot(); const s = this.currentSheet(); s.hiddenCols = s.hiddenCols || {}; s.hiddenCols[c] = true; this.recalcAndRender(); this.notifyChanged(); } },
       { label: "清除本列格式", act: () => this.clearSelectionFormats() }
     ] : kind === "row" ? [
-      { label: "在上方插入行", act: () => this.insertRowAtActive() },
+      { label: "在上方插入行", act: () => this.insertRowAtActive(0) },
+      { label: "在下方插入行", act: () => this.insertRowAtActive(1) },
       { label: "删除当前行", act: () => this.deleteActiveRow() },
       { sep: true },
-      { label: "隐藏此行", act: () => { const s = this.currentSheet(); s.hiddenRows = s.hiddenRows || {}; s.hiddenRows[r] = true; this.renderGrid(); this.notifyChanged(); } },
+      { label: "隐藏此行", act: () => { if (!this.guardSheetEditable()) return; this.pushUndoSnapshot(); const s = this.currentSheet(); s.hiddenRows = s.hiddenRows || {}; s.hiddenRows[r] = true; this.recalcAndRender(); this.notifyChanged(); } },
       { label: "清除本行内容", act: () => this.clearSelectionValues() }
     ] : [
       { label: "剪切 (⌘X)", act: () => this.copySelectionToClipboard(true) },
       { label: "复制 (⌘C)", act: () => this.copySelectionToClipboard(false) },
-      { label: "智能粘贴（含公式偏移）", act: () => this.pasteInternalClipboard(false), disabled: !this._clipboardInternal },
-      { label: "仅粘贴数值", act: () => this.pasteInternalClipboard(true), disabled: !this._clipboardInternal },
+      { label: "智能粘贴（含公式偏移）", act: () => this.pasteInternalClipboard(false) },
+      { label: "仅粘贴数值", act: () => this.pasteInternalClipboard(true) },
       { sep: true },
-      { label: "插入行 / 删除行", act: () => this.insertRowAtActive() },
-      { label: "合并单元格", act: () => this.mergeCurrentSelection() },
+      { label: "在上方插入行", act: () => this.insertRowAtActive(0) },
+      { label: "在下方插入行", act: () => this.insertRowAtActive(1) },
+      { label: "删除当前行", act: () => this.deleteActiveRow() },
+      { label: "在左侧插入列", act: () => this.insertColAtActive(0) },
+      { label: "在右侧插入列", act: () => this.insertColAtActive(1) },
+      { label: "删除当前列", act: () => this.deleteActiveCol() },
+      { sep: true },
+      { label: "合并 / 取消合并单元格", act: () => this.mergeCurrentSelection() },
       { label: "向下填充 (Ctrl+D)", act: () => this.fillDownSelection() },
       { sep: true },
       { label: "插入 / 编辑批注", act: () => this.openCellCommentModal() },
@@ -6986,7 +8631,12 @@ export const ExcelStudio = {
     }
     this.pushUndoSnapshot();
     const copy = JSON.parse(JSON.stringify(src));
-    copy.name = `${src.name} (副本)`;
+    let baseName = `${src.name} (副本)`;
+    let suffix = 2;
+    while (this.state.sheets.some(s => s && s.name.trim().toLowerCase() === baseName.toLowerCase())) {
+      baseName = `${src.name} (副本 ${suffix++})`;
+    }
+    copy.name = baseName;
     this.state.sheets.splice(idx + 1, 0, copy);
     this.state.activeSheetIdx = idx + 1;
     this.pageStartRow = 0;
@@ -7022,72 +8672,45 @@ export const ExcelStudio = {
       showToast("流式超大表暂不支持直接删空行，请先用 SQL 过滤", "i");
       return;
     }
+    if (!this.guardSheetEditable(sh)) return;
     let maxR = -1;
-    const rowMap = new Map();
+    const nonEmptyRows = new Set();
     for (const [key, cell] of Object.entries(sh.cells || {})) {
       if (!cell) continue;
-      const [r, c] = key.split(",").map(Number);
-      if (!Number.isFinite(r) || !Number.isFinite(c)) continue;
+      const comma = key.indexOf(",");
+      const r = Number(key.slice(0, comma));
+      if (!Number.isFinite(r)) continue;
       const hasVal = cell.raw !== "" && cell.raw != null && String(cell.raw).trim() !== "";
-      if (!rowMap.has(r)) rowMap.set(r, { hasVal: false, entries: [] });
-      const entry = rowMap.get(r);
       if (hasVal) {
-        entry.hasVal = true;
+        nonEmptyRows.add(r);
         if (r > maxR) maxR = r;
       }
-      entry.entries.push([c, cell]);
     }
     if (maxR < 0) {
       showToast("当前工作表暂无数据", "i");
       return;
     }
-    const rowRemap = new Map();
-    let newR = 0;
-    let removed = 0;
-    for (let r = 0; r <= maxR; r++) {
-      const info = rowMap.get(r);
-      if (info && info.hasVal) {
-        rowRemap.set(r, newR++);
-      } else {
-        removed++;
-      }
+    const emptyRowsDesc = [];
+    for (let r = maxR; r >= 0; r--) {
+      if (!nonEmptyRows.has(r)) emptyRowsDesc.push(r);
     }
-    if (removed === 0) {
+    if (emptyRowsDesc.length === 0) {
       showToast("当前数据区域内没有空白行，无需清理", "i");
       return;
     }
     this.pushUndoSnapshot();
-    const nextCells = {};
-    for (const [oldR, targetR] of rowRemap.entries()) {
-      const info = rowMap.get(oldR);
-      if (!info) continue;
-      for (const [c, cell] of info.entries) {
-        nextCells[`${targetR},${c}`] = cell;
-      }
-    }
-    sh.cells = nextCells;
-    if (Array.isArray(sh.merges) && sh.merges.length > 0) {
-      sh.merges = sh.merges
-        .filter(m => rowRemap.has(m.r1) && rowRemap.has(m.r2))
-        .map(m => ({ ...m, r1: rowRemap.get(m.r1), r2: rowRemap.get(m.r2) }));
-    }
-    if (sh.rowHeights) {
-      const nextH = {};
-      for (const [oldR, targetR] of rowRemap.entries()) {
-        if (sh.rowHeights[oldR] != null) nextH[targetR] = sh.rowHeights[oldR];
-      }
-      sh.rowHeights = nextH;
+    for (const emptyR of emptyRowsDesc) {
+      this.applyStructuralShift("row", emptyR, -1);
     }
     this.recalcAndRender();
     this.notifyChanged();
-    showToast(`已一键清理 ${removed} 行空白行，数据行已紧凑上移`);
+    showToast(`已一键清理 ${emptyRowsDesc.length} 行空白行（所有公式引用与合并区域已自动同步）`);
   },
 
   async copySelectionAsMarkdownTable() {
     const sh = this.currentSheet();
     if (!sh) return;
     let { r1, c1, r2, c2 } = this.normalizedSelection();
-    // If only a single cell is selected, smartly export the populated bounding table!
     if (r1 === r2 && c1 === c2 && !this.isBigSheet(sh)) {
       let minR = Infinity, maxR = -1, minC = Infinity, maxC = -1;
       for (const [key, cell] of Object.entries(sh.cells || {})) {
@@ -7134,7 +8757,7 @@ export const ExcelStudio = {
   },
 
   /* ========================================================================
-     v1.12.0 AirSheet Complete Pro Toolkit:
+     v1.12.0+ AirSheet Complete Pro Toolkit:
      Sparklines · Named Ranges · Formula Audit · Goal Seek · Descriptive Stats
      Flash Fill · Airtable Kanban & Gallery Views · Freeze-Here · Sheet Protect
      ======================================================================== */
@@ -7145,6 +8768,7 @@ export const ExcelStudio = {
   },
 
   openSparklineModal() {
+    if (!this.guardSheetEditable()) return;
     const { r, c } = this.state.activeCell;
     const targetCoord = `${colIndexToLetter(c)}${r + 1}`;
     const defaultRange = c > 1 ? `B${r + 1}:${colIndexToLetter(c - 1)}${r + 1}` : "B2:B7";
@@ -7209,6 +8833,7 @@ export const ExcelStudio = {
         const bindDel = () => {
           body.querySelectorAll("[data-del-nr]").forEach(btn => {
             btn.addEventListener("click", () => {
+              this.pushUndoSnapshot();
               const k = btn.getAttribute("data-del-nr");
               delete this.state.namedRanges[k];
               body.querySelector("#xl-nr-list").innerHTML = renderListHtml();
@@ -7221,15 +8846,17 @@ export const ExcelStudio = {
         bindDel();
         body.querySelector("#xl-nr-add")?.addEventListener("click", () => {
           const name = (body.querySelector("#xl-nr-name").value || "").trim().replace(/\s+/g, "_");
-          const ref = (body.querySelector("#xl-nr-ref").value || "").trim().toUpperCase();
+          const ref = (body.querySelector("#xl-nr-ref").value || "").trim();
           if (!name || !ref) { showToast("请填写名称与引用区域", "!"); return; }
+          if (/^[A-Za-z]{1,3}\d+$/.test(name)) { showToast("名称不能与单元格地址（如 A1）相同", "!"); return; }
+          this.pushUndoSnapshot();
           this.state.namedRanges[name] = ref;
           body.querySelector("#xl-nr-name").value = "";
           body.querySelector("#xl-nr-list").innerHTML = renderListHtml();
           bindDel();
           this.recalcAndRender();
           this.notifyChanged();
-          showToast(`已定义名称 ${name} = ${ref}（可在任意公式中直接使用）`);
+          showToast(`已定义名称 ${name} = ${ref}（可在任意公式或名称框中直接使用）`);
         });
       }
     });
@@ -7253,7 +8880,7 @@ export const ExcelStudio = {
       const refs = new Set();
       const s = String(formulaStr || "");
       if (!s.startsWith("=")) return refs;
-      for (const m of s.matchAll(/\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?/g)) {
+      for (const m of s.matchAll(/\$?([A-Za-z]{1,3})\$?(\d+)(?!\s*[(!])(?::\$?([A-Za-z]{1,3})\$?(\d+))?/g)) {
         const c1 = letterToColIndex(m[1]), r1 = Number(m[2]) - 1;
         if (m[3] && m[4]) {
           const c2 = letterToColIndex(m[3]), r2 = Number(m[4]) - 1;
@@ -7288,6 +8915,7 @@ export const ExcelStudio = {
       showToast("流式超大表暂不支持单变量求解", "i");
       return;
     }
+    if (!this.guardSheetEditable(sheet)) return;
     const { r, c } = this.state.activeCell;
     const defTarget = `${colIndexToLetter(c)}${r + 1}`;
     openModal({
@@ -7328,7 +8956,7 @@ export const ExcelStudio = {
             const clone = {};
             for (const [k, cell] of Object.entries(sheet.cells || {})) clone[k] = { ...cell };
             clone[vKey] = { ...(clone[vKey] || {}), raw: String(x) };
-            recalcSheetCells(clone, null, this.state.namedRanges);
+            recalcSheetCells(clone, this.state.sheets, this.state.namedRanges);
             return Number(clone[tKey]?.value);
           };
           const out = solveGoalSeek(evalAt, initGuess, targetVal);
@@ -7426,7 +9054,7 @@ export const ExcelStudio = {
 
   openFlashFillModal() {
     const sheet = this.currentSheet();
-    if (!sheet || this.isBigSheet(sheet)) return;
+    if (!sheet || this.isBigSheet(sheet) || !this.guardSheetEditable(sheet)) return;
     const { r1, c1, r2, c2 } = this.normalizedSelection();
     const targetCol = c1;
     const colLetter = colIndexToLetter(targetCol);
@@ -7479,7 +9107,9 @@ export const ExcelStudio = {
         const transformed = applyColumnTransform(coords.map(x => x.raw), mode, param);
         coords.forEach((item, idx) => {
           const k = `${item.r},${item.c}`;
-          sheet.cells[k] = { ...(sheet.cells[k] || {}), raw: transformed[idx] };
+          const nextCell = { ...(sheet.cells[k] || {}), raw: transformed[idx] };
+          delete nextCell.cachedValue;
+          sheet.cells[k] = nextCell;
         });
         this.recalcAndRender();
         this.notifyChanged();
@@ -7488,7 +9118,7 @@ export const ExcelStudio = {
     });
   },
 
-  setAltView(mode = "grid") {
+  setAltView(mode = "grid", { silent = false } = {}) {
     this.state.altView = ["grid", "kanban", "gallery"].includes(mode) ? mode : "grid";
     const isGrid = this.state.altView === "grid";
     if (this.gridContainerEl) this.gridContainerEl.style.display = isGrid ? "" : "none";
@@ -7497,8 +9127,10 @@ export const ExcelStudio = {
     document.getElementById("excel-btn-gallery")?.classList.toggle("active", this.state.altView === "gallery");
     if (!isGrid) {
       this.renderAltView();
-      showToast(this.state.altView === "kanban" ? "已切换 Airtable 看板视图（卡片左右箭头可直接更新单元格状态）" : "已切换卡片画廊视图");
-    } else {
+      if (!silent) {
+        showToast(this.state.altView === "kanban" ? "已切换 Airtable 看板视图（卡片左右箭头可直接更新单元格状态）" : "已切换卡片画廊视图");
+      }
+    } else if (!silent) {
       showToast("已返回电子表格网格视图", "i");
     }
   },
@@ -7528,7 +9160,6 @@ export const ExcelStudio = {
       if (nonEmpty) dataRows.push({ r, vals });
     }
 
-    // Auto-select best categorical grouping column for Kanban
     if (this.state.kanbanGroupCol < 0 || this.state.kanbanGroupCol >= headers.length) {
       let bestCol = Math.min(1, headers.length - 1);
       let bestScore = -1;
@@ -7613,6 +9244,7 @@ export const ExcelStudio = {
     this.altViewEl.querySelectorAll("[data-kb-move-row]").forEach(btn => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
+        if (!this.guardSheetEditable()) return;
         const rr = Number(btn.getAttribute("data-kb-move-row"));
         const nextVal = btn.getAttribute("data-kb-to");
         this.setCellRaw(rr, groupCol, nextVal);
@@ -7633,11 +9265,13 @@ export const ExcelStudio = {
     const sheet = this.currentSheet();
     this.state.freezeHeader = r > 0;
     this.state.freezeFirstCol = c > 0;
-    if (sheet) sheet.freeze = { row: r > 0 ? 1 : 0, col: c > 0 ? 1 : 0 };
+    if (sheet) sheet.freeze = (r > 0 || c > 0) ? { row: r, col: c } : null;
     document.getElementById("excel-btn-freeze")?.classList.toggle("active", this.state.freezeHeader || this.state.freezeFirstCol);
     this.renderGrid();
     this.notifyChanged();
-    showToast(`已按当前单元格 ${colIndexToLetter(c)}${r + 1} 设置窗格冻结（首行:${this.state.freezeHeader ? "冻" : "否"} · 首列:${this.state.freezeFirstCol ? "冻" : "否"}）`);
+    showToast((r > 0 || c > 0)
+      ? `已按当前单元格 ${colIndexToLetter(c)}${r + 1} 冻结前 ${r} 行 / 前 ${c} 列（完全兼容 .xlsx 双向导入导出）`
+      : "已取消全部冻结窗格");
   },
 
   toggleSheetProtection() {

@@ -84,12 +84,12 @@ export function tokenizeSql(input) {
     }
 
     // Quoted identifier (`col` or "col" or [col])
-    if (ch === "`" || ch === '"') {
-      const q = ch;
+    if (ch === "`" || ch === '"' || ch === "[") {
+      const endQ = ch === "[" ? "]" : ch;
       let j = i + 1;
       while (j < n) {
-        if (s[j] === q && s[j + 1] === q) { j += 2; continue; }
-        if (s[j] === q) { j++; break; }
+        if (s[j] === endQ && s[j + 1] === endQ) { j += 2; continue; }
+        if (s[j] === endQ) { j++; break; }
         j++;
       }
       tokens.push({ type: "ident", value: s.slice(i, j) });
@@ -541,21 +541,50 @@ function splitTopLevel(str, sep = ",") {
   return parts;
 }
 
-function splitTopLevelKeyword(str, kw) {
-  const re = new RegExp(`\\b${kw}\\b`, "i");
+function splitTopLevelKeyword(str, kw, { respectBetween = false } = {}) {
+  const re = new RegExp(`^${kw}$`, "i");
+  const btwRe = /^BETWEEN$/i;
   const parts = [];
-  let cur = "", depth = 0, inS = false, inD = false;
+  let cur = "", depth = 0, inS = false, inD = false, inB = false;
+  let pendingBetween = false;
   for (let i = 0; i < str.length; i++) {
     const ch = str[i];
-    if (ch === "'" && !inD) { inS = !inS; cur += ch; continue; }
-    if (ch === '"' && !inS) { inD = !inD; cur += ch; continue; }
-    if (!inS && !inD) {
+    if (ch === "'" && !inD && !inB) {
+      if (inS && str[i + 1] === "'") { cur += "''"; i++; continue; }
+      inS = !inS; cur += ch; continue;
+    }
+    if (ch === '"' && !inS && !inB) {
+      if (inD && str[i + 1] === '"') { cur += '""'; i++; continue; }
+      inD = !inD; cur += ch; continue;
+    }
+    if (ch === "[" && !inS && !inD && !inB) { inB = true; cur += ch; continue; }
+    if (ch === "]" && inB) {
+      if (str[i + 1] === "]") { cur += "]]"; i++; continue; }
+      inB = false; cur += ch; continue;
+    }
+    if (!inS && !inD && !inB) {
       if (ch === "(") depth++;
       else if (ch === ")") depth = Math.max(0, depth - 1);
       else if (depth === 0 && (i === 0 || !/[\w\u4e00-\u9fa5]/.test(str[i - 1]))) {
+        if (respectBetween) {
+          const bSub = str.slice(i, i + 7);
+          const bAfter = str[i + 7] || "";
+          if (btwRe.test(bSub) && !/[\w\u4e00-\u9fa5]/.test(bAfter)) {
+            pendingBetween = true;
+            cur += bSub;
+            i += 6;
+            continue;
+          }
+        }
         const sub = str.slice(i, i + kw.length);
         const after = str[i + kw.length] || "";
         if (re.test(sub) && !/[\w\u4e00-\u9fa5]/.test(after)) {
+          if (respectBetween && pendingBetween && /^AND$/i.test(kw)) {
+            pendingBetween = false;
+            cur += sub;
+            i += kw.length - 1;
+            continue;
+          }
           parts.push(cur.trim());
           cur = "";
           i += kw.length - 1;
@@ -580,12 +609,14 @@ function toComparableNum(v) {
 function resolveColIndex(colName, headers) {
   const clean = unquoteIdent(colName).trim();
   const lower = clean.toLowerCase();
-  // 1. Exact header match (case-insensitive)
+  const norm = lower.replace(/\s+/g, "");
+  // 1. Exact header match (case-insensitive, plus normalized fallback for expressions like COUNT(*))
   for (let i = 0; i < headers.length; i++) {
-    if (String(headers[i] || "").trim().toLowerCase() === lower) return i;
+    const h = String(headers[i] || "").trim().toLowerCase();
+    if (h === lower || (norm && h.replace(/\s+/g, "") === norm)) return i;
   }
   // 2. Column letter fallback (A, B, C, ... or c1, c2, ...)
-  if (/^[A-Za-z]{1,2}$/.test(clean)) {
+  if (/^[A-Za-z]{1,2}$/.test(clean) && !/['"`[\]]/.test(String(colName))) {
     let idx = 0;
     const up = clean.toUpperCase();
     for (let i = 0; i < up.length; i++) idx = idx * 26 + (up.charCodeAt(i) - 64);
@@ -607,11 +638,17 @@ function compileWherePredicate(whereStr, headers) {
     let e = expr.trim();
     // Strip wrapping parens if balanced
     while (e.startsWith("(") && e.endsWith(")")) {
-      let d = 0, wrapsAll = true, inS = false;
+      let d = 0, wrapsAll = true, inS = false, inD = false, inB = false;
       for (let i = 0; i < e.length - 1; i++) {
-        if (e[i] === "'") inS = !inS;
-        else if (!inS && e[i] === "(") d++;
-        else if (!inS && e[i] === ")") { d--; if (d === 0) { wrapsAll = false; break; } }
+        const ch = e[i];
+        if (ch === "'" && !inD && !inB) {
+          if (inS && e[i + 1] === "'") { i++; continue; }
+          inS = !inS;
+        } else if (ch === '"' && !inS && !inB) inD = !inD;
+        else if (ch === "[" && !inS && !inD) inB = true;
+        else if (ch === "]" && inB) inB = false;
+        else if (!inS && !inD && !inB && ch === "(") d++;
+        else if (!inS && !inD && !inB && ch === ")") { d--; if (d === 0) { wrapsAll = false; break; } }
       }
       if (!wrapsAll) break;
       e = e.slice(1, -1).trim();
@@ -623,7 +660,7 @@ function compileWherePredicate(whereStr, headers) {
       return (row) => fns.some(fn => fn(row));
     }
 
-    const andParts = splitTopLevelKeyword(e, "AND");
+    const andParts = splitTopLevelKeyword(e, "AND", { respectBetween: true });
     if (andParts.length > 1) {
       const fns = andParts.map(evalExpr);
       return (row) => fns.every(fn => fn(row));
@@ -646,7 +683,29 @@ function compileWherePredicate(whereStr, headers) {
       };
     }
 
-    // BETWEEN a AND b (handled before splitting AND? Wait: if BETWEEN was split by AND above, handle gracefully; also handle standalone)
+    // [NOT] BETWEEN a AND b
+    const btwM = e.match(/^(.+?)\s+(NOT\s+)?BETWEEN\s+([\s\S]+?)\s+AND\s+([\s\S]+)$/i);
+    if (btwM) {
+      const colIdx = resolveColIndex(btwM[1], headers);
+      const isNot = !!btwM[2];
+      const loLit = parseSqlValueLiteral(btwM[3]);
+      const hiLit = parseSqlValueLiteral(btwM[4]);
+      const loNum = toComparableNum(loLit);
+      const hiNum = toComparableNum(hiLit);
+      return (row) => {
+        const lv = colIdx >= 0 ? (row[colIdx] ?? "") : parseSqlValueLiteral(btwM[1]);
+        const ln = toComparableNum(lv);
+        let hit = false;
+        if (Number.isFinite(ln) && Number.isFinite(loNum) && Number.isFinite(hiNum)) {
+          hit = ln >= loNum && ln <= hiNum;
+        } else {
+          const s = String(lv ?? "").trim();
+          hit = s >= String(loLit ?? "").trim() && s <= String(hiLit ?? "").trim();
+        }
+        return isNot ? !hit : hit;
+      };
+    }
+
     // [NOT] IN (...)
     const inM = e.match(/^(.+?)\s+(NOT\s+)?IN\s*\(([\s\S]+)\)$/i);
     if (inM) {
@@ -680,14 +739,16 @@ function compileWherePredicate(whereStr, headers) {
     if (cmpM) {
       const lhsCol = resolveColIndex(cmpM[1], headers);
       const op = cmpM[2];
-      const rhsCol = resolveColIndex(cmpM[3], headers);
-      const rhsLit = parseSqlValueLiteral(cmpM[3]);
+      const rhsTrim = cmpM[3].trim();
+      const rhsIsLit = /^['"]/.test(rhsTrim);
+      const rhsCol = rhsIsLit ? -1 : resolveColIndex(rhsTrim, headers);
+      const rhsLit = parseSqlValueLiteral(rhsTrim);
       const rhsNum = toComparableNum(rhsLit);
       return (row) => {
         const lv = lhsCol >= 0 ? (row[lhsCol] ?? "") : parseSqlValueLiteral(cmpM[1]);
-        const rv = rhsCol >= 0 && !/^['"]/.test(cmpM[3].trim()) ? (row[rhsCol] ?? "") : rhsLit;
+        const rv = rhsCol >= 0 ? (row[rhsCol] ?? "") : rhsLit;
         const ln = toComparableNum(lv);
-        const rn = rhsCol >= 0 && !/^['"]/.test(cmpM[3].trim()) ? toComparableNum(rv) : rhsNum;
+        const rn = rhsCol >= 0 ? toComparableNum(rv) : rhsNum;
         const bothNum = Number.isFinite(ln) && Number.isFinite(rn);
         if (op === "=") return bothNum ? ln === rn : String(lv).trim().toLowerCase() === String(rv ?? "").trim().toLowerCase();
         if (op === "!=" || op === "<>") return bothNum ? ln !== rn : String(lv).trim().toLowerCase() !== String(rv ?? "").trim().toLowerCase();
@@ -705,12 +766,85 @@ function compileWherePredicate(whereStr, headers) {
   return evalExpr(src);
 }
 
+function evalSqlScalarTerm(rawTerm, row, headers) {
+  const t = String(rawTerm ?? "").trim();
+  if (!t) return "";
+  if ((t.startsWith("'") && t.endsWith("'")) || /^null$/i.test(t) || /^true$/i.test(t) || /^false$/i.test(t) || /^[+-]?\d+(?:\.\d+)?$/.test(t)) {
+    const lit = parseSqlValueLiteral(t);
+    return lit === null ? "" : lit;
+  }
+  const fnM = t.match(/^([A-Za-z_]+)\s*\(([\s\S]*)\)$/);
+  if (fnM) {
+    const fn = fnM[1].toUpperCase();
+    const args = splitTopLevel(fnM[2], ",").map(a => evalSqlScalarTerm(a, row, headers));
+    switch (fn) {
+      case "COALESCE":
+      case "IFNULL":
+      case "NVL": {
+        for (const v of args) {
+          if (v !== "" && v !== null && v !== undefined) return v;
+        }
+        return "";
+      }
+      case "NULLIF":
+        return String(args[0] ?? "") === String(args[1] ?? "") ? "" : (args[0] ?? "");
+      case "UPPER":
+      case "UCASE":
+        return String(args[0] ?? "").toUpperCase();
+      case "LOWER":
+      case "LCASE":
+        return String(args[0] ?? "").toLowerCase();
+      case "TRIM":
+        return String(args[0] ?? "").trim();
+      case "LENGTH":
+      case "CHAR_LENGTH":
+      case "LEN":
+        return String(args[0] ?? "").length;
+      case "CONCAT":
+        return args.map(v => String(v ?? "")).join("");
+      case "SUBSTR":
+      case "SUBSTRING": {
+        const s = String(args[0] ?? "");
+        const start = Math.max(1, Number(args[1]) || 1) - 1;
+        const len = args.length >= 3 ? Math.max(0, Number(args[2]) || 0) : s.length;
+        return s.slice(start, start + len);
+      }
+      case "REPLACE":
+        return String(args[0] ?? "").split(String(args[1] ?? "")).join(String(args[2] ?? ""));
+      case "ROUND": {
+        const n = toComparableNum(args[0]);
+        const d = args.length >= 2 ? Math.max(0, Math.min(10, Math.trunc(Number(args[1]) || 0))) : 0;
+        if (!Number.isFinite(n)) return "";
+        const f = Math.pow(10, d);
+        return Math.round(n * f) / f;
+      }
+      case "ABS": {
+        const n = toComparableNum(args[0]);
+        return Number.isFinite(n) ? Math.abs(n) : "";
+      }
+      case "CEIL":
+      case "CEILING": {
+        const n = toComparableNum(args[0]);
+        return Number.isFinite(n) ? Math.ceil(n) : "";
+      }
+      case "FLOOR": {
+        const n = toComparableNum(args[0]);
+        return Number.isFinite(n) ? Math.floor(n) : "";
+      }
+      default:
+        break;
+    }
+  }
+  const ci = resolveColIndex(t, headers);
+  return ci >= 0 ? (row[ci] ?? "") : "";
+}
+
 function parseSelectSpec(itemStr, headers) {
   const s = itemStr.trim();
   if (s === "*") return { kind: "star" };
   let expr = s;
   let alias = "";
-  const asM = s.match(/^([\s\S]+?)\s+AS\s+([`"\w\u4e00-\u9fa5-]+)$/i);
+  const asM = s.match(/^([\s\S]+?)\s+AS\s+(\[[^\]]+\]|`[^`]+`|"[^"]+"|[\w\u4e00-\u9fa5-]+)$/i);
   if (asM) {
     expr = asM[1].trim();
     alias = unquoteIdent(asM[2]);
@@ -727,15 +861,163 @@ function parseSelectSpec(itemStr, headers) {
       distinct,
       arg,
       colIdx,
+      rawExpr: `${fn}(${distinct ? "DISTINCT " : ""}${arg})`,
       label: alias || `${fn}(${arg})`
     };
   }
   const colIdx = resolveColIndex(expr, headers);
+  if (colIdx < 0 && (/^[A-Za-z_]+\s*\([\s\S]*\)$/.test(expr) || (expr.startsWith("'") && expr.endsWith("'")) || /^[+-]?\d+(?:\.\d+)?$/.test(expr))) {
+    return {
+      kind: "scalar",
+      colIdx: -1,
+      expr,
+      rawExpr: expr,
+      label: alias || expr,
+      evalRow: (row) => evalSqlScalarTerm(expr, row, headers)
+    };
+  }
   return {
     kind: "col",
     colIdx,
     expr,
+    rawExpr: expr,
     label: alias || (colIdx >= 0 ? headers[colIdx] : unquoteIdent(expr))
+  };
+}
+
+function evalAggSpecOnBucket(spec, bucket) {
+  if (spec.fn === "COUNT") {
+    if (spec.arg === "*") return bucket.length;
+    const vals = [];
+    for (let i = 0; i < bucket.length; i++) {
+      const v = spec.colIdx >= 0 ? bucket[i][spec.colIdx] : undefined;
+      if (v !== "" && v != null) vals.push(v);
+    }
+    return spec.distinct ? new Set(vals.map(String)).size : vals.length;
+  }
+  let countNum = 0, sum = 0, minNum = Infinity, maxNum = -Infinity;
+  let minStr = null, maxStr = null;
+  const seenDistinct = spec.distinct ? new Set() : null;
+  for (let i = 0; i < bucket.length; i++) {
+    const rawVal = spec.colIdx >= 0 ? bucket[i][spec.colIdx] : undefined;
+    if (rawVal === "" || rawVal == null) continue;
+    if (seenDistinct) {
+      const k = String(rawVal);
+      if (seenDistinct.has(k)) continue;
+      seenDistinct.add(k);
+    }
+    const n = toComparableNum(rawVal);
+    if (Number.isFinite(n)) {
+      countNum++;
+      sum += n;
+      if (n < minNum) minNum = n;
+      if (n > maxNum) maxNum = n;
+    } else if (spec.fn === "MIN" || spec.fn === "MAX") {
+      const sv = String(rawVal);
+      if (minStr === null || sv < minStr) minStr = sv;
+      if (maxStr === null || sv > maxStr) maxStr = sv;
+    }
+  }
+  if (spec.fn === "SUM") return countNum === 0 ? 0 : Math.round(sum * 10000) / 10000;
+  if (spec.fn === "AVG") return countNum === 0 ? 0 : Math.round((sum / countNum) * 10000) / 10000;
+  if (spec.fn === "MIN") return countNum > 0 ? minNum : (minStr ?? "");
+  if (spec.fn === "MAX") return countNum > 0 ? maxNum : (maxStr ?? "");
+  return "";
+}
+
+function parseTopLevelSelectQuery(clean) {
+  const tokens = tokenizeSql(clean);
+  let i = 0;
+  const skipWs = () => { while (i < tokens.length && (tokens[i].type === "ws" || tokens[i].type === "comment")) i++; };
+  skipWs();
+  if (i >= tokens.length || (tokens[i].upper || tokens[i].value.toUpperCase()) !== "SELECT") return null;
+  i++;
+  skipWs();
+  let isDistinct = false;
+  if (i < tokens.length && (tokens[i].upper || tokens[i].value.toUpperCase()) === "DISTINCT") {
+    isDistinct = true;
+    i++;
+    skipWs();
+  }
+
+  const clauses = { select: [], from: [], where: [], groupBy: [], having: [], orderBy: [], limit: [] };
+  let curClause = "select";
+  let depth = 0;
+
+  while (i < tokens.length) {
+    const t = tokens[i];
+    if (t.type === "punct" && t.value === "(") {
+      depth++;
+      clauses[curClause].push(t.value);
+      i++;
+      continue;
+    }
+    if (t.type === "punct" && t.value === ")") {
+      depth = Math.max(0, depth - 1);
+      clauses[curClause].push(t.value);
+      i++;
+      continue;
+    }
+    if (depth === 0 && t.type === "kw") {
+      const up = t.upper || t.value.toUpperCase();
+      let nextIdx = i + 1;
+      while (nextIdx < tokens.length && (tokens[nextIdx].type === "ws" || tokens[nextIdx].type === "comment")) nextIdx++;
+      const nextUp = nextIdx < tokens.length ? (tokens[nextIdx].upper || tokens[nextIdx].value.toUpperCase()) : "";
+
+      if (up === "FROM" && curClause === "select") { curClause = "from"; i++; continue; }
+      if (up === "WHERE" && (curClause === "select" || curClause === "from")) { curClause = "where"; i++; continue; }
+      if (up === "GROUP" && nextUp === "BY" && ["select", "from", "where"].includes(curClause)) {
+        curClause = "groupBy"; i = nextIdx + 1; continue;
+      }
+      if (up === "HAVING" && ["select", "from", "where", "groupBy"].includes(curClause)) {
+        curClause = "having"; i++; continue;
+      }
+      if (up === "ORDER" && nextUp === "BY" && ["select", "from", "where", "groupBy", "having"].includes(curClause)) {
+        curClause = "orderBy"; i = nextIdx + 1; continue;
+      }
+      if (up === "LIMIT" && curClause !== "limit") {
+        curClause = "limit"; i++; continue;
+      }
+    }
+    clauses[curClause].push(t.value);
+    i++;
+  }
+
+  const selectListRaw = clauses.select.join("").trim();
+  if (!selectListRaw) return null;
+
+  let fromName = "";
+  const fromRaw = clauses.from.join("").trim();
+  if (fromRaw) {
+    const fm = fromRaw.match(/^(\[[^\]]+\]|`[^`]+`|"[^"]+"|[\w\u4e00-\u9fa5.-]+)/);
+    if (fm) fromName = unquoteIdent(fm[1]).trim();
+  }
+
+  let limitNum = 500;
+  let offsetNum = 0;
+  const limitRaw = clauses.limit.join("").trim();
+  if (limitRaw) {
+    const lm = limitRaw.match(/^(\d+)(?:\s*(?:OFFSET|,)\s*(\d+))?$/i);
+    if (!lm) return null;
+    if (limitRaw.includes(",") && !/OFFSET/i.test(limitRaw)) {
+      offsetNum = parseInt(lm[1], 10);
+      limitNum = parseInt(lm[2], 10);
+    } else {
+      limitNum = parseInt(lm[1], 10);
+      offsetNum = lm[2] !== undefined ? parseInt(lm[2], 10) : 0;
+    }
+  }
+
+  return {
+    isDistinct,
+    selectListRaw,
+    fromName,
+    whereRaw: clauses.where.join("").trim(),
+    groupByRaw: clauses.groupBy.join("").trim(),
+    havingRaw: clauses.having.join("").trim(),
+    orderByRaw: clauses.orderBy.join("").trim(),
+    limitNum,
+    offsetNum
   };
 }
 
@@ -825,21 +1107,22 @@ export function executeSqlOnSheets(sqlQuery, sheets, activeSheetIdx = 0) {
     };
   }
 
-  // Parse SELECT [DISTINCT] <cols> [FROM <tbl>] [WHERE <cond>] [GROUP BY <cols>] [HAVING <cond>] [ORDER BY <cols>] [LIMIT <n> [OFFSET <m>]]
-  const selectM = clean.match(/^SELECT\s+(DISTINCT\s+)?([\s\S]+?)(?:\s+FROM\s+([`"\w\u4e00-\u9fa5.-]+))?(?:\s+WHERE\s+([\s\S]+?))?(?:\s+GROUP\s+BY\s+([\s\S]+?))?(?:\s+HAVING\s+([\s\S]+?))?(?:\s+ORDER\s+BY\s+([\s\S]+?))?(?:\s+LIMIT\s+(\d+)(?:\s*(?:OFFSET|,)\s*(\d+))?)?$/i);
-  if (!selectM) {
+  const parsedQuery = parseTopLevelSelectQuery(clean);
+  if (!parsedQuery) {
     throw new Error("目前表格 SQL 引擎支持 SELECT / WHERE / GROUP BY / ORDER BY / LIMIT / DESCRIBE / SHOW TABLES 查询");
   }
 
-  const isDistinct = !!selectM[1];
-  const selectListRaw = selectM[2].trim();
-  const fromName = unquoteIdent(selectM[3] || "").trim();
-  const whereRaw = (selectM[4] || "").trim();
-  const groupByRaw = (selectM[5] || "").trim();
-  const havingRaw = (selectM[6] || "").trim();
-  const orderByRaw = (selectM[7] || "").trim();
-  const limitNum = selectM[8] !== undefined ? parseInt(selectM[8], 10) : 500;
-  const offsetNum = selectM[9] !== undefined ? parseInt(selectM[9], 10) : 0;
+  const {
+    isDistinct,
+    selectListRaw,
+    fromName,
+    whereRaw,
+    groupByRaw,
+    havingRaw,
+    orderByRaw,
+    limitNum,
+    offsetNum
+  } = parsedQuery;
 
   let targetSheet = sheets[activeSheetIdx] || sheets[0];
   if (fromName && !["data", "sheet", "t", "table", "current"].includes(fromName.toLowerCase())) {
@@ -873,32 +1156,43 @@ export function executeSqlOnSheets(sqlQuery, sheets, activeSheetIdx = 0) {
       groups.set("__ALL__", []);
     }
 
+    // Collect any extra aggregate expressions referenced in HAVING that weren't in SELECT
+    const extraHavingSpecs = [];
+    if (havingRaw) {
+      const aggMatches = havingRaw.matchAll(/\b(COUNT|SUM|AVG|MIN|MAX)\s*\(\s*(?:DISTINCT\s+)?[^)]+\)/gi);
+      for (const m of aggMatches) {
+        const exprTxt = m[0].trim();
+        const norm = exprTxt.replace(/\s+/g, "").toLowerCase();
+        const exists = rawSpecs.some(sp =>
+          sp.label.replace(/\s+/g, "").toLowerCase() === norm
+          || (sp.rawExpr || "").replace(/\s+/g, "").toLowerCase() === norm
+        ) || extraHavingSpecs.some(sp => (sp.rawExpr || "").replace(/\s+/g, "").toLowerCase() === norm);
+        if (!exists) extraHavingSpecs.push(parseSelectSpec(exprTxt, headers));
+      }
+    }
+
     outColumns = rawSpecs.map(s => s.kind === "star" ? "*" : s.label);
+    const havingHeaders = [
+      ...rawSpecs.map(s => s.kind === "star" ? "*" : s.label),
+      ...rawSpecs.map(s => s.rawExpr || s.label),
+      ...extraHavingSpecs.map(s => s.rawExpr || s.label)
+    ];
+    const havingFn = havingRaw ? compileWherePredicate(havingRaw, havingHeaders) : null;
+
     for (const bucket of groups.values()) {
       const sampleRow = bucket[0] || [];
       const rowOut = rawSpecs.map(spec => {
         if (spec.kind === "col") return spec.colIdx >= 0 ? (sampleRow[spec.colIdx] ?? "") : "";
-        if (spec.kind === "agg") {
-          if (spec.fn === "COUNT") {
-            if (spec.arg === "*") return bucket.length;
-            const vals = bucket.map(r => r[spec.colIdx]).filter(v => v !== "" && v != null);
-            return spec.distinct ? new Set(vals.map(String)).size : vals.length;
-          }
-          const nums = bucket.map(r => toComparableNum(r[spec.colIdx])).filter(Number.isFinite);
-          if (nums.length === 0) return 0;
-          if (spec.fn === "SUM") return Math.round(nums.reduce((a, b) => a + b, 0) * 10000) / 10000;
-          if (spec.fn === "AVG") return Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10000) / 10000;
-          if (spec.fn === "MIN") return Math.min(...nums);
-          if (spec.fn === "MAX") return Math.max(...nums);
-        }
+        if (spec.kind === "scalar") return spec.evalRow(sampleRow);
+        if (spec.kind === "agg") return evalAggSpecOnBucket(spec, bucket);
         return "";
       });
+      if (havingFn) {
+        const extraVals = extraHavingSpecs.map(spec => evalAggSpecOnBucket(spec, bucket));
+        const augRow = [...rowOut, ...rowOut, ...extraVals];
+        if (!havingFn(augRow)) continue;
+      }
       outRows.push(rowOut);
-    }
-
-    if (havingRaw) {
-      const havingFn = compileWherePredicate(havingRaw, outColumns);
-      outRows = outRows.filter(havingFn);
     }
   } else {
     const expandedSpecs = [];
@@ -910,7 +1204,10 @@ export function executeSqlOnSheets(sqlQuery, sheets, activeSheetIdx = 0) {
       }
     }
     outColumns = expandedSpecs.map(s => s.label);
-    outRows = filtered.map(r => expandedSpecs.map(s => s.colIdx >= 0 ? (r[s.colIdx] ?? "") : ""));
+    outRows = filtered.map(r => expandedSpecs.map(s => {
+      if (s.kind === "scalar") return s.evalRow(r);
+      return s.colIdx >= 0 ? (r[s.colIdx] ?? "") : "";
+    }));
   }
 
   if (isDistinct) {
@@ -928,7 +1225,16 @@ export function executeSqlOnSheets(sqlQuery, sheets, activeSheetIdx = 0) {
       const m = part.match(/^([\s\S]+?)(?:\s+(ASC|DESC))?$/i);
       const colName = (m?.[1] || part).trim();
       const desc = (m?.[2] || "ASC").toUpperCase() === "DESC";
-      let idx = resolveColIndex(colName, outColumns);
+      let idx = -1;
+      if (/^\d+$/.test(colName)) {
+        const posIdx = parseInt(colName, 10) - 1;
+        if (posIdx >= 0 && posIdx < outColumns.length) idx = posIdx;
+      }
+      if (idx < 0) idx = resolveColIndex(colName, outColumns);
+      if (idx < 0 && hasAgg) {
+        const norm = colName.replace(/\s+/g, "").toLowerCase();
+        idx = rawSpecs.findIndex(sp => (sp.rawExpr || "").replace(/\s+/g, "").toLowerCase() === norm);
+      }
       if (idx < 0) idx = resolveColIndex(colName, headers);
       return { idx, desc };
     });

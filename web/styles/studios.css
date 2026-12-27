@@ -518,7 +518,7 @@ body.resizing-split {
   flex-wrap: wrap;
   align-content: space-around;
   justify-content: space-around;
-  opacity: 0.08;
+  opacity: 1;
   z-index: 2;
 }
 
@@ -528,7 +528,30 @@ body.resizing-split {
   font-weight: 700;
   letter-spacing: 0.08em;
   padding: 48px 36px;
+  opacity: 0.08;
   user-select: none;
+}
+
+.word-editor img.word-img-selected {
+  outline: 2px solid var(--mod-word);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media print {
+  .word-find-bar,
+  .word-table-quickbar,
+  .word-md-quickbar,
+  .word-json-quickbar,
+  .word-bigtext-bar,
+  .word-slash-menu,
+  .word-img-quickbar,
+  .floating-selection-pill,
+  .smart-figure-bar,
+  #word-md-pane,
+  #word-split-resizer {
+    display: none !important;
+  }
 }
 
 /* Prevents long file paths/URLs breaking page layout & prevents Shift+Enter justified word-gap stretching! */
@@ -916,7 +939,10 @@ body.resizing-split {
   flex: 1;
   width: 100%;
   height: 28px;
-  padding: 0 10px;
+  min-height: 28px;
+  max-height: 84px;
+  padding: 5px 10px;
+  line-height: 16px;
   border-radius: 6px;
   border: 1px solid var(--border-hairline);
   background: var(--bg-elevated);
@@ -924,6 +950,8 @@ body.resizing-split {
   font-family: var(--font-mono);
   font-size: 12.5px;
   outline: none;
+  resize: vertical;
+  overflow-y: auto;
 }
 
 .formula-input:focus {
@@ -1072,8 +1100,12 @@ body.resizing-split {
   background: var(--bg-surface);
   font-family: var(--font-mono);
   font-size: 12.5px;
+  line-height: 1.45;
   padding: 0;
   margin: 0;
+  resize: none;
+  overflow: hidden;
+  display: block;
 }
 
 .id-shield-tag {
@@ -4490,5 +4522,26 @@ body.excel-resizing-row * {
   color: #c4b5fd;
 }
 
+.pdf-annot-resize {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: #ffffff;
+  border: 2px solid #dc2626;
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+  z-index: 4;
+}
 
+.pdf-annot-item:hover .pdf-annot-resize {
+  opacity: 1;
+}
 
+.slide-thumb-card.drag-over {
+  outline: 2px dashed var(--mod-ppt);
+  outline-offset: 2px;
+}

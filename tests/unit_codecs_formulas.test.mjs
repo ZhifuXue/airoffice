@@ -59,6 +59,7 @@ import {
   formatBatesNumber
 } from "../web/js/core/studio_pro_engines.js";
 
+import zlib from "node:zlib";
 import {
   exportDocxFromBlocks,
   importDocxBuffer,
@@ -71,6 +72,7 @@ import {
   importPptxBuffer,
   buildPdfBinary,
   parsePdfBuffer,
+  parsePdfBufferAsync,
   buildZip,
   readZip,
   indexLargeDelimitedFile,
@@ -130,6 +132,7 @@ import {
   parseLiteralCellValue,
   recalcSheetCells,
   shiftFormulaRefs,
+  shiftFormulaForStructure,
   EXCEL_FUNCTION_CATALOG
 } from "../web/js/modules/excel.js";
 
@@ -2131,6 +2134,250 @@ test("21. v1.12.0 Complete 6-Studio Power Engines, Named Ranges & Inline Sparkli
   assert.equal(formatBatesNumber("CONF-", 1, 4, 0), "CONF-0001");
   assert.equal(formatBatesNumber("CONF-", 10, 5, 2), "CONF-00012");
 });
+
+/* ==========================================================================
+   TEST 22: v1.13.0 Deep Office Compatibility, FlateDecode PDF + Redaction,
+            OLE2 CFB, Rich OOXML Round-Trip, 85+ Excel Formulas, SQL & XSS
+   ========================================================================== */
+test("22. v1.13.0 Deep Office Round-Trip, FlateDecode PDF/Redaction, OLE2 CFB, 85+ Formulas, SQL & XSS Guard", async () => {
+  // 22A: Real /FlateDecode PDF with /ToUnicode CMap + /Rotate 90 + /Info Dictionary
+  const cmapStream = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap
+1 begincodespacerange <0001> <FFFF> endcodespacerange
+2 beginbfchar
+<0001> <8F7B>
+<0002> <6C27>
+endbfchar
+endcmap`;
+  const pageStream = `BT /F1 14 Tf 72 720 Td <00010002> Tj 0 -24 Td [(AirOffice) -220 (v1.13.0)] TJ ET`;
+  const deflatedPage = zlib.deflateSync(Buffer.from(pageStream, "latin1"));
+  const deflatedCmap = zlib.deflateSync(Buffer.from(cmapStream, "latin1"));
+
+  const pdfHeader = Buffer.from(
+    "%PDF-1.5\n" +
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
+    "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n" +
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /Rotate 90 /Contents 4 0 R >>\nendobj\n" +
+    `4 0 obj\n<< /Length ${deflatedPage.length} /Filter /FlateDecode >>\nstream\n`,
+    "latin1"
+  );
+  const pdfMid1 = Buffer.from(
+    "\nendstream\nendobj\n" +
+    `5 0 obj\n<< /Length ${deflatedCmap.length} /Filter /FlateDecode >>\nstream\n`,
+    "latin1"
+  );
+  const pdfTail = Buffer.from(
+    "\nendstream\nendobj\n" +
+    "6 0 obj\n<< /Title (AirOffice Spec) /Author (Security Team) >>\nendobj\n" +
+    "trailer\n<< /Root 1 0 R /Info 6 0 R >>\n%%EOF\n",
+    "latin1"
+  );
+  const flatePdfBytes = new Uint8Array(Buffer.concat([pdfHeader, deflatedPage, pdfMid1, deflatedCmap, pdfTail]));
+  const parsedFlatePdf = await parsePdfBufferAsync(flatePdfBytes);
+  assert.equal(parsedFlatePdf.title, "AirOffice Spec");
+  assert.equal(parsedFlatePdf.meta.author, "Security Team");
+  assert.equal(parsedFlatePdf.pages.length, 1);
+  assert.equal(parsedFlatePdf.pages[0].rotation, 90);
+  assert.equal(parsedFlatePdf.pages[0].textLines[0], "轻氧");
+  assert.equal(parsedFlatePdf.pages[0].textLines[1], "AirOffice v1.13.0");
+
+  // 22B: PDF Redaction irreversibly scrubs underlying text from exported PDF bytes & /AtelierData!
+  const redactedPdfBytes = buildPdfBinary([
+    {
+      title: "保密协议",
+      textLines: ["公开条款：甲乙双方友好合作", "核心机密：底价 9800 万元整", "签署日期：2026-12-27"],
+      annotations: [{ type: "redact", x: 50, y: 162, w: 380, h: 34 }]
+    }
+  ], "保密协议");
+  const rawPdfText = Buffer.from(redactedPdfBytes).toString("utf8");
+  assert.equal(rawPdfText.includes("9800"), false, "Redacted secret text MUST NOT leak inside exported PDF binary or /AtelierData!");
+  const reParsedRedacted = parsePdfBuffer(redactedPdfBytes);
+  assert.equal(reParsedRedacted.pages[0].textLines[0], "公开条款：甲乙双方友好合作");
+  assert.equal(reParsedRedacted.pages[0].textLines.some(l => l.includes("9800")), false);
+
+  // 22C: Legacy Office 97-2003 OLE2/CFB & Macro-Enabled OOXML (.docm/.xlsm/.pptm) detection + Signed-16-bit RTF
+  const cfbBytes = new Uint8Array(1024);
+  cfbBytes.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1], 0);
+  const legacyText = "旧版Office二进制段落无损提取测试";
+  for (let i = 0; i < legacyText.length; i++) {
+    const cp = legacyText.charCodeAt(i);
+    cfbBytes[512 + i * 2] = cp & 0xff;
+    cfbBytes[513 + i * 2] = (cp >> 8) & 0xff;
+  }
+  const mockCfbDoc = {
+    name: "legacy_report.doc",
+    size: cfbBytes.length,
+    async arrayBuffer() { return cfbBytes.buffer.slice(0); }
+  };
+  const detCfb = await detectAdaptiveFileType(mockCfbDoc);
+  assert.equal(detCfb.kind, "legacy-doc");
+  assert.equal(detCfb.isLegacyCfb, true);
+  assert.ok(detCfb.recoveredLines.some(l => l.includes("旧版Office二进制段落无损提取测试")));
+
+  // RTF signed-16-bit Unicode check: '轻' is U+8F7B (36731 > 32767 => signed -28805)
+  const rtfStr = exportRtfFromText([{ type: "p", align: "center", runs: [{ text: "轻氧办公 RTF 兼容", bold: true, color: "#1F4E79" }] }]);
+  assert.match(rtfStr, /\\u-28805\?/, "RTF Unicode codepoints > 32767 must be emitted as signed 16-bit integers");
+  assert.match(parseRtfToHtml(rtfStr), /轻氧办公 RTF 兼容/);
+
+  // 22D: Rich Excel OOXML Round-Trip (wrap, border, numFmt, merges, freeze, autoFilter, comments, namedRanges)
+  const xlBytes = exportXlsx([
+    {
+      name: "财务总表",
+      freeze: { rows: 1, cols: 1 },
+      merges: [{ r1: 0, c1: 0, r2: 0, c2: 1 }],
+      autoFilter: { r1: 1, c1: 0, r2: 3, c2: 2 },
+      cells: {
+        "0,0": { raw: "合并表头", value: "合并表头", bold: true, bg: "#1E3A8A", color: "#FFFFFF", align: "center" },
+        "1,0": { raw: "华东\n分部", value: "华东\n分部", wrap: true, border: true, comment: "重点营收大区" },
+        "1,1": { raw: "12500.5", value: 12500.5, numFmt: "#,##0.00", border: true },
+        "2,0": { raw: "官网", value: "官网", link: "https://github.com/ZhifuXue/airoffice" }
+      }
+    }
+  ], { namedRanges: { EastRev: "B2:B2" } });
+  const xlImported = await importXlsxBuffer(xlBytes);
+  const sh0 = xlImported[0];
+  assert.deepEqual(sh0.freeze, { row: 1, col: 1 });
+  assert.equal(sh0.merges.length, 1);
+  assert.ok(sh0.autoFilter, "autoFilter must survive XLSX round-trip");
+  assert.equal(sh0.cells["1,0"].wrap, true);
+  assert.equal(sh0.cells["1,0"].border, true);
+  assert.match(sh0.cells["1,0"].comment || "", /重点营收大区/);
+  assert.equal(sh0.cells["1,1"].numFmtCode, "#,##0.00");
+  assert.equal(sh0.cells["2,0"].hyperlink, "https://github.com/ZhifuXue/airoffice");
+  assert.match(xlImported.namedRanges?.EASTREV || "", /B2:B2$/);
+
+  // 22E: Rich PPTX OOXML Round-Trip (native <a:tbl> table, slide transition, shapes, speaker notes)
+  const pptBytes = exportPptx([
+    {
+      bg: "#0F172A",
+      transition: "push",
+      notes: "第一页演讲者备注无损保留",
+      elements: [
+        { type: "heading", x: 60, y: 50, w: 600, h: 64, text: "2027 战略目标", color: "#FFFFFF", bold: true },
+        {
+          type: "table",
+          x: 60, y: 150, w: 520, h: 160,
+          rows: [
+            ["维度", "目标值"],
+            ["启动耗时", "< 80ms"]
+          ]
+        }
+      ]
+    }
+  ]);
+  const pptImported = await importPptxBuffer(pptBytes);
+  assert.equal(pptImported.length, 1);
+  assert.equal(pptImported[0].transition, "push");
+  assert.match(pptImported[0].notes || "", /第一页演讲者备注无损保留/);
+  const tblEl = pptImported[0].elements.find(e => e.type === "table");
+  assert.ok(tblEl, "Native <a:tbl> table element must round-trip as type='table'");
+  assert.equal(tblEl.rows[1][0], "启动耗时");
+  assert.equal(tblEl.rows[1][1], "< 80ms");
+
+  // 22F: 85+ Excel Formula Engine (SUBTOTAL, OFFSET, ADDRESS, NUMBERVALUE, DATEDIF, WORKDAY, XLOOKUP, REGEX) & shiftFormulaRefs
+  assert.ok(EXCEL_FUNCTION_CATALOG.length >= 80, `Expected >= 80 cataloged Excel functions, got ${EXCEL_FUNCTION_CATALOG.length}`);
+  const fCells = {
+    "0,0": { raw: "100" },
+    "1,0": { raw: "200" }, // row 1 will be hidden to test SUBTOTAL(109, ...)
+    "2,0": { raw: "300" },
+    "3,0": { raw: "=SUBTOTAL(9, A1:A3)" },
+    "3,1": { raw: "=SUBTOTAL(109, A1:A3)" },
+    "4,0": { raw: "=OFFSET(A1, 2, 0)" },
+    "4,1": { raw: "=ADDRESS(3, 1)" },
+    "4,2": { raw: '=NUMBERVALUE("¥1,250.75")' },
+    "5,0": { raw: '=DATEDIF("2026-01-01", "2026-01-31", "D")' },
+    "5,1": { raw: '=WORKDAY("2026-01-02", 1)' }, // Friday Jan 2, 2026 + 1 workday => Monday Jan 5, 2026
+    "5,2": { raw: '=TEXTJOIN("-", TRUE, "Air", "", "Office")' },
+    "6,0": { raw: '=REGEXEXTRACT("ORD-202699", "[0-9]+")' },
+    "6,1": { raw: "=LARGE(A1:A3, 2)" },
+    "6,2": { raw: "=RANK(300, A1:A3)" }
+  };
+  const fDiags = recalcSheetCells(fCells, null, {}, { hiddenRows: { 1: true } });
+  assert.equal(fDiags.length, 0);
+  assert.equal(fCells["3,0"].value, 600, "SUBTOTAL(9) sums all rows including hidden");
+  assert.equal(fCells["3,1"].value, 400, "SUBTOTAL(109) skips hiddenRows[1]=200 => 100+300=400");
+  assert.equal(fCells["4,0"].value, 300, "OFFSET(A1,2,0) => A3=300");
+  assert.equal(fCells["4,1"].value, "$A$3");
+  assert.equal(fCells["4,2"].value, 1250.75);
+  assert.equal(fCells["5,0"].value, 30);
+  assert.equal(fCells["5,1"].value, "2026-01-05");
+  assert.equal(fCells["5,2"].value, "Air-Office");
+  assert.equal(fCells["6,0"].value, "202699");
+  assert.equal(fCells["6,1"].value, 200);
+  assert.equal(fCells["6,2"].value, 1);
+
+  // Structural formula shifting on row/col insert & delete
+  assert.equal(
+    shiftFormulaForStructure("=SUM(A2:B5)+$A$2+利润表!C4", { targetSheetName: "主表", formulaSheetName: "主表", axis: "row", index: 1, delta: 1 }),
+    "=SUM(A3:B6)+$A$3+利润表!C4"
+  );
+  assert.equal(shiftFormulaForStructure("=B2*C2", { axis: "col", index: 1, delta: 1 }), "=C2*D2");
+  assert.equal(shiftFormulaForStructure("=A2+A5", { axis: "row", index: 1, delta: -1 }), "=#REF!+A4");
+
+  // 22G: Frontend SQL Engine ([bracket] identifiers, BETWEEN ... AND ..., IN (...), HAVING, COALESCE)
+  const sqlSheets = [{
+    name: "订单表",
+    cells: {
+      "0,0": { raw: "区域", value: "区域" },
+      "0,1": { raw: "金额", value: "金额" },
+      "0,2": { raw: "折扣", value: "折扣" },
+      "1,0": { raw: "华东", value: "华东" }, "1,1": { raw: "1500", value: 1500 }, "1,2": { raw: "", value: "" },
+      "2,0": { raw: "华东", value: "华东" }, "2,1": { raw: "2500", value: 2500 }, "2,2": { raw: "100", value: 100 },
+      "3,0": { raw: "华南", value: "华南" }, "3,1": { raw: "1200", value: 1200 }, "3,2": { raw: "", value: "" },
+      "4,0": { raw: "华西", value: "华西" }, "4,1": { raw: "300", value: 300 }, "4,2": { raw: "", value: "" }
+    }
+  }];
+  const advSql = executeSqlOnSheets(
+    "SELECT [区域], COUNT(*) AS 笔数, SUM([金额]) AS 总额 FROM [订单表] WHERE [金额] BETWEEN 1000 AND 3000 AND [区域] IN ('华东', '华南') GROUP BY [区域] HAVING 总额 >= 2000 ORDER BY 总额 DESC;",
+    sqlSheets,
+    0
+  );
+  assert.equal(advSql.rows.length, 1);
+  assert.deepEqual(advSql.rows[0], ["华东", 2, 4000]);
+
+  const fnSql = executeSqlOnSheets("SELECT COALESCE([折扣], '无折扣') AS 优惠 FROM [订单表] WHERE [区域] = '华东';", sqlSheets, 0);
+  assert.deepEqual(fnSql.rows, [["无折扣"], [100]]);
+
+  // 22H: Split View XSS Sanitization & Real 6-Studio Snapshot Field Mappings
+  const hostileWordTab = {
+    id: "t_xss",
+    module: "word",
+    docKind: "word",
+    title: "XSS防御.docx",
+    snapshot: {
+      html: `<h1>安全标题</h1><iframe src="javascript:alert(1)"></iframe><img src="x" onerror="alert(2)"/><a href="javascript:evil()" onclick="steal()">恶意链接</a>`
+    }
+  };
+  const safeSplit = renderSplitPaneContentHtml(hostileWordTab);
+  assert.match(safeSplit, /安全标题/);
+  assert.doesNotMatch(safeSplit, /<iframe/i);
+  assert.doesNotMatch(safeSplit, /onerror/i);
+  assert.doesNotMatch(safeSplit, /onclick/i);
+  assert.doesNotMatch(safeSplit, /javascript:/i);
+
+  const realPptTab = {
+    id: "t_ppt_real",
+    module: "ppt",
+    docKind: "ppt",
+    title: "发布会.pptx",
+    snapshot: {
+      state: {
+        activeSlideIdx: 0,
+        slides: [{
+          bg: "#FFFFFF",
+          elements: [
+            { type: "heading", x: 60, y: 40, w: 400, h: 50, text: "路演核心页" },
+            { type: "table", x: 60, y: 120, w: 400, h: 120, rows: [["指标", "数值"], ["帧率", "60fps"]] }
+          ]
+        }]
+      }
+    }
+  };
+  const pptHover = extractTabHoverPreviewData(realPptTab);
+  assert.ok(pptHover.lines.some(s => s.includes("路演核心页")));
+  const pptSplit = renderSplitPaneContentHtml(realPptTab);
+  assert.match(pptSplit, /60fps/);
+});
+
 
 
 

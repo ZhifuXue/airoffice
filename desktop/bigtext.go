@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -10,10 +11,15 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 const (
 	bigTextThresholdBytes = 4 * 1024 * 1024 // >4 MB .sql/.log/.txt/.jsonl/.md/.json/.xml/.yaml/.conf streams from disk
+	maxBigTextSessions    = 12
 )
 
 type bigTextMeta struct {
@@ -22,6 +28,7 @@ type bigTextMeta struct {
 	FilePath   string `json:"filePath"`
 	FileSize   int64  `json:"fileSize"`
 	Kind       string `json:"kind"`
+	Encoding   string `json:"encoding,omitempty"`
 	TotalLines int    `json:"totalLines"`
 	SampleText string `json:"sampleText"`
 }
@@ -42,12 +49,15 @@ type bigTextPageResp struct {
 }
 
 type bigTextSession struct {
-	id       string
-	filePath string
-	filename string
-	fileSize int64
-	kind     string
-	offsets  []int64
+	id            string
+	filePath      string
+	filename      string
+	fileSize      int64
+	kind          string
+	encoding      string // "utf-8" | "utf-16le" | "utf-16be"
+	offsets       []int64
+	lastUsed      atomic.Int64
+	activeReaders atomic.Int32
 }
 
 // BigTextEngine streams multi-million-line .sql/.log/.txt/.jsonl/.md/.conf files directly from disk
@@ -80,16 +90,95 @@ func isBigTextPath(path string) (string, bool) {
 		return "txt", true
 	case ".md", ".markdown":
 		return "md", true
-	case ".json", ".jsonc", ".jsonl", ".ndjson":
+	case ".json", ".jsonc", ".jsonl", ".ndjson", ".geojson":
 		return "json", true
 	case ".yaml", ".yml":
 		return "yaml", true
-	case ".xml", ".svg":
+	case ".xml", ".svg", ".plist":
 		return "xml", true
-	case ".conf", ".cfg", ".ini", ".toml", ".env", ".properties":
+	case ".conf", ".cfg", ".ini", ".toml", ".env", ".properties", ".cnf":
 		return "conf", true
 	default:
 		return "", false
+	}
+}
+
+func detectBigTextEncoding(head []byte) (encoding string, bomLen int) {
+	if len(head) >= 3 && head[0] == 0xef && head[1] == 0xbb && head[2] == 0xbf {
+		return "utf-8", 3
+	}
+	if len(head) >= 2 && head[0] == 0xff && head[1] == 0xfe {
+		return "utf-16le", 2
+	}
+	if len(head) >= 2 && head[0] == 0xfe && head[1] == 0xff {
+		return "utf-16be", 2
+	}
+	// Heuristic check for BOM-less UTF-16 ASCII/CJK text
+	checkLen := len(head)
+	if checkLen > 512 {
+		checkLen = 512
+	}
+	if checkLen >= 8 {
+		evenZero, oddZero := 0, 0
+		pairs := checkLen / 2
+		for i := 0; i+1 < checkLen; i += 2 {
+			if head[i] == 0 {
+				evenZero++
+			}
+			if head[i+1] == 0 {
+				oddZero++
+			}
+		}
+		if oddZero > pairs/2 && evenZero < pairs/10 {
+			return "utf-16le", 0
+		}
+		if evenZero > pairs/2 && oddZero < pairs/10 {
+			return "utf-16be", 0
+		}
+	}
+	return "utf-8", 0
+}
+
+func decodeBigTextLineBytes(raw []byte, encoding string) string {
+	switch encoding {
+	case "utf-16le", "utf-16be":
+		le := encoding == "utf-16le"
+		n := len(raw) &^ 1
+		if n == 0 {
+			return ""
+		}
+		u16 := make([]uint16, 0, n/2)
+		for i := 0; i < n; i += 2 {
+			var v uint16
+			if le {
+				v = binary.LittleEndian.Uint16(raw[i : i+2])
+			} else {
+				v = binary.BigEndian.Uint16(raw[i : i+2])
+			}
+			if v == '\r' || v == '\n' {
+				continue
+			}
+			u16 = append(u16, v)
+		}
+		return string(utf16.Decode(u16))
+	default:
+		trimmed := bytes.TrimRight(raw, "\r\n")
+		if utf8.Valid(trimmed) {
+			return string(trimmed)
+		}
+		// Clean fallback for single-byte / legacy bytes without producing corrupt multi-byte sequences
+		runes := make([]rune, 0, len(trimmed))
+		for len(trimmed) > 0 {
+			r, size := utf8.DecodeRune(trimmed)
+			if r == utf8.RuneError && size == 1 {
+				runes = append(runes, rune(trimmed[0]))
+				trimmed = trimmed[1:]
+			} else {
+				runes = append(runes, r)
+				trimmed = trimmed[size:]
+			}
+		}
+		return string(runes)
 	}
 }
 
@@ -109,12 +198,14 @@ func (e *BigTextEngine) OpenFile(filePath string) (*bigTextMeta, error) {
 	}
 	defer f.Close()
 
-	// Fast 1 MB chunked SIMD bytes.IndexByte scanner (~8 bytes/line RAM)
+	// Fast 1 MB chunked scanner (~8 bytes/line RAM), supporting UTF-8 & 2-byte aligned UTF-16LE/BE
 	offsets := make([]int64, 0, 65536)
 	buf := make([]byte, 1024*1024)
 	var pos int64
 	var sampleBuf bytes.Buffer
 	firstChunk := true
+	encoding := "utf-8"
+	var carryByte []byte
 
 	for {
 		n, readErr := f.Read(buf)
@@ -123,9 +214,7 @@ func (e *BigTextEngine) OpenFile(filePath string) (*bigTextMeta, error) {
 			startIdx := 0
 			if firstChunk {
 				firstChunk = false
-				if n >= 3 && chunk[0] == 0xef && chunk[1] == 0xbb && chunk[2] == 0xbf {
-					startIdx = 3
-				}
+				encoding, startIdx = detectBigTextEncoding(chunk)
 				if int64(startIdx) < info.Size() {
 					offsets = append(offsets, int64(startIdx))
 				}
@@ -137,17 +226,57 @@ func (e *BigTextEngine) OpenFile(filePath string) (*bigTextMeta, error) {
 					sampleBuf.Write(chunk[startIdx : startIdx+take])
 				}
 			}
-			idx := startIdx
-			for idx < n {
-				rel := bytes.IndexByte(chunk[idx:], '\n')
-				if rel < 0 {
-					break
+
+			if encoding == "utf-16le" || encoding == "utf-16be" {
+				isLE := encoding == "utf-16le"
+				idx := startIdx
+				if len(carryByte) == 1 && idx < n {
+					var cu uint16
+					if isLE {
+						cu = uint16(carryByte[0]) | (uint16(chunk[idx]) << 8)
+					} else {
+						cu = (uint16(carryByte[0]) << 8) | uint16(chunk[idx])
+					}
+					carryByte = nil
+					idx++
+					if cu == '\n' {
+						nextOff := pos + int64(idx)
+						if nextOff < info.Size() {
+							offsets = append(offsets, nextOff)
+						}
+					}
 				}
-				nextOff := pos + int64(idx+rel+1)
-				if nextOff < info.Size() {
-					offsets = append(offsets, nextOff)
+				for idx+1 < n {
+					var cu uint16
+					if isLE {
+						cu = binary.LittleEndian.Uint16(chunk[idx : idx+2])
+					} else {
+						cu = binary.BigEndian.Uint16(chunk[idx : idx+2])
+					}
+					idx += 2
+					if cu == '\n' {
+						nextOff := pos + int64(idx)
+						if nextOff < info.Size() {
+							offsets = append(offsets, nextOff)
+						}
+					}
 				}
-				idx += rel + 1
+				if idx < n {
+					carryByte = []byte{chunk[idx]}
+				}
+			} else {
+				idx := startIdx
+				for idx < n {
+					rel := bytes.IndexByte(chunk[idx:], '\n')
+					if rel < 0 {
+						break
+					}
+					nextOff := pos + int64(idx+rel+1)
+					if nextOff < info.Size() {
+						offsets = append(offsets, nextOff)
+					}
+					idx += rel + 1
+				}
 			}
 			pos += int64(n)
 		}
@@ -169,29 +298,42 @@ func (e *BigTextEngine) OpenFile(filePath string) (*bigTextMeta, error) {
 		filename: filepath.Base(filePath),
 		fileSize: info.Size(),
 		kind:     kind,
+		encoding: encoding,
 		offsets:  offsets,
 	}
+	sess.lastUsed.Store(time.Now().UnixNano())
 
 	e.mu.Lock()
-	if len(e.sessions) >= 3 {
-		for oldID := range e.sessions {
-			delete(e.sessions, oldID)
-			if len(e.sessions) < 3 {
-				break
+	for len(e.sessions) >= maxBigTextSessions {
+		var victimID string
+		var oldestTS int64 = 1<<63 - 1
+		for id, cand := range e.sessions {
+			if cand.activeReaders.Load() > 0 {
+				continue
+			}
+			if ts := cand.lastUsed.Load(); ts < oldestTS {
+				oldestTS = ts
+				victimID = id
 			}
 		}
+		if victimID == "" {
+			break
+		}
+		delete(e.sessions, victimID)
 	}
 	e.sessions[sid] = sess
 	e.mu.Unlock()
 
+	sampleStr := decodeBigTextLineBytes(sampleBuf.Bytes(), encoding)
 	return &bigTextMeta{
 		SessionID:  sid,
 		Filename:   sess.filename,
 		FilePath:   filePath,
 		FileSize:   info.Size(),
 		Kind:       kind,
+		Encoding:   encoding,
 		TotalLines: len(offsets),
-		SampleText: sampleBuf.String(),
+		SampleText: sampleStr,
 	}, nil
 }
 
@@ -205,10 +347,15 @@ func (e *BigTextEngine) ReadPage(sessionID string, startLine, limit int, query s
 
 	e.mu.RLock()
 	sess, ok := e.sessions[sessionID]
+	if ok {
+		sess.activeReaders.Add(1)
+		sess.lastUsed.Store(time.Now().UnixNano())
+	}
 	e.mu.RUnlock()
 	if !ok {
 		return nil, fmt.Errorf("bigtext session not found")
 	}
+	defer sess.activeReaders.Add(-1)
 
 	total := len(sess.offsets)
 	resp := &bigTextPageResp{
@@ -267,8 +414,10 @@ func (e *BigTextEngine) ReadPage(sessionID string, startLine, limit int, query s
 			if relEnd > n {
 				relEnd = n
 			}
-			lineBytes := bytes.TrimRight(raw[relStart:relEnd], "\r\n")
-			out = append(out, bigTextLineDTO{L: idx, Text: string(lineBytes)})
+			out = append(out, bigTextLineDTO{
+				L:    idx,
+				Text: decodeBigTextLineBytes(raw[relStart:relEnd], sess.encoding),
+			})
 		}
 		return out, nil
 	}

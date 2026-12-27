@@ -503,6 +503,12 @@ func buildDarwinMainMenu(app objc.ID) {
 	addDarwinCustomMenuItem(fileMenu, "新建文字文档", "", 0, func() {
 		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.createBlankDocument && window.AirOfficeApp.createBlankDocument("word")`)
 	})
+	addDarwinCustomMenuItem(fileMenu, "新建 Markdown 笔记", "", 0, func() {
+		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.createBlankDocument && window.AirOfficeApp.createBlankDocument("md")`)
+	})
+	addDarwinCustomMenuItem(fileMenu, "新建 JSON 结构化文档", "", 0, func() {
+		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.createBlankDocument && window.AirOfficeApp.createBlankDocument("json")`)
+	})
 	addDarwinCustomMenuItem(fileMenu, "新建数据表格", "", 0, func() {
 		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.createBlankDocument && window.AirOfficeApp.createBlankDocument("excel")`)
 	})
@@ -661,6 +667,7 @@ func closePlatformNativeWindow() {
 				}
 				if darwinMainApp != 0 {
 					darwinMainApp.Send(objcSel("stop:"), objc.ID(0))
+					postDarwinWakeEvent(darwinMainApp)
 				}
 			})
 		})

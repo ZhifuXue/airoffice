@@ -87,10 +87,35 @@ function getPlaceholderInfo(spXml) {
   };
 }
 
+function slicePptXmlRoot(xml) {
+  if (!xml) return "";
+  const m = xml.match(/<p:(?:sld|sldLayout|sldMaster|notes)\b[^>]*>/i);
+  if (!m) return xml;
+  return xml.slice(m.index + m[0].length);
+}
+
+function resolveOverrideClrMap(xml, inheritedClrMap) {
+  if (!xml || !xml.includes("overrideClrMapping")) return inheritedClrMap;
+  const ovM = xml.match(/<a:overrideClrMapping\b[^>]*\/?>/i);
+  if (!ovM) return inheritedClrMap;
+  return parseColorMap(ovM[0]) || inheritedClrMap;
+}
+
+function parseSlideTransitionXml(xml) {
+  if (!xml || !xml.includes("<p:transition")) return "";
+  const trM = xml.match(/<p:transition\b[^>]*>([\s\S]*?)<\/p:transition>/i);
+  if (!trM) return "";
+  const inner = trM[1];
+  if (/<p:push\b/i.test(inner)) return "push";
+  if (/<p:zoom\b|<p14:warp\b/i.test(inner)) return "zoom";
+  if (/<p:fade\b|<p:dissolve\b|<p:wipe\b|<p:cut\b/i.test(inner)) return "fade";
+  return "fade";
+}
+
 function indexPlaceholders(xml, themeColors, clrMap) {
   const map = new Map();
   if (!xml) return map;
-  const cSld = ooxmlGetChild(xml.replace(/^[\s\S]*?<p:(?:sldLayout|sldMaster)[^>]*>/, ""), "p:cSld");
+  const cSld = ooxmlGetChild(slicePptXmlRoot(xml), "p:cSld");
   const spTree = cSld ? ooxmlGetChild(cSld.inner, "p:spTree") : null;
   if (!spTree) return map;
 
@@ -179,26 +204,30 @@ function parseMasterTxStyles(masterXml, themeColors, clrMap) {
   for (const [key, tag] of [["title", "p:titleStyle"], ["body", "p:bodyStyle"], ["other", "p:otherStyle"]]) {
     const blk = ooxmlGetChild(txStyles, tag);
     if (!blk) continue;
-    const lvl1 = ooxmlGetChild(blk.inner, "a:lvl1pPr");
-    if (!lvl1) continue;
-    const align = mapPptAlign(ooxmlGetAttr(lvl1.openTag, "algn"));
-    const defRPr = ooxmlGetChild(lvl1.inner, "a:defRPr");
-    let fontSizePt = 0, color = "", bold = false;
-    if (defRPr) {
-      const sz = Number(ooxmlGetAttr(defRPr.openTag, "sz") || "0");
-      if (sz > 0) fontSizePt = sz / 100;
-      if (ooxmlGetAttr(defRPr.openTag, "b") === "1") bold = true;
-      const sf = ooxmlGetChild(defRPr.inner, "a:solidFill");
-      if (sf) color = resolveDrawingColor(sf.inner, themeColors, clrMap);
+    const levels = {};
+    for (let lv = 1; lv <= 9; lv++) {
+      const lvlEl = ooxmlGetChild(blk.inner, `a:lvl${lv}pPr`);
+      if (!lvlEl) continue;
+      const align = mapPptAlign(ooxmlGetAttr(lvlEl.openTag, "algn"));
+      const defRPr = ooxmlGetChild(lvlEl.inner, "a:defRPr");
+      let fontSizePt = 0, color = "", bold = false;
+      if (defRPr) {
+        const sz = Number(ooxmlGetAttr(defRPr.openTag, "sz") || "0");
+        if (sz > 0) fontSizePt = sz / 100;
+        if (ooxmlGetAttr(defRPr.openTag, "b") === "1") bold = true;
+        const sf = ooxmlGetChild(defRPr.inner, "a:solidFill");
+        if (sf) color = resolveDrawingColor(sf.inner, themeColors, clrMap);
+      }
+      levels[lv - 1] = { fontSizePt, color, bold, align };
     }
-    res[key] = { fontSizePt, color, bold, align };
+    res[key] = { ...(levels[0] || {}), levels };
   }
   return res;
 }
 
 function resolveSlideBackground(xml, themeColors, clrMap, mediaMap) {
   if (!xml) return null;
-  const cSld = ooxmlGetChild(xml.replace(/^[\s\S]*?<p:(?:sld|sldLayout|sldMaster)[^>]*>/, ""), "p:cSld");
+  const cSld = ooxmlGetChild(slicePptXmlRoot(xml), "p:cSld");
   if (!cSld) return null;
   const bgEl = ooxmlGetChild(cSld.inner, "p:bg");
   if (!bgEl) return null;
@@ -287,7 +316,7 @@ function parsePptLstStyle(txBodyXml, ctx) {
   const levels = {};
   const lstEl = ooxmlGetChild(txBodyXml, "a:lstStyle");
   if (!lstEl) return levels;
-  for (let lv = 1; lv <= 5; lv++) {
+  for (let lv = 1; lv <= 9; lv++) {
     const lvlEl = ooxmlGetChild(lstEl.inner, `a:lvl${lv}pPr`);
     if (!lvlEl) continue;
     const align = mapPptAlign(ooxmlGetAttr(lvlEl.openTag, "algn"));
@@ -339,15 +368,17 @@ function parsePptTextBody(txBodyXml, ctx, defaults = {}) {
   const defColor = defaults.color || "#181715";
   const defBold = !!defaults.bold;
   const defAlign = defaults.align || "left";
+  const masterLevels = defaults.masterLevels || null;
 
   for (const pEl of pEls) {
     const pPr = ooxmlGetChild(pEl.inner, "a:pPr");
     const lvl = pPr ? (parseInt(ooxmlGetAttr(pPr.openTag, "lvl") || "0", 10) || 0) : 0;
     const lvlSpec = lstLevels[lvl] || lstLevels[0] || null;
+    const mLvlSpec = masterLevels?.[lvl] || null;
     const pDefRPrEl = pPr ? ooxmlGetChild(pPr.inner, "a:defRPr") : null;
     const pDefRPr = pDefRPrEl ? parsePptRunProps(pDefRPrEl, ctx) : {};
 
-    const align = (pPr ? mapPptAlign(ooxmlGetAttr(pPr.openTag, "algn")) : "") || lvlSpec?.align || defAlign;
+    const align = (pPr ? mapPptAlign(ooxmlGetAttr(pPr.openTag, "algn")) : "") || lvlSpec?.align || mLvlSpec?.align || defAlign;
     if (!firstAlign) firstAlign = align;
     const rawMarL = pPr ? Math.round((Number(ooxmlGetAttr(pPr.openTag, "marL") || "0")) * ctx.emuToPxX) : 0;
     const marL = rawMarL > 0 ? rawMarL : (lvlSpec?.marL || 0);
@@ -384,12 +415,12 @@ function parsePptTextBody(txBodyXml, ctx, defaults = {}) {
     const runHtmlParts = [];
     const runTextParts = [];
     const baseRun = {
-      fontSizePt: defPt,
-      bold: defBold,
+      fontSizePt: mLvlSpec?.fontSizePt || defPt,
+      bold: mLvlSpec?.bold ?? defBold,
       italic: false,
       underline: false,
       strike: false,
-      color: defColor,
+      color: mLvlSpec?.color || defColor,
       fontFamily: "",
       ...(lvlSpec?.defRPr || {}),
       ...pDefRPr
@@ -461,7 +492,9 @@ function parsePptTextBody(txBodyXml, ctx, defaults = {}) {
 function parsePptTableStylesXml(tableStylesXml, themeColors) {
   const map = new Map();
   if (!tableStylesXml) return map;
-  const body = tableStylesXml.replace(/^[\s\S]*?<a:tblStyleLst[^>]*>/, "");
+  const lstOpen = tableStylesXml.indexOf("<a:tblStyleLst");
+  const lstStart = lstOpen !== -1 ? tableStylesXml.indexOf(">", lstOpen) + 1 : 0;
+  const body = tableStylesXml.slice(lstStart);
   for (const ts of ooxmlIterDirect(body, new Set(["a:tblStyle"]))) {
     const styleId = ooxmlGetAttr(ts.openTag, "styleId").toUpperCase();
     if (!styleId) continue;
@@ -522,8 +555,6 @@ function parsePptTableElement(tblEl, pos, ctx, id) {
   const tsIdEl = tblPr ? ooxmlGetChild(tblPr.inner, "a:tableStyleId") : null;
   const tsId = tsIdEl ? tsIdEl.inner.trim().toUpperCase() : "";
   let tblStyle = (tsId && ctx.tableStyles) ? (ctx.tableStyles.get(tsId) || null) : null;
-  // Built-in PowerPoint table style GUIDs aren't always duplicated into ppt/tableStyles.xml;
-  // synthesize a clean theme-accent fallback when firstRow/bandRow flags are enabled!
   if (!tblStyle && (firstRowOn || bandRowOn)) {
     const accentHex = ctx.theme?.colors?.accent1 || DEFAULT_OFFICE_THEME_COLORS.accent1 || "4472C4";
     const accentCss = `#${accentHex}`;
@@ -564,7 +595,6 @@ function parsePptTableElement(tblEl, pos, ctx, id) {
       const colspan = Math.max(1, parseInt(ooxmlGetAttr(tc.openTag, "gridSpan") || "1", 10) || 1);
       const rowspan = Math.max(1, parseInt(ooxmlGetAttr(tc.openTag, "rowSpan") || "1", 10) || 1);
 
-      // Resolve table style conditional fill & text style
       let styleBg = "";
       let stylePrimary = "";
       let styleTxColor = "";
@@ -771,6 +801,7 @@ function parseSpTreeElements(spTreeInner, ctx, groupTransform = null, out = [], 
           chartType: parsedChart.chartType,
           labels: parsedChart.labels,
           values: parsedChart.values,
+          series: parsedChart.series,
           accent: `#${ctx.theme.colors.accent1 || "4F81BD"}`,
           bg: ctx.isDarkSlide ? "rgba(255,255,255,0.06)" : "#ffffff",
           fg: ctx.isDarkSlide ? "#f5f1e8" : "#181715"
@@ -815,7 +846,8 @@ function parseSpTreeElements(spTreeInner, ctx, groupTransform = null, out = [], 
         fontSizePt: inherited?.defFontSizePt || masterStyle?.fontSizePt || (isTitlePh ? 32 : 16),
         color: inherited?.defColor || masterStyle?.color || styleFb.fontColor || defaultContrastColor,
         bold: inherited?.defBold || masterStyle?.bold || isTitlePh,
-        align: inherited?.defAlign || masterStyle?.align || "left"
+        align: inherited?.defAlign || masterStyle?.align || "left",
+        masterLevels: masterStyle?.levels || null
       });
 
       const hasVisibleStroke = !!(stroke && !stroke.none && stroke.color !== "transparent");
@@ -903,7 +935,6 @@ export async function importPptxRich(zip) {
   const tableStylesXml = zip.has("ppt/tableStyles.xml") ? zip.getText("ppt/tableStyles.xml") : "";
   const defaultTableStyles = parsePptTableStylesXml(tableStylesXml, defaultTheme.colors);
 
-  // Helper to load media map from a .rels map
   const buildMediaMap = (relsMap) => {
     const mMap = new Map();
     for (const [rId, rel] of relsMap.entries()) {
@@ -919,7 +950,6 @@ export async function importPptxRich(zip) {
     return mMap;
   };
 
-  // Cache parsed layouts & masters
   const layoutCache = new Map();
   const masterCache = new Map();
 
@@ -962,7 +992,7 @@ export async function importPptxRich(zip) {
       }
     }
     const theme = master?.theme || defaultTheme;
-    const clrMap = master?.clrMap || null;
+    const clrMap = resolveOverrideClrMap(xml, master?.clrMap || null);
     const mediaMap = buildMediaMap(rels);
     const bg = resolveSlideBackground(xml, theme.colors, clrMap, mediaMap);
     const phMap = indexPlaceholders(xml, theme.colors, clrMap);
@@ -972,6 +1002,7 @@ export async function importPptxRich(zip) {
   };
 
   const slides = [];
+  let deckTransition = "";
   for (let sIdx = 0; sIdx < slidePaths.length; sIdx++) {
     const sf = slidePaths[sIdx];
     const xml = zip.getText(sf);
@@ -990,7 +1021,9 @@ export async function importPptxRich(zip) {
         layout = loadLayout(rel.fullPath);
       } else if (/\/notesSlide$/i.test(rel.type) && zip.has(rel.fullPath)) {
         const nXml = zip.getText(rel.fullPath);
-        const spList = ooxmlIterDirect(nXml.replace(/^[\s\S]*?<p:spTree[^>]*>/, ""), new Set(["p:sp"]));
+        const nTreeOpen = nXml.indexOf("<p:spTree");
+        const nTreeStart = nTreeOpen !== -1 ? nXml.indexOf(">", nTreeOpen) + 1 : 0;
+        const spList = ooxmlIterDirect(nXml.slice(nTreeStart), new Set(["p:sp"]));
         const noteLines = [];
         for (const nsp of spList) {
           const ph = getPlaceholderInfo(nsp.inner);
@@ -1008,7 +1041,7 @@ export async function importPptxRich(zip) {
 
     const master = layout?.master || null;
     const theme = layout?.theme || defaultTheme;
-    const clrMap = layout?.clrMap || null;
+    const clrMap = resolveOverrideClrMap(xml, layout?.clrMap || null);
     const mediaMap = buildMediaMap(slideRels);
     const tableStyles = (theme === defaultTheme || !tableStylesXml)
       ? defaultTableStyles
@@ -1019,6 +1052,8 @@ export async function importPptxRich(zip) {
       || master?.bg
       || { kind: "solid", css: "#ffffff", primaryColor: "#ffffff" };
     const isDarkSlide = !!(bgObj.primaryColor?.startsWith("#") && ooxmlColorLuminance(bgObj.primaryColor) < 130);
+    const slideTransition = parseSlideTransitionXml(xml);
+    if (slideTransition && !deckTransition) deckTransition = slideTransition;
 
     const elements = [];
     const baseCtx = {
@@ -1034,19 +1069,17 @@ export async function importPptxRich(zip) {
       masterTxStyles: master?.txStyles || { title: {}, body: {}, other: {} }
     };
 
-    // Decorative non-placeholder shapes from master & layout behind slide content
     const showMasterSp = !/<p:sld[^>]*showMasterSp="0"/i.test(xml);
     if (showMasterSp && master?.xml) {
-      const mTree = ooxmlGetChild(ooxmlGetChild(master.xml.replace(/^[\s\S]*?<p:sldMaster[^>]*>/, ""), "p:cSld")?.inner || "", "p:spTree");
+      const mTree = ooxmlGetChild(ooxmlGetChild(slicePptXmlRoot(master.xml), "p:cSld")?.inner || "", "p:spTree");
       if (mTree) parseSpTreeElements(mTree.inner, { ...baseCtx, mediaMap: master.mediaMap }, null, elements, `m_${sIdx}`, true);
     }
     if (showMasterSp && layout?.xml) {
-      const lTree = ooxmlGetChild(ooxmlGetChild(layout.xml.replace(/^[\s\S]*?<p:sldLayout[^>]*>/, ""), "p:cSld")?.inner || "", "p:spTree");
+      const lTree = ooxmlGetChild(ooxmlGetChild(slicePptXmlRoot(layout.xml), "p:cSld")?.inner || "", "p:spTree");
       if (lTree) parseSpTreeElements(lTree.inner, { ...baseCtx, mediaMap: layout.mediaMap }, null, elements, `l_${sIdx}`, true);
     }
 
-    // Actual slide elements
-    const cSld = ooxmlGetChild(xml.replace(/^[\s\S]*?<p:sld[^>]*>/, ""), "p:cSld");
+    const cSld = ooxmlGetChild(slicePptXmlRoot(xml), "p:cSld");
     const spTree = cSld ? ooxmlGetChild(cSld.inner, "p:spTree") : null;
     if (spTree) {
       parseSpTreeElements(spTree.inner, { ...baseCtx, mediaMap, chartMap }, null, elements, `s${sIdx}_el`, false);
@@ -1058,25 +1091,93 @@ export async function importPptxRich(zip) {
       bgColor: bgObj.primaryColor || "#ffffff",
       slideW,
       slideH,
+      transition: slideTransition || "",
       notes: notesText,
       elements
     });
   }
 
+  if (deckTransition) slides.transition = deckTransition;
   return slides;
 }
 
-/* ---------- High-Fidelity .pptx Exporter (Preserves Bg, Geometry, Colors, Images & Tables) ---------- */
+/* ---------- High-Fidelity .pptx Exporter (Preserves Bg, Geometry, Colors, Diagrams, Images & Tables) ---------- */
+function parseCssColorRgba(css, fallbackHex = "") {
+  const s = String(css || "").trim();
+  if (s === "transparent" || s === "none") return null;
+  if (!s) return fallbackHex ? { hex: fallbackHex.replace(/^#/, "").toUpperCase(), alpha: 1 } : null;
+  const hex8 = s.match(/#([0-9A-Fa-f]{8})\b/);
+  if (hex8) {
+    const h = hex8[1];
+    const alpha = parseInt(h.slice(6, 8), 16) / 255;
+    if (alpha <= 0.004) return null;
+    return { hex: h.slice(0, 6).toUpperCase(), alpha };
+  }
+  const hex6 = s.match(/#([0-9A-Fa-f]{6})\b/);
+  if (hex6) return { hex: hex6[1].toUpperCase(), alpha: 1 };
+  const hex3 = s.match(/#([0-9A-Fa-f]{3})\b/);
+  if (hex3) {
+    const h = hex3[1];
+    return { hex: (h[0] + h[0] + h[1] + h[1] + h[2] + h[2]).toUpperCase(), alpha: 1 };
+  }
+  const rgbaM = s.match(/rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*[,/]\s*(\d*(?:\.\d+)?%?))?\s*\)/i);
+  if (rgbaM) {
+    const r = Math.max(0, Math.min(255, Math.round(Number(rgbaM[1]))));
+    const g = Math.max(0, Math.min(255, Math.round(Number(rgbaM[2]))));
+    const b = Math.max(0, Math.min(255, Math.round(Number(rgbaM[3]))));
+    let alpha = 1;
+    if (rgbaM[4] !== undefined && rgbaM[4] !== "") {
+      alpha = rgbaM[4].endsWith("%") ? Number(rgbaM[4].slice(0, -1)) / 100 : Number(rgbaM[4]);
+    }
+    if (!Number.isFinite(alpha)) alpha = 1;
+    alpha = Math.max(0, Math.min(1, alpha));
+    if (alpha <= 0.004) return null;
+    const hex = [r, g, b].map(v => v.toString(16).padStart(2, "0")).join("").toUpperCase();
+    return { hex, alpha };
+  }
+  return fallbackHex ? { hex: fallbackHex.replace(/^#/, "").toUpperCase(), alpha: 1 } : null;
+}
+
 function hexColorOnly(css, fallback = "181715") {
-  const m = String(css || "").match(/#([0-9A-Fa-f]{6})/);
-  return m ? m[1].toUpperCase() : fallback;
+  const parsed = parseCssColorRgba(css, "");
+  return parsed ? parsed.hex : String(fallback || "181715").replace(/^#/, "").toUpperCase();
+}
+
+function buildPptSrgbClrXml(parsed) {
+  if (!parsed) return "";
+  if (parsed.alpha < 0.996) {
+    return `<a:srgbClr val="${parsed.hex}"><a:alpha val="${Math.max(100, Math.min(100000, Math.round(parsed.alpha * 100000)))}"/></a:srgbClr>`;
+  }
+  return `<a:srgbClr val="${parsed.hex}"/>`;
+}
+
+function buildPptSolidFillXml(css, noFillFallback = "<a:noFill/>") {
+  const parsed = parseCssColorRgba(css, "");
+  if (!parsed) return noFillFallback;
+  return `<a:solidFill>${buildPptSrgbClrXml(parsed)}</a:solidFill>`;
 }
 
 function dataUrlToBytes(dataUrl) {
-  const m = String(dataUrl || "").match(/^data:image\/(png|jpeg|jpg|gif|webp);base64,(.+)$/i);
+  const str = String(dataUrl || "");
+  const svgM = str.match(/^data:image\/svg\+xml(?:;charset=[^;,]+)?;(base64,)?([\s\S]+)$/i);
+  if (svgM) {
+    if (svgM[1]) {
+      const b64 = svgM[2].trim();
+      if (typeof atob === "function") {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return { ext: "svg", bytes };
+      }
+      return { ext: "svg", bytes: new Uint8Array(Buffer.from(b64, "base64")) };
+    }
+    const rawSvg = decodeURIComponent(svgM[2]);
+    return { ext: "svg", bytes: new TextEncoder().encode(rawSvg) };
+  }
+  const m = str.match(/^data:image\/(png|jpeg|jpg|gif|webp|bmp);base64,([\s\S]+)$/i);
   if (!m) return null;
   const ext = m[1].toLowerCase() === "jpeg" ? "jpg" : m[1].toLowerCase();
-  const b64 = m[2];
+  const b64 = m[2].trim();
   let bytes;
   if (typeof atob === "function") {
     const bin = atob(b64);
@@ -1098,16 +1199,17 @@ const PPT_VALID_PRST_GEOMS = new Set([
 function buildPptGradientFillXml(cssBg) {
   const s = String(cssBg || "");
   if (!/linear-gradient/i.test(s)) return null;
-  const hexes = s.match(/#[0-9A-Fa-f]{6}/g);
-  if (!hexes || hexes.length < 2) return null;
+  const colorTokens = s.match(/#[0-9A-Fa-f]{3,8}\b|rgba?\([^)]+\)/gi);
+  const parsedStops = (colorTokens || []).map(t => parseCssColorRgba(t, "")).filter(Boolean);
+  if (parsedStops.length < 2) return null;
   const degM = s.match(/(-?\d+(?:\.\d+)?)deg/i);
   const cssDeg = degM ? Number(degM[1]) : 135;
   // OOXML linear gradient angle: 0° is left->right (CSS 90°), increases clockwise
   const ooxmlDeg = ((cssDeg - 90) % 360 + 360) % 360;
   const ang = Math.round(ooxmlDeg * 60000);
-  const stops = hexes.map((h, i) => {
-    const pos = Math.round((i / (hexes.length - 1)) * 100000);
-    return `<a:gs pos="${pos}"><a:srgbClr val="${h.slice(1).toUpperCase()}"/></a:gs>`;
+  const stops = parsedStops.map((st, i) => {
+    const pos = Math.round((i / (parsedStops.length - 1)) * 100000);
+    return `<a:gs pos="${pos}">${buildPptSrgbClrXml(st)}</a:gs>`;
   }).join("");
   return `<a:gradFill><a:gsLst>${stops}</a:gsLst><a:lin ang="${ang}" scaled="1"/></a:gradFill>`;
 }
@@ -1122,18 +1224,27 @@ function buildNativeChartXml(el) {
   }
   if (!labels) labels = ["Q1", "Q2", "Q3", "Q4"];
   if (!values) values = [25, 50, 75, 100];
-  const n = Math.min(labels.length, values.length);
-  const accentHex = hexColorOnly(el.accent, "2563EB");
-  const piePalette = ["2563EB", "0EA5E9", "10B981", "F59E0B", "EF4444", "8B5CF6", "EC4899", "14B8A6"];
 
-  const catPts = Array.from({ length: n }, (_, i) => `<c:pt idx="${i}"><c:v>${ooxmlEscape(labels[i])}</c:v></c:pt>`).join("");
-  const valPts = Array.from({ length: n }, (_, i) => `<c:pt idx="${i}"><c:v>${Number.isFinite(Number(values[i])) ? Number(values[i]) : 0}</c:v></c:pt>`).join("");
+  const accentHex = hexColorOnly(el.accent, "2563EB");
+  const seriesPalette = [accentHex, "0EA5E9", "10B981", "F59E0B", "EF4444", "8B5CF6", "EC4899", "14B8A6"];
   const isPie = el.chartType === "pie";
-  const serSpPr = isPie
-    ? Array.from({ length: n }, (_, i) => `<c:dPt><c:idx val="${i}"/><c:spPr><a:solidFill><a:srgbClr val="${piePalette[i % piePalette.length]}"/></a:solidFill></c:spPr></c:dPt>`).join("")
-    : `<c:spPr><a:solidFill><a:srgbClr val="${accentHex}"/></a:solidFill></c:spPr>`;
-  // Strict ECMA-376 standalone chart uses <c:strLit>/<c:numLit> (no dangling <c:strRef> without <c:f>!)
-  const serXml = `<c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>${title}</c:v></c:tx>${serSpPr}<c:cat><c:strLit><c:ptCount val="${n}"/>${catPts}</c:strLit></c:cat><c:val><c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="${n}"/>${valPts}</c:numLit></c:val></c:ser>`;
+
+  const rawSeries = Array.isArray(el.series) && el.series.length > 0 && !isPie
+    ? el.series
+    : [{ name: el.chartTitle || "数据系列", values, color: `#${accentHex}` }];
+
+  const serXml = rawSeries.map((ser, sIdx) => {
+    const sVals = Array.isArray(ser.values) && ser.values.length > 0 ? ser.values : values;
+    const n = Math.min(labels.length, sVals.length);
+    const catPts = Array.from({ length: n }, (_, i) => `<c:pt idx="${i}"><c:v>${ooxmlEscape(labels[i])}</c:v></c:pt>`).join("");
+    const valPts = Array.from({ length: n }, (_, i) => `<c:pt idx="${i}"><c:v>${Number.isFinite(Number(sVals[i])) ? Number(sVals[i]) : 0}</c:v></c:pt>`).join("");
+    const serHex = ser.color ? hexColorOnly(ser.color, seriesPalette[sIdx % seriesPalette.length]) : seriesPalette[sIdx % seriesPalette.length];
+    const serSpPr = isPie
+      ? Array.from({ length: n }, (_, i) => `<c:dPt><c:idx val="${i}"/><c:spPr><a:solidFill><a:srgbClr val="${seriesPalette[i % seriesPalette.length]}"/></a:solidFill></c:spPr></c:dPt>`).join("")
+      : `<c:spPr><a:solidFill><a:srgbClr val="${serHex}"/></a:solidFill></c:spPr>`;
+    const sName = ooxmlEscape(ser.name || `${el.chartTitle || "系列"} ${sIdx + 1}`);
+    return `<c:ser><c:idx val="${sIdx}"/><c:order val="${sIdx}"/><c:tx><c:v>${sName}</c:v></c:tx>${serSpPr}<c:cat><c:strLit><c:ptCount val="${n}"/>${catPts}</c:strLit></c:cat><c:val><c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="${n}"/>${valPts}</c:numLit></c:val></c:ser>`;
+  }).join("");
 
   const axesXml = `<c:catAx><c:axId val="111111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="222222"/><c:crosses val="autoZero"/></c:catAx><c:valAx><c:axId val="222222"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:tickLblPos val="nextTo"/><c:crossAx val="111111"/><c:crosses val="autoZero"/></c:valAx>`;
 
@@ -1158,7 +1269,342 @@ function buildNativeChartXml(el) {
 </c:chartSpace>`;
 }
 
-export function buildRichPptxFiles(slides) {
+function parseInlineCssMap(styleStr) {
+  const out = {};
+  if (!styleStr) return out;
+  for (const part of String(styleStr).split(";")) {
+    const colon = part.indexOf(":");
+    if (colon <= 0) continue;
+    const k = part.slice(0, colon).trim().toLowerCase();
+    const v = part.slice(colon + 1).trim();
+    if (k && v) out[k] = v;
+  }
+  return out;
+}
+
+function tryBuildParasFromRichHtml(el, defAlgn, defSz, defColHex, defBold, defFontFamily) {
+  const html = String(el.richHtml || "").trim();
+  if (!html || !/<span\b|<div\b/i.test(html)) return null;
+  const plainTarget = String(el.text || "").replace(/\s+/g, " ").trim();
+  const strippedHtmlText = ooxmlUnescape(
+    html
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/div>/gi, "\n")
+      .replace(/<[^>]+>/g, "")
+      .replace(/&nbsp;/gi, " ")
+  ).replace(/\s+/g, " ").trim();
+  if (plainTarget && strippedHtmlText !== plainTarget) return null;
+
+  const pBlocks = [];
+  const divRe = /<div\b([^>]*)>([\s\S]*?)<\/div>/gi;
+  let dm;
+  while ((dm = divRe.exec(html)) !== null) {
+    pBlocks.push({ attrs: dm[1], inner: dm[2] });
+  }
+  if (pBlocks.length === 0) pBlocks.push({ attrs: "", inner: html });
+
+  const algnMap = { center: "ctr", right: "r", justify: "just", left: "l" };
+  const paras = [];
+  for (const pb of pBlocks) {
+    const pStyleM = pb.attrs.match(/style="([^"]*)"/i);
+    const pCss = parseInlineCssMap(pStyleM ? pStyleM[1] : "");
+    const pAlgn = algnMap[pCss["text-align"]] || defAlgn;
+    let pPrInner = "";
+    let marLAttr = "";
+    if (pCss["padding-left"]) {
+      const px = parseFloat(pCss["padding-left"]);
+      if (px > 0) marLAttr = ` marL="${Math.round(px * 12700)}"`;
+    }
+    if (pCss["line-height"]) {
+      const lh = parseFloat(pCss["line-height"]);
+      if (lh >= 0.8 && lh <= 4) {
+        pPrInner += `<a:lnSpc><a:spcPct val="${Math.round(lh * 100000)}"/></a:lnSpc>`;
+      }
+    }
+    const pPrXml = pPrInner ? `<a:pPr algn="${pAlgn}"${marLAttr}>${pPrInner}</a:pPr>` : `<a:pPr algn="${pAlgn}"${marLAttr}/>`;
+
+    const runsXml = [];
+    const tokenRe = /<br\s*\/?>|<span\b([^>]*)>([\s\S]*?)<\/span>|([^<]+)/gi;
+    let tm;
+    while ((tm = tokenRe.exec(pb.inner)) !== null) {
+      if (/^<br/i.test(tm[0])) {
+        runsXml.push(`<a:br/>`);
+        continue;
+      }
+      const spanAttrs = tm[1];
+      const rawTxt = ooxmlUnescape((spanAttrs !== undefined ? tm[2] : tm[3]).replace(/&nbsp;/gi, " ").replace(/<[^>]+>/g, ""));
+      if (!rawTxt) continue;
+      const rCss = parseInlineCssMap(spanAttrs ? (spanAttrs.match(/style="([^"]*)"/i)?.[1] || "") : "");
+      const rSz = rCss["font-size"] ? Math.max(600, Math.min(9600, Math.round(parseFloat(rCss["font-size"]) * 100))) : defSz;
+      const rBold = rCss["font-weight"]
+        ? (rCss["font-weight"] === "bold" || Number(rCss["font-weight"]) >= 600)
+        : defBold;
+      const rItalic = rCss["font-style"] === "italic" || !!el.italic;
+      const dec = (rCss["text-decoration"] || "").toLowerCase();
+      const rUnder = dec.includes("underline") || !!el.underline;
+      const rStrike = dec.includes("line-through") || !!el.strike;
+      const rColParsed = parseCssColorRgba(rCss["color"], defColHex);
+      const rFillXml = rColParsed ? `<a:solidFill>${buildPptSrgbClrXml(rColParsed)}</a:solidFill>` : `<a:solidFill><a:srgbClr val="${defColHex}"/></a:solidFill>`;
+      const rFont = resolveOfficeFontPair(rCss["font-family"] || defFontFamily || "Microsoft YaHei", "Calibri", "Microsoft YaHei");
+      const rAttrs = `${rBold ? ' b="1"' : ""}${rItalic ? ' i="1"' : ""}${rUnder ? ' u="sng"' : ""}${rStrike ? ' strike="sngStrike"' : ""}`;
+      const spaceAttr = /^\s|\s$/.test(rawTxt) ? ' xml:space="preserve"' : "";
+      runsXml.push(`<a:r><a:rPr lang="zh-CN" sz="${rSz}"${rAttrs} dirty="0">${rFillXml}<a:latin typeface="${ooxmlEscape(rFont.ascii)}"/><a:ea typeface="${ooxmlEscape(rFont.eastAsia)}"/></a:rPr><a:t${spaceAttr}>${ooxmlEscape(rawTxt)}</a:t></a:r>`);
+    }
+    if (runsXml.length === 0) {
+      paras.push(`<a:p>${pPrXml}<a:endParaRPr lang="zh-CN" sz="${defSz}"/></a:p>`);
+    } else {
+      paras.push(`<a:p>${pPrXml}${runsXml.join("")}</a:p>`);
+    }
+  }
+  return paras.length > 0 ? paras.join("") : null;
+}
+
+function buildPptParagraphXml({ text, align = "l", fontSize = 14, color = "#181715", bold = false, italic = false, underline = false, strike = false, fontFamily = "Microsoft YaHei", spaceAfterPt = 0, lineHeight = 0 }) {
+  const sz = Math.max(600, Math.min(9600, Math.round((Number(fontSize) || 14) * 100)));
+  const colFill = buildPptSolidFillXml(color, `<a:solidFill><a:srgbClr val="181715"/></a:solidFill>`);
+  const fPair = resolveOfficeFontPair(fontFamily || "Microsoft YaHei", "Calibri", "Microsoft YaHei");
+  const rAttrs = `${bold ? ' b="1"' : ""}${italic ? ' i="1"' : ""}${underline ? ' u="sng"' : ""}${strike ? ' strike="sngStrike"' : ""}`;
+  let pPrInner = "";
+  if (lineHeight > 0.8) {
+    pPrInner += `<a:lnSpc><a:spcPct val="${Math.round(lineHeight * 100000)}"/></a:lnSpc>`;
+  }
+  if (spaceAfterPt > 0) {
+    pPrInner += `<a:spcAft><a:spcPts val="${Math.round(spaceAfterPt * 100)}"/></a:spcAft>`;
+  }
+  const pPrXml = pPrInner ? `<a:pPr algn="${align}">${pPrInner}</a:pPr>` : `<a:pPr algn="${align}"/>`;
+  const lines = String(text ?? "").split("\n");
+  return lines.map(line => {
+    if (!line) return `<a:p>${pPrXml}<a:endParaRPr lang="zh-CN" sz="${sz}"/></a:p>`;
+    const spaceAttr = /^\s|\s$/.test(line) ? ' xml:space="preserve"' : "";
+    return `<a:p>${pPrXml}<a:r><a:rPr lang="zh-CN" sz="${sz}"${rAttrs} dirty="0">${colFill}<a:latin typeface="${ooxmlEscape(fPair.ascii)}"/><a:ea typeface="${ooxmlEscape(fPair.eastAsia)}"/></a:rPr><a:t${spaceAttr}>${ooxmlEscape(line)}</a:t></a:r></a:p>`;
+  }).join("");
+}
+
+function makePptBoxSpXml({ id, name, xPx, yPx, wPx, hPx, prst = "roundRect", radiusPx = 0, bg = "", borderColor = "", borderWidth = 1, borderDash = "", vAlign = "t", ins = [10, 8, 10, 8], parasXml = "" }) {
+  const EMU = 12700;
+  const x = Math.round(xPx * EMU);
+  const y = Math.round(yPx * EMU);
+  const w = Math.max(EMU, Math.round(wPx * EMU));
+  const h = Math.max(EMU, Math.round(hPx * EMU));
+  const safePrst = PPT_VALID_PRST_GEOMS.has(prst) ? prst : "rect";
+  let avLstXml = "<a:avLst/>";
+  if (safePrst === "roundRect" && radiusPx > 0) {
+    const minDim = Math.max(1, Math.min(wPx, hPx));
+    const adj = Math.max(0, Math.min(50000, Math.round((radiusPx / minDim) * 100000)));
+    avLstXml = `<a:avLst><a:gd name="adj" fmla="val ${adj}"/></a:avLst>`;
+  }
+  const fillXml = buildPptGradientFillXml(bg) || buildPptSolidFillXml(bg, "<a:noFill/>");
+  const bdrParsed = parseCssColorRgba(borderColor, "");
+  const dashMap = { dashed: "dash", dotted: "sysDot" };
+  const dashXml = dashMap[borderDash] ? `<a:prstDash val="${dashMap[borderDash]}"/>` : "";
+  const lnXml = bdrParsed
+    ? `<a:ln w="${Math.max(9525, Math.round((Number(borderWidth) || 1) * EMU))}"><a:solidFill>${buildPptSrgbClrXml(bdrParsed)}</a:solidFill>${dashXml}</a:ln>`
+    : `<a:ln><a:noFill/></a:ln>`;
+  const bodyParas = parasXml || `<a:p><a:endParaRPr lang="zh-CN"/></a:p>`;
+  const [lPx, tPx, rPx, bPx] = ins;
+  return `<p:sp>
+    <p:nvSpPr><p:cNvPr id="${id}" name="${ooxmlEscape(name || `Shape ${id}`)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+    <p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm><a:prstGeom prst="${safePrst}">${avLstXml}</a:prstGeom>${fillXml}${lnXml}</p:spPr>
+    <p:txBody><a:bodyPr wrap="square" anchor="${vAlign}" lIns="${Math.round(lPx * EMU)}" tIns="${Math.round(tPx * EMU)}" rIns="${Math.round(rPx * EMU)}" bIns="${Math.round(bPx * EMU)}"/><a:lstStyle/>${bodyParas}</p:txBody>
+  </p:sp>`;
+}
+
+function buildDiagramGroupXml(el, nextIdFn, eIdx) {
+  const EMU = 12700;
+  const gx = Number(el.x) || 72;
+  const gy = Number(el.y) || 140;
+  const gw = Math.max(160, Number(el.w) || 736);
+  const gh = Math.max(100, Number(el.h) || 240);
+  const grpId = nextIdFn();
+  const kind = String(el.diagramKind || "steps").toLowerCase();
+  const cardBg = el.bg || "#FFFFFF";
+  const fg = el.color || "#181715";
+  const sub = el.subColor || "#64748B";
+  const accent = el.accent || "#2563EB";
+  const isDark = ooxmlColorLuminance(`#${hexColorOnly(cardBg, "FFFFFF")}`) < 96;
+  const subCardBg = isDark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.035)";
+  const subBorder = isDark ? "rgba(255,255,255,0.14)" : "rgba(148,163,184,0.35)";
+  const children = [];
+
+  if (kind === "codecard") {
+    const winBg = el.bg || "#111827";
+    const codeFg = el.color || "#E5E7EB";
+    children.push(makePptBoxSpXml({
+      id: nextIdFn(), name: "Code Window", xPx: gx, yPx: gy, wPx: gw, hPx: gh,
+      prst: "roundRect", radiusPx: 12, bg: winBg, borderColor: "rgba(255,255,255,0.14)", borderWidth: 1
+    }));
+    children.push(makePptBoxSpXml({
+      id: nextIdFn(), name: "Code Titlebar", xPx: gx, yPx: gy, wPx: gw, hPx: 36,
+      prst: "roundRect", radiusPx: 12, bg: "rgba(255,255,255,0.05)", vAlign: "ctr", ins: [68, 4, 14, 4],
+      parasXml: buildPptParagraphXml({ text: el.title || "code.ts", fontSize: 12, color: "#94A3B8", bold: true, fontFamily: "Consolas" })
+    }));
+    const dots = ["#EF4444", "#F59E0B", "#10B981"];
+    dots.forEach((dc, di) => {
+      children.push(makePptBoxSpXml({
+        id: nextIdFn(), name: `Dot ${di + 1}`, xPx: gx + 16 + di * 16, yPx: gy + 13, wPx: 10, hPx: 10,
+        prst: "ellipse", bg: dc
+      }));
+    });
+    children.push(makePptBoxSpXml({
+      id: nextIdFn(), name: "Code Body", xPx: gx + 14, yPx: gy + 44, wPx: gw - 28, hPx: Math.max(40, gh - 54),
+      prst: "rect", bg: "transparent", vAlign: "t", ins: [6, 4, 6, 4],
+      parasXml: buildPptParagraphXml({ text: el.code || el.text || "", fontSize: 13, color: codeFg, fontFamily: "Consolas", lineHeight: 1.35 })
+    }));
+  } else {
+    children.push(makePptBoxSpXml({
+      id: nextIdFn(), name: "Diagram Frame", xPx: gx, yPx: gy, wPx: gw, hPx: gh,
+      prst: "roundRect", radiusPx: 14, bg: cardBg, borderColor: subBorder, borderWidth: 1
+    }));
+    let bodyTop = gy + 16;
+    if (el.title) {
+      children.push(makePptBoxSpXml({
+        id: nextIdFn(), name: "Diagram Header", xPx: gx + 20, yPx: gy + 14, wPx: gw - 40, hPx: 32,
+        prst: "rect", bg: "transparent", vAlign: "ctr", ins: [2, 2, 2, 2],
+        parasXml: buildPptParagraphXml({ text: el.title, fontSize: 17, color: fg, bold: true })
+      }));
+      bodyTop = gy + 54;
+    }
+    const bodyH = Math.max(48, (gy + gh - 16) - bodyTop);
+    const items = Array.isArray(el.items) && el.items.length > 0
+      ? el.items
+      : [{ tag: "01", title: "要点一", desc: el.text || "" }, { tag: "02", title: "要点二", desc: "" }];
+
+    if (kind === "timeline") {
+      const n = Math.max(1, items.length);
+      const padX = 24;
+      const trackY = bodyTop + 18;
+      children.push(makePptBoxSpXml({
+        id: nextIdFn(), name: "Timeline Track", xPx: gx + padX + 20, yPx: trackY, wPx: Math.max(40, gw - padX * 2 - 40), hPx: 3,
+        prst: "rect", bg: accent
+      }));
+      const gap = 12;
+      const colW = (gw - padX * 2 - gap * (n - 1)) / n;
+      items.forEach((it, idx) => {
+        const cx = gx + padX + idx * (colW + gap);
+        children.push(makePptBoxSpXml({
+          id: nextIdFn(), name: `Milestone Tag ${idx + 1}`, xPx: cx + (colW - 56) / 2, yPx: bodyTop + 4, wPx: 56, hPx: 28,
+          prst: "roundRect", radiusPx: 14, bg: accent, vAlign: "ctr", ins: [4, 2, 4, 2],
+          parasXml: buildPptParagraphXml({ text: it.tag || `${idx + 1}`, align: "ctr", fontSize: 11, color: "#FFFFFF", bold: true })
+        }));
+        const cardY = bodyTop + 42;
+        const cardH = Math.max(44, bodyH - 44);
+        const pXml = buildPptParagraphXml({ text: it.title || "", align: "ctr", fontSize: 14, color: fg, bold: true, spaceAfterPt: 4 })
+          + (it.desc ? buildPptParagraphXml({ text: it.desc, align: "ctr", fontSize: 11.5, color: sub }) : "");
+        children.push(makePptBoxSpXml({
+          id: nextIdFn(), name: `Milestone Card ${idx + 1}`, xPx: cx, yPx: cardY, wPx: colW, hPx: cardH,
+          prst: "roundRect", radiusPx: 10, bg: subCardBg, borderColor: subBorder, vAlign: "ctr", ins: [8, 8, 8, 8],
+          parasXml: pXml
+        }));
+      });
+    } else if (kind === "compare") {
+      const padX = 22;
+      const gap = 18;
+      const colW = (gw - padX * 2 - gap) / 2;
+      const leftParas = buildPptParagraphXml({ text: el.leftTitle || "方案 A", fontSize: 15, color: sub, bold: true, spaceAfterPt: 6 })
+        + buildPptParagraphXml({ text: el.leftText || "", fontSize: 12.5, color: fg, lineHeight: 1.35 });
+      children.push(makePptBoxSpXml({
+        id: nextIdFn(), name: "Compare Left", xPx: gx + padX, yPx: bodyTop, wPx: colW, hPx: bodyH,
+        prst: "roundRect", radiusPx: 10, bg: subCardBg, borderColor: subBorder, vAlign: "t", ins: [14, 12, 14, 12],
+        parasXml: leftParas
+      }));
+      const rightParas = buildPptParagraphXml({ text: el.rightTitle || "方案 B", fontSize: 15, color: accent, bold: true, spaceAfterPt: 6 })
+        + buildPptParagraphXml({ text: el.rightText || "", fontSize: 12.5, color: fg, lineHeight: 1.35 });
+      children.push(makePptBoxSpXml({
+        id: nextIdFn(), name: "Compare Right", xPx: gx + padX + colW + gap, yPx: bodyTop, wPx: colW, hPx: bodyH,
+        prst: "roundRect", radiusPx: 10, bg: subCardBg, borderColor: accent, borderWidth: 1.5, vAlign: "t", ins: [14, 12, 14, 12],
+        parasXml: rightParas
+      }));
+    } else if (kind === "swot") {
+      const padX = 22;
+      const gap = 12;
+      const colW = (gw - padX * 2 - gap) / 2;
+      const rowH = (bodyH - gap) / 2;
+      const swotAccents = [accent, "#F59E0B", "#10B981", "#EF4444"];
+      items.slice(0, 4).forEach((it, idx) => {
+        const r = Math.floor(idx / 2);
+        const c = idx % 2;
+        const qx = gx + padX + c * (colW + gap);
+        const qy = bodyTop + r * (rowH + gap);
+        const qCol = swotAccents[idx % 4];
+        const pXml = buildPptParagraphXml({ text: `${it.tag ? `${it.tag}  ` : ""}${it.title || ""}`, fontSize: 13.5, color: qCol, bold: true, spaceAfterPt: 4 })
+          + (it.desc ? buildPptParagraphXml({ text: it.desc, fontSize: 11.5, color: fg, lineHeight: 1.25 }) : "");
+        children.push(makePptBoxSpXml({
+          id: nextIdFn(), name: `SWOT ${idx + 1}`, xPx: qx, yPx: qy, wPx: colW, hPx: rowH,
+          prst: "roundRect", radiusPx: 10, bg: subCardBg, borderColor: qCol, borderWidth: 1.2, vAlign: "ctr", ins: [12, 8, 12, 8],
+          parasXml: pXml
+        }));
+      });
+    } else if (kind === "funnel") {
+      const n = Math.max(1, items.length);
+      const gap = 8;
+      const barH = Math.max(24, (bodyH - gap * (n - 1)) / n);
+      const maxBarW = gw - 48;
+      items.forEach((it, idx) => {
+        const ratio = n === 1 ? 1 : (1 - idx * (0.44 / (n - 1)));
+        const bw = Math.round(maxBarW * ratio);
+        const bx = gx + (gw - bw) / 2;
+        const by = bodyTop + idx * (barH + gap);
+        const alpha = Math.max(0.28, 0.92 - idx * 0.16);
+        const aHex = hexColorOnly(accent, "2563EB");
+        const r = parseInt(aHex.slice(0, 2), 16);
+        const g = parseInt(aHex.slice(2, 4), 16);
+        const b = parseInt(aHex.slice(4, 6), 16);
+        const label = [it.tag, it.title, it.desc].filter(Boolean).join("  ·  ");
+        children.push(makePptBoxSpXml({
+          id: nextIdFn(), name: `Funnel Stage ${idx + 1}`, xPx: bx, yPx: by, wPx: bw, hPx: barH,
+          prst: "roundRect", radiusPx: 8, bg: `rgba(${r},${g},${b},${alpha.toFixed(2)})`, borderColor: accent, vAlign: "ctr", ins: [12, 4, 12, 4],
+          parasXml: buildPptParagraphXml({ text: label, align: "ctr", fontSize: 12.5, color: "#FFFFFF", bold: true })
+        }));
+      });
+    } else {
+      // steps (default)
+      const n = Math.max(1, items.length);
+      const padX = 22;
+      const arrowSpace = n > 1 ? 22 : 0;
+      const colW = (gw - padX * 2 - arrowSpace * (n - 1)) / n;
+      items.forEach((it, idx) => {
+        const cx = gx + padX + idx * (colW + arrowSpace);
+        const pXml = buildPptParagraphXml({ text: it.tag || `0${idx + 1}`, fontSize: 11.5, color: accent, bold: true, spaceAfterPt: 3 })
+          + buildPptParagraphXml({ text: it.title || "", fontSize: 14.5, color: fg, bold: true, spaceAfterPt: 4 })
+          + (it.desc ? buildPptParagraphXml({ text: it.desc, fontSize: 11.5, color: sub, lineHeight: 1.3 }) : "");
+        children.push(makePptBoxSpXml({
+          id: nextIdFn(), name: `Step ${idx + 1}`, xPx: cx, yPx: bodyTop, wPx: colW, hPx: bodyH,
+          prst: "roundRect", radiusPx: 10, bg: subCardBg, borderColor: subBorder, vAlign: "ctr", ins: [12, 10, 12, 10],
+          parasXml: pXml
+        }));
+        if (idx < n - 1) {
+          children.push(makePptBoxSpXml({
+            id: nextIdFn(), name: `Step Arrow ${idx + 1}`, xPx: cx + colW + 4, yPx: bodyTop + bodyH / 2 - 8, wPx: 14, hPx: 16,
+            prst: "rightArrow", bg: accent
+          }));
+        }
+      });
+    }
+  }
+
+  const xE = Math.round(gx * EMU);
+  const yE = Math.round(gy * EMU);
+  const wE = Math.round(gw * EMU);
+  const hE = Math.round(gh * EMU);
+  return `<p:grpSp>
+    <p:nvGrpSpPr><p:cNvPr id="${grpId}" name="Diagram ${eIdx + 1}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+    <p:grpSpPr><a:xfrm><a:off x="${xE}" y="${yE}"/><a:ext cx="${wE}" cy="${hE}"/><a:chOff x="${xE}" y="${yE}"/><a:chExt cx="${wE}" cy="${hE}"/></a:xfrm></p:grpSpPr>
+    ${children.join("\n")}
+  </p:grpSp>`;
+}
+
+function buildPptTransitionXml(transitionKind) {
+  const k = String(transitionKind || "").trim().toLowerCase();
+  if (!k || k === "none") return "";
+  if (k === "fade") return `<p:transition spd="med"><p:fade/></p:transition>`;
+  if (k === "push" || k === "slide") return `<p:transition spd="med"><p:push dir="l"/></p:transition>`;
+  if (k === "zoom") return `<p:transition spd="med"><p:zoom dir="in"/></p:transition>`;
+  if (k === "wipe") return `<p:transition spd="med"><p:wipe dir="l"/></p:transition>`;
+  if (k === "split") return `<p:transition spd="med"><p:split orient="horz" dir="out"/></p:transition>`;
+  return "";
+}
+
+export function buildRichPptxFiles(slides, opts = {}) {
   const safeSlides = Array.isArray(slides) && slides.length > 0 ? slides : [{ bg: "#FFFFFF", elements: [] }];
   const slideW = safeSlides[0]?.slideW || 960;
   const slideH = safeSlides[0]?.slideH || 540;
@@ -1166,6 +1612,8 @@ export function buildRichPptxFiles(slides) {
   const sldCx = Math.round(slideW * EMU);
   const sldCy = Math.round(slideH * EMU);
   const sldSzType = Math.abs(slideW / slideH - 4 / 3) < 0.05 ? ' type="screen4x3"' : "";
+  const masterOpts = (opts && typeof opts.master === "object" && opts.master) ? opts.master : null;
+  const deckTransition = opts?.transition || slides?.transition || "";
 
   const files = [];
   let extraOverrides = "";
@@ -1189,23 +1637,84 @@ export function buildRichPptxFiles(slides) {
     let slideRels = `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>`;
     let relSeq = 2;
     let shapeIdSeq = 2;
+    const nextShapeId = () => shapeIdSeq++;
 
     const gradBgXml = buildPptGradientFillXml(slide.bg);
-    const bgHex = hexColorOnly(slide.bgColor || slide.bg, "FFFFFF");
-    const bgFillXml = gradBgXml || `<a:solidFill><a:srgbClr val="${bgHex}"/></a:solidFill>`;
+    const bgFillXml = gradBgXml || buildPptSolidFillXml(slide.bgColor || slide.bg, `<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>`);
     const bgXml = `<p:bg><p:bgPr>${bgFillXml}<a:effectLst/></p:bgPr></p:bg>`;
 
     let shapesXml = "";
+    const applyMasterOnSlide = masterOpts && !(masterOpts.skipCover && idx === 0);
+    if (applyMasterOnSlide && masterOpts.accentStripe) {
+      const firstAccentEl = (slide.elements || []).find(e => e && e.accent);
+      const stripeColor = masterOpts.accentColor || firstAccentEl?.accent || "#2563EB";
+      shapesXml += makePptBoxSpXml({
+        id: nextShapeId(), name: "Master Accent Stripe", xPx: 0, yPx: 0, wPx: slideW, hPx: 5,
+        prst: "rect", bg: stripeColor
+      });
+    }
+
     (slide.elements || []).forEach((el, eIdx) => {
-      const shId = shapeIdSeq++;
-      const x = Math.round((Number(el.x) || 0) * EMU);
-      const y = Math.round((Number(el.y) || 0) * EMU);
-      const w = Math.max(EMU, Math.round((Number(el.w) || 200) * EMU));
-      const h = Math.max(EMU, Math.round((Number(el.h) || 40) * EMU));
+      if (el.type === "diagram") {
+        shapesXml += buildDiagramGroupXml(el, nextShapeId, eIdx);
+        return;
+      }
+
+      const xPx = Number(el.x) || 0;
+      const yPx = Number(el.y) || 0;
+      const wPx = Number(el.w) || 200;
+      const hPx = Number(el.h) || 40;
+      const x = Math.round(xPx * EMU);
+      const y = Math.round(yPx * EMU);
+      const w = Math.max(EMU, Math.round(wPx * EMU));
+      const h = Math.max(EMU, Math.round(hPx * EMU));
       const rotDeg = Number(el.rotation ?? el.rotate ?? 0) || 0;
       const rotAttr = rotDeg ? ` rot="${Math.round(rotDeg * 60000)}"` : "";
       const flipAttrs = `${el.flipH ? ' flipH="1"' : ""}${el.flipV ? ' flipV="1"' : ""}`;
 
+      if (el.type === "card" && (el.title || el.accent)) {
+        const grpId = nextShapeId();
+        const cardParas = (el.title ? buildPptParagraphXml({ text: el.title, fontSize: Number(el.titleSize) || 18, color: el.color || "#181715", bold: true, fontFamily: el.fontFamily, spaceAfterPt: 8 }) : "")
+          + (el.text ? buildPptParagraphXml({ text: el.text, fontSize: Number(el.fontSize) || 14, color: el.subColor || el.color || "#475569", fontFamily: el.fontFamily, lineHeight: 1.35 }) : "");
+        const cardBody = makePptBoxSpXml({
+          id: nextShapeId(), name: `Card Body ${eIdx + 1}`, xPx, yPx, wPx, hPx,
+          prst: "roundRect", radiusPx: Number(el.radius) || 12,
+          bg: el.bg || "#FFFFFF", borderColor: el.borderColor || "rgba(148,163,184,0.28)", borderWidth: Number(el.borderWidth) || 1,
+          vAlign: "t", ins: [18, 20, 18, 16], parasXml: cardParas
+        });
+        const accentBar = el.accent
+          ? makePptBoxSpXml({
+            id: nextShapeId(), name: `Card Accent ${eIdx + 1}`, xPx: xPx + 16, yPx: yPx + 1, wPx: Math.max(24, Math.min(72, wPx - 32)), hPx: 4,
+            prst: "roundRect", radiusPx: 2, bg: el.accent
+          })
+          : "";
+        shapesXml += `<p:grpSp>
+          <p:nvGrpSpPr><p:cNvPr id="${grpId}" name="Card ${eIdx + 1}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+          <p:grpSpPr><a:xfrm${rotAttr}${flipAttrs}><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/><a:chOff x="${x}" y="${y}"/><a:chExt cx="${w}" cy="${h}"/></a:xfrm></p:grpSpPr>
+          ${cardBody}${accentBar}
+        </p:grpSp>`;
+        return;
+      }
+
+      if (el.type === "metric") {
+        const shId = nextShapeId();
+        const metricParas = buildPptParagraphXml({
+          text: String(el.value ?? ""), align: el.align === "center" ? "ctr" : "l",
+          fontSize: Number(el.valueSize) || 36, color: el.color || el.accent || "#2563EB", bold: true, fontFamily: el.fontFamily, spaceAfterPt: 6
+        }) + buildPptParagraphXml({
+          text: String(el.label ?? ""), align: el.align === "center" ? "ctr" : "l",
+          fontSize: Number(el.fontSize) || 13, color: el.subColor || "#64748B", fontFamily: el.fontFamily
+        });
+        shapesXml += makePptBoxSpXml({
+          id: shId, name: `Metric ${eIdx + 1}`, xPx, yPx, wPx, hPx,
+          prst: "roundRect", radiusPx: Number(el.radius) || 12,
+          bg: el.bg || "#FFFFFF", borderColor: el.borderColor || "rgba(148,163,184,0.25)", borderWidth: Number(el.borderWidth) || 1,
+          vAlign: "ctr", ins: [20, 14, 20, 14], parasXml: metricParas
+        });
+        return;
+      }
+
+      const shId = nextShapeId();
       const imgSrc = el.imgUrl || el.src;
       if (el.type === "image" && imgSrc) {
         const img = dataUrlToBytes(imgSrc);
@@ -1226,7 +1735,7 @@ export function buildRichPptxFiles(slides) {
       }
 
       if (el.type === "connector" || el.type === "line") {
-        const lnCol = hexColorOnly(el.color || el.borderColor, "64748B");
+        const lnParsed = parseCssColorRgba(el.color || el.borderColor, "64748B");
         const lnW = Math.max(12700, Math.round((Number(el.borderWidth || el.strokeWidth) || 2) * EMU));
         const dashMap = { dashed: "dash", dotted: "sysDot" };
         const dashXml = dashMap[el.borderDash] ? `<a:prstDash val="${dashMap[el.borderDash]}"/>` : "";
@@ -1236,7 +1745,7 @@ export function buildRichPptxFiles(slides) {
         const tailXml = hasTail ? `<a:tailEnd type="triangle" w="med" len="med"/>` : "";
         shapesXml += `<p:cxnSp>
           <p:nvCxnSpPr><p:cNvPr id="${shId}" name="Connector ${eIdx + 1}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>
-          <p:spPr><a:xfrm${rotAttr}${flipAttrs}><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${Math.max(0, Math.round((Number(el.h) || 0) * EMU))}"/></a:xfrm><a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="${lnW}"><a:solidFill><a:srgbClr val="${lnCol}"/></a:solidFill>${dashXml}${headXml}${tailXml}</a:ln></p:spPr>
+          <p:spPr><a:xfrm${rotAttr}${flipAttrs}><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${Math.max(0, Math.round((Number(el.h) || 0) * EMU))}"/></a:xfrm><a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="${lnW}"><a:solidFill>${buildPptSrgbClrXml(lnParsed)}</a:solidFill>${dashXml}${headXml}${tailXml}</a:ln></p:spPr>
         </p:cxnSp>`;
         return;
       }
@@ -1269,9 +1778,10 @@ export function buildRichPptxFiles(slides) {
                 rowspan: item.rowspan || 1,
                 bg: item.bg || (ri === 0 ? "#EFF6FF" : "#FFFFFF"),
                 color: item.color || "#181715",
-                bold: !!item.bold
+                bold: !!item.bold,
+                align: item.align || "left"
               }
-              : { text: String(item ?? ""), colspan: 1, rowspan: 1, bg: ri === 0 ? "#EFF6FF" : "#FFFFFF", color: "#181715", bold: ri === 0 })
+              : { text: String(item ?? ""), colspan: 1, rowspan: 1, bg: ri === 0 ? "#EFF6FF" : "#FFFFFF", color: "#181715", bold: ri === 0, align: "left" })
           }));
 
         // Construct exact rectangular grid so every <a:tr> has the EXACT same <a:tc> count (strict PowerPoint requirement!)
@@ -1297,10 +1807,20 @@ export function buildRichPptxFiles(slides) {
           if (matrix[r].length > colCnt) colCnt = matrix[r].length;
         }
 
-        const colW = Math.round(w / colCnt);
+        let colWidthsEmu;
+        if (Array.isArray(el.colWidthsPct) && el.colWidthsPct.length === colCnt) {
+          const pctSum = el.colWidthsPct.reduce((a, b) => a + (Number(b) || 0), 0) || 100;
+          colWidthsEmu = el.colWidthsPct.map(p => Math.max(EMU * 20, Math.round((w * (Number(p) || (100 / colCnt))) / pctSum)));
+          const diff = w - colWidthsEmu.reduce((a, b) => a + b, 0);
+          colWidthsEmu[colCnt - 1] = Math.max(EMU * 20, colWidthsEmu[colCnt - 1] + diff);
+        } else {
+          const colW = Math.round(w / colCnt);
+          colWidthsEmu = Array.from({ length: colCnt }, () => colW);
+        }
         const defRowH = Math.max(EMU * 20, Math.round(h / Math.max(1, matrix.length)));
-        const gridXml = Array.from({ length: colCnt }, () => `<a:gridCol w="${colW}"/>`).join("");
+        const gridXml = colWidthsEmu.map(cw => `<a:gridCol w="${cw}"/>`).join("");
         const cellBorderXml = `<a:lnL w="12700"><a:solidFill><a:srgbClr val="CBD5E1"/></a:solidFill></a:lnL><a:lnR w="12700"><a:solidFill><a:srgbClr val="CBD5E1"/></a:solidFill></a:lnR><a:lnT w="12700"><a:solidFill><a:srgbClr val="CBD5E1"/></a:solidFill></a:lnT><a:lnB w="12700"><a:solidFill><a:srgbClr val="CBD5E1"/></a:solidFill></a:lnB>`;
+        const algnMap = { center: "ctr", right: "r", justify: "just", left: "l" };
 
         const trsXml = matrix.map((mRow, rIdx) => {
           const rh = srcRows[rIdx]?.heightPx ? Math.max(EMU * 18, Math.round(srcRows[rIdx].heightPx * EMU)) : defRowH;
@@ -1319,16 +1839,18 @@ export function buildRichPptxFiles(slides) {
             } else {
               const cell = slot.cell;
               const spanAttrs = `${slot.cs > 1 ? ` gridSpan="${slot.cs}"` : ""}${slot.rs > 1 ? ` rowSpan="${slot.rs}"` : ""}`;
-              const fillXmlCell = cell.bg && /#[0-9A-Fa-f]{6}/.test(cell.bg)
-                ? `<a:solidFill><a:srgbClr val="${hexColorOnly(cell.bg)}"/></a:solidFill>` : "";
-              const txtCol = cell.color && /#[0-9A-Fa-f]{6}/.test(cell.color)
-                ? `<a:solidFill><a:srgbClr val="${hexColorOnly(cell.color)}"/></a:solidFill>` : "";
+              const fillXmlCell = buildPptGradientFillXml(cell.bg) || buildPptSolidFillXml(cell.primaryBg || cell.bg, "");
+              const txtCol = buildPptSolidFillXml(cell.color, "");
               const boldCell = cell.bold ? ' b="1"' : "";
-              const cellText = String(cell.text || "");
-              const pXml = cellText
-                ? `<a:p><a:r><a:rPr lang="zh-CN" sz="1300"${boldCell}>${txtCol}</a:rPr><a:t>${ooxmlEscape(cellText)}</a:t></a:r></a:p>`
-                : `<a:p><a:endParaRPr lang="zh-CN"/></a:p>`;
-              tcs += `<a:tc${spanAttrs}><a:txBody><a:bodyPr/><a:lstStyle/>${pXml}</a:txBody><a:tcPr anchor="ctr">${cellBorderXml}${fillXmlCell}</a:tcPr></a:tc>`;
+              const cAlgn = algnMap[cell.align] || "l";
+              const cSz = Math.max(800, Math.min(4800, Math.round((Number(cell.fontSize) || 13) * 100)));
+              const cellLines = String(cell.text ?? "").split("\n");
+              const pXml = cellLines.map(cl => cl
+                ? `<a:p><a:pPr algn="${cAlgn}"/><a:r><a:rPr lang="zh-CN" sz="${cSz}"${boldCell}>${txtCol}</a:rPr><a:t>${ooxmlEscape(cl)}</a:t></a:r></a:p>`
+                : `<a:p><a:pPr algn="${cAlgn}"/><a:endParaRPr lang="zh-CN" sz="${cSz}"/></a:p>`
+              ).join("");
+              const cVAnchor = cell.vAlign === "top" ? "t" : (cell.vAlign === "bottom" ? "b" : "ctr");
+              tcs += `<a:tc${spanAttrs}><a:txBody><a:bodyPr/><a:lstStyle/>${pXml}</a:txBody><a:tcPr anchor="${cVAnchor}">${cellBorderXml}${fillXmlCell}</a:tcPr></a:tc>`;
             }
           }
           return `<a:tr h="${rh}">${tcs}</a:tr>`;
@@ -1344,32 +1866,72 @@ export function buildRichPptxFiles(slides) {
 
       const rawPrst = el.prstGeom || el.shapeKind || (el.type === "badge" || el.type === "card" || el.type === "callout" ? "roundRect" : "rect");
       const prst = PPT_VALID_PRST_GEOMS.has(rawPrst) ? rawPrst : "rect";
+      let avLstXml = "<a:avLst/>";
+      if (prst === "roundRect" && Number(el.radius) > 0) {
+        const minDim = Math.max(1, Math.min(wPx, hPx));
+        const adj = Math.max(0, Math.min(50000, Math.round((Number(el.radius) / minDim) * 100000)));
+        avLstXml = `<a:avLst><a:gd name="adj" fmla="val ${adj}"/></a:avLst>`;
+      }
       const gradFillXml = buildPptGradientFillXml(el.bg);
-      const hasSolidFill = !gradFillXml && el.bg && el.bg !== "transparent" && /#[0-9A-Fa-f]{6}/.test(el.bg);
-      const fillXml = gradFillXml || (hasSolidFill ? `<a:solidFill><a:srgbClr val="${hexColorOnly(el.bg)}"/></a:solidFill>` : `<a:noFill/>`);
-      const lnXml = el.borderColor && /#[0-9A-Fa-f]{6}/.test(el.borderColor)
-        ? `<a:ln w="${Math.max(12700, Math.round((Number(el.borderWidth) || 1) * EMU))}"><a:solidFill><a:srgbClr val="${hexColorOnly(el.borderColor)}"/></a:solidFill></a:ln>`
+      const fillXml = gradFillXml || buildPptSolidFillXml(el.bg, "<a:noFill/>");
+      const bdrParsed = parseCssColorRgba(el.borderColor, "");
+      const dashMap = { dashed: "dash", dotted: "sysDot" };
+      const dashXml = dashMap[el.borderDash] ? `<a:prstDash val="${dashMap[el.borderDash]}"/>` : "";
+      const lnXml = bdrParsed
+        ? `<a:ln w="${Math.max(12700, Math.round((Number(el.borderWidth) || 1) * EMU))}"><a:solidFill>${buildPptSrgbClrXml(bdrParsed)}</a:solidFill>${dashXml}</a:ln>`
         : `<a:ln><a:noFill/></a:ln>`;
-      const label = el.text || el.title || (el.value ? `${el.value}\n${el.label || ""}` : "");
+      const label = el.text ?? el.title ?? (el.value ? `${el.value}\n${el.label || ""}` : "");
       const sz = Math.max(800, Math.min(9600, Math.round((Number(el.fontSize) || 18) * 100)));
-      const colHex = hexColorOnly(el.color || el.fg, "181715");
-      const boldAttr = el.bold || (el.fontWeight && Number(el.fontWeight) >= 600) || el.type === "heading" ? ' b="1"' : "";
+      const colParsed = parseCssColorRgba(el.color || el.fg, "181715");
+      const colFillXml = `<a:solidFill>${buildPptSrgbClrXml(colParsed)}</a:solidFill>`;
+      const isBold = !!(el.bold || (el.fontWeight && Number(el.fontWeight) >= 600) || el.type === "heading");
+      const rAttrs = `${isBold ? ' b="1"' : ""}${el.italic ? ' i="1"' : ""}${el.underline ? ' u="sng"' : ""}${el.strike ? ' strike="sngStrike"' : ""}`;
       const algnMap = { center: "ctr", right: "r", justify: "just", left: "l" };
-      const algn = algnMap[el.align] || "l";
-      const vAnchor = el.vAlign === "middle" || el.vAlign === "center" ? ' anchor="ctr"' : (el.vAlign === "bottom" ? ' anchor="b"' : ' anchor="t"');
-      const lines = String(label || "").split("\n");
-      const elFontPair = resolveOfficeFontPair(el.fontFamily || "Microsoft YaHei", "Calibri", "Microsoft YaHei");
-      const parasXml = lines.map(line => line
-        ? `<a:p><a:pPr algn="${algn}"/><a:r><a:rPr lang="zh-CN" sz="${sz}"${boldAttr} dirty="0"><a:solidFill><a:srgbClr val="${colHex}"/></a:solidFill><a:latin typeface="${ooxmlEscape(elFontPair.ascii)}"/><a:ea typeface="${ooxmlEscape(elFontPair.eastAsia)}"/></a:rPr><a:t>${ooxmlEscape(line)}</a:t></a:r></a:p>`
-        : `<a:p><a:pPr algn="${algn}"/><a:endParaRPr lang="zh-CN" sz="${sz}"/></a:p>`
-      ).join("");
+      const algn = algnMap[el.align] || (el.type === "badge" || el.type === "callout" ? "ctr" : "l");
+      const vAnchor = (el.vAlign === "middle" || el.vAlign === "center" || el.type === "badge" || el.type === "callout")
+        ? ' anchor="ctr"'
+        : ((el.vAlign === "bottom" || el.vAlign === "flex-end") ? ' anchor="b"' : ' anchor="t"');
+
+      let parasXml = tryBuildParasFromRichHtml(el, algn, sz, colParsed.hex, isBold, el.fontFamily);
+      if (!parasXml) {
+        const lines = String(label || "").split("\n");
+        const elFontPair = resolveOfficeFontPair(el.fontFamily || "Microsoft YaHei", "Calibri", "Microsoft YaHei");
+        const lhNum = Number(el.lineHeight) || 0;
+        const pPrXml = lhNum > 0.8
+          ? `<a:pPr algn="${algn}"><a:lnSpc><a:spcPct val="${Math.round(lhNum * 100000)}"/></a:lnSpc></a:pPr>`
+          : `<a:pPr algn="${algn}"/>`;
+        parasXml = lines.map(line => {
+          if (!line) return `<a:p>${pPrXml}<a:endParaRPr lang="zh-CN" sz="${sz}"/></a:p>`;
+          const spaceAttr = /^\s|\s$/.test(line) ? ' xml:space="preserve"' : "";
+          return `<a:p>${pPrXml}<a:r><a:rPr lang="zh-CN" sz="${sz}"${rAttrs} dirty="0">${colFillXml}<a:latin typeface="${ooxmlEscape(elFontPair.ascii)}"/><a:ea typeface="${ooxmlEscape(elFontPair.eastAsia)}"/></a:rPr><a:t${spaceAttr}>${ooxmlEscape(line)}</a:t></a:r></a:p>`;
+        }).join("");
+      }
 
       shapesXml += `<p:sp>
         <p:nvSpPr><p:cNvPr id="${shId}" name="Element ${eIdx + 1}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
-        <p:spPr><a:xfrm${rotAttr}${flipAttrs}><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm><a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom>${fillXml}${lnXml}</p:spPr>
+        <p:spPr><a:xfrm${rotAttr}${flipAttrs}><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm><a:prstGeom prst="${prst}">${avLstXml}</a:prstGeom>${fillXml}${lnXml}</p:spPr>
         <p:txBody><a:bodyPr wrap="square"${vAnchor} lIns="91440" tIns="45720" rIns="91440" bIns="45720"/><a:lstStyle/>${parasXml}</p:txBody>
       </p:sp>`;
     });
+
+    if (applyMasterOnSlide) {
+      const darkBg = ooxmlColorLuminance(`#${hexColorOnly(slide.bgColor || slide.bg, "FFFFFF")}`) < 110;
+      const metaColor = darkBg ? "rgba(248,250,252,0.55)" : "rgba(71,85,105,0.72)";
+      if (masterOpts.footerText) {
+        shapesXml += makePptBoxSpXml({
+          id: nextShapeId(), name: "Master Footer", xPx: 48, yPx: slideH - 30, wPx: Math.min(520, slideW - 180), hPx: 22,
+          prst: "rect", bg: "transparent", vAlign: "ctr", ins: [0, 0, 0, 0],
+          parasXml: buildPptParagraphXml({ text: masterOpts.footerText, align: "l", fontSize: 10, color: metaColor })
+        });
+      }
+      if (masterOpts.showSlideNum) {
+        shapesXml += makePptBoxSpXml({
+          id: nextShapeId(), name: "Master Slide Number", xPx: slideW - 120, yPx: slideH - 30, wPx: 72, hPx: 22,
+          prst: "rect", bg: "transparent", vAlign: "ctr", ins: [0, 0, 0, 0],
+          parasXml: buildPptParagraphXml({ text: `${num} / ${safeSlides.length}`, align: "r", fontSize: 10, color: metaColor })
+        });
+      }
+    }
 
     // Optional speaker notes (<p:notes>)
     const notesStr = String(slide.notes || "").trim();
@@ -1399,6 +1961,7 @@ export function buildRichPptxFiles(slides) {
       });
     }
 
+    const transitionXml = buildPptTransitionXml(slide.transition || deckTransition);
     const slideXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
   <p:cSld>${bgXml}<p:spTree>
@@ -1406,7 +1969,7 @@ export function buildRichPptxFiles(slides) {
     <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
     ${shapesXml}
   </p:spTree></p:cSld>
-  <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
+  <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${transitionXml ? `\n  ${transitionXml}` : ""}
 </p:sld>`;
 
     files.push({ name: `ppt/slides/slide${num}.xml`, data: slideXml });
@@ -1417,7 +1980,7 @@ export function buildRichPptxFiles(slides) {
   });
 
   const mediaDefaults = Array.from(mediaExts).map(ext => {
-    const mime = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
+    const mime = ext === "jpg" ? "image/jpeg" : (ext === "svg" ? "image/svg+xml" : `image/${ext}`);
     return `<Default Extension="${ext}" ContentType="${mime}"/>`;
   }).join("\n  ");
 

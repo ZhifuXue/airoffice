@@ -1,6 +1,6 @@
-# AirOffice · 轻氧办公（本地离线桌面版 v1.12.0）
+# AirOffice · 轻氧办公（本地离线桌面版 v1.13.0）
 
-> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.9 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **3.4 MB**（M 芯片专版）/ **6.8 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，**内置 6 大独立左侧边栏工作台（文字 Word / 独立 MD / 独立 JSON / 表格 Excel / 演示 PPT / PDF）**，深度复刻 **Microsoft Word / Excel / Typora / Obsidian / Notion / JSON Crack / DevTools / Airtable / Keynote / Figma Slides / Gamma / PDF Expert / Adobe Acrobat / UPDF** 全套高频专业能力，同时坚持 **极简清爽的单行工具栏与下拉收纳哲学**，叠加 **8 色彩色可折叠页签分组 / 悬停预览卡 / 双文档分屏对照 / 左侧垂直页签栏 / MRU ⌘E 切换**、**Excel 115+ 函数 + 命名区域 + 迷你图 + 单变量求解 + 看板视图**、**Word 65+ Office/GB/T 9704 公文字体 + 红线比对 + 邮件合并** 与 **退出无感升级（100% 保留所有打开记录与草稿）**。
+> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.9 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **3.4 MB**（M 芯片专版）/ **6.8 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，**内置 6 大独立左侧边栏工作台（文字 Word / 独立 MD / 独立 JSON / 表格 Excel / 演示 PPT / PDF）**，深度复刻 **Microsoft Word / Excel / Typora / Obsidian / Notion / JSON Crack / DevTools / Airtable / Keynote / Figma Slides / Gamma / PDF Expert / Adobe Acrobat / UPDF** 全套高频专业能力，同时坚持 **极简清爽的单行工具栏（≤ 48px）与下拉收纳哲学**，叠加 **8 色彩色可折叠页签分组 / 悬停预览卡 / 双文档分屏对照 / 左侧垂直页签栏 / MRU ⌘E 切换**、**Excel 125+ 函数 + 行列结构公式自动偏移 + 命名区域 + 迷你图 + 单变量求解 + 看板视图**、**Word 65+ Office/GB/T 9704 公文字体 + 红线比对 + 邮件合并 + OLE2/OOXML 深度无损往返** 与 **退出无感升级（100% 保留所有打开记录与草稿）**。
 
 - **🌐 官方下载主页（含实时下载量/用户数统计 & macOS「已损坏」1 秒解禁命令一键复制）**：[https://zhifuxue.github.io/airoffice/](https://zhifuxue.github.io/airoffice/)
 - **🐙 GitHub 开源仓库主页（源码 / Releases / Issues）**：[https://github.com/ZhifuXue/airoffice](https://github.com/ZhifuXue/airoffice)
@@ -12,10 +12,23 @@
 
 | 操作系统 | 安装包文件（点击一键下载） | 体积 | 原生桌面架构与特性 |
 | :--- | :--- | :--- | :--- |
-| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.12.0-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.12.0-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.12.0-macOS-AppleSilicon-arm64.dmg) | **~3.4 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（6 大全能工作台 + 极致清爽单行界面 + 65+ Office 字体） |
-| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.12.0-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.12.0-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.12.0-Windows-x64.exe) | **~2.9 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 6 大独立边栏 + 退出自动无感升级） |
-| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.12.0-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.12.0-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.12.0-macOS-Universal.dmg) | **~3.5 MB / ~6.8 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
-| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.12.0-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.12.0-Linux-amd64.deb) | **~2.8 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.13.0-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.13.0-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.13.0-macOS-AppleSilicon-arm64.dmg) | **~3.4 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（6 大全能工作台 + 极致清爽单行界面 + 65+ Office 字体） |
+| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.13.0-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.13.0-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.13.0-Windows-x64.exe) | **~2.9 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 6 大独立边栏 + 退出自动无感升级） |
+| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.13.0-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.13.0-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.13.0-macOS-Universal.dmg) | **~3.5 MB / ~6.8 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
+| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.13.0-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.13.0-Linux-amd64.deb) | **~2.8 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+
+### ✨ v1.13.0 全角落 Office 深度兼容审查、潜在 Bug 清零与全链路极致性能优化
+- **全格式 Office 深度无损兼容补齐**：
+  - **传统二进制与宏文档全兼容**：内置纯离线 **OLE2 / CFB 复合文档扇区解析引擎**，支持直接读取 Office 97–2003 传统二进制 `.doc` / `.xls` / `.ppt` 及启用宏的 `.docm` / `.xlsm` / `.pptm`（保存时自动映射为标准 OOXML MIME 类型，零损坏提示）。
+  - **Word / Excel / PPT OOXML 双向高保真升级**：`ooxml_common` 新增完整 `theme1.xml` 色彩映射与 `lumMod` / `lumOff` / `tint` / `shade` 精确换算；**AirDoc** 双向保留分栏 `<w:cols>`、首行缩进、段落与下一段同页 `<w:keepNext>`、段前分页、上下标、双删除线、16 色高亮、表格行高与跨页重复表头 `<w:tblHeader>`；**AirSheet** 双向保留多工作表颜色、隐藏行列、精确冻结窗格行列坐标、自动筛选范围、自定义数字格式 `numFmtCode`、超链接与公式；**AirSlide** 双向保留元素旋转角度 `<a:xfrm rot>`、RGBA 透明度 `<a:alpha>`、圆角半径、线条箭头、单元格跨行跨列以及原生 `<c:chart>` 图表数据提取与导出。
+  - **PDF / RTF / CSV / ODF 底层引擎加固**：PDF 原生支持 **`/FlateDecode` zlib 流解压**、**`ToUnicode` CMap 字符映射表解析**（彻底终结中文子集字体 PDF 乱码）、**真实物理擦除式脱敏导出**（底层文字流与 PDF→Word 转换同步彻底抹除绝不泄露）与标准 `/Outlines` 书签大纲树写入；RTF 修复有符号 16 位 `\u-NNNN` 汉字转义与嵌套控制组污染；CSV 支持 `;` / `|` 分隔符自适应识别与 RFC 4180 跨行引号字段。
+- **全工作台功能补齐与细节打磨（坚守 `≤ 48px` 单行极简顶栏）**：
+  - **AirSheet 125+ Excel 函数与结构级公式联动**：补齐 `SUBTOTAL`（支持 `1–11` 与 `101–111` 自动忽略隐藏/筛选行）、`AGGREGATE`、`DATEDIF`、`EDATE`、`EOMONTH`、`WORKDAY`、`NETWORKDAYS`、`WEEKNUM`、`UNIQUE`、`SORT`、`FILTER`、`XLOOKUP`（支持二分与通配符模式）、`REGEXEXTRACT`、`REGEXMATCH`/`REGEXTEST`、`REGEXREPLACE`、`TEXTSPLIT`、`TEXTJOIN`、`IFS`、`SWITCH`、`RANK`、`PERCENTILE`、`QUARTILE`、`NPV`、`IRR`；**插入/删除行列自动精准偏移全表公式引用、合并区域、命名区域与条件格式**；顶部公式栏与单元格编辑器双端支持 `Alt+Enter` 多行输入。
+  - **SQL 引擎（前端 & Go 百万行流式双引擎）**：全面支持 `BETWEEN ... AND ...`、`IN (...)`、`NOT IN`、`IS NULL`、`HAVING` 聚合过滤、`[方括号列名]`，以及 `COALESCE` / `IFNULL` / `NULLIF` / `UPPER` / `LOWER` / `TRIM` / `CONCAT` / `SUBSTR` / `REPLACE` / `ROUND` / `ABS` 标量函数。
+  - **全工作台多步撤销/重做与交互闭环**：**AirDoc / AirMD / AirJSON** 建立跨模式 60 步自定义 Undo/Redo 栈与无损 DOM `Range` 插入器；**AirSlide** 表格单元格支持原地直接编辑持久化、图表支持双击弹出可视化数据编辑器；**AirPDF** 新增完整工具栏/快捷键 Undo/Redo、旋转页面坐标系拖拽自适应与便签原地编辑持久化；多页签总览下拉新增独立 `MD` / `JSON` 筛选胶囊。
+- **全链路极致性能与桌面端安全加固**：
+  - **60fps 丝滑交互与百万行吞吐**：AirSheet 基于 `_domCellMap` 实现 `O(Δ)` 增量选区高亮（零全表 `querySelectorAll` 抖动）、`rangeCache` 区域聚合缓存与 `O(N)` 预计算条件格式统计；超大文本流式分块提升至 **16 MB**；工作区自动保存自动剥离冗余 `undoStack`/`redoStack` 并在超出浏览器 5 MB `localStorage` 配额时自动平滑降级至内存级历史快照。
+  - **Go 原生桌面内核安全与并发加固**：本地回环服务新增 `withLoopbackSecurity` 中间件（严格校验 `Host` / `Origin` 彻底阻断 DNS Rebinding 与跨站 CSRF）、请求体大小上限保护、原子临时文件覆写（同路径导出 CSV 自动热重建流式行索引）、`BigExcel` / `BigText` 真 LRU（上限 10 会话）+ `activeReaders` 引用计数防并发关闭竞态、UTF-16LE/BE 大文本自动解码，以及云端升级强制 64 位 SHA-256 完整性校验。
 
 ### ✨ v1.12.0 六大工作台全套专业功能深度补齐，界面依然极致干净整洁
 > **设计哲学**：把全网顶尖软件的“精华 + 全套高频真功能”全部搬进本地 3MB 客户端，但 **绝不堆砌杂乱按钮** — 所有高阶能力统一优雅收纳于单行顶栏的 `插入 ▾` / `工具 ▾` / `数据 ▾` / `视图 ▾` 下拉菜单、`/` 斜杠命令、`⌘K` 全局命令面板与右键上下文菜单中。

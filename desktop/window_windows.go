@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,14 +19,17 @@ import (
 )
 
 var (
-	winActiveMu       sync.Mutex
-	winActiveWebView  webview2.WebView
-	winFallbackCmd    *exec.Cmd
-	winShuttingDown   atomic.Bool
-	comdlg32          = syscall.NewLazyDLL("comdlg32.dll")
-	procGetSaveFileW  = comdlg32.NewProc("GetSaveFileNameW")
-	procGetOpenFileW  = comdlg32.NewProc("GetOpenFileNameW")
+	winActiveMu      sync.Mutex
+	winDialogMu      sync.Mutex
+	winActiveWebView webview2.WebView
+	winFallbackCmd   *exec.Cmd
+	winShuttingDown  atomic.Bool
+	comdlg32         = syscall.NewLazyDLL("comdlg32.dll")
+	procGetSaveFileW = comdlg32.NewProc("GetSaveFileNameW")
+	procGetOpenFileW = comdlg32.NewProc("GetOpenFileNameW")
 )
+
+const winSupportedOpenPattern = "*.docx;*.doc;*.docm;*.xlsx;*.xls;*.xlsm;*.csv;*.tsv;*.pptx;*.ppt;*.pptm;*.pdf;*.md;*.sql;*.ddl;*.dml;*.json;*.jsonc;*.jsonl;*.yaml;*.yml;*.xml;*.conf;*.cfg;*.ini;*.toml;*.env;*.properties;*.rtf;*.odt;*.ods;*.odp;*.html;*.txt"
 
 func setPlatformWillTerminateHook(fn func()) {}
 
@@ -107,14 +111,14 @@ type openFilenameW struct {
 	flagsEx           uint32
 }
 
-func makeWinFilter(pairs ...string) *uint16 {
+func makeWinFilter(pairs ...string) ([]uint16, *uint16) {
 	var buf []uint16
 	for _, s := range pairs {
 		u, _ := syscall.UTF16FromString(s)
 		buf = append(buf, u...) // includes trailing 0
 	}
 	buf = append(buf, 0)
-	return &buf[0]
+	return buf, &buf[0]
 }
 
 func runPlatformNativeWindow(localURL string) {
@@ -184,21 +188,29 @@ func runPlatformNativeWindow(localURL string) {
 }
 
 func platformSaveFileDialog(defaultFilename string, initialDir string) (string, bool, error) {
+	winDialogMu.Lock()
+	defer winDialogMu.Unlock()
+
+	safeBase := filepath.Base(strings.TrimSpace(defaultFilename))
+	if safeBase == "" || safeBase == "." {
+		safeBase = "Untitled.docx"
+	}
 	fileBuf := make([]uint16, 1024)
-	defNameU16, _ := syscall.UTF16FromString(defaultFilename)
+	defNameU16, _ := syscall.UTF16FromString(safeBase)
 	copy(fileBuf, defNameU16)
 
 	initDirU16, _ := syscall.UTF16PtrFromString(initialDir)
 	titleU16, _ := syscall.UTF16PtrFromString("AirOffice 另存到本地磁盘")
-	ext := filepath.Ext(defaultFilename)
+	ext := filepath.Ext(safeBase)
 	if len(ext) > 1 {
 		ext = ext[1:]
 	}
 	defExtU16, _ := syscall.UTF16PtrFromString(ext)
+	filterSlice, filterPtr := makeWinFilter("Office & Document Files", "*.docx;*.xlsx;*.pptx;*.pdf;*.md;*.csv;*.rtf;*.json;*.yaml;*.xml;*.toml;*.sql;*.html;*.txt", "All Files (*.*)", "*.*")
 
 	ofn := openFilenameW{
 		lStructSize:     uint32(unsafe.Sizeof(openFilenameW{})),
-		lpstrFilter:     makeWinFilter("Office & Document Files", "*.docx;*.xlsx;*.pptx;*.pdf;*.md;*.csv;*.rtf;*.json;*.html", "All Files (*.*)", "*.*"),
+		lpstrFilter:     filterPtr,
 		nFilterIndex:    1,
 		lpstrFile:       &fileBuf[0],
 		nMaxFile:        uint32(len(fileBuf)),
@@ -209,6 +221,12 @@ func platformSaveFileDialog(defaultFilename string, initialDir string) (string, 
 	}
 
 	ret, _, _ := procGetSaveFileW.Call(uintptr(unsafe.Pointer(&ofn)))
+	runtime.KeepAlive(&ofn)
+	runtime.KeepAlive(fileBuf)
+	runtime.KeepAlive(filterSlice)
+	runtime.KeepAlive(initDirU16)
+	runtime.KeepAlive(titleU16)
+	runtime.KeepAlive(defExtU16)
 	if ret == 0 {
 		return "", true, nil
 	}
@@ -216,13 +234,17 @@ func platformSaveFileDialog(defaultFilename string, initialDir string) (string, 
 }
 
 func platformOpenFileDialog(initialDir string) (string, bool, error) {
+	winDialogMu.Lock()
+	defer winDialogMu.Unlock()
+
 	fileBuf := make([]uint16, 1024)
 	initDirU16, _ := syscall.UTF16PtrFromString(initialDir)
 	titleU16, _ := syscall.UTF16PtrFromString("打开本地办公文档 (AirOffice)")
+	filterSlice, filterPtr := makeWinFilter("Supported Office & Config Files", winSupportedOpenPattern, "All Files (*.*)", "*.*")
 
 	ofn := openFilenameW{
 		lStructSize:     uint32(unsafe.Sizeof(openFilenameW{})),
-		lpstrFilter:     makeWinFilter("Supported Office & Config Files", "*.docx;*.doc;*.xlsx;*.csv;*.tsv;*.pptx;*.pdf;*.md;*.sql;*.ddl;*.dml;*.json;*.jsonc;*.jsonl;*.yaml;*.yml;*.xml;*.conf;*.cfg;*.ini;*.toml;*.env;*.properties;*.rtf;*.odt;*.ods;*.odp;*.html;*.txt", "All Files (*.*)", "*.*"),
+		lpstrFilter:     filterPtr,
 		nFilterIndex:    1,
 		lpstrFile:       &fileBuf[0],
 		nMaxFile:        uint32(len(fileBuf)),
@@ -232,6 +254,11 @@ func platformOpenFileDialog(initialDir string) (string, bool, error) {
 	}
 
 	ret, _, _ := procGetOpenFileW.Call(uintptr(unsafe.Pointer(&ofn)))
+	runtime.KeepAlive(&ofn)
+	runtime.KeepAlive(fileBuf)
+	runtime.KeepAlive(filterSlice)
+	runtime.KeepAlive(initDirU16)
+	runtime.KeepAlive(titleU16)
 	if ret == 0 {
 		return "", true, nil
 	}
@@ -239,14 +266,18 @@ func platformOpenFileDialog(initialDir string) (string, bool, error) {
 }
 
 func platformOpenFilesDialog(initialDir string) ([]string, bool, error) {
+	winDialogMu.Lock()
+	defer winDialogMu.Unlock()
+
 	const ofnAllowMultiSelect = 0x00000200
 	fileBuf := make([]uint16, 32768)
 	initDirU16, _ := syscall.UTF16PtrFromString(initialDir)
 	titleU16, _ := syscall.UTF16PtrFromString("打开本地办公文档，支持多选 (AirOffice)")
+	filterSlice, filterPtr := makeWinFilter("Supported Office & Config Files", winSupportedOpenPattern, "All Files (*.*)", "*.*")
 
 	ofn := openFilenameW{
 		lStructSize:     uint32(unsafe.Sizeof(openFilenameW{})),
-		lpstrFilter:     makeWinFilter("Supported Office & Config Files", "*.docx;*.doc;*.xlsx;*.csv;*.tsv;*.pptx;*.pdf;*.md;*.sql;*.ddl;*.dml;*.json;*.jsonc;*.jsonl;*.yaml;*.yml;*.xml;*.conf;*.cfg;*.ini;*.toml;*.env;*.properties;*.rtf;*.odt;*.ods;*.odp;*.html;*.txt", "All Files (*.*)", "*.*"),
+		lpstrFilter:     filterPtr,
 		nFilterIndex:    1,
 		lpstrFile:       &fileBuf[0],
 		nMaxFile:        uint32(len(fileBuf)),
@@ -256,6 +287,11 @@ func platformOpenFilesDialog(initialDir string) ([]string, bool, error) {
 	}
 
 	ret, _, _ := procGetOpenFileW.Call(uintptr(unsafe.Pointer(&ofn)))
+	runtime.KeepAlive(&ofn)
+	runtime.KeepAlive(fileBuf)
+	runtime.KeepAlive(filterSlice)
+	runtime.KeepAlive(initDirU16)
+	runtime.KeepAlive(titleU16)
 	if ret == 0 {
 		return nil, true, nil
 	}
