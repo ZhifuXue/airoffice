@@ -73,7 +73,7 @@ console.log(greeting);
 
 const DEFAULT_JSON_STARTER = `{
   "service": "AirOffice-Gateway",
-  "version": "1.13.0",
+  "version": "1.13.1",
   "offline": true,
   "features": [
     { "id": 1, "name": "JSONPath 实时查询", "category": "query", "latencyMs": 0.4 },
@@ -2938,6 +2938,10 @@ export const AirOfficeApp = {
       this.renderTabBar();
       this.renderHomeRecentHub();
       this.syncNavHistoryButtons();
+      if (window.__airNativeDesktop) {
+        this._pendingDrainAfterRestore = false;
+        this.drainPendingExternalFiles();
+      }
     }
   },
 
@@ -3379,6 +3383,23 @@ export const AirOfficeApp = {
           }
           this.initCloudUpdater();
           this.restoreWorkspaceState();
+          if (!this._pendingFileListenersBound) {
+            this._pendingFileListenersBound = true;
+            let lastCheck = 0;
+            const checkPending = () => {
+              const now = Date.now();
+              if (now - lastCheck < 250) return;
+              lastCheck = now;
+              this.drainPendingExternalFiles();
+            };
+            window.addEventListener("focus", checkPending);
+            document.addEventListener("visibilitychange", () => {
+              if (document.visibilityState === "visible") checkPending();
+            });
+            if (info.os === "linux") {
+              setInterval(() => this.drainPendingExternalFiles(), 1500);
+            }
+          }
         } else {
           window.__airNativeDesktop = null;
           this.initStandaloneVersionChecker();
@@ -3398,6 +3419,62 @@ export const AirOfficeApp = {
     });
   },
 
+  async drainPendingExternalFiles() {
+    if (!window.__airNativeDesktop) return 0;
+    if (this._restoringWorkspace) {
+      this._pendingDrainAfterRestore = true;
+      return 0;
+    }
+    if (this._drainingPendingFiles) {
+      this._pendingDrainQueued = true;
+      return 0;
+    }
+    this._drainingPendingFiles = true;
+    let openedTotal = 0;
+    try {
+      do {
+        this._pendingDrainQueued = false;
+        let paths = [];
+        try {
+          const resp = await fetch("/api/native-pending-files", { method: "POST" });
+          if (resp.ok) {
+            const data = await resp.json();
+            paths = Array.isArray(data?.paths) ? data.paths.filter(Boolean) : [];
+          }
+        } catch (_) {
+          break;
+        }
+        if (paths.length === 0) break;
+        for (const p of paths) {
+          const existing = this.findTabByPath(p);
+          if (existing) {
+            this.activateTab(existing.id, { pulse: true });
+            openedTotal++;
+            continue;
+          }
+          try {
+            const r = await fetch("/api/native-open-path", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ path: p })
+            });
+            const ok = await this.handleNativeOpenResponse(r, {
+              silentToast: paths.length > 1,
+              activate: true
+            });
+            if (ok) openedTotal++;
+          } catch (_) {}
+        }
+        if (paths.length > 1 && openedTotal > 0) {
+          showToast(`已从系统打开 ${openedTotal} 个本地文档`);
+        }
+      } while (this._pendingDrainQueued);
+    } finally {
+      this._drainingPendingFiles = false;
+    }
+    return openedTotal;
+  },
+
   compareSemver(remote, local) {
     const a = String(remote || "0").replace(/^v/i, "").split(".").map(n => parseInt(n, 10) || 0);
     const b = String(local || "0").replace(/^v/i, "").split(".").map(n => parseInt(n, 10) || 0);
@@ -3411,9 +3488,9 @@ export const AirOfficeApp = {
   async fetchStandaloneUpdateStatus() {
     const rawText = (document.getElementById("btn-cloud-update")?.dataset?.localVersion
       || document.getElementById("btn-cloud-update")?.textContent
-      || "1.13.0");
+      || "1.13.1");
     const verMatch = rawText.match(/(\d+\.\d+\.\d+)/);
-    const localVer = verMatch ? verMatch[1] : "1.13.0";
+    const localVer = verMatch ? verMatch[1] : "1.13.1";
     const mirrors = [
       "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json",
       "https://zhifuxue.github.io/airoffice/manifest.json",
@@ -3534,7 +3611,7 @@ export const AirOfficeApp = {
         btn.style.color = "var(--status-ok)";
         btn.style.fontWeight = "600";
       } else {
-        btn.textContent = `v${st.localVersion || "1.13.0"}`;
+        btn.textContent = `v${st.localVersion || "1.13.1"}`;
         btn.style.background = "";
         btn.style.borderColor = "";
         btn.style.color = "";
@@ -3545,7 +3622,7 @@ export const AirOfficeApp = {
     const brandVer = document.getElementById("brand-menu-ver");
     const brandUpdItem = document.getElementById("btn-brand-update");
     const brandUpdPill = document.getElementById("brand-update-pill");
-    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.13.0"}`;
+    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.13.1"}`;
     if (brandBtn) brandBtn.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdItem) brandUpdItem.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdPill) {
@@ -3604,7 +3681,7 @@ export const AirOfficeApp = {
       });
     }
 
-    const localVer = st?.localVersion || "1.13.0";
+    const localVer = st?.localVersion || "1.13.1";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;

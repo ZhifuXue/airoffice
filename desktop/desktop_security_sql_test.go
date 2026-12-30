@@ -206,3 +206,99 @@ func TestUpdaterRejectsMissingOrShortSHA256(t *testing.T) {
 		t.Fatalf("expected DownloadPackage to reject manifest with empty SHA256")
 	}
 }
+
+func TestExternalOpenQueueAndHandoff(t *testing.T) {
+	tmp := t.TempDir()
+	mdFile := filepath.Join(tmp, "转正述职报告(修订版).md")
+	if err := os.WriteFile(mdFile, []byte("# 转正述职报告\n\n核心成果展示\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	subDir := filepath.Join(tmp, "subdir")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. macOS LaunchServices -psn_* args must be filtered cleanly
+	filtered := filterLaunchArgs([]string{"-psn_0_987654", mdFile, "--version"})
+	if len(filtered) != 2 || filtered[0] != mdFile || filtered[1] != "--version" {
+		t.Fatalf("unexpected filterLaunchArgs result: %v", filtered)
+	}
+
+	// 2. extractCLIFilePaths must accept regular files & file:// URIs, deduplicate, and skip dirs/missing files
+	fileURI := "file://" + mdFile
+	extracted := extractCLIFilePaths([]string{mdFile, fileURI, subDir, filepath.Join(tmp, "missing.docx")})
+	if len(extracted) != 1 || extracted[0] != mdFile {
+		t.Fatalf("expected single deduped path %q, got %v", mdFile, extracted)
+	}
+
+	// 3. externalOpenQueue Enqueue + Drain + callback
+	var cbSeen []string
+	q := &externalOpenQueue{
+		onQueued: func(added []string) {
+			cbSeen = append(cbSeen, added...)
+		},
+	}
+	if added := q.Enqueue([]string{mdFile, mdFile}); len(added) != 1 {
+		t.Fatalf("expected 1 added file, got %v", added)
+	}
+	if len(cbSeen) != 1 || cbSeen[0] != mdFile {
+		t.Fatalf("callback did not receive queued file: %v", cbSeen)
+	}
+	drained := q.Drain()
+	if len(drained) != 1 || drained[0] != mdFile {
+		t.Fatalf("expected drained [%q], got %v", mdFile, drained)
+	}
+	if drainedAgain := q.Drain(); len(drainedAgain) != 0 {
+		t.Fatalf("expected empty second drain, got %v", drainedAgain)
+	}
+
+	// 4. Secure single-instance handoff validates token and delivers paths
+	token := generateHandoffToken()
+	var handedOff []string
+	handoffSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/native-handoff-open" || r.Method != http.MethodPost {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		if r.Header.Get("X-AirOffice-Handoff") != token {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		var body struct {
+			Paths []string `json:"paths"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		handedOff = body.Paths
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer handoffSrv.Close()
+
+	appDataDir := t.TempDir()
+	recBytes, _ := json.Marshal(runningInstanceRecord{
+		PID:          os.Getpid() + 99999,
+		Version:      AppVersion,
+		Origin:       handoffSrv.URL,
+		HandoffToken: "wrong-token",
+	})
+	_ = os.WriteFile(filepath.Join(appDataDir, "running-instance.json"), recBytes, 0o600)
+	if tryHandoffFilesToRunningInstance(appDataDir, []string{mdFile}) {
+		t.Fatalf("expected handoff with wrong token to fail")
+	}
+
+	recBytes, _ = json.Marshal(runningInstanceRecord{
+		PID:          os.Getpid() + 99999,
+		Version:      AppVersion,
+		Origin:       handoffSrv.URL,
+		HandoffToken: token,
+	})
+	_ = os.WriteFile(filepath.Join(appDataDir, "running-instance.json"), recBytes, 0o600)
+	if !tryHandoffFilesToRunningInstance(appDataDir, []string{mdFile}) {
+		t.Fatalf("expected handoff with valid token to succeed")
+	}
+	if len(handedOff) != 1 || handedOff[0] != mdFile {
+		t.Fatalf("expected handedOff [%q], got %v", mdFile, handedOff)
+	}
+}

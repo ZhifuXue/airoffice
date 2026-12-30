@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/subtle"
 	"embed"
 	"encoding/base64"
 	"encoding/json"
@@ -36,6 +37,102 @@ type saveRequest struct {
 	Filename   string `json:"filename"`
 	Base64Data string `json:"base64Data"`
 	Path       string `json:"path,omitempty"`
+}
+
+// filterLaunchArgs strips macOS LaunchServices -psn_* arguments before Go's flag parser runs.
+func filterLaunchArgs(args []string) []string {
+	out := make([]string, 0, len(args))
+	for _, a := range args {
+		if strings.HasPrefix(a, "-psn_") {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// normalizeExternalOpenPath converts a POSIX path or file:// URL into a clean absolute existing file path.
+func normalizeExternalOpenPath(raw string) (string, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", false
+	}
+	if strings.HasPrefix(strings.ToLower(s), "file://") {
+		if u, err := url.Parse(s); err == nil && strings.EqualFold(u.Scheme, "file") {
+			if p, uerr := url.PathUnescape(u.Path); uerr == nil && p != "" {
+				s = p
+				// Handle Windows file:///C:/foo -> C:/foo
+				if runtime.GOOS == "windows" && len(s) >= 3 && s[0] == '/' && s[2] == ':' {
+					s = s[1:]
+				}
+			}
+		}
+	}
+	abs, err := filepath.Abs(s)
+	if err != nil {
+		abs = filepath.Clean(s)
+	}
+	st, err := os.Stat(abs)
+	if err != nil || st.IsDir() {
+		return "", false
+	}
+	return abs, true
+}
+
+func extractCLIFilePaths(args []string) []string {
+	seen := make(map[string]bool)
+	var out []string
+	for _, raw := range args {
+		if p, ok := normalizeExternalOpenPath(raw); ok && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+type externalOpenQueue struct {
+	mu       sync.Mutex
+	paths    []string
+	onQueued func(added []string)
+}
+
+func (q *externalOpenQueue) Enqueue(rawPaths []string) []string {
+	valid := extractCLIFilePaths(rawPaths)
+	if len(valid) == 0 {
+		return nil
+	}
+	q.mu.Lock()
+	existing := make(map[string]bool, len(q.paths))
+	for _, p := range q.paths {
+		existing[p] = true
+	}
+	added := make([]string, 0, len(valid))
+	for _, p := range valid {
+		if !existing[p] {
+			existing[p] = true
+			q.paths = append(q.paths, p)
+			added = append(added, p)
+		}
+	}
+	cb := q.onQueued
+	q.mu.Unlock()
+	if len(added) > 0 && cb != nil {
+		cb(added)
+	}
+	return added
+}
+
+func (q *externalOpenQueue) Drain() []string {
+	q.mu.Lock()
+	if len(q.paths) == 0 {
+		q.mu.Unlock()
+		return []string{}
+	}
+	out := q.paths
+	q.paths = nil
+	q.mu.Unlock()
+	return out
 }
 
 func isLoopbackHostname(host string) bool {
@@ -127,10 +224,12 @@ func writeFileAtomic(destPath string, data []byte) error {
 }
 
 func main() {
-	showVersion := flag.Bool("version", false, "Print AirOffice Desktop version")
-	headlessCheck := flag.Bool("headless-check", false, "Verify embedded offline engine and exit 0")
-	serveOnly := flag.Bool("serve-only", false, "Serve local desktop API without opening native GUI (for automated testing)")
-	flag.Parse()
+	fsFlags := flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
+	showVersion := fsFlags.Bool("version", false, "Print AirOffice Desktop version")
+	headlessCheck := fsFlags.Bool("headless-check", false, "Verify embedded offline engine and exit 0")
+	serveOnly := fsFlags.Bool("serve-only", false, "Serve local desktop API without opening native GUI (for automated testing)")
+	_ = fsFlags.Parse(filterLaunchArgs(os.Args[1:]))
+	cliFiles := extractCLIFilePaths(fsFlags.Args())
 
 	if *showVersion {
 		fmt.Printf("AirOffice (轻氧办公) Native Desktop v%s (%s/%s)\n", AppVersion, runtime.GOOS, runtime.GOARCH)
@@ -146,6 +245,14 @@ func main() {
 	defaultDocsDir := filepath.Join(homeDir, "Documents")
 	appDataDir := filepath.Join(homeDir, ".airoffice")
 	_ = os.MkdirAll(appDataDir, 0o755)
+
+	// If launched via OS "Open With" / double-click with file argument(s) while AirOffice is already running,
+	// hand off those files securely to the active instance (opens in a new tab without closing unsaved work!).
+	if len(cliFiles) > 0 && !*headlessCheck && !*serveOnly {
+		if tryHandoffFilesToRunningInstance(appDataDir, cliFiles) {
+			return
+		}
+	}
 
 	bigExcel := NewBigExcelEngine(appDataDir)
 	bigText := NewBigTextEngine()
@@ -688,6 +795,59 @@ func main() {
 		serveLocalFileRaw(w, cleanPath)
 	})
 
+	handoffToken := generateHandoffToken()
+	pendingOpens := &externalOpenQueue{
+		onQueued: func(added []string) {
+			for _, p := range added {
+				registerAllowedPath(p)
+			}
+			notifyPlatformPendingFiles()
+		},
+	}
+	setPlatformOpenFilesHook(func(paths []string) {
+		pendingOpens.Enqueue(paths)
+	})
+	if len(cliFiles) > 0 {
+		pendingOpens.Enqueue(cliFiles)
+	}
+
+	// Drain OS-launched file paths (macOS Finder double-click / Open With / Dock drop, Windows/Linux CLI args)
+	mux.HandleFunc("/api/native-pending-files", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodGet && r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		paths := pendingOpens.Drain()
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "paths": paths})
+	})
+
+	// Secure single-instance handoff endpoint: requires the 0600 per-launch token from running-instance.json
+	mux.HandleFunc("/api/native-handoff-open", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		gotTok := strings.TrimSpace(r.Header.Get("X-AirOffice-Handoff"))
+		if gotTok == "" || subtle.ConstantTimeCompare([]byte(gotTok), []byte(handoffToken)) != 1 {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "invalid handoff token"})
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxSmallControlBytes)
+		var req struct {
+			Paths []string `json:"paths"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		added := pendingOpens.Enqueue(req.Paths)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "queued": len(added)})
+	})
+
 	// Return disk-persisted recently opened/saved files (filtered to files that still exist on disk)
 	mux.HandleFunc("/api/native-recent", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -936,6 +1096,10 @@ func main() {
 	go func() {
 		_ = srv.Serve(ln)
 	}()
+
+	if !*headlessCheck && !*serveOnly {
+		updateRunningServerEndpoint(baseOrigin, handoffToken)
+	}
 
 	if *headlessCheck {
 		resp, err := http.Get(baseOrigin + "/api/desktop-info")

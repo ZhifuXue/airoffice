@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DIST_DIR="${ROOT_DIR}/dist/installers"
 WORK_DIR="$(mktemp -d)"
 ICON_WORK_DIR="${WORK_DIR}/icons"
-VERSION="1.13.0"
+VERSION="1.13.1"
 BUILD_TS="${BUILD_TS:-$(date -u +%s)}"
 BUILD_COMMIT="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo 'release')"
 
@@ -72,12 +72,13 @@ make_deb() {
   cat > "${deb_root}/usr/share/applications/airoffice.desktop" <<EOF
 [Desktop Entry]
 Name=AirOffice (轻氧办公)
-Comment=Native Offline Featherlight Office Suite (AirDoc, AirSheet, AirSlide & AirPDF)
-Exec=/usr/bin/airoffice
+Comment=Native Offline Featherlight Office Suite (AirDoc, AirMD, AirJSON, AirSheet, AirSlide & AirPDF)
+Exec=/usr/bin/airoffice %F
 Icon=airoffice
 Terminal=false
 Type=Application
 Categories=Office;WordProcessor;Spreadsheet;Presentation;Viewer;
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/msword;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-powerpoint;application/pdf;text/markdown;text/csv;application/json;application/xml;text/yaml;text/rtf;text/plain;
 EOF
 
   cat > "${deb_root}/DEBIAN/control" <<EOF
@@ -172,15 +173,65 @@ package_macos_dmg() {
     <dict>
       <key>CFBundleTypeName</key><string>Office &amp; Markdown Documents</string>
       <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>org.openxmlformats.wordprocessingml.document</string>
+        <string>org.openxmlformats.spreadsheetml.sheet</string>
+        <string>org.openxmlformats.presentationml.presentation</string>
+        <string>com.microsoft.word.doc</string>
+        <string>com.microsoft.excel.xls</string>
+        <string>com.microsoft.powerpoint.ppt</string>
+        <string>com.adobe.pdf</string>
+        <string>net.daringfireball.markdown</string>
+        <string>public.comma-separated-values-text</string>
+        <string>public.tab-separated-values-text</string>
+        <string>public.json</string>
+        <string>public.xml</string>
+        <string>public.yaml</string>
+        <string>public.rtf</string>
+        <string>public.html</string>
+        <string>public.plain-text</string>
+        <string>public.text</string>
+        <string>public.data</string>
+      </array>
       <key>CFBundleTypeExtensions</key>
       <array>
         <string>docx</string>
+        <string>doc</string>
+        <string>docm</string>
         <string>xlsx</string>
+        <string>xls</string>
+        <string>xlsm</string>
+        <string>csv</string>
+        <string>tsv</string>
         <string>pptx</string>
+        <string>ppt</string>
+        <string>pptm</string>
         <string>pdf</string>
         <string>md</string>
-        <string>csv</string>
+        <string>markdown</string>
+        <string>json</string>
+        <string>jsonc</string>
+        <string>jsonl</string>
+        <string>yaml</string>
+        <string>yml</string>
+        <string>xml</string>
+        <string>sql</string>
+        <string>conf</string>
+        <string>cfg</string>
+        <string>ini</string>
+        <string>toml</string>
+        <string>env</string>
+        <string>properties</string>
         <string>rtf</string>
+        <string>odt</string>
+        <string>ods</string>
+        <string>odp</string>
+        <string>html</string>
+        <string>htm</string>
+        <string>txt</string>
+        <string>log</string>
       </array>
     </dict>
   </array>

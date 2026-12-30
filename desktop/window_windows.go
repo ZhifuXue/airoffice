@@ -24,14 +24,42 @@ var (
 	winActiveWebView webview2.WebView
 	winFallbackCmd   *exec.Cmd
 	winShuttingDown  atomic.Bool
-	comdlg32         = syscall.NewLazyDLL("comdlg32.dll")
-	procGetSaveFileW = comdlg32.NewProc("GetSaveFileNameW")
-	procGetOpenFileW = comdlg32.NewProc("GetOpenFileNameW")
+	comdlg32             = syscall.NewLazyDLL("comdlg32.dll")
+	procGetSaveFileW     = comdlg32.NewProc("GetSaveFileNameW")
+	procGetOpenFileW     = comdlg32.NewProc("GetOpenFileNameW")
+	user32               = syscall.NewLazyDLL("user32.dll")
+	procShowWindow       = user32.NewProc("ShowWindow")
+	procSetForegroundWin = user32.NewProc("SetForegroundWindow")
+	procIsIconic         = user32.NewProc("IsIconic")
 )
 
-const winSupportedOpenPattern = "*.docx;*.doc;*.docm;*.xlsx;*.xls;*.xlsm;*.csv;*.tsv;*.pptx;*.ppt;*.pptm;*.pdf;*.md;*.sql;*.ddl;*.dml;*.json;*.jsonc;*.jsonl;*.yaml;*.yml;*.xml;*.conf;*.cfg;*.ini;*.toml;*.env;*.properties;*.rtf;*.odt;*.ods;*.odp;*.html;*.txt"
+const (
+	winSupportedOpenPattern = "*.docx;*.doc;*.docm;*.xlsx;*.xls;*.xlsm;*.csv;*.tsv;*.pptx;*.ppt;*.pptm;*.pdf;*.md;*.sql;*.ddl;*.dml;*.json;*.jsonc;*.jsonl;*.yaml;*.yml;*.xml;*.conf;*.cfg;*.ini;*.toml;*.env;*.properties;*.rtf;*.odt;*.ods;*.odp;*.html;*.txt"
+	swRestore               = 9
+)
 
 func setPlatformWillTerminateHook(fn func()) {}
+func setPlatformOpenFilesHook(fn func([]string)) {}
+
+func notifyPlatformPendingFiles() {
+	if winShuttingDown.Load() {
+		return
+	}
+	winActiveMu.Lock()
+	w := winActiveWebView
+	winActiveMu.Unlock()
+	if w != nil {
+		w.Dispatch(func() {
+			if hwnd := uintptr(w.Window()); hwnd != 0 {
+				if isMin, _, _ := procIsIconic.Call(hwnd); isMin != 0 {
+					_, _, _ = procShowWindow.Call(hwnd, swRestore)
+				}
+				_, _, _ = procSetForegroundWin.Call(hwnd)
+			}
+			w.Eval(`window.AirOfficeApp && window.AirOfficeApp.drainPendingExternalFiles && window.AirOfficeApp.drainPendingExternalFiles()`)
+		})
+	}
+}
 
 func closePlatformNativeWindow() {
 	winShuttingDown.Store(true)

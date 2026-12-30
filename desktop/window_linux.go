@@ -19,7 +19,9 @@ var (
 	linuxShuttingDown atomic.Bool
 )
 
-func setPlatformWillTerminateHook(fn func()) {}
+func setPlatformWillTerminateHook(fn func())     {}
+func setPlatformOpenFilesHook(fn func([]string)) {}
+func notifyPlatformPendingFiles()                {}
 
 func closePlatformNativeWindow() {
 	linuxShuttingDown.Store(true)

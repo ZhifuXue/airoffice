@@ -2111,7 +2111,9 @@ export async function indexLargeTextFile(file, onProgress) {
 
   while (pos < fileSize) {
     const end = Math.min(fileSize, pos + chunkSize);
-    const buf = await file.slice(pos, end).arrayBuffer();
+    const buf = (pos === 0 && end === fileSize && typeof file.arrayBuffer === "function")
+      ? await file.arrayBuffer()
+      : await file.slice(pos, end).arrayBuffer();
     const bytes = new Uint8Array(buf);
     let idx = 0;
     if (firstChunk) {

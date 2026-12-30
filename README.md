@@ -1,4 +1,4 @@
-# AirOffice · 轻氧办公（本地离线桌面版 v1.13.0）
+# AirOffice · 轻氧办公（本地离线桌面版 v1.13.1）
 
 > **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.9 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **3.4 MB**（M 芯片专版）/ **6.8 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口，**内置 6 大独立左侧边栏工作台（文字 Word / 独立 MD / 独立 JSON / 表格 Excel / 演示 PPT / PDF）**，深度复刻 **Microsoft Word / Excel / Typora / Obsidian / Notion / JSON Crack / DevTools / Airtable / Keynote / Figma Slides / Gamma / PDF Expert / Adobe Acrobat / UPDF** 全套高频专业能力，同时坚持 **极简清爽的单行工具栏（≤ 48px）与下拉收纳哲学**，叠加 **8 色彩色可折叠页签分组 / 悬停预览卡 / 双文档分屏对照 / 左侧垂直页签栏 / MRU ⌘E 切换**、**Excel 125+ 函数 + 行列结构公式自动偏移 + 命名区域 + 迷你图 + 单变量求解 + 看板视图**、**Word 65+ Office/GB/T 9704 公文字体 + 红线比对 + 邮件合并 + OLE2/OOXML 深度无损往返** 与 **退出无感升级（100% 保留所有打开记录与草稿）**。
 
@@ -12,10 +12,14 @@
 
 | 操作系统 | 安装包文件（点击一键下载） | 体积 | 原生桌面架构与特性 |
 | :--- | :--- | :--- | :--- |
-| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.13.0-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.13.0-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.13.0-macOS-AppleSilicon-arm64.dmg) | **~3.4 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（6 大全能工作台 + 极致清爽单行界面 + 65+ Office 字体） |
-| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.13.0-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.13.0-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.13.0-Windows-x64.exe) | **~2.9 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 6 大独立边栏 + 退出自动无感升级） |
-| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.13.0-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.13.0-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.13.0-macOS-Universal.dmg) | **~3.5 MB / ~6.8 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
-| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.13.0-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.13.0-Linux-amd64.deb) | **~2.8 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.13.1-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.13.1-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.13.1-macOS-AppleSilicon-arm64.dmg) | **~3.4 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（6 大全能工作台 + 极致清爽单行界面 + 65+ Office 字体） |
+| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.13.1-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.13.1-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.13.1-Windows-x64.exe) | **~2.9 MB** | 原生 Win32 独立桌面窗口（WebView2 + `comdlg32.dll` 本地保存框 + 6 大独立边栏 + 退出自动无感升级） |
+| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.13.1-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.13.1-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.13.1-macOS-Universal.dmg) | **~3.5 MB / ~6.8 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
+| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.13.1-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.13.1-Linux-amd64.deb) | **~2.8 MB** | 标准 `.deb` 桌面安装包（含应用菜单图标与 `.desktop` 启动器） |
+
+### ✨ v1.13.1 全平台系统级「双击 / 打开方式 / 拖到图标」原生文档打开修复
+- **彻底修复 macOS Finder 打开报错**：在原生 AppKit `NSApplicationDelegate` 中完整实现 `application:openURLs:`、`application:openFiles:` 与 `application:openFile:` 代理回调，并扩充 `Info.plist` 声明全部 34 种办公/配置格式扩展名与现代 UTI（`LSItemContentTypes`），彻底消除双击或右键「打开方式 → AirOffice」时弹出 `AirOffice cannot open files in the "Office & Markdown Documents" format` 提示的问题。
+- **冷启动 / 热运行双路径零竞争 & 跨平台接力**：新增线程安全待打开文件队列（`/api/native-pending-files`）与工作区恢复后置激活逻辑，确保双击 `.md` / `.docx` / `.xlsx` / `.pptx` / `.pdf` / `.json` 等任意文件（含中文括号文件名）直接在前台激活页签中打开并自动绑定磁盘路径支持 `⌘S` 原地保存；Windows / Linux 同步支持单实例 Token 加密接力（`/api/native-handoff-open`），重复双击文档不关闭现有窗口、不丢失未保存草稿。
 
 ### ✨ v1.13.0 全角落 Office 深度兼容审查、潜在 Bug 清零与全链路极致性能优化
 - **全格式 Office 深度无损兼容补齐**：

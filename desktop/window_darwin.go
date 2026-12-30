@@ -93,6 +93,9 @@ var (
 	darwinTerminateMu       sync.Mutex
 	darwinWillTerminateHook func()
 
+	darwinOpenFilesMu   sync.Mutex
+	darwinOpenFilesHook func([]string)
+
 	darwinMenuMu      sync.Mutex
 	darwinMenuActions = map[int]func(){}
 	darwinMenuSeq     int
@@ -105,6 +108,80 @@ func setPlatformWillTerminateHook(fn func()) {
 	darwinTerminateMu.Lock()
 	darwinWillTerminateHook = fn
 	darwinTerminateMu.Unlock()
+}
+
+func setPlatformOpenFilesHook(fn func([]string)) {
+	darwinOpenFilesMu.Lock()
+	darwinOpenFilesHook = fn
+	darwinOpenFilesMu.Unlock()
+}
+
+func dispatchDarwinExternalOpenFiles(paths []string) {
+	if len(paths) == 0 {
+		return
+	}
+	darwinOpenFilesMu.Lock()
+	hook := darwinOpenFilesHook
+	darwinOpenFilesMu.Unlock()
+	if hook != nil {
+		hook(paths)
+	}
+}
+
+func notifyPlatformPendingFiles() {
+	if darwinShuttingDown.Load() || !darwinNativeRunning.Load() || darwinDispatchAsyncF == nil {
+		return
+	}
+	darwinDispatchMain(func() {
+		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.drainPendingExternalFiles && window.AirOfficeApp.drainPendingExternalFiles()`)
+	})
+}
+
+func extractDarwinURLArrayPaths(urls objc.ID) []string {
+	if urls == 0 {
+		return nil
+	}
+	cnt := int(urls.Send(objcSel("count")))
+	if cnt <= 0 {
+		return nil
+	}
+	out := make([]string, 0, cnt)
+	for i := 0; i < cnt; i++ {
+		u := urls.Send(objcSel("objectAtIndex:"), uint(i))
+		if u == 0 {
+			continue
+		}
+		if u.Send(objcSel("isFileURL")) == 0 {
+			continue
+		}
+		if pObj := u.Send(objcSel("path")); pObj != 0 {
+			if p := strings.TrimSpace(cStr(pObj.Send(objcSel("UTF8String")))); p != "" {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+func extractDarwinStringArrayPaths(arr objc.ID) []string {
+	if arr == 0 {
+		return nil
+	}
+	cnt := int(arr.Send(objcSel("count")))
+	if cnt <= 0 {
+		return nil
+	}
+	out := make([]string, 0, cnt)
+	for i := 0; i < cnt; i++ {
+		sObj := arr.Send(objcSel("objectAtIndex:"), uint(i))
+		if sObj == 0 {
+			continue
+		}
+		if p := strings.TrimSpace(cStr(sObj.Send(objcSel("UTF8String")))); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func objcSel(name string) objc.SEL {
@@ -363,10 +440,14 @@ func ensureDarwinCocoaInit() error {
 			return
 		}
 
+		var appProtocols []*objc.Protocol
+		if p := objc.GetProtocol("NSApplicationDelegate"); p != nil {
+			appProtocols = append(appProtocols, p)
+		}
 		darwinAppDelegateClass, err = objc.RegisterClass(
 			"AirOfficeNativeAppDelegate",
 			objc.GetClass("NSObject"),
-			nil,
+			appProtocols,
 			nil,
 			[]objc.MethodDef{
 				{
@@ -397,15 +478,49 @@ func ensureDarwinCocoaInit() error {
 					Cmd: objcSel("applicationShouldHandleReopen:hasVisibleWindows:"),
 					Fn: func(self objc.ID, _cmd objc.SEL, sender objc.ID, hasVisible bool) bool {
 						darwinAutorelease(func() {
-							if darwinMainWindow != 0 {
-								if darwinMainWindow.Send(objcSel("isMiniaturized")) != 0 {
-									darwinMainWindow.Send(objcSel("deminiaturize:"), objc.ID(0))
+							bringDarwinWindowFront()
+						})
+						return true
+					},
+				},
+				{
+					Cmd: objcSel("application:openURLs:"),
+					Fn: func(self objc.ID, _cmd objc.SEL, app objc.ID, urls objc.ID) {
+						darwinAutorelease(func() {
+							paths := extractDarwinURLArrayPaths(urls)
+							if len(paths) > 0 {
+								dispatchDarwinExternalOpenFiles(paths)
+							}
+							bringDarwinWindowFront()
+						})
+					},
+				},
+				{
+					Cmd: objcSel("application:openFiles:"),
+					Fn: func(self objc.ID, _cmd objc.SEL, sender objc.ID, filenames objc.ID) {
+						darwinAutorelease(func() {
+							paths := extractDarwinStringArrayPaths(filenames)
+							if len(paths) > 0 {
+								dispatchDarwinExternalOpenFiles(paths)
+							}
+							if sender != 0 {
+								// NSApplicationDelegateReplySuccess = 0
+								sender.Send(objcSel("replyToOpenOrPrint:"), uint(0))
+							}
+							bringDarwinWindowFront()
+						})
+					},
+				},
+				{
+					Cmd: objcSel("application:openFile:"),
+					Fn: func(self objc.ID, _cmd objc.SEL, sender objc.ID, filename objc.ID) bool {
+						darwinAutorelease(func() {
+							if filename != 0 {
+								if p := strings.TrimSpace(cStr(filename.Send(objcSel("UTF8String")))); p != "" {
+									dispatchDarwinExternalOpenFiles([]string{p})
 								}
-								darwinMainWindow.Send(objcSel("makeKeyAndOrderFront:"), objc.ID(0))
 							}
-							if darwinMainApp != 0 {
-								darwinMainApp.Send(objcSel("activateIgnoringOtherApps:"), true)
-							}
+							bringDarwinWindowFront()
 						})
 						return true
 					},

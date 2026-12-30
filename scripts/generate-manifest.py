@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.13.0"
+VERSION = "1.13.1"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -88,7 +88,7 @@ def main() -> None:
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
         "github": gh_snap if gh_snap else {"stars": 0, "forks": 0},
-        "notes": "v1.13.0 全角落 Office 深度兼容审查、潜在 Bug 清零与全链路极致性能优化（依然保持 ≤48px 单行极简顶栏）：1) 全格式无损兼容大升级：原生支持 Office 97–2003 OLE2/CFB（.doc/.xls/.ppt）与启用宏的 OOXML（.docm/.xlsm/.pptm）读取；PDF 引擎支持 /FlateDecode 压缩流解压、ToUnicode CMap 中文无乱码提取、真实物理文字抹除脱敏与标准 /Outlines 书签树导出；Word/Excel/PPT OOXML 双向保留主题色 tint/shade、分栏、首行缩进、分页控制、多工作表隐藏行/冻结窗格/自动筛选/数字格式/超链接与 PPT 旋转/透明度/图表表格；2) 功能细节全面补齐：Excel 新增 125+ 函数（含 SUBTOTAL 101-111 忽略隐藏行、AGGREGATE、DATEDIF、WORKDAY、NETWORKDAYS、UNIQUE、SORT、FILTER、XLOOKUP 二分/通配、REGEXEXTRACT/MATCH/REPLACE、TEXTSPLIT）、增删行列自动偏移公式与合并选区、多行 Alt+Enter 公式编辑栏；SQL 引擎支持 BETWEEN、IN、HAVING、COALESCE/IFNULL/ROUND/CONCAT 等标量函数及多行 CSV 零错位索引；Word/PDF 全量自定义多步 Undo/Redo，PPT 表格单元格与双击图表数据弹窗实时编辑；3) 性能与安全极致加固：Excel 60fps O(Δ) 选区更新与 rangeCache 区域缓存、16MB 超大文本流式索引、Go 桌面端 Loopback Origin/Host 防重绑定与原子写盘保护、多页签 MD/JSON 独立总览筛选与超大文档内存级快照兜底。",
+        "notes": "v1.13.1 彻底修复 macOS Finder 双击 /「打开方式」/ 拖到 Dock 图标报错（\"AirOffice cannot open files in the Office & Markdown Documents format\"）并全平台支持系统级文件关联打开：1) macOS 原生实现 NSApplicationDelegate 的 application:openURLs: / openFiles: / openFile: 代理并补全 Info.plist 全 34 种扩展名与现代 UTI（LSItemContentTypes），无论冷启动还是运行中双击 .md/.docx/.xlsx/.pptx/.pdf/.json 等文档均秒开直达对应工作台并支持 ⌘S 原地保存；2) Windows / Linux 新增单实例加密接力（Token 鉴权）与冷启动命令行文件队列，双击新文档直接在已打开窗口新增页签绝不丢失未保存草稿；3) 同步包含 v1.13.0 全量 Office OLE2/OOXML 兼容、125+ Excel 函数、60fps 渲染优化与官网 Star 多源容灾。",
         "packages": packages,
     }
 
