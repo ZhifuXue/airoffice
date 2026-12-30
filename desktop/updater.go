@@ -20,9 +20,9 @@ import (
 )
 
 // Compile-time injectable build identity:
-// -ldflags "-X main.AppVersion=1.13.1 -X main.BuildTimestampStr=... -X main.BuildCommit=..."
+// -ldflags "-X main.AppVersion=1.13.2 -X main.BuildTimestampStr=... -X main.BuildCommit=..."
 var (
-	AppVersion        = "1.13.1"
+	AppVersion        = "1.13.2"
 	BuildTimestampStr = "0"
 	BuildCommit       = ""
 	DefaultPortalURL  = "https://zhifuxue.github.io/airoffice/"
@@ -165,7 +165,7 @@ func NewUpdateManager(dataDir string, onExitApp func()) *UpdateManager {
 func resolveLocalBuildIdentity() (string, int64, string) {
 	ver := strings.TrimSpace(AppVersion)
 	if ver == "" {
-		ver = "1.13.1"
+		ver = "1.13.2"
 	}
 	ts, _ := strconv.ParseInt(strings.TrimSpace(BuildTimestampStr), 10, 64)
 	commit := strings.TrimSpace(BuildCommit)
@@ -928,6 +928,7 @@ rm -rf "$UPDATES_DIR"/*.zip "$UPDATES_DIR"/*.dmg "$UPDATES_DIR"/*.part "$UPDATES
 if [ "$APP_DST" = "/Applications/AirOffice.app" ] && [ -d "$HOME/Applications/AirOffice.app" ]; then
   rm -rf "$HOME/Applications/AirOffice.app" 2>/dev/null || true
 fi
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP_DST" >/dev/null 2>&1 || true
 
 %s
 rm -f "$LOG" "$0" 2>/dev/null || true

@@ -228,6 +228,7 @@ func main() {
 	showVersion := fsFlags.Bool("version", false, "Print AirOffice Desktop version")
 	headlessCheck := fsFlags.Bool("headless-check", false, "Verify embedded offline engine and exit 0")
 	serveOnly := fsFlags.Bool("serve-only", false, "Serve local desktop API without opening native GUI (for automated testing)")
+	registerDefaultApps := fsFlags.Bool("register-default-apps", false, "Register AirOffice as default opener for Office, PDF, Markdown & data documents and exit")
 	_ = fsFlags.Parse(filterLaunchArgs(os.Args[1:]))
 	cliFiles := extractCLIFilePaths(fsFlags.Args())
 
@@ -236,15 +237,24 @@ func main() {
 		return
 	}
 
-	webRoot, err := fs.Sub(embeddedWeb, "embedded_web")
-	if err != nil {
-		log.Fatalf("failed to mount embedded offline assets: %v", err)
-	}
-
 	homeDir, _ := os.UserHomeDir()
 	defaultDocsDir := filepath.Join(homeDir, "Documents")
 	appDataDir := filepath.Join(homeDir, ".airoffice")
 	_ = os.MkdirAll(appDataDir, 0o755)
+
+	if *registerDefaultApps {
+		count, msg, regErr := applyDefaultFileAssociationsNow(appDataDir)
+		if regErr != nil {
+			log.Fatalf("default file association failed: %v", regErr)
+		}
+		fmt.Printf("OK: %s (count=%d)\n", msg, count)
+		return
+	}
+
+	webRoot, err := fs.Sub(embeddedWeb, "embedded_web")
+	if err != nil {
+		log.Fatalf("failed to mount embedded offline assets: %v", err)
+	}
 
 	// If launched via OS "Open With" / double-click with file argument(s) while AirOffice is already running,
 	// hand off those files securely to the active instance (opens in a new tab without closing unsaved work!).
@@ -252,6 +262,11 @@ func main() {
 		if tryHandoffFilesToRunningInstance(appDataDir, cliFiles) {
 			return
 		}
+	}
+
+	// Automatically claim default document file associations once per install / executable path
+	if !*headlessCheck && !*serveOnly {
+		go ensureDefaultFileAssociationsOnFirstRun(appDataDir)
 	}
 
 	bigExcel := NewBigExcelEngine(appDataDir)
@@ -846,6 +861,21 @@ func main() {
 		}
 		added := pendingOpens.Enqueue(req.Paths)
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "queued": len(added)})
+	})
+
+	// Re-apply OS default file-type associations on demand (macOS LaunchServices / Windows HKCU / Linux xdg-mime)
+	mux.HandleFunc("/api/native-set-default-apps", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		count, msg, err := applyDefaultFileAssociationsNow(appDataDir)
+		if err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "count": count, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "count": count, "message": msg})
 	})
 
 	// Return disk-persisted recently opened/saved files (filtered to files that still exist on disk)

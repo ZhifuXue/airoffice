@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DIST_DIR="${ROOT_DIR}/dist/installers"
 WORK_DIR="$(mktemp -d)"
 ICON_WORK_DIR="${WORK_DIR}/icons"
-VERSION="1.13.1"
+VERSION="1.13.2"
 BUILD_TS="${BUILD_TS:-$(date -u +%s)}"
 BUILD_COMMIT="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo 'release')"
 
@@ -93,6 +93,19 @@ Description: AirOffice (轻氧办公) - Native Offline Zero-Ad Office Suite
  AirSheet (XLSX/CSV), AirSlide (PPTX), and AirPDF (Zero-Paywall PDF).
 EOF
 
+  cat > "${deb_root}/DEBIAN/postinst" <<'EOF'
+#!/bin/sh
+set -e
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+fi
+if [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ]; then
+  su -s /bin/sh "${SUDO_USER}" -c '/usr/bin/airoffice --register-default-apps >/dev/null 2>&1 || true' || true
+fi
+exit 0
+EOF
+  chmod 0755 "${deb_root}/DEBIAN/postinst"
+
   dpkg-deb --build --root-owner-group "${deb_root}" "${DIST_DIR}/AirOffice-${VERSION}-Linux-${arch}.deb" >/dev/null
 }
 
@@ -173,27 +186,31 @@ package_macos_dmg() {
     <dict>
       <key>CFBundleTypeName</key><string>Office &amp; Markdown Documents</string>
       <key>CFBundleTypeRole</key><string>Editor</string>
-      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSHandlerRank</key><string>Owner</string>
       <key>LSItemContentTypes</key>
       <array>
         <string>org.openxmlformats.wordprocessingml.document</string>
-        <string>org.openxmlformats.spreadsheetml.sheet</string>
-        <string>org.openxmlformats.presentationml.presentation</string>
         <string>com.microsoft.word.doc</string>
+        <string>org.openxmlformats.wordprocessingml.document.macroenabled</string>
+        <string>org.openxmlformats.spreadsheetml.sheet</string>
         <string>com.microsoft.excel.xls</string>
+        <string>org.openxmlformats.spreadsheetml.sheet.macroenabled</string>
+        <string>org.openxmlformats.presentationml.presentation</string>
         <string>com.microsoft.powerpoint.ppt</string>
+        <string>org.openxmlformats.presentationml.presentation.macroenabled</string>
         <string>com.adobe.pdf</string>
         <string>net.daringfireball.markdown</string>
         <string>public.comma-separated-values-text</string>
         <string>public.tab-separated-values-text</string>
         <string>public.json</string>
-        <string>public.xml</string>
         <string>public.yaml</string>
+        <string>public.xml</string>
+        <string>public.sql</string>
+        <string>public.toml</string>
         <string>public.rtf</string>
-        <string>public.html</string>
-        <string>public.plain-text</string>
-        <string>public.text</string>
-        <string>public.data</string>
+        <string>org.oasis-open.opendocument.text</string>
+        <string>org.oasis-open.opendocument.spreadsheet</string>
+        <string>org.oasis-open.opendocument.presentation</string>
       </array>
       <key>CFBundleTypeExtensions</key>
       <array>
@@ -218,21 +235,102 @@ package_macos_dmg() {
         <string>yml</string>
         <string>xml</string>
         <string>sql</string>
-        <string>conf</string>
-        <string>cfg</string>
-        <string>ini</string>
         <string>toml</string>
-        <string>env</string>
-        <string>properties</string>
         <string>rtf</string>
         <string>odt</string>
         <string>ods</string>
         <string>odp</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Plain Text &amp; Configuration Files</string>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.plain-text</string>
+        <string>public.text</string>
+        <string>public.html</string>
+      </array>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>conf</string>
+        <string>cfg</string>
+        <string>ini</string>
+        <string>env</string>
+        <string>properties</string>
         <string>html</string>
         <string>htm</string>
         <string>txt</string>
         <string>log</string>
       </array>
+    </dict>
+  </array>
+  <key>UTImportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>net.daringfireball.markdown</string>
+      <key>UTTypeDescription</key><string>Markdown Document</string>
+      <key>UTTypeConformsTo</key><array><string>public.plain-text</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>md</string><string>markdown</string></array>
+        <key>public.mime-type</key><array><string>text/markdown</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>public.yaml</string>
+      <key>UTTypeDescription</key><string>YAML Configuration</string>
+      <key>UTTypeConformsTo</key><array><string>public.plain-text</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>yaml</string><string>yml</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>public.sql</string>
+      <key>UTTypeDescription</key><string>SQL Script</string>
+      <key>UTTypeConformsTo</key><array><string>public.plain-text</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>sql</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>public.toml</string>
+      <key>UTTypeDescription</key><string>TOML Configuration</string>
+      <key>UTTypeConformsTo</key><array><string>public.plain-text</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>toml</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>org.oasis-open.opendocument.text</string>
+      <key>UTTypeDescription</key><string>OpenDocument Text</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>odt</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>org.oasis-open.opendocument.spreadsheet</string>
+      <key>UTTypeDescription</key><string>OpenDocument Spreadsheet</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>ods</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>org.oasis-open.opendocument.presentation</string>
+      <key>UTTypeDescription</key><string>OpenDocument Presentation</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>odp</string></array>
+      </dict>
     </dict>
   </array>
 </dict>

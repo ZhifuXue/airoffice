@@ -85,7 +85,7 @@ elif [ ! -d "$APP_SRC" ]; then
     APP_SRC="$APP_DST"
   else
     STAGE_DIR="$(mktemp -d /tmp/airoffice-macos-install.XXXXXX)"
-    PKG_NAME="$( [ "$ARCH" = "arm64" ] && echo "AirOffice-Mac-1.13.1-AppleSilicon-arm64.zip" || echo "AirOffice-Mac-1.13.1-Intel-x64.zip" )"
+    PKG_NAME="$( [ "$ARCH" = "arm64" ] && echo "AirOffice-Mac-1.13.2-AppleSilicon-arm64.zip" || echo "AirOffice-Mac-1.13.2-Intel-x64.zip" )"
     echo "0) 本地未找到安装包，正在自动下载 $PKG_NAME ..."
     curl -fL "https://github.com/ZhifuXue/airoffice/raw/main/releases/${PKG_NAME}" -o "$STAGE_DIR/pkg.zip"
     ditto -x -k "$STAGE_DIR/pkg.zip" "$STAGE_DIR"
@@ -125,5 +125,14 @@ echo "3) 正在解除 macOS「已损坏/无法打开」安全隔离属性并补�
 chmod +x "$APP_DST/Contents/MacOS/AirOffice"
 codesign --force --deep --sign - "$APP_DST" >/dev/null 2>&1 || true
 
-echo "4) 安装与解禁完成！正在为您启动 AirOffice (轻氧办公)..."
+echo "4) 正在将 AirOffice 设为默认办公文档打开应用（Word/Excel/PPT/PDF/MD/JSON/CSV/SQL）..."
+LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+[ -x "$LSREG" ] && "$LSREG" -f "$APP_DST" >/dev/null 2>&1 || true
+if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then
+  sudo -u "$SUDO_USER" "$APP_DST/Contents/MacOS/AirOffice" --register-default-apps >/dev/null 2>&1 || true
+else
+  "$APP_DST/Contents/MacOS/AirOffice" --register-default-apps >/dev/null 2>&1 || true
+fi
+
+echo "5) 安装与默认关联接管完成！正在为您启动 AirOffice (轻氧办公)..."
 open "$APP_DST"

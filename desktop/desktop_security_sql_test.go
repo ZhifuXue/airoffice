@@ -302,3 +302,64 @@ func TestExternalOpenQueueAndHandoff(t *testing.T) {
 		t.Fatalf("expected handedOff [%q], got %v", mdFile, handedOff)
 	}
 }
+
+func TestDefaultFileAssociationsStateAndExtensions(t *testing.T) {
+	extSet := make(map[string]bool, len(defaultAssociatedExtensions))
+	for _, ext := range defaultAssociatedExtensions {
+		extSet[strings.ToLower(ext)] = true
+	}
+	mustClaim := []string{".docx", ".doc", ".xlsx", ".xls", ".csv", ".pptx", ".ppt", ".pdf", ".md", ".markdown", ".json", ".yaml", ".yml", ".xml", ".sql", ".rtf", ".odt", ".ods", ".odp"}
+	for _, ext := range mustClaim {
+		if !extSet[ext] {
+			t.Fatalf("expected defaultAssociatedExtensions to include %s", ext)
+		}
+	}
+	mustNotHijack := []string{".html", ".htm", ".txt", ".log"}
+	for _, ext := range mustNotHijack {
+		if extSet[ext] {
+			t.Fatalf("defaultAssociatedExtensions must not hijack generic format %s", ext)
+		}
+	}
+
+	tmp := t.TempDir()
+	if !shouldAutoRegisterFileAssociations(tmp) {
+		t.Fatalf("expected fresh install dir to trigger auto-registration")
+	}
+
+	curExe := currentNormalizedExecPath()
+	saveFileAssocState(tmp, fileAssocStateRecord{
+		SchemaVersion:   defaultFileAssocSchemaVersion,
+		ExecPath:        curExe,
+		Version:         AppVersion,
+		RegisteredCount: len(defaultAssociatedExtensions),
+		RegisteredAt:    1700000000,
+	})
+	if shouldAutoRegisterFileAssociations(tmp) {
+		t.Fatalf("expected already-registered state for current executable to skip redundant auto-registration")
+	}
+
+	// Changing executable path (e.g. moving app bundle) must re-register once
+	saveFileAssocState(tmp, fileAssocStateRecord{
+		SchemaVersion:   defaultFileAssocSchemaVersion,
+		ExecPath:        filepath.Join(tmp, "old", "AirOffice"),
+		Version:         AppVersion,
+		RegisteredCount: len(defaultAssociatedExtensions),
+		RegisteredAt:    1700000000,
+	})
+	if !shouldAutoRegisterFileAssociations(tmp) {
+		t.Fatalf("expected moved executable path to trigger re-registration")
+	}
+
+	// Older schema version must re-register once
+	saveFileAssocState(tmp, fileAssocStateRecord{
+		SchemaVersion:   0,
+		ExecPath:        curExe,
+		Version:         "1.13.1",
+		RegisteredCount: len(defaultAssociatedExtensions),
+		RegisteredAt:    1700000000,
+	})
+	if !shouldAutoRegisterFileAssociations(tmp) {
+		t.Fatalf("expected older schemaVersion=0 to trigger re-registration")
+	}
+}
+

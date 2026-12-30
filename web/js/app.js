@@ -73,7 +73,7 @@ console.log(greeting);
 
 const DEFAULT_JSON_STARTER = `{
   "service": "AirOffice-Gateway",
-  "version": "1.13.1",
+  "version": "1.13.2",
   "offline": true,
   "features": [
     { "id": 1, "name": "JSONPath 实时查询", "category": "query", "latencyMs": 0.4 },
@@ -3488,9 +3488,9 @@ export const AirOfficeApp = {
   async fetchStandaloneUpdateStatus() {
     const rawText = (document.getElementById("btn-cloud-update")?.dataset?.localVersion
       || document.getElementById("btn-cloud-update")?.textContent
-      || "1.13.1");
+      || "1.13.2");
     const verMatch = rawText.match(/(\d+\.\d+\.\d+)/);
-    const localVer = verMatch ? verMatch[1] : "1.13.1";
+    const localVer = verMatch ? verMatch[1] : "1.13.2";
     const mirrors = [
       "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json",
       "https://zhifuxue.github.io/airoffice/manifest.json",
@@ -3611,7 +3611,7 @@ export const AirOfficeApp = {
         btn.style.color = "var(--status-ok)";
         btn.style.fontWeight = "600";
       } else {
-        btn.textContent = `v${st.localVersion || "1.13.1"}`;
+        btn.textContent = `v${st.localVersion || "1.13.2"}`;
         btn.style.background = "";
         btn.style.borderColor = "";
         btn.style.color = "";
@@ -3622,7 +3622,7 @@ export const AirOfficeApp = {
     const brandVer = document.getElementById("brand-menu-ver");
     const brandUpdItem = document.getElementById("btn-brand-update");
     const brandUpdPill = document.getElementById("brand-update-pill");
-    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.13.1"}`;
+    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.13.2"}`;
     if (brandBtn) brandBtn.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdItem) brandUpdItem.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdPill) {
@@ -3681,7 +3681,7 @@ export const AirOfficeApp = {
       });
     }
 
-    const localVer = st?.localVersion || "1.13.1";
+    const localVer = st?.localVersion || "1.13.2";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;
@@ -4134,6 +4134,8 @@ export const AirOfficeApp = {
     document.getElementById("btn-cloud-update")?.addEventListener("click", () => this.openCloudUpdateModal());
     document.getElementById("btn-menu-update")?.addEventListener("click", () => this.openCloudUpdateModal());
     document.getElementById("btn-brand-update")?.addEventListener("click", () => this.openCloudUpdateModal());
+    document.getElementById("btn-brand-default-apps")?.addEventListener("click", () => this.setAsDefaultOfficeApps());
+    document.getElementById("btn-set-default-apps")?.addEventListener("click", () => this.setAsDefaultOfficeApps());
     document.getElementById("btn-brand-about")?.addEventListener("click", () => this.openCloudUpdateModal());
     document.getElementById("btn-brand-home")?.addEventListener("click", () => this.switchModule("templates"));
     document.getElementById("btn-brand-open")?.addEventListener("click", () => this.triggerOpenFile());
@@ -5039,9 +5041,29 @@ export const AirOfficeApp = {
       { cat: "PDF", label: "开启 PDF 原地改字", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-edit-text")?.click(); } },
       { cat: "PDF", label: "纯净视图", run: () => { this.switchModule("pdf"); document.getElementById("pdf-btn-clean-view")?.click(); } },
       { cat: "PDF", label: "PDF 转入文字编辑", run: () => { this.switchModule("pdf"); PdfStudio.convertPdfToProse(); } },
+      { cat: "系统", label: "将 AirOffice 设为默认办公软件（接管 Word/Excel/PPT/PDF/MD/JSON）", run: () => this.setAsDefaultOfficeApps() },
       { cat: "系统", label: "检查版本更新", run: () => this.openCloudUpdateModal() },
       { cat: "系统", label: "快捷效率工具一览", run: () => this.openPainPointsHub() }
     ];
+  },
+
+  async setAsDefaultOfficeApps() {
+    document.querySelectorAll(".tb-dropdown.open").forEach(el => el.classList.remove("open"));
+    if (!window.__airNativeDesktop) {
+      showToast("请在本地桌面版客户端中设置系统默认打开方式");
+      return;
+    }
+    try {
+      const resp = await fetch("/api/native-set-default-apps", { method: "POST" });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.ok) {
+        showToast(data.message || "已将 AirOffice 设为系统默认办公软件");
+      } else {
+        showToast(`设置默认打开方式失败：${data.error || resp.status}`, "error");
+      }
+    } catch (err) {
+      showToast(`设置默认打开方式失败：${err?.message || err}`, "error");
+    }
   },
 
   openCommandPalette() {

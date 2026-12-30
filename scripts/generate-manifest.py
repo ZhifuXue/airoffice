@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.13.1"
+VERSION = "1.13.2"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -88,7 +88,7 @@ def main() -> None:
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
         "github": gh_snap if gh_snap else {"stars": 0, "forks": 0},
-        "notes": "v1.13.1 彻底修复 macOS Finder 双击 /「打开方式」/ 拖到 Dock 图标报错（\"AirOffice cannot open files in the Office & Markdown Documents format\"）并全平台支持系统级文件关联打开：1) macOS 原生实现 NSApplicationDelegate 的 application:openURLs: / openFiles: / openFile: 代理并补全 Info.plist 全 34 种扩展名与现代 UTI（LSItemContentTypes），无论冷启动还是运行中双击 .md/.docx/.xlsx/.pptx/.pdf/.json 等文档均秒开直达对应工作台并支持 ⌘S 原地保存；2) Windows / Linux 新增单实例加密接力（Token 鉴权）与冷启动命令行文件队列，双击新文档直接在已打开窗口新增页签绝不丢失未保存草稿；3) 同步包含 v1.13.0 全量 Office OLE2/OOXML 兼容、125+ Excel 函数、60fps 渲染优化与官网 Star 多源容灾。",
+        "notes": "v1.13.2 安装即自动默认接管全部 26 类办公与文档格式的默认打开应用（macOS / Windows / Linux 全平台）：1) macOS 通过原生 CoreServices/LaunchServices（LSSetDefaultRoleHandlerForContentType + 动态 UTI 解析 + Info.plist Owner 声明与 UTImportedTypeDeclarations），在终端安装、Install-macOS.command 及 .dmg 拖入首次启动时自动将 .docx/.doc/.xlsx/.xls/.csv/.pptx/.ppt/.pdf/.md/.json/.yaml/.xml/.sql/.rtf/.odt/.ods/.odp 设为默认由 AirOffice 打开（同时将 .html/.txt/.log 保留为 Alternate 绝不劫持浏览器）；2) Windows 免 UAC 注册 HKCU ProgID / Capabilities / RegisteredApplications 及全部 26 种扩展名默认关联并刷新 Explorer 图标缓存，卸载器干净清理零残留；3) Linux .deb 安装脚本（postinst）与首次启动通过 xdg-mime 自动绑定 25 类 MIME 默认应用；4) 应用左上角菜单、设置下拉、macOS 系统菜单与 ⌘K 命令面板均新增「设为默认办公软件」一键恢复入口，后续若手动改回其他应用也不会反复覆盖。",
         "packages": packages,
     }
 

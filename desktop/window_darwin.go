@@ -598,6 +598,9 @@ func buildDarwinMainMenu(app objc.ID) {
 	addDarwinCustomMenuItem(appMenu, "检查更新…", "", 0, func() {
 		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.openCloudUpdateModal({ autoTriggered: false })`)
 	})
+	addDarwinCustomMenuItem(appMenu, "设为默认办公软件…", "", 0, func() {
+		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.setAsDefaultOfficeApps && window.AirOfficeApp.setAsDefaultOfficeApps()`)
+	})
 	addDarwinSeparator(appMenu)
 	addDarwinCustomMenuItem(appMenu, "命令面板…", "k", nsEventModifierFlagCommand, func() {
 		darwinEvalWebJS(`window.AirOfficeApp && window.AirOfficeApp.openCommandPalette && window.AirOfficeApp.openCommandPalette()`)
