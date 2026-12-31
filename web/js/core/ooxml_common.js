@@ -405,8 +405,26 @@ export function decodeRtfRichToHtml(rtfInput) {
 
 /* ---------- 3. XML Depth-Aware Scanner & Relationship Helpers ---------- */
 export function ooxmlEscape(str) {
-  return String(str ?? "")
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+  let s = String(str ?? "")
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uFFFE\uFFFF]/g, "");
+  // Strip unpaired UTF-16 surrogates which break strict MS Office / WPS XML parsers
+  if (/[\uD800-\uDFFF]/.test(s)) {
+    let clean = "";
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c >= 0xd800 && c <= 0xdbff) {
+        const nxt = i + 1 < s.length ? s.charCodeAt(i + 1) : 0;
+        if (nxt >= 0xdc00 && nxt <= 0xdfff) {
+          clean += s[i] + s[i + 1];
+          i++;
+        }
+      } else if (c < 0xdc00 || c > 0xdfff) {
+        clean += s[i];
+      }
+    }
+    s = clean;
+  }
+  return s
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -1968,5 +1986,140 @@ export function buildOfficeFontSizeOptionsHtml(selectedPt = 10.5, unit = "pt", i
   const numHtml = `<optgroup label="磅值字号 (pt)">${OFFICE_FONT_SIZES.filter(s => s.group === "num").map(mkOpt).join("")}</optgroup>`;
   return zhHtml + numHtml;
 }
+
+/**
+ * Build a complete ECMA-376 theme1.xml shared by Word, Excel, and PowerPoint
+ * so MS Office & WPS Office resolve accent colors and CJK/Latin fonts cleanly.
+ */
+export function buildOfficeThemeXml(themeName = "Office Theme", latinFont = "Calibri", eaFont = "DengXian") {
+  const safeName = ooxmlEscape(themeName || "Office Theme");
+  const safeLat = ooxmlEscape(latinFont || "Calibri");
+  const safeEa = ooxmlEscape(eaFont || "DengXian");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="${safeName}">
+  <a:themeElements>
+    <a:clrScheme name="Office">
+      <a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1>
+      <a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>
+      <a:dk2><a:srgbClr val="334155"/></a:dk2>
+      <a:lt2><a:srgbClr val="F8FAFC"/></a:lt2>
+      <a:accent1><a:srgbClr val="2563EB"/></a:accent1>
+      <a:accent2><a:srgbClr val="0F766E"/></a:accent2>
+      <a:accent3><a:srgbClr val="D97706"/></a:accent3>
+      <a:accent4><a:srgbClr val="DC2626"/></a:accent4>
+      <a:accent5><a:srgbClr val="7C3AED"/></a:accent5>
+      <a:accent6><a:srgbClr val="059669"/></a:accent6>
+      <a:hlink><a:srgbClr val="2563EB"/></a:hlink>
+      <a:folHlink><a:srgbClr val="7C3AED"/></a:folHlink>
+    </a:clrScheme>
+    <a:fontScheme name="Office">
+      <a:majorFont><a:latin typeface="${safeLat}"/><a:ea typeface="${safeEa}"/><a:cs typeface=""/><a:font script="Hans" typeface="等线"/><a:font script="Hant" typeface="新細明體"/></a:majorFont>
+      <a:minorFont><a:latin typeface="${safeLat}"/><a:ea typeface="${safeEa}"/><a:cs typeface=""/><a:font script="Hans" typeface="等线"/><a:font script="Hant" typeface="新細明體"/></a:minorFont>
+    </a:fontScheme>
+    <a:fmtScheme name="Office">
+      <a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>
+      <a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="19050"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="28575"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>
+      <a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>
+      <a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst>
+    </a:fmtScheme>
+  </a:themeElements>
+</a:theme>`;
+}
+
+/**
+ * Convert WebP / SVG data URLs to universally supported PNG data URLs in browser/WebView
+ * so MS Office (2016-365) and WPS Office never display broken red-X placeholders.
+ */
+export async function ensureOoxmlCompatibleImageDataUrl(dataUrl, fallbackW = 800, fallbackH = 600) {
+  const s = String(dataUrl || "");
+  if (!/^data:image\/(webp|svg\+xml)/i.test(s)) return s;
+  if (typeof document === "undefined" || typeof Image === "undefined") return s;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = Math.max(1, Math.min(2400, img.naturalWidth || img.width || fallbackW));
+        const h = Math.max(1, Math.min(2400, img.naturalHeight || img.height || fallbackH));
+        const cvs = document.createElement("canvas");
+        cvs.width = w;
+        cvs.height = h;
+        const ctx = cvs.getContext("2d");
+        if (!ctx) { resolve(s); return; }
+        ctx.drawImage(img, 0, 0, w, h);
+        const png = cvs.toDataURL("image/png");
+        resolve(png && png.startsWith("data:image/png;base64,") ? png : s);
+      } catch (_) {
+        resolve(s);
+      }
+    };
+    img.onerror = () => resolve(s);
+    img.src = s;
+  });
+}
+
+export async function normalizeOoxmlImagesInBlocks(blocks) {
+  if (!Array.isArray(blocks) || typeof document === "undefined") return blocks;
+  for (const b of blocks) {
+    if (!b || typeof b !== "object") continue;
+    if (b.src && /^data:image\/(webp|svg\+xml)/i.test(b.src)) {
+      b.src = await ensureOoxmlCompatibleImageDataUrl(b.src, b.widthPx || 640, b.heightPx || 400);
+    }
+    if (b.imgUrl && /^data:image\/(webp|svg\+xml)/i.test(b.imgUrl)) {
+      b.imgUrl = await ensureOoxmlCompatibleImageDataUrl(b.imgUrl, b.widthPx || 640, b.heightPx || 400);
+    }
+    if (Array.isArray(b.runs)) {
+      for (const r of b.runs) {
+        if (r?.imgUrl && /^data:image\/(webp|svg\+xml)/i.test(r.imgUrl)) {
+          r.imgUrl = await ensureOoxmlCompatibleImageDataUrl(r.imgUrl, r.widthPx || 640, r.heightPx || 400);
+        }
+      }
+    }
+    if (b.richTable?.rows) {
+      for (const row of b.richTable.rows) {
+        for (const cell of (row.cells || [])) {
+          for (const p of (cell.paras || [])) {
+            for (const r of (p.runs || [])) {
+              if (r?.imgUrl && /^data:image\/(webp|svg\+xml)/i.test(r.imgUrl)) {
+                r.imgUrl = await ensureOoxmlCompatibleImageDataUrl(r.imgUrl, r.widthPx || 400, r.heightPx || 300);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return blocks;
+}
+
+export async function normalizeOoxmlImagesInSheets(sheets) {
+  if (!Array.isArray(sheets) || typeof document === "undefined") return sheets;
+  for (const sh of sheets) {
+    if (!sh || !Array.isArray(sh.drawings)) continue;
+    for (const dr of sh.drawings) {
+      if (dr?.kind === "image" && dr.imgUrl && /^data:image\/(webp|svg\+xml)/i.test(dr.imgUrl)) {
+        dr.imgUrl = await ensureOoxmlCompatibleImageDataUrl(dr.imgUrl, dr.widthPx || 640, dr.heightPx || 400);
+      }
+    }
+  }
+  return sheets;
+}
+
+export async function normalizeOoxmlImagesInSlides(slides) {
+  if (!Array.isArray(slides) || typeof document === "undefined") return slides;
+  for (const sl of slides) {
+    if (!sl || !Array.isArray(sl.elements)) continue;
+    for (const el of sl.elements) {
+      if (!el || el.type !== "image") continue;
+      if (el.imgUrl && /^data:image\/(webp|svg\+xml)/i.test(el.imgUrl)) {
+        el.imgUrl = await ensureOoxmlCompatibleImageDataUrl(el.imgUrl, el.w || 640, el.h || 400);
+      }
+      if (el.src && /^data:image\/(webp|svg\+xml)/i.test(el.src)) {
+        el.src = await ensureOoxmlCompatibleImageDataUrl(el.src, el.w || 640, el.h || 400);
+      }
+    }
+  }
+  return slides;
+}
+
 
 

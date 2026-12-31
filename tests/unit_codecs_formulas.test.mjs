@@ -71,6 +71,7 @@ import {
   exportPptx,
   importPptxBuffer,
   buildPdfBinary,
+  buildRasterizedTextPages,
   parsePdfBuffer,
   parsePdfBufferAsync,
   buildZip,
@@ -2377,6 +2378,176 @@ endcmap`;
   const pptSplit = renderSplitPaneContentHtml(realPptTab);
   assert.match(pptSplit, /60fps/);
 });
+
+test("23. v1.13.3 WPS / Microsoft Office / LibreOffice Zero-Repair Cross-Suite Compatibility Guard", async () => {
+  const PNG_1X1 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+
+  // 23A: Word DOCX — theme1, webSettings, full styles, unique drawing IDs, clean empty <w:p/>, keepNext/pageBreakBefore, orphan comment guard, no-footer round-trip
+  const docxBytes = exportDocxFromBlocks([
+    { type: "h1", text: "兼容验收标题", keepNext: true, align: "center" },
+    {
+      type: "p",
+      keepLines: true,
+      runs: [
+        { text: "访问 " },
+        { text: "AirOffice", href: "https://zhifuxue.github.io/airoffice/", bold: true },
+        { footnoteId: "1" }
+      ]
+    },
+    { type: "p", text: "" },
+    {
+      type: "table",
+      richTable: {
+        align: "center",
+        colWidthsPx: [120, 200],
+        rows: [
+          { isHeader: true, heightPt: 26, cells: [{ text: "项目", bg: "#1E293B", color: "#FFFFFF", bold: true }, { text: "结果", bg: "#1E293B", color: "#FFFFFF", bold: true }] },
+          { heightPt: 22, cells: [{ text: "WPS 兼容" }, { text: "通过", color: "#059669", bold: true }] }
+        ]
+      }
+    },
+    { type: "image", src: PNG_1X1, widthPx: 100, heightPx: 100 },
+    { type: "p", text: "第二页", pageBreakBefore: true },
+    { type: "footnotes", items: [{ id: "1", text: "标准脚注" }] }
+  ], {
+    title: "WPS兼容测试",
+    headerText: "页眉文本",
+    footerText: "保密 · 第 {PAGE} / {NUMPAGES} 页",
+    includePageNumberField: true,
+    comments: [{ author: "审阅人", text: "确认样式" }]
+  });
+  const dZip = await readZip(docxBytes);
+  assert.ok(dZip.getText("word/theme/theme1.xml")?.includes("<a:theme"));
+  assert.ok(dZip.getText("word/webSettings.xml")?.includes("<w:webSettings"));
+  const stylesXml = dZip.getText("word/styles.xml");
+  for (const sid of ["DefaultParagraphFont", "TableNormal", "NoList", "Hyperlink", "FootnoteReference", "FootnoteText"]) {
+    assert.ok(stylesXml.includes(`w:styleId="${sid}"`), `Missing Word style ${sid}`);
+  }
+  const docXml = dZip.getText("word/document.xml");
+  assert.ok(docXml.includes('<w:rStyle w:val="Hyperlink"/>'));
+  assert.ok(docXml.includes('<w:tblLayout w:type="fixed"/>'));
+  assert.ok(docXml.includes("<w:trHeight ") && docXml.indexOf("<w:trHeight ") < docXml.indexOf("<w:tblHeader/>"));
+  assert.ok(docXml.includes("<w:keepNext/>") && docXml.includes("<w:keepLines/>") && docXml.includes("<w:pageBreakBefore/>"));
+  assert.ok(docXml.includes("<w:p/>"));
+  assert.ok(docXml.includes("<w:docGrid "));
+  const drawIds = [...docXml.matchAll(/<(?:wp:docPr|pic:cNvPr)\b[^>]*\bid="(\d+)"/g)].map(m => m[1]);
+  assert.equal(drawIds.length, new Set(drawIds).size, "wp:docPr and pic:cNvPr IDs must be globally unique");
+
+  // Header/Footer round-trip preserves {PAGE}/{NUMPAGES} without duplication, and no-footer stays footerless
+  const dMeta = await importDocxWithMeta(docxBytes.buffer.slice(docxBytes.byteOffset, docxBytes.byteOffset + docxBytes.byteLength));
+  assert.equal(dMeta.headerText, "页眉文本");
+  assert.equal(dMeta.hasPageNumberField, true);
+  assert.ok(dMeta.footerText.includes("{PAGE}") && dMeta.footerText.includes("{NUMPAGES}"));
+
+  const tableOnlyDocx = exportDocxFromBlocks(
+    [{ type: "table", rows: [["列A", "列B"], ["值1", "值2"]] }],
+    { title: "无页脚表格", includePageNumberField: false, comments: [{ author: "QA", text: "不产生孤儿批注" }] }
+  );
+  const tZip = await readZip(tableOnlyDocx);
+  assert.equal(tZip.getText("word/footer1.xml"), "");
+  assert.ok(tZip.getText("word/document.xml").includes("<w:commentReference"));
+  const tMeta = await importDocxWithMeta(tableOnlyDocx.buffer.slice(tableOnlyDocx.byteOffset, tableOnlyDocx.byteOffset + tableOnlyDocx.byteLength));
+  assert.equal(tMeta.hasPageNumberField, false);
+  assert.equal(tMeta.footerText, "");
+
+  // 23B: Excel XLSX — sharedStrings (t="s"), theme1, metadata (XLDAPR + cm="1"), 3-arg SPARKLINE, chart colors+titles, <=255 dropdown, xdr:pic xfrm, numeric coercion + 18-digit ID shield
+  const hugeOpts = Array.from({ length: 40 }, (_, i) => `超长下拉选项名称_${i + 1}`);
+  const xlsxBytes = exportXlsx([
+    {
+      name: "报表",
+      isActiveTab: true,
+      freeze: { row: 1, col: 1 },
+      validations: [{ sqref: "A4", type: "list", options: hugeOpts }],
+      cells: {
+        "0,0": { raw: "项目", bold: true },
+        "0,1": { raw: "数值", bold: true },
+        "1,0": { raw: "多行\n说明" },
+        "1,1": { raw: "128000" },
+        "1,2": { raw: "110101199001011234", isIdShield: true },
+        "1,3": { raw: '=SPARKLINE(B2:B2,"line","#10B981")' },
+        "2,0": { raw: '=XLOOKUP("多行\n说明",A2:A2,B2:B2,0)', value: 128000 },
+        "2,1": { raw: "=UNIQUE(A2:A2)", value: "多行\n说明" }
+      },
+      drawings: [
+        { kind: "chart", chartType: "bar", title: "柱状图标题", labels: ["A", "B"], values: [10, 20], fromCol: 0, fromRow: 5, widthPx: 360, heightPx: 220 },
+        { kind: "chart", chartType: "line", title: "折线图标题", labels: ["A", "B"], values: [10, 20], fromCol: 4, fromRow: 5, widthPx: 360, heightPx: 220 },
+        { kind: "chart", chartType: "pie", title: "饼图标题", labels: ["A", "B"], values: [60, 40], fromCol: 0, fromRow: 18, widthPx: 360, heightPx: 220 },
+        { kind: "image", imgUrl: PNG_1X1, fromCol: 5, fromRow: 18, widthPx: 80, heightPx: 80 }
+      ]
+    },
+    { name: "隐藏表", isHiddenSheet: true, cells: { "0,0": { raw: "底稿" } } }
+  ]);
+  const xZip = await readZip(xlsxBytes);
+  assert.ok(xZip.getText("xl/sharedStrings.xml")?.includes("<sst "));
+  assert.ok(xZip.getText("xl/theme/theme1.xml")?.includes("<a:theme"));
+  assert.ok(xZip.getText("xl/metadata.xml")?.includes("XLDAPR"));
+  const s1Xml = xZip.getText("xl/worksheets/sheet1.xml");
+  assert.ok(s1Xml.includes('t="s"') && !s1Xml.includes('t="inlineStr"'));
+  assert.ok(s1Xml.includes('<c r="B2"><v>128000</v></c>'), "Plain numeric string should serialize as numeric cell");
+  assert.ok(s1Xml.includes("_xlfn.XLOOKUP"));
+  assert.ok(s1Xml.includes("_xlfn.UNIQUE") && s1Xml.includes('cm="1"'));
+  assert.ok(!s1Xml.includes("SPARKLINE(") && s1Xml.includes("<x14:sparklineGroups") && s1Xml.includes('rgb="FF10B981"'));
+  const dvMatch = s1Xml.match(/<formula1>&quot;([^&]*)&quot;<\/formula1>/);
+  assert.ok(dvMatch && dvMatch[1].length <= 255, "Inline dropdown formula must stay <= 255 chars");
+  for (let ci = 1; ci <= 3; ci++) {
+    const cXml = xZip.getText(`xl/charts/chart${ci}.xml`);
+    assert.ok(cXml.includes('<c:lang val="zh-CN"/>') && cXml.includes("srgbClr") && cXml.includes("<c:title>"), `Chart ${ci} missing color/lang/title`);
+  }
+  assert.ok(xZip.getText("xl/drawings/drawing1.xml").includes("<xdr:spPr><a:xfrm>"));
+  assert.ok(xZip.getText("xl/styles.xml").includes('wrapText="1"') && xZip.getText("xl/styles.xml").includes('numFmtId="49"'));
+
+  // 23C: PowerPoint PPTX — notesMaster1, notesMasterIdLst, zero illegal <a:t xml:space>, normalized negative rotation, lineChart stroke+marker
+  const pptxBytes = exportPptx([
+    {
+      bg: "#FFFFFF",
+      notes: "第一页演讲者备注",
+      elements: [
+        { type: "heading", x: 40, y: 30, w: 600, h: 60, text: "  含首尾空格标题  ", rotation: -15 },
+        { type: "chart", chartType: "line", chartTitle: "趋势线", x: 40, y: 120, w: 400, h: 240, labels: ["Q1", "Q2"], values: [12, 28] },
+        { type: "table", x: 460, y: 120, w: 420, h: 160, richRows: [{ cells: [{ text: "斜体单元格", italic: true, underline: true, fontFamily: "Microsoft YaHei" }] }] }
+      ]
+    }
+  ]);
+  const pZip = await readZip(pptxBytes);
+  assert.ok(pZip.getText("ppt/notesMasters/notesMaster1.xml")?.includes("<p:notesMaster"));
+  assert.ok(pZip.getText("ppt/notesMasters/_rels/notesMaster1.xml.rels")?.includes("theme1.xml"));
+  assert.ok(pZip.getText("ppt/presentation.xml")?.includes("<p:notesMasterIdLst>"));
+  assert.ok(pZip.getText("ppt/presentation.xml")?.includes("<p:defaultTextStyle>"));
+  assert.ok(pZip.getText("ppt/notesSlides/_rels/notesSlide1.xml.rels")?.includes("notesMaster1.xml"));
+  const pSlide1 = pZip.getText("ppt/slides/slide1.xml");
+  assert.ok(!pSlide1.includes("<a:t xml:space"), "DrawingML <a:t> must never carry xml:space attribute");
+  assert.ok(!pSlide1.includes('rot="-') && pSlide1.includes('rot="20700000"'), "Negative rotation must normalize to [0, 21600000)");
+  assert.ok(pSlide1.includes('i="1"') && pSlide1.includes('u="sng"'));
+  const pChart1 = pZip.getText("ppt/charts/chart1.xml");
+  assert.ok(pChart1.includes("<a:ln ") && pChart1.includes("<c:marker>"));
+
+  // 23D: PDF binary header comment + timestamps & RTF \plain style isolation + colspan
+  const pdfBin = buildPdfBinary(buildRasterizedTextPages([{ title: "PDF兼容", textLines: ["中文测试"] }]), "PDF兼容");
+  assert.equal(pdfBin[9], 0x25);
+  assert.equal(pdfBin[10], 0xe2);
+  assert.equal(pdfBin[11], 0xe3);
+  assert.equal(pdfBin[12], 0xcf);
+  assert.equal(pdfBin[13], 0xd3);
+  const pdfTxt = new TextDecoder("latin1").decode(pdfBin);
+  assert.ok(pdfTxt.includes("/CreationDate (D:") && pdfTxt.includes("/ModDate (D:"));
+
+  const rtf = exportRtfFromText([
+    {
+      type: "table",
+      richTable: {
+        rows: [
+          { isHeader: true, cells: [{ text: "表头1", bg: "#1E293B", color: "#FFFFFF" }, { text: "表头2", bg: "#1E293B", color: "#FFFFFF" }, { text: "表头3", bg: "#1E293B", color: "#FFFFFF" }] },
+          { cells: [{ text: "跨越两列", colspan: 2, bg: "#EFF6FF" }, { text: "第三列", color: "#059669" }] }
+        ]
+      }
+    },
+    { type: "p", text: "后续正文保持默认颜色" }
+  ]);
+  assert.ok(rtf.includes("\\trhdr") && rtf.includes("\\clcbpat"));
+  assert.ok(rtf.includes("\\pard\\plain\\intbl"), "Every RTF table cell must reset with \\plain to prevent color bleed");
+  assert.ok(rtf.includes("\\cellx6000") && rtf.includes("\\cellx9000"), "RTF colspan=2 cell must span 2 column units");
+});
+
 
 
 

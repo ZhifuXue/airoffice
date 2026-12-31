@@ -35,7 +35,8 @@ import {
   buildOfficeFontOptionsHtml,
   buildOfficeFontSizeOptionsHtml,
   ensureFontOptionInSelect,
-  extractPrimaryFontName
+  extractPrimaryFontName,
+  normalizeOoxmlImagesInBlocks
 } from "../core/ooxml_common.js";
 import { showToast, openModal } from "../core/vault.js";
 import {
@@ -81,6 +82,7 @@ export const WordStudio = {
     fluidLayout: false,
     indent2em: false,
     coverSkipPageNum: false,
+    includePageNumberField: true,
     autoNumbered: false,
     lockedFont: "DengXian",
     watermark: "",
@@ -3364,6 +3366,10 @@ export const WordStudio = {
           <input type="text" id="whf-fl" class="dialog-input" value="${escapeXml(this.state.footerLeft || "")}" placeholder="如：保密等级：公开 · 版权所有" />
         </div>
         <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:6px;cursor:pointer;">
+          <input type="checkbox" id="whf-page-num" ${this.state.includePageNumberField !== false ? "checked" : ""} />
+          <span>页脚自动附带动态页码域（PAGE / NUMPAGES）</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:6px;cursor:pointer;">
           <input type="checkbox" id="whf-skip-cover" ${this.state.coverSkipPageNum ? "checked" : ""} />
           <span>首页不同（封面页不显示页眉与页码，对应 Word &lt;w:titlePg/&gt;）</span>
         </label>
@@ -3374,7 +3380,9 @@ export const WordStudio = {
         this.state.headerLeft = (body.querySelector("#whf-hl")?.value || "").trim();
         this.state.headerRight = (body.querySelector("#whf-hr")?.value || "").trim();
         this.state.footerLeft = (body.querySelector("#whf-fl")?.value || "").trim();
+        this.state.includePageNumberField = !!body.querySelector("#whf-page-num")?.checked;
         this.state.coverSkipPageNum = !!body.querySelector("#whf-skip-cover")?.checked;
+        this.editor?.querySelectorAll(".docx-running-header, .docx-running-footer")?.forEach(n => n.remove());
         const hl = document.getElementById("word-header-left");
         const hr = document.getElementById("word-header-right");
         const fl = document.getElementById("word-footer-left");
@@ -3895,6 +3903,7 @@ export const WordStudio = {
     this._lastStructuredSig = "";
     this.state.title = payload.title || "未命名文档";
     this.state.coverSkipPageNum = !!payload.coverSkipPageNum;
+    this.state.includePageNumberField = payload.includePageNumberField !== false;
     this.state.indent2em = !!payload.indent2em;
     this.state.autoNumbered = false;
     this.state.trackChanges = false;
@@ -3977,8 +3986,10 @@ export const WordStudio = {
     const hlDom = (document.getElementById("word-header-left")?.textContent || "").trim();
     const hrDom = (document.getElementById("word-header-right")?.textContent || "").trim();
     const flDom = (document.getElementById("word-footer-left")?.textContent || "").trim();
-    const headerText = (hdrEl?.textContent || [hlDom || this.state.headerLeft, hrDom || this.state.headerRight].filter(Boolean).join("  ·  ") || "").trim();
-    const footerText = (ftrEl?.textContent || flDom || this.state.footerLeft || "").trim();
+    const stateHeader = [hlDom || this.state.headerLeft, hrDom || this.state.headerRight].filter(Boolean).join("  ·  ").trim();
+    const headerText = (stateHeader || hdrEl?.textContent || "").trim();
+    const stateFooter = (flDom || this.state.footerLeft || "").trim();
+    const footerText = (stateFooter || ftrEl?.textContent || "").trim();
     return {
       title: titleOverride || this.state.title || "未命名文档",
       defaultFont: this.state.lockedFont || "DengXian",
@@ -3992,7 +4003,7 @@ export const WordStudio = {
       comments: Array.isArray(this.state.comments) ? this.state.comments : [],
       headerText,
       footerText,
-      includePageNumberField: true,
+      includePageNumberField: this.state.includePageNumberField !== false,
       coverSkipPageNum: !!this.state.coverSkipPageNum
     };
   },
@@ -4044,13 +4055,15 @@ export const WordStudio = {
       const txt = this._largeDocState?.fullText ?? (this.state.mode === "wysiwyg" ? (this.editor.innerText || "") : this.mdTextarea.value);
       return saveFileSmart(`${title}.txt`, txt, "text/plain;charset=utf-8", opts);
     }
-    const bytes = exportDocxFromBlocks(this.extractBlocksForExport(), this.getDocxExportOptions(title));
+    const blocks = await normalizeOoxmlImagesInBlocks(this.extractBlocksForExport());
+    const bytes = exportDocxFromBlocks(blocks, this.getDocxExportOptions(title));
     return saveFileSmart(`${title}.docx`, bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", opts);
   },
 
-  exportDocx() {
+  async exportDocx() {
     this.clearFindHighlights();
-    const bytes = exportDocxFromBlocks(this.extractBlocksForExport(), this.getDocxExportOptions(this.state.title));
+    const blocks = await normalizeOoxmlImagesInBlocks(this.extractBlocksForExport());
+    const bytes = exportDocxFromBlocks(blocks, this.getDocxExportOptions(this.state.title));
     triggerDownload(`${this.state.title}.docx`, bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     showToast(`已导出标准 Word 文档 (${this.state.title}.docx)`);
   },
@@ -4128,6 +4141,7 @@ export const WordStudio = {
     this.state.autoNumbered = false;
     this.state.indent2em = false;
     this.state.coverSkipPageNum = false;
+    this.state.includePageNumberField = false;
     this.state.trackChanges = false;
     this.state.focusParagraph = false;
     this.state.headerLeft = "";
@@ -4201,6 +4215,7 @@ export const WordStudio = {
         this.state.coverSkipPageNum = true;
         document.getElementById("word-btn-cover-skip")?.classList.add("active");
       }
+      this.state.includePageNumberField = !!docxRes.hasPageNumberField;
       if (docxRes.headerText) {
         this.state.headerLeft = docxRes.headerText;
         if (hlEl) hlEl.textContent = docxRes.headerText;

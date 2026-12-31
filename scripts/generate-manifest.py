@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.13.2"
+VERSION = "1.13.3"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -88,7 +88,7 @@ def main() -> None:
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
         "github": gh_snap if gh_snap else {"stars": 0, "forks": 0},
-        "notes": "v1.13.2 安装即自动默认接管全部 26 类办公与文档格式的默认打开应用（macOS / Windows / Linux 全平台）：1) macOS 通过原生 CoreServices/LaunchServices（LSSetDefaultRoleHandlerForContentType + 动态 UTI 解析 + Info.plist Owner 声明与 UTImportedTypeDeclarations），在终端安装、Install-macOS.command 及 .dmg 拖入首次启动时自动将 .docx/.doc/.xlsx/.xls/.csv/.pptx/.ppt/.pdf/.md/.json/.yaml/.xml/.sql/.rtf/.odt/.ods/.odp 设为默认由 AirOffice 打开（同时将 .html/.txt/.log 保留为 Alternate 绝不劫持浏览器）；2) Windows 免 UAC 注册 HKCU ProgID / Capabilities / RegisteredApplications 及全部 26 种扩展名默认关联并刷新 Explorer 图标缓存，卸载器干净清理零残留；3) Linux .deb 安装脚本（postinst）与首次启动通过 xdg-mime 自动绑定 25 类 MIME 默认应用；4) 应用左上角菜单、设置下拉、macOS 系统菜单与 ⌘K 命令面板均新增「设为默认办公软件」一键恢复入口，后续若手动改回其他应用也不会反复覆盖。",
+        "notes": "v1.13.3 全面深度加固 WPS Office / Microsoft Office (2016–365) / LibreOffice / Apple iWork 保存兼容与零报错无损往返：1) Word (.docx)：补齐 word/theme/theme1.xml、word/webSettings.xml 与完整内置样式表（DefaultParagraphFont/TableNormal/NoList/Hyperlink/FootnoteReference），修复图片 wp:docPr 与 pic:cNvPr 重复 ID、空段双行距、孤儿批注与无页脚导入时误注入页码的问题，双向无损保留页眉/页脚/{PAGE}/{NUMPAGES}、keepNext/keepLines/pageBreakBefore、固定表格列宽与行高；2) Excel (.xlsx)：全量切换原生去重 xl/sharedStrings.xml（t=\"s\"）并补齐 xl/theme/theme1.xml 与动态数组 xl/metadata.xml（XLDAPR + cm=\"1\"，消除 Excel/WPS 插入 @ 符号），彻底修复原生柱状图/折线图/饼图缺色隐形与标题缺失、3 参数 =SPARKLINE(range,\"type\",\"#color\") 变 #NAME?、45+ 现代函数 _xlfn. 前缀、255 字符下拉数据验证溢出弹窗、图片缺失 <a:xfrm> 与 18 位身份证文本锁定；3) PowerPoint (.pptx)：补齐 ppt/notesMasters/notesMaster1.xml 与 notesMasterIdLst（彻底消除含备注 PPT 在 PowerPoint/WPS 的修复弹窗），清除全部非法 <a:t xml:space> 属性，修复折线图描边/标记与负角度旋转归一化；4) 全套件保存前自动将 WebP/SVG 插图无损转码 PNG（杜绝旧版 Office/WPS 红叉），同时修复 RTF 表格跨格颜色泄漏与合并列宽、PDF 二进制头与时间戳，并通过 LibreOffice 24.2 + python-docx/openpyxl/python-pptx 真实引擎双向往返与逐页视觉验收。",
         "packages": packages,
     }
 

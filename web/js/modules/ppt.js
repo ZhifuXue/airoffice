@@ -7,7 +7,7 @@
 
 import { exportPptx, importPptxBuffer, buildPdfBinary, buildRasterizedTextPages, triggerDownload, saveFileSmart, escapeXml } from "../core/codecs.js";
 import { importOdpBuffer, markdownSlidesToDeck, deckToMarkdownSlides, extractLegacyCfbParagraphs } from "../core/formats.js";
-import { resolveOfficeFontCss, buildOfficeFontOptionsHtml } from "../core/ooxml_common.js";
+import { resolveOfficeFontCss, buildOfficeFontOptionsHtml, normalizeOoxmlImagesInSlides } from "../core/ooxml_common.js";
 import { showToast, openModal } from "../core/vault.js";
 
 export const STAGE_THEMES = {
@@ -2486,7 +2486,8 @@ export const PptStudio = {
     });
   },
 
-  exportAsPptx() {
+  async exportAsPptx() {
+    await normalizeOoxmlImagesInSlides(this.state.slides);
     triggerDownload(`${this.state.title}.pptx`, this._buildPptxBytes(), "application/vnd.openxmlformats-officedocument.presentationml.presentation");
     showToast(`已导出标准演示文稿 (${this.state.title}.pptx)`);
   },
@@ -2576,6 +2577,7 @@ export const PptStudio = {
       const pages = this.buildPdfSlidePages();
       return saveFileSmart(`${title}.pdf`, buildPdfBinary(buildRasterizedTextPages(pages, { landscape: true }), title), "application/pdf", opts);
     }
+    await normalizeOoxmlImagesInSlides(this.state.slides);
     return saveFileSmart(`${title}.pptx`, this._buildPptxBytes(), "application/vnd.openxmlformats-officedocument.presentationml.presentation", opts);
   },
 

@@ -34,13 +34,26 @@ export function crc32(bytes) {
 
 export function buildZip(files) {
   // files: Array<{ name: string, data: string | Uint8Array }>
+  // Normalize separators, strip leading '/', and deduplicate by name (last entry wins)
+  // so MS Office / WPS / LibreOffice never flag duplicate or absolute archive paths.
+  const dedupMap = new Map();
+  const orderedNames = [];
+  for (const file of (files || [])) {
+    if (!file || !file.name) continue;
+    const normName = String(file.name).replace(/\\/g, "/").replace(/^\/+/, "");
+    if (!normName) continue;
+    if (!dedupMap.has(normName)) orderedNames.push(normName);
+    dedupMap.set(normName, { name: normName, data: file.data });
+  }
+  const cleanFiles = orderedNames.map(n => dedupMap.get(n));
+
   const localParts = [];
   const centralParts = [];
   let offset = 0;
 
-  for (const file of files) {
+  for (const file of cleanFiles) {
     const nameBytes = encoder.encode(file.name);
-    const dataBytes = typeof file.data === "string" ? encoder.encode(file.data) : file.data;
+    const dataBytes = typeof file.data === "string" ? encoder.encode(file.data) : (file.data || new Uint8Array(0));
     const crc = crc32(dataBytes);
     const size = dataBytes.length;
 
@@ -94,8 +107,8 @@ export function buildZip(files) {
   ev.setUint32(0, 0x06054b50, true);
   ev.setUint16(4, 0, true);
   ev.setUint16(6, 0, true);
-  ev.setUint16(8, files.length, true);
-  ev.setUint16(10, files.length, true);
+  ev.setUint16(8, cleanFiles.length, true);
+  ev.setUint16(10, cleanFiles.length, true);
   ev.setUint32(12, centralSize, true);
   ev.setUint32(16, offset, true);
   ev.setUint16(20, 0, true);
@@ -1376,7 +1389,8 @@ export function buildPdfBinary(pages, metadataTitle = "AirOffice PDF Document", 
   };
   const endObj = () => pushStr(`\nendobj\n`);
 
-  pushStr("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+  pushStr("%PDF-1.4\n");
+  pushBytes(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
 
   // Fixed Objects:
   // 1: Catalog, 2: Pages, 3: Helvetica (ASCII /F1), 4: Atelier lossless payload,
@@ -1456,11 +1470,16 @@ export function buildPdfBinary(pages, metadataTitle = "AirOffice PDF Document", 
   endObj();
 
   const meta = opts.meta || {};
+  const nowPdfDate = (() => {
+    const d = new Date();
+    const p2 = n => String(n).padStart(2, "0");
+    return `D:${d.getUTCFullYear()}${p2(d.getUTCMonth() + 1)}${p2(d.getUTCDate())}${p2(d.getUTCHours())}${p2(d.getUTCMinutes())}${p2(d.getUTCSeconds())}Z`;
+  })();
   const infoParts = [`/Title <${pdfStrToUtf16BeHex(metadataTitle, true)}>`];
   if (meta.author) infoParts.push(`/Author <${pdfStrToUtf16BeHex(meta.author, true)}>`);
   if (meta.subject) infoParts.push(`/Subject <${pdfStrToUtf16BeHex(meta.subject, true)}>`);
   if (meta.keywords) infoParts.push(`/Keywords <${pdfStrToUtf16BeHex(meta.keywords, true)}>`);
-  infoParts.push(`/Producer (AirOffice)`, `/Creator (AirOffice)`);
+  infoParts.push(`/CreationDate (${nowPdfDate})`, `/ModDate (${nowPdfDate})`, `/Producer (AirOffice)`, `/Creator (AirOffice)`);
   startObj(5);
   pushStr(`<< ${infoParts.join(" ")} >>`);
   endObj();

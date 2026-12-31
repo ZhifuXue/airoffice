@@ -8507,7 +8507,7 @@ body.excel-resizing-row * {
         <div class="tb-menu brand-menu-pop" style="min-width:238px;">
           <div class="brand-menu-head">
             <div class="brand-menu-title">AirOffice 轻氧办公</div>
-            <span class="brand-menu-ver" id="brand-menu-ver">v1.13.2</span>
+            <span class="brand-menu-ver" id="brand-menu-ver">v1.13.3</span>
           </div>
           <button type="button" class="tool-chip brand-update-item" id="btn-brand-update">
             <span>检查版本更新…</span>
@@ -9868,7 +9868,7 @@ body.excel-resizing-row * {
           <button type="button" class="status-zoom-val" id="btn-zoom-reset" title="重置缩放">100%</button>
           <button type="button" class="status-zoom-btn" id="btn-zoom-in" title="放大">+</button>
         </div>
-        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.13.2</button>
+        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.13.3</button>
       </div>
     </footer>
   </div>
@@ -10359,8 +10359,26 @@ function decodeRtfRichToHtml(rtfInput) {
 
 /* ---------- 3. XML Depth-Aware Scanner & Relationship Helpers ---------- */
 function ooxmlEscape(str) {
-  return String(str ?? "")
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+  let s = String(str ?? "")
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uFFFE\uFFFF]/g, "");
+  // Strip unpaired UTF-16 surrogates which break strict MS Office / WPS XML parsers
+  if (/[\uD800-\uDFFF]/.test(s)) {
+    let clean = "";
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c >= 0xd800 && c <= 0xdbff) {
+        const nxt = i + 1 < s.length ? s.charCodeAt(i + 1) : 0;
+        if (nxt >= 0xdc00 && nxt <= 0xdfff) {
+          clean += s[i] + s[i + 1];
+          i++;
+        }
+      } else if (c < 0xdc00 || c > 0xdfff) {
+        clean += s[i];
+      }
+    }
+    s = clean;
+  }
+  return s
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -11899,6 +11917,138 @@ function buildOfficeFontSizeOptionsHtml(selectedPt = 10.5, unit = "pt", includeC
   return zhHtml + numHtml;
 }
 
+/**
+ * Build a complete ECMA-376 theme1.xml shared by Word, Excel, and PowerPoint
+ * so MS Office & WPS Office resolve accent colors and CJK/Latin fonts cleanly.
+ */
+function buildOfficeThemeXml(themeName = "Office Theme", latinFont = "Calibri", eaFont = "DengXian") {
+  const safeName = ooxmlEscape(themeName || "Office Theme");
+  const safeLat = ooxmlEscape(latinFont || "Calibri");
+  const safeEa = ooxmlEscape(eaFont || "DengXian");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="${safeName}">
+  <a:themeElements>
+    <a:clrScheme name="Office">
+      <a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1>
+      <a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>
+      <a:dk2><a:srgbClr val="334155"/></a:dk2>
+      <a:lt2><a:srgbClr val="F8FAFC"/></a:lt2>
+      <a:accent1><a:srgbClr val="2563EB"/></a:accent1>
+      <a:accent2><a:srgbClr val="0F766E"/></a:accent2>
+      <a:accent3><a:srgbClr val="D97706"/></a:accent3>
+      <a:accent4><a:srgbClr val="DC2626"/></a:accent4>
+      <a:accent5><a:srgbClr val="7C3AED"/></a:accent5>
+      <a:accent6><a:srgbClr val="059669"/></a:accent6>
+      <a:hlink><a:srgbClr val="2563EB"/></a:hlink>
+      <a:folHlink><a:srgbClr val="7C3AED"/></a:folHlink>
+    </a:clrScheme>
+    <a:fontScheme name="Office">
+      <a:majorFont><a:latin typeface="${safeLat}"/><a:ea typeface="${safeEa}"/><a:cs typeface=""/><a:font script="Hans" typeface="等线"/><a:font script="Hant" typeface="新細明體"/></a:majorFont>
+      <a:minorFont><a:latin typeface="${safeLat}"/><a:ea typeface="${safeEa}"/><a:cs typeface=""/><a:font script="Hans" typeface="等线"/><a:font script="Hant" typeface="新細明體"/></a:minorFont>
+    </a:fontScheme>
+    <a:fmtScheme name="Office">
+      <a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>
+      <a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="19050"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="28575"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>
+      <a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>
+      <a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst>
+    </a:fmtScheme>
+  </a:themeElements>
+</a:theme>`;
+}
+
+/**
+ * Convert WebP / SVG data URLs to universally supported PNG data URLs in browser/WebView
+ * so MS Office (2016-365) and WPS Office never display broken red-X placeholders.
+ */
+async function ensureOoxmlCompatibleImageDataUrl(dataUrl, fallbackW = 800, fallbackH = 600) {
+  const s = String(dataUrl || "");
+  if (!/^data:image\/(webp|svg\+xml)/i.test(s)) return s;
+  if (typeof document === "undefined" || typeof Image === "undefined") return s;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = Math.max(1, Math.min(2400, img.naturalWidth || img.width || fallbackW));
+        const h = Math.max(1, Math.min(2400, img.naturalHeight || img.height || fallbackH));
+        const cvs = document.createElement("canvas");
+        cvs.width = w;
+        cvs.height = h;
+        const ctx = cvs.getContext("2d");
+        if (!ctx) { resolve(s); return; }
+        ctx.drawImage(img, 0, 0, w, h);
+        const png = cvs.toDataURL("image/png");
+        resolve(png && png.startsWith("data:image/png;base64,") ? png : s);
+      } catch (_) {
+        resolve(s);
+      }
+    };
+    img.onerror = () => resolve(s);
+    img.src = s;
+  });
+}
+async function normalizeOoxmlImagesInBlocks(blocks) {
+  if (!Array.isArray(blocks) || typeof document === "undefined") return blocks;
+  for (const b of blocks) {
+    if (!b || typeof b !== "object") continue;
+    if (b.src && /^data:image\/(webp|svg\+xml)/i.test(b.src)) {
+      b.src = await ensureOoxmlCompatibleImageDataUrl(b.src, b.widthPx || 640, b.heightPx || 400);
+    }
+    if (b.imgUrl && /^data:image\/(webp|svg\+xml)/i.test(b.imgUrl)) {
+      b.imgUrl = await ensureOoxmlCompatibleImageDataUrl(b.imgUrl, b.widthPx || 640, b.heightPx || 400);
+    }
+    if (Array.isArray(b.runs)) {
+      for (const r of b.runs) {
+        if (r?.imgUrl && /^data:image\/(webp|svg\+xml)/i.test(r.imgUrl)) {
+          r.imgUrl = await ensureOoxmlCompatibleImageDataUrl(r.imgUrl, r.widthPx || 640, r.heightPx || 400);
+        }
+      }
+    }
+    if (b.richTable?.rows) {
+      for (const row of b.richTable.rows) {
+        for (const cell of (row.cells || [])) {
+          for (const p of (cell.paras || [])) {
+            for (const r of (p.runs || [])) {
+              if (r?.imgUrl && /^data:image\/(webp|svg\+xml)/i.test(r.imgUrl)) {
+                r.imgUrl = await ensureOoxmlCompatibleImageDataUrl(r.imgUrl, r.widthPx || 400, r.heightPx || 300);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return blocks;
+}
+async function normalizeOoxmlImagesInSheets(sheets) {
+  if (!Array.isArray(sheets) || typeof document === "undefined") return sheets;
+  for (const sh of sheets) {
+    if (!sh || !Array.isArray(sh.drawings)) continue;
+    for (const dr of sh.drawings) {
+      if (dr?.kind === "image" && dr.imgUrl && /^data:image\/(webp|svg\+xml)/i.test(dr.imgUrl)) {
+        dr.imgUrl = await ensureOoxmlCompatibleImageDataUrl(dr.imgUrl, dr.widthPx || 640, dr.heightPx || 400);
+      }
+    }
+  }
+  return sheets;
+}
+async function normalizeOoxmlImagesInSlides(slides) {
+  if (!Array.isArray(slides) || typeof document === "undefined") return slides;
+  for (const sl of slides) {
+    if (!sl || !Array.isArray(sl.elements)) continue;
+    for (const el of sl.elements) {
+      if (!el || el.type !== "image") continue;
+      if (el.imgUrl && /^data:image\/(webp|svg\+xml)/i.test(el.imgUrl)) {
+        el.imgUrl = await ensureOoxmlCompatibleImageDataUrl(el.imgUrl, el.w || 640, el.h || 400);
+      }
+      if (el.src && /^data:image\/(webp|svg\+xml)/i.test(el.src)) {
+        el.src = await ensureOoxmlCompatibleImageDataUrl(el.src, el.w || 640, el.h || 400);
+      }
+    }
+  }
+  return slides;
+}
+
+
 
 
 
@@ -13401,6 +13551,12 @@ function parseWordPPr(pPrXml, themeOrColors) {
   if (/<w:pageBreakBefore\b(?![^>]*w:val="(?:0|false)")/i.test(pPrXml)) {
     out.pageBreakBefore = true;
   }
+  if (/<w:keepNext\b(?![^>]*w:val="(?:0|false)")/i.test(pPrXml)) {
+    out.keepNext = true;
+  }
+  if (/<w:keepLines\b(?![^>]*w:val="(?:0|false)")/i.test(pPrXml)) {
+    out.keepLines = true;
+  }
 
   const indM = pPrXml.match(/<w:ind\s+([^>]+?)\/?>/i);
   if (indM) {
@@ -14393,9 +14549,13 @@ function parseDocxBlockStream(xmlFragment, ctx, opts = {}) {
       }
     }
 
+    let flowAttrs = "";
+    if (eff.keepNext) flowAttrs += ` data-keep-next="1"`;
+    if (eff.keepLines) flowAttrs += ` data-keep-lines="1"`;
+    if (eff.pageBreakBefore) flowAttrs += ` data-page-break-before="1"`;
     const styleAttr = pStyles.length ? ` style="${pStyles.join(";")};"` : "";
     const tag = p.blockTag;
-    htmlParts.push(`<${tag}${listAttrs}${styleAttr}>${content}</${tag}>`);
+    htmlParts.push(`<${tag}${listAttrs}${flowAttrs}${styleAttr}>${content}</${tag}>`);
   }
   return htmlParts.join("\n");
 }
@@ -14556,6 +14716,39 @@ async function importDocxRich(zip) {
 
   let headerHtml = "";
   let footerHtml = "";
+  const extractHeaderFooterPlain = (xmlStr, rootTag) => {
+    if (!xmlStr) return { text: "", hasPageNum: false };
+    let hasPageNum = false;
+    // Normalize simple fields and complex PAGE/NUMPAGES fields into {PAGE}/{NUMPAGES} placeholders
+    let s = String(xmlStr);
+    s = s.replace(/<w:fldSimple\s+[^>]*w:instr="([^"]*)"[^>]*>[\s\S]*?<\/w:fldSimple>/gi, (m, instr) => {
+      const up = String(instr || "").toUpperCase();
+      if (/\bNUMPAGES\b/.test(up)) { hasPageNum = true; return "<w:t>{NUMPAGES}</w:t>"; }
+      if (/\bPAGE\b/.test(up)) { hasPageNum = true; return "<w:t>{PAGE}</w:t>"; }
+      return m;
+    });
+    // Also detect complex field instructions (<w:instrText>)
+    s = s.replace(/<w:r\b[^>]*>[\s\S]*?<w:fldChar\s+[^>]*w:fldCharType="begin"[^>]*\/?>[\s\S]*?<w:fldChar\s+[^>]*w:fldCharType="end"[^>]*\/?>[\s\S]*?<\/w:r>/gi, (m) => {
+      const up = m.toUpperCase();
+      if (/\bNUMPAGES\b/.test(up)) { hasPageNum = true; return "<w:t>{NUMPAGES}</w:t>"; }
+      if (/\bPAGE\b/.test(up)) { hasPageNum = true; return "<w:t>{PAGE}</w:t>"; }
+      return m;
+    });
+    if (/\b(?:PAGE|NUMPAGES)\b/i.test(xmlStr) && /<w:(?:fldSimple|instrText)\b/i.test(xmlStr)) {
+      hasPageNum = true;
+    }
+    const inner = sliceInsideXmlRoot(s, rootTag);
+    const pieces = [];
+    for (const m of inner.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/gi)) {
+      pieces.push(ooxmlUnescape(m[1]));
+    }
+    return { text: pieces.join("").replace(/\s+/g, " ").trim(), hasPageNum };
+  };
+
+  let headerText = "";
+  let footerText = "";
+  let hasPageNumberField = false;
+
   if (pageSetup?.headerRId && rels.has(pageSetup.headerRId)) {
     const hPath = rels.get(pageSetup.headerRId).fullPath;
     const hXml = zip.getText(hPath);
@@ -14566,6 +14759,7 @@ async function importDocxRich(zip) {
       const hMergedRels = new Map([...rels, ...hRels]);
       const hInner = sliceInsideXmlRoot(hXml, "w:hdr");
       headerHtml = parseDocxBlockStream(hInner, { ...ctx, rels: hMergedRels, mediaMap: hMedia, listCounters: new Map() }, { insideTextbox: true }).trim();
+      headerText = extractHeaderFooterPlain(hXml, "w:hdr").text;
     }
   }
   if (pageSetup?.footerRId && rels.has(pageSetup.footerRId)) {
@@ -14578,6 +14772,9 @@ async function importDocxRich(zip) {
       const fMergedRels = new Map([...rels, ...fRels]);
       const fInner = sliceInsideXmlRoot(fXml, "w:ftr");
       footerHtml = parseDocxBlockStream(fInner, { ...ctx, rels: fMergedRels, mediaMap: fMedia, listCounters: new Map() }, { insideTextbox: true }).trim();
+      const fp = extractHeaderFooterPlain(fXml, "w:ftr");
+      footerText = fp.text;
+      hasPageNumberField = fp.hasPageNum;
     }
   }
 
@@ -14602,7 +14799,11 @@ async function importDocxRich(zip) {
     defaultFont,
     comments,
     headerHtml,
-    footerHtml
+    footerHtml,
+    headerText,
+    footerText,
+    hasPageNumberField,
+    coverSkipPageNum: !!pageSetup?.coverSkipPageNum
   };
 }
 
@@ -14861,9 +15062,13 @@ function docxExtractRichTable(tblEl) {
   const isBorderless = !!(cls?.contains("borderless-table") || cls?.contains("docx-borderless-table"));
   const isZebra = !!(cls?.contains("zebra-table"));
   const isExecutive = !!(cls?.contains("executive-table"));
+  let align = "";
+  if (tblEl.style?.marginLeft === "auto" && tblEl.style?.marginRight === "auto") align = "center";
+  else if (tblEl.style?.marginLeft === "auto") align = "right";
 
   const rows = directRows.map((tr, rIdx) => {
     const isHeader = tr.parentElement?.tagName?.toLowerCase() === "thead" || (rIdx === 0 && !!tr.querySelector(":scope > th"));
+    const heightPt = tr.style?.height ? Math.max(0, docxParseLenPt(tr.style.height)) : 0;
     const cells = Array.from(tr.querySelectorAll(":scope > th, :scope > td")).map((td) => {
       const colspan = Math.max(1, parseInt(td.getAttribute("colspan") || "1", 10) || 1);
       const rowspan = Math.max(1, parseInt(td.getAttribute("rowspan") || "1", 10) || 1);
@@ -14896,9 +15101,9 @@ function docxExtractRichTable(tblEl) {
         runs: paras[0]?.runs || [{ text: (td.textContent || "").trim() }]
       };
     });
-    return { isHeader, cells };
+    return { isHeader, heightPt, cells };
   });
-  return { type: "table", richTable: { rows, colWidthsPct, isThreeLine, isBorderless } };
+  return { type: "table", richTable: { rows, colWidthsPct, isThreeLine, isBorderless, align } };
 }
 function extractRichBlocksFromEditor(editorEl) {
   if (!editorEl) return [];
@@ -14907,10 +15112,15 @@ function extractRichBlocksFromEditor(editorEl) {
 
   const pushPara = (el, type, extra = {}) => {
     const runs = docxCollectRunsFromNode(el, type.startsWith("h") ? { bold: true } : (extra.runDefaults || {}), []);
+    const isEmptyPlaceholderBr = runs.length === 1 && runs[0].br;
     const hasContent = runs.some(r => r.imgUrl || r.br || r.footnoteId || r.bookmarkName || (r.text && r.text.length > 0));
     if (!hasContent) return;
     const st = el.style || {};
     const align = extra.align || (st.textAlign || "").toLowerCase();
+    if (isEmptyPlaceholderBr && type === "p" && !extra.bg && !extra.borders) {
+      blocks.push({ type: "p", runs: [], text: "", align, emptyPara: true });
+      return;
+    }
     const bg = extra.bg || docxCssColorToHex(st.backgroundColor || st.background);
     const bdrBottom = st.borderBottom ? docxCssColorToHex(st.borderBottomColor || (st.borderBottom.match(/#[0-9a-f]{3,6}|rgba?\([^)]+\)/i) || [""])[0]) : "";
     const pBorders = extra.borders ? { ...extra.borders } : {};
@@ -14935,6 +15145,10 @@ function extractRichBlocksFromEditor(editorEl) {
     let lineHeight = "";
     if (lhStr && lhStr !== "normal") lineHeight = lhStr;
 
+    const keepNext = el.getAttribute?.("data-keep-next") === "1";
+    const keepLines = el.getAttribute?.("data-keep-lines") === "1";
+    const pageBreakBefore = el.getAttribute?.("data-page-break-before") === "1";
+
     const cleanExtra = { ...extra };
     delete cleanExtra.runDefaults;
 
@@ -14953,6 +15167,9 @@ function extractRichBlocksFromEditor(editorEl) {
       marginTopPt,
       marginBottomPt,
       lineHeight,
+      keepNext,
+      keepLines,
+      pageBreakBefore,
       ...cleanExtra
     });
   };
@@ -15213,9 +15430,11 @@ function buildRichDocxFiles(blocks, options = {}) {
     `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`,
     `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>`,
     `<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>`,
-    `<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable" Target="fontTable.xml"/>`
+    `<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable" Target="fontTable.xml"/>`,
+    `<Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>`,
+    `<Relationship Id="rId6" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/webSettings" Target="webSettings.xml"/>`
   ];
-  let relSeq = 5;
+  let relSeq = 7;
   let docPrSeq = 1;
   let mediaSeq = 1;
   let revSeq = 1;
@@ -15228,7 +15447,7 @@ function buildRichDocxFiles(blocks, options = {}) {
     docRels.push(`<Relationship Id="${fnRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>`);
     extraOverrides += `<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>`;
     const fnEntries = footnoteItems.map(fn =>
-      `  <w:footnote w:id="${fn.numId}"><w:p><w:r><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr><w:footnoteRef/><w:t xml:space="preserve"> ${ooxmlEscape(fn.text)}</w:t></w:r></w:p></w:footnote>`
+      `  <w:footnote w:id="${fn.numId}"><w:p><w:pPr><w:pStyle w:val="FootnoteText"/></w:pPr><w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteRef/></w:r><w:r><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr><w:t xml:space="preserve"> ${ooxmlEscape(fn.text)}</w:t></w:r></w:p></w:footnote>`
     ).join("\n");
     files.push({
       name: "word/footnotes.xml",
@@ -15323,7 +15542,7 @@ ${cmEntries}
     return allocId;
   };
 
-  // Strict ECMA-376 <w:rPr> child ordering: rFonts, b, i, caps, smallCaps, strike, dstrike, color, spacing, sz, szCs, u, shd, vertAlign
+  // Strict ECMA-376 <w:rPr> child ordering: rStyle, rFonts, b, bCs, i, iCs, caps, smallCaps, strike, dstrike, color, spacing, sz, szCs, u, shd, vertAlign
   const buildRunXml = (run) => {
     if (run.bookmarkName) {
       const bmId = bookmarkSeq++;
@@ -15332,7 +15551,7 @@ ${cmEntries}
     }
     if (run.footnoteId) {
       const mappedId = footnoteIdMap.get(String(run.footnoteId)) || String(run.footnoteId);
-      return `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${ooxmlEscape(mappedId)}"/></w:r>`;
+      return `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference w:id="${ooxmlEscape(mappedId)}"/></w:r>`;
     }
     const imgSrc = run.imgUrl || run.src;
     if (imgSrc) {
@@ -15340,17 +15559,22 @@ ${cmEntries}
       if (!img) return "";
       const rId = `rId${relSeq++}`;
       const mName = `image${mediaSeq++}.${img.ext}`;
-      const dpId = docPrSeq++;
+      // Strict OOXML requires globally unique id values across wp:docPr and pic:cNvPr!
+      const wpDocPrId = docPrSeq++;
+      const picNvId = docPrSeq++;
       mediaExts.add(img.ext);
       files.push({ name: `word/media/${mName}`, data: img.bytes });
       docRels.push(`<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${mName}"/>`);
       const cx = Math.min(Math.round((run.widthPx || 320) * 9525), Math.round(printableTwips * 635));
       const cy = Math.max(95250, Math.round((run.heightPx || 200) * 9525));
-      return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${dpId}" name="${ooxmlEscape(run.alt || mName)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${dpId}" name="${ooxmlEscape(mName)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+      return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${wpDocPrId}" name="${ooxmlEscape(run.alt || mName)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${picNvId}" name="${ooxmlEscape(mName)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
     }
     if (run.br) return `<w:r><w:br/></w:r>`;
 
+    const isExternalLink = !!(run.href && /^(?:https?:\/\/|mailto:)/i.test(run.href));
+    const isLink = isExternalLink || !!run.anchor;
     let rPr = "";
+    if (isLink) rPr += `<w:rStyle w:val="Hyperlink"/>`;
     if (run.fontFamily) {
       const fp = resolveOfficeFontPair(run.fontFamily, defFontPair.ascii, defFontPair.eastAsia);
       usedFonts.add(fp.ascii);
@@ -15358,8 +15582,8 @@ ${cmEntries}
       const hintAttr = /[\u4e00-\u9fff]/.test(run.text || "") ? ' w:hint="eastAsia"' : "";
       rPr += `<w:rFonts w:ascii="${ooxmlEscape(fp.ascii)}" w:hAnsi="${ooxmlEscape(fp.hAnsi)}" w:eastAsia="${ooxmlEscape(fp.eastAsia)}" w:cs="${ooxmlEscape(fp.cs)}"${hintAttr}/>`;
     }
-    if (run.bold) rPr += `<w:b/>`;
-    if (run.italic) rPr += `<w:i/>`;
+    if (run.bold) rPr += `<w:b/><w:bCs/>`;
+    if (run.italic) rPr += `<w:i/><w:iCs/>`;
     if (run.allCaps) rPr += `<w:caps/>`;
     else if (run.smallCaps) rPr += `<w:smallCaps/>`;
     if (run.dstrike) rPr += `<w:dstrike/>`;
@@ -15395,7 +15619,7 @@ ${cmEntries}
     }
 
     const runXml = `<w:r>${rPrXml}<w:t xml:space="preserve">${ooxmlEscape(run.text || "")}</w:t></w:r>`;
-    if (run.href && /^(?:https?:\/\/|mailto:)/i.test(run.href)) {
+    if (isExternalLink) {
       const hRId = `rId${relSeq++}`;
       docRels.push(`<Relationship Id="${hRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${ooxmlEscape(run.href)}" TargetMode="External"/>`);
       return `<w:hyperlink r:id="${hRId}" w:history="1">${runXml}</w:hyperlink>`;
@@ -15412,11 +15636,13 @@ ${cmEntries}
     const rich = b.richTable || {
       rows: (b.rows || []).map((r, ri) => ({
         isHeader: ri === 0,
+        heightPt: 0,
         cells: r.map(txt => ({ colspan: 1, rowspan: 1, bg: ri === 0 ? "F3F4F6" : "", align: "", vAlign: "center", text: txt, runs: [{ text: txt, bold: ri === 0 }] }))
       })),
       colWidthsPct: [],
       isThreeLine: b.style === "three-line",
-      isBorderless: b.style === "borderless"
+      isBorderless: b.style === "borderless",
+      align: ""
     };
     if (!rich.rows || rich.rows.length === 0) return "";
 
@@ -15444,10 +15670,13 @@ ${cmEntries}
     if (maxCols === 0) return "";
 
     const colWidthsTwips = [];
+    let hasExplicitColWidths = false;
     if (rich.colWidthsPct && rich.colWidthsPct.length === maxCols) {
+      hasExplicitColWidths = true;
       const sum = rich.colWidthsPct.reduce((a, v) => a + v, 0) || 100;
       for (let c = 0; c < maxCols; c++) colWidthsTwips.push(Math.max(400, Math.round((rich.colWidthsPct[c] / sum) * printableTwips)));
     } else if (rich.colWidthsPx && rich.colWidthsPx.length === maxCols) {
+      hasExplicitColWidths = true;
       const sum = rich.colWidthsPx.reduce((a, v) => a + v, 0) || 1;
       for (let c = 0; c < maxCols; c++) colWidthsTwips.push(Math.max(400, Math.round((rich.colWidthsPx[c] / sum) * printableTwips)));
     } else {
@@ -15469,7 +15698,14 @@ ${cmEntries}
     const tblGridXml = `<w:tblGrid>${colWidthsTwips.map(w => `<w:gridCol w:w="${w}"/>`).join("")}</w:tblGrid>`;
     let rowsXml = "";
     for (let r = 0; r < grid.length; r++) {
-      const trPr = rich.rows[r]?.isHeader ? `<w:trPr><w:tblHeader/></w:trPr>` : "";
+      // Strict CT_TrPr order: trHeight -> tblHeader
+      let trPrInner = "";
+      const rowHPt = Number(rich.rows[r]?.heightPt || 0);
+      if (rowHPt > 0) {
+        trPrInner += `<w:trHeight w:val="${Math.max(120, Math.round(rowHPt * 20))}" w:hRule="atLeast"/>`;
+      }
+      if (rich.rows[r]?.isHeader) trPrInner += `<w:tblHeader/>`;
+      const trPr = trPrInner ? `<w:trPr>${trPrInner}</w:trPr>` : "";
       let tcsXml = "";
       for (let c = 0; c < maxCols; c++) {
         const slot = grid[r][c];
@@ -15523,7 +15759,10 @@ ${cmEntries}
       rowsXml += `<w:tr>${trPr}${tcsXml}</w:tr>`;
     }
 
-    return `<w:tbl><w:tblPr><w:tblW w:w="${printableTwips}" w:type="dxa"/>${tblBordersXml}<w:tblCellMar><w:top w:w="80" w:type="dxa"/><w:left w:w="120" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/><w:right w:w="120" w:type="dxa"/></w:tblCellMar></w:tblPr>${tblGridXml}${rowsXml}</w:tbl>`;
+    // Strict CT_TblPr order: tblW -> jc -> tblBorders -> tblLayout -> tblCellMar
+    const tblJcXml = (rich.align === "center" || rich.align === "right") ? `<w:jc w:val="${rich.align}"/>` : "";
+    const tblLayoutXml = hasExplicitColWidths ? `<w:tblLayout w:type="fixed"/>` : "";
+    return `<w:tbl><w:tblPr><w:tblW w:w="${printableTwips}" w:type="dxa"/>${tblJcXml}${tblBordersXml}${tblLayoutXml}<w:tblCellMar><w:top w:w="80" w:type="dxa"/><w:left w:w="120" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/><w:right w:w="120" w:type="dxa"/></w:tblCellMar></w:tblPr>${tblGridXml}${rowsXml}</w:tbl>`;
   };
 
   let bodyXml = "";
@@ -15563,14 +15802,20 @@ ${cmEntries}
       continue;
     }
 
-    // Strict ECMA-376 <w:pPr> child order: pStyle, numPr, pBdr, shd, spacing, ind, jc
+    // Strict ECMA-376 <w:pPr> child order: pStyle, keepNext, keepLines, pageBreakBefore, numPr, pBdr, shd, spacing, ind, jc
     let pPr = "";
     if (styleMap[b.type]) pPr += `<w:pStyle w:val="${styleMap[b.type]}"/>`;
+    if (b.type === "li" || b.type === "ul" || b.type === "ol") {
+      pPr += `<w:pStyle w:val="ListParagraph"/>`;
+    }
+    if (b.keepNext) pPr += `<w:keepNext/>`;
+    if (b.keepLines) pPr += `<w:keepLines/>`;
+    if (b.pageBreakBefore) pPr += `<w:pageBreakBefore/>`;
     if (b.type === "li" || b.type === "ul" || b.type === "ol") {
       const isOl = (b.listKind === "ol" || b.type === "ol");
       const numId = isOl ? getOrderedNumId(b.listGroupKey) : 1;
       const ilvl = Math.max(0, Math.min(3, parseInt(b.ilvl || 0, 10) || 0));
-      pPr += `<w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="${numId}"/></w:numPr>`;
+      pPr += `<w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="${numId}"/></w:numPr>`;
     }
     if (b.type === "textbox") {
       pPr += `<w:pBdr><w:top w:val="single" w:sz="6" w:space="6" w:color="93C5FD"/><w:left w:val="single" w:sz="12" w:space="8" w:color="3B82F6"/><w:bottom w:val="single" w:sz="6" w:space="6" w:color="93C5FD"/><w:right w:val="single" w:sz="6" w:space="6" w:color="93C5FD"/></w:pBdr>`;
@@ -15620,6 +15865,10 @@ ${cmEntries}
     if (jcMap[b.align]) pPr += `<w:jc w:val="${jcMap[b.align]}"/>`;
 
     const pPrXml = pPr ? `<w:pPr>${pPr}</w:pPr>` : "";
+    if (b.emptyPara || ((!Array.isArray(b.runs) || b.runs.length === 0) && !b.text)) {
+      bodyXml += pPrXml ? `<w:p>${pPrXml}</w:p>` : `<w:p/>`;
+      continue;
+    }
     const runs = Array.isArray(b.runs) && b.runs.length > 0
       ? b.runs
       : [{ text: b.text || "", bold: !!(b.bold || (b.type && b.type.startsWith("h"))) }];
@@ -15633,8 +15882,17 @@ ${cmEntries}
     bodyXml += `<w:p>${pPrXml}${commentRefsStart}${runs.map(buildRunXml).join("")}${commentRefsEnd}</w:p>`;
   }
 
+  // Guarantee no orphan comments in word/comments.xml if document contained only tables/images
+  if (!attachedCommentsDone && commentsList.length > 0) {
+    attachedCommentsDone = true;
+    const cmStart = commentsList.map((_, idx) => `<w:commentRangeStart w:id="${idx + 1}"/>`).join("");
+    const cmEnd = commentsList.map((_, idx) => `<w:commentRangeEnd w:id="${idx + 1}"/><w:r><w:commentReference w:id="${idx + 1}"/></w:r>`).join("");
+    bodyXml += `<w:p>${cmStart}${cmEnd}</w:p>`;
+  }
+
   if (!bodyXml) bodyXml = "<w:p/>";
 
+  // Strict CT_SectPr order: headerReference, footerReference, pgSz, pgMar, cols, titlePg, docGrid
   let sectPr = "";
   if (headerRId) sectPr += `<w:headerReference w:type="default" r:id="${headerRId}"/>`;
   if (footerRId) sectPr += `<w:footerReference w:type="default" r:id="${footerRId}"/>`;
@@ -15642,6 +15900,7 @@ ${cmEntries}
   sectPr += `<w:pgMar w:top="${marTop}" w:right="${marRight}" w:bottom="${marBottom}" w:left="${marLeft}" w:header="720" w:footer="720" w:gutter="0"/>`;
   if (columns > 1) sectPr += `<w:cols w:num="${columns}" w:space="720"/>`;
   if (coverSkipPageNum) sectPr += `<w:titlePg/>`;
+  sectPr += `<w:docGrid w:type="lines" w:linePitch="312"/>`;
 
   const mediaDefaults = Array.from(mediaExts).map(ext => {
     const mime = ext === "jpg" ? "image/jpeg" : (ext === "svg" ? "image/svg+xml" : `image/${ext}`);
@@ -15659,7 +15918,9 @@ ${cmEntries}
   <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
   <Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>
   <Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>
+  <Override PartName="/word/webSettings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.webSettings+xml"/>
   <Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>
+  <Override PartName="/word/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>
   ${extraOverrides}
   <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
   <Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>
@@ -15688,13 +15949,18 @@ ${cmEntries}
     <w:pPrDefault><w:pPr><w:spacing w:after="140" w:line="320" w:lineRule="auto"/></w:pPr></w:pPrDefault>
   </w:docDefaults>
   <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
-  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="280" w:after="160"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="44"/><w:szCs w:val="44"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="200" w:after="100"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Heading4"><w:name w:val="heading 4"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="160" w:after="80"/><w:outlineLvl w:val="3"/></w:pPr><w:rPr><w:b/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr><w:pBdr><w:left w:val="single" w:sz="18" w:space="12" w:color="94A3B8"/></w:pBdr><w:ind w:left="360"/></w:pPr><w:rPr><w:i/><w:color w:val="4B5563"/></w:rPr></w:style>
+  <w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/><w:unhideWhenUsed/></w:style>
+  <w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/></w:style>
+  <w:style w:type="numbering" w:default="1" w:styleId="NoList"><w:name w:val="No List"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/></w:style>
+  <w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:basedOn w:val="DefaultParagraphFont"/><w:uiPriority w:val="99"/><w:rPr><w:color w:val="2563EB"/><w:u w:val="single"/></w:rPr></w:style>
+  <w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:basedOn w:val="DefaultParagraphFont"/><w:uiPriority w:val="99"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="99"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="280" w:after="160"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="44"/><w:szCs w:val="44"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="200" w:after="100"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading4"><w:name w:val="heading 4"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="160" w:after="80"/><w:outlineLvl w:val="3"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr><w:pBdr><w:left w:val="single" w:sz="18" w:space="12" w:color="94A3B8"/></w:pBdr><w:ind w:left="360"/></w:pPr><w:rPr><w:i/><w:iCs/><w:color w:val="4B5563"/></w:rPr></w:style>
   <w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="420"/></w:pPr></w:style>
-  <w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/></w:style>
 </w:styles>`
   });
   files.push({
@@ -15702,12 +15968,14 @@ ${cmEntries}
     data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:abstractNum w:abstractNumId="0">
-    <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="420" w:hanging="240"/></w:pPr></w:lvl>
-    <w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="◦"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="840" w:hanging="240"/></w:pPr></w:lvl>
-    <w:lvl w:ilvl="2"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="▪"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="1260" w:hanging="240"/></w:pPr></w:lvl>
-    <w:lvl w:ilvl="3"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="1680" w:hanging="240"/></w:pPr></w:lvl>
+    <w:multiLevelType w:val="hybridMultilevel"/>
+    <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="420" w:hanging="240"/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="DengXian"/></w:rPr></w:lvl>
+    <w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="◦"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="840" w:hanging="240"/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="DengXian"/></w:rPr></w:lvl>
+    <w:lvl w:ilvl="2"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="▪"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="1260" w:hanging="240"/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="DengXian"/></w:rPr></w:lvl>
+    <w:lvl w:ilvl="3"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="1680" w:hanging="240"/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="DengXian"/></w:rPr></w:lvl>
   </w:abstractNum>
   <w:abstractNum w:abstractNumId="1">
+    <w:multiLevelType w:val="hybridMultilevel"/>
     <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="420" w:hanging="240"/></w:pPr></w:lvl>
     <w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2)"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="840" w:hanging="240"/></w:pPr></w:lvl>
     <w:lvl w:ilvl="2"><w:start w:val="1"/><w:numFmt w:val="lowerRoman"/><w:lvlText w:val="%3."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="1260" w:hanging="240"/></w:pPr></w:lvl>
@@ -15728,6 +15996,15 @@ ${extraNumXmlEntries.join("\n")}
   <w:characterSpacingControl w:val="compressPunctuation"/>
   <w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>
 </w:settings>`
+  });
+  files.push({
+    name: "word/webSettings.xml",
+    data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:webSettings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:optimizeForBrowser/><w:allowPNG/></w:webSettings>`
+  });
+  files.push({
+    name: "word/theme/theme1.xml",
+    data: buildOfficeThemeXml("Office Theme", defFontPair.ascii, defFontPair.eastAsia)
   });
   files.push({
     name: "word/fontTable.xml",
@@ -17309,11 +17586,22 @@ function buildExcelRichRunsXml(richRuns) {
   }).join("");
 }
 
+const EXCEL_DYNAMIC_ARRAY_FN_RE = /(?<![A-Za-z0-9_.])(UNIQUE|SORT|SORTBY|FILTER|TEXTSPLIT|SEQUENCE|VSTACK|HSTACK|TOCOL|TOROW|WRAPROWS|WRAPCOLS|TAKE|DROP|CHOOSECOLS|CHOOSEROWS)\s*\(/i;
+
+function isDynamicArrayFormulaExpr(formulaExpr) {
+  if (!formulaExpr) return false;
+  const parts = String(formulaExpr).split('"');
+  for (let i = 0; i < parts.length; i += 2) {
+    if (EXCEL_DYNAMIC_ARRAY_FN_RE.test(parts[i])) return true;
+  }
+  return false;
+}
+
 function addExcelFnNamespacesForExport(formulaExpr) {
   if (!formulaExpr) return formulaExpr;
   const parts = String(formulaExpr).split('"');
   const xlwsRe = /(?<!_xlfn\._xlws\.|_xlws\.)\b(SORT|FILTER)\s*(?=\()/gi;
-  const xlfnRe = /(?<!_xlfn\.)\b(XLOOKUP|IFS|SWITCH|TEXTJOIN|UNIQUE|MAXIFS|MINIFS|CONCAT|XOR|IFNA)\s*(?=\()/gi;
+  const xlfnRe = /(?<!_xlfn\.)\b(XLOOKUP|XMATCH|IFS|SWITCH|TEXTJOIN|TEXTSPLIT|TEXTBEFORE|TEXTAFTER|UNIQUE|SORTBY|SEQUENCE|MAXIFS|MINIFS|CONCAT|XOR|IFNA|LET|LAMBDA|VSTACK|HSTACK|TOCOL|TOROW|WRAPROWS|WRAPCOLS|TAKE|DROP|CHOOSECOLS|CHOOSEROWS|REGEXEXTRACT|REGEXMATCH|REGEXTEST|REGEXREPLACE|PERCENTILE\.INC|PERCENTILE\.EXC|QUARTILE\.INC|QUARTILE\.EXC|RANK\.EQ|RANK\.AVG|STDEV\.S|STDEV\.P|VAR\.S|VAR\.P|NETWORKDAYS\.INTL|WORKDAY\.INTL|CEILING\.MATH|FLOOR\.MATH|ISOWEEKNUM|NUMBERVALUE|DAYS|FORMULATEXT|ISFORMULA|UNICHAR|UNICODE|BITAND|BITOR|BITXOR)\s*(?=\()/gi;
   for (let i = 0; i < parts.length; i += 2) {
     parts[i] = parts[i]
       .replace(xlwsRe, (_, fn) => `_xlfn._xlws.${fn.toUpperCase()}`)
@@ -17340,35 +17628,59 @@ function xlsxDataUrlToBytes(dataUrl) {
 
 function buildExcelChartXml(chartItem) {
   const cType = chartItem.chartType === "line" ? "lineChart" : (chartItem.chartType === "pie" ? "pieChart" : "barChart");
+  const isPie = cType === "pieChart";
+  const isLine = cType === "lineChart";
+  const resolvedTitle = String(chartItem.chartTitle || chartItem.title || "").trim();
   const labels = Array.isArray(chartItem.labels) && chartItem.labels.length > 0 ? chartItem.labels : ["项1"];
   const rawSeries = Array.isArray(chartItem.series) && chartItem.series.length > 0
     ? chartItem.series
-    : [{ name: chartItem.chartTitle || "系列1", values: Array.isArray(chartItem.values) ? chartItem.values : [0] }];
+    : [{ name: resolvedTitle || "系列1", values: Array.isArray(chartItem.values) ? chartItem.values : [0] }];
+  const palette = ["2563EB", "0F766E", "D97706", "DC2626", "7C3AED", "059669", "0EA5E9", "EC4899"];
 
   const catPts = labels.map((lb, i) => `<c:pt idx="${i}"><c:v>${ooxmlEscape(String(lb ?? ""))}</c:v></c:pt>`).join("");
   const serXml = rawSeries.map((ser, sIdx) => {
     const vals = Array.isArray(ser.values) ? ser.values : [];
+    const n = Math.max(1, vals.length);
     const valPts = vals.map((v, i) => `<c:pt idx="${i}"><c:v>${Number.isFinite(Number(v)) ? Number(v) : 0}</c:v></c:pt>`).join("");
-    return `<c:ser><c:idx val="${sIdx}"/><c:order val="${sIdx}"/><c:tx><c:v>${ooxmlEscape(ser.name || `系列${sIdx + 1}`)}</c:v></c:tx><c:cat><c:strLit><c:ptCount val="${labels.length}"/>${catPts}</c:strLit></c:cat><c:val><c:numLit><c:ptCount val="${vals.length}"/>${valPts}</c:numLit></c:val></c:ser>`;
+    const rawHex = String(ser.color || "").replace(/^#/, "").toUpperCase();
+    const serHex = /^[0-9A-F]{6}$/.test(rawHex) ? rawHex : palette[sIdx % palette.length];
+    let spPrXml = "";
+    if (isPie) {
+      spPrXml = Array.from({ length: n }, (_, i) =>
+        `<c:dPt><c:idx val="${i}"/><c:spPr><a:solidFill><a:srgbClr val="${palette[i % palette.length]}"/></a:solidFill></c:spPr></c:dPt>`
+      ).join("");
+    } else if (isLine) {
+      spPrXml = `<c:spPr><a:ln w="28575"><a:solidFill><a:srgbClr val="${serHex}"/></a:solidFill></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="5"/></c:marker>`;
+    } else {
+      spPrXml = `<c:spPr><a:solidFill><a:srgbClr val="${serHex}"/></a:solidFill></c:spPr>`;
+    }
+    return `<c:ser><c:idx val="${sIdx}"/><c:order val="${sIdx}"/><c:tx><c:v>${ooxmlEscape(ser.name || `系列${sIdx + 1}`)}</c:v></c:tx>${spPrXml}<c:cat><c:strLit><c:ptCount val="${labels.length}"/>${catPts}</c:strLit></c:cat><c:val><c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="${vals.length}"/>${valPts}</c:numLit></c:val></c:ser>`;
   }).join("");
 
-  const barDirXml = cType === "barChart" ? `<c:barDir val="col"/><c:grouping val="clustered"/>` : (cType === "lineChart" ? `<c:grouping val="standard"/>` : `<c:varyColors val="1"/>`);
-  const axesRefXml = cType === "pieChart" ? "" : `<c:axId val="1001"/><c:axId val="1002"/>`;
-  const axesDefsXml = cType === "pieChart"
+  const chartHeadXml = cType === "barChart"
+    ? `<c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>`
+    : (isLine ? `<c:grouping val="standard"/><c:varyColors val="0"/>` : `<c:varyColors val="1"/>`);
+  const axesRefXml = isPie ? "" : `<c:axId val="1001"/><c:axId val="1002"/>`;
+  const axesDefsXml = isPie
     ? ""
-    : `<c:catAx><c:axId val="1001"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="1002"/></c:catAx><c:valAx><c:axId val="1002"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="1001"/></c:valAx>`;
+    : `<c:catAx><c:axId val="1001"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="1002"/><c:crosses val="autoZero"/></c:catAx><c:valAx><c:axId val="1002"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:tickLblPos val="nextTo"/><c:crossAx val="1001"/><c:crosses val="autoZero"/></c:valAx>`;
 
-  const titleStr = chartItem.chartTitle ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>${ooxmlEscape(chartItem.chartTitle)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>` : `<c:autoTitleDeleted val="1"/>`;
+  const titleStr = resolvedTitle
+    ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="zh-CN" sz="1300" b="1"/><a:t>${ooxmlEscape(resolvedTitle)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>`
+    : `<c:autoTitleDeleted val="1"/>`;
 
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <c:lang val="zh-CN"/>
+  <c:roundedCorners val="0"/>
   <c:chart>
     ${titleStr}
     <c:plotArea>
       <c:layout/>
-      <c:${cType}>${barDirXml}${serXml}${axesRefXml}</c:${cType}>
+      <c:${cType}>${chartHeadXml}${serXml}${axesRefXml}</c:${cType}>
       ${axesDefsXml}
     </c:plotArea>
+    <c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>
     <c:plotVisOnly val="1"/>
   </c:chart>
 </c:chartSpace>`;
@@ -17380,6 +17692,7 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn, opts = {}) {
   const files = [];
   const mediaExts = new Set();
   let hasVml = false;
+  let hasDynamicArrays = false;
   let mediaSeq = 1;
   let chartSeq = 1;
   let sheetOverrides = "";
@@ -17388,7 +17701,36 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn, opts = {}) {
   let workbookRels = "";
   const usedSheetNames = new Set();
   const safeSheetNames = [];
-  const activeTabIdx = Math.max(0, safeSheets.findIndex(s => s && s.isActiveTab));
+
+  // Guarantee at least one visible sheet & an active tab that is visible (Excel/WPS strict requirement)
+  const firstVisibleIdx = safeSheets.findIndex(s => s && !s.isHiddenSheet);
+  const effectiveVisibleIdx = firstVisibleIdx >= 0 ? firstVisibleIdx : 0;
+  let activeTabIdx = safeSheets.findIndex(s => s && s.isActiveTab && !s.isHiddenSheet);
+  if (activeTabIdx < 0) activeTabIdx = effectiveVisibleIdx;
+
+  // Deduplicated Shared String Table (xl/sharedStrings.xml — native MS Excel & WPS standard)
+  const sharedStrings = [];
+  const sharedStringIndex = new Map();
+  let sharedStringTotalCount = 0;
+  const internPlainSharedString = (text) => {
+    const str = String(text ?? "");
+    const key = `P:${str}`;
+    sharedStringTotalCount++;
+    if (sharedStringIndex.has(key)) return sharedStringIndex.get(key);
+    const id = sharedStrings.length;
+    sharedStrings.push(`<si><t xml:space="preserve">${ooxmlEscape(str)}</t></si>`);
+    sharedStringIndex.set(key, id);
+    return id;
+  };
+  const internRichSharedString = (richRunsXml) => {
+    const key = `R:${richRunsXml}`;
+    sharedStringTotalCount++;
+    if (sharedStringIndex.has(key)) return sharedStringIndex.get(key);
+    const id = sharedStrings.length;
+    sharedStrings.push(`<si>${richRunsXml}</si>`);
+    sharedStringIndex.set(key, id);
+    return id;
+  };
 
   // Deduplicated style tables
   const customNumFmts = [];
@@ -17403,7 +17745,12 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn, opts = {}) {
     return id;
   };
 
-  const fonts = [{ key: "default", xml: `<font><sz val="11"/><name val="Calibri"/></font>` }];
+  const baseSheetFontFam = safeSheets[effectiveVisibleIdx]?.defaultFontFamily || "";
+  const basePair = baseSheetFontFam ? resolveOfficeFontPair(baseSheetFontFam, "Calibri", "DengXian") : null;
+  const defFontName = basePair ? basePair.primary : "Calibri";
+  const defFontEntry = lookupOfficeFont(defFontName);
+  const defFontCharset = ((defFontEntry && defFontEntry.isCjk) || /[\u4e00-\u9fff]/.test(defFontName)) ? `<charset val="134"/>` : "";
+  const fonts = [{ key: "default", xml: `<font><sz val="11"/><color theme="1"/><name val="${ooxmlEscape(defFontName)}"/><family val="2"/>${defFontCharset}</font>` }];
   const fontIndex = new Map([["default", 0]]);
   const getFontId = (c) => {
     const cleanSz = c.fontSize ? Math.max(6, Math.min(144, Number(c.fontSize))) : 11;
@@ -17422,7 +17769,7 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn, opts = {}) {
     if (c.strike) inner += "<strike/>";
     inner += `<sz val="${cleanSz}"/>`;
     if (c.color && /^#[0-9A-Fa-f]{6}$/.test(c.color)) inner += `<color rgb="FF${c.color.slice(1).toUpperCase()}"/>`;
-    const finalFam = cleanFam || "Calibri";
+    const finalFam = cleanFam || defFontName || "Calibri";
     inner += `<name val="${ooxmlEscape(finalFam)}"/>`;
     const fEntry = lookupOfficeFont(finalFam);
     if ((fEntry && fEntry.isCjk) || /[\u4e00-\u9fff]/.test(finalFam)) {
@@ -17491,11 +17838,14 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn, opts = {}) {
 
   const xfs = [`<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>`];
   const xfIndex = new Map([["0|0|0|0|||0|0|0|0", 0]]);
-  const getXfId = (c) => {
+  const getXfId = (c, forceWrap = false) => {
     if (!c) return 0;
     let nfCode = c.numFmtCode || c.numFmt || "";
     let nfId = c.numFmtId || 0;
-    if (!nfCode && !nfId && c.fmt) {
+    if (c.isIdShield && !nfCode && !nfId) {
+      // Lock 18-digit IDs / leading-zero codes as "@" Text format so Excel & WPS never convert to scientific notation
+      nfId = 49;
+    } else if (!nfCode && !nfId && c.fmt) {
       if (c.fmt === "currency") nfCode = "¥#,##0.00";
       else if (c.fmt === "accounting") nfId = 44;
       else if (c.fmt === "percent") nfId = 10;
@@ -17513,7 +17863,7 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn, opts = {}) {
     const align = VALID_H_ALIGN.has(c.align) ? c.align : "";
     const vMapped = c.vAlign === "middle" ? "center" : (c.vAlign || "");
     const vAlign = VALID_V_ALIGN.has(vMapped) ? vMapped : "";
-    const wrap = c.wrap ? 1 : 0;
+    const wrap = (c.wrap || forceWrap) ? 1 : 0;
     const shrink = c.shrinkToFit ? 1 : 0;
     const indent = Math.max(0, Math.min(15, parseInt(c.indent || 0, 10) || 0));
     const rot = Math.max(0, Math.min(255, parseInt(c.textRotation || 0, 10) || 0));
@@ -17548,7 +17898,8 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn, opts = {}) {
     const sNum = idx + 1;
     const safeName = sanitizeExcelSheetName(sheet.name, usedSheetNames, sNum);
     safeSheetNames.push(safeName);
-    const hiddenSheetAttr = sheet.isHiddenSheet ? ' state="hidden"' : "";
+    const isHidden = !!(sheet.isHiddenSheet && idx !== activeTabIdx);
+    const hiddenSheetAttr = isHidden ? ' state="hidden"' : "";
     sheetOverrides += `<Override PartName="/xl/worksheets/sheet${sNum}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`;
     workbookSheets += `<sheet name="${ooxmlEscape(safeName)}" sheetId="${sNum}"${hiddenSheetAttr} r:id="rId${sNum}"/>`;
     workbookRels += `<Relationship Id="rId${sNum}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${sNum}.xml"/>`;
@@ -17657,7 +18008,13 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn, opts = {}) {
       const fy = Math.max(0, parseInt(freezeRowVal, 10) || 0);
       const tl = `${colIndexToLetterFn(fx)}${fy + 1}`;
       const activePane = (fx > 0 && fy > 0) ? "bottomRight" : (fy > 0 ? "bottomLeft" : "topRight");
-      viewInner = `<pane${fx > 0 ? ` xSplit="${fx}"` : ""}${fy > 0 ? ` ySplit="${fy}"` : ""} topLeftCell="${tl}" activePane="${activePane}" state="frozen"/><selection pane="${activePane}" activeCell="${tl}" sqref="${tl}"/>`;
+      let selXml = `<selection pane="${activePane}" activeCell="${tl}" sqref="${tl}"/>`;
+      if (fx > 0 && fy > 0) {
+        const trCell = `${colIndexToLetterFn(fx)}1`;
+        const blCell = `A${fy + 1}`;
+        selXml = `<selection pane="topRight" activeCell="${trCell}" sqref="${trCell}"/><selection pane="bottomLeft" activeCell="${blCell}" sqref="${blCell}"/><selection pane="bottomRight" activeCell="${tl}" sqref="${tl}"/>`;
+      }
+      viewInner = `<pane${fx > 0 ? ` xSplit="${fx}"` : ""}${fy > 0 ? ` ySplit="${fy}"` : ""} topLeftCell="${tl}" activePane="${activePane}" state="frozen"/>${selXml}`;
     }
     const glAttr = sheet.hideGridLines ? ' showGridLines="0"' : "";
     const viewsXml = `<sheetViews><sheetView${idx === activeTabIdx ? ' tabSelected="1"' : ""}${glAttr} workbookViewId="0">${viewInner}</sheetView></sheetViews>`;
@@ -17701,50 +18058,82 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn, opts = {}) {
         const raw = String(cell.raw ?? "");
         const hasExplicitVal = cell.value !== undefined && cell.value !== null && cell.value !== "";
         const val = hasExplicitVal ? cell.value : raw;
-        const sId = getXfId(cell);
-        const sAttr = sId > 0 ? ` s="${sId}"` : "";
 
-        // Intercept =SPARKLINE(range, "type") and emit native Excel <x14:sparklineGroups> instead of #NAME?-causing <f>
-        const spMatch = raw.match(/^=\s*SPARKLINE\s*\(\s*([^,)]+)(?:\s*,\s*"([^"]*)")?\s*\)\s*$/i);
+        // Intercept =SPARKLINE(range[, "type"[, "#color"]]) (1, 2, or 3 args) and emit native Excel <x14:sparklineGroups>
+        const spMatch = raw.match(/^=\s*SPARKLINE\s*\(\s*([^,)]+)(?:\s*,\s*["']([^"']*)["'])?(?:\s*,\s*["']([^"']*)["'])?\s*\)\s*$/i);
         if (spMatch) {
+          const sId = getXfId(cell, false);
+          const sAttr = sId > 0 ? ` s="${sId}"` : "";
           const rawRange = spMatch[1].trim();
           const rawKind = (spMatch[2] || "line").toLowerCase();
+          const rawColorHex = String(spMatch[3] || "").replace(/^#/, "").toUpperCase();
+          const spColor = /^[0-9A-F]{6}$/.test(rawColorHex) ? rawColorHex : "2563EB";
           const excelSpType = (rawKind === "bar" || rawKind === "column") ? "column" : (rawKind === "winloss" ? "stacked" : "line");
           const fullRange = rawRange.includes("!") ? rawRange : `'${safeName.replace(/'/g, "''")}'!${rawRange}`;
-          sheetSparklines.push({ sqref: ref, f: fullRange, type: excelSpType });
+          sheetSparklines.push({ sqref: ref, f: fullRange, type: excelSpType, color: spColor });
           sheetData += `<c r="${ref}"${sAttr}/>`;
           continue;
         }
 
         if (raw.startsWith("=")) {
-          const fExpr = ooxmlEscape(addExcelFnNamespacesForExport(raw.slice(1)));
+          const rawBody = raw.slice(1);
+          const isDynArr = isDynamicArrayFormulaExpr(rawBody);
+          if (isDynArr) hasDynamicArrays = true;
+          const cmAttr = isDynArr ? ' cm="1"' : "";
+          const fExpr = ooxmlEscape(addExcelFnNamespacesForExport(rawBody));
           const effVal = (hasExplicitVal && !String(cell.value).startsWith("#NAME?"))
             ? cell.value
             : (cell.cachedValue !== undefined ? cell.cachedValue : undefined);
+          const needsWrap = typeof effVal === "string" && effVal.includes("\n");
+          const sId = getXfId(cell, needsWrap);
+          const sAttr = sId > 0 ? ` s="${sId}"` : "";
           if (typeof effVal === "number" && Number.isFinite(effVal)) {
-            sheetData += `<c r="${ref}"${sAttr}><f>${fExpr}</f><v>${effVal}</v></c>`;
+            sheetData += `<c r="${ref}"${sAttr}${cmAttr}><f>${fExpr}</f><v>${effVal}</v></c>`;
           } else if (typeof effVal === "boolean" || effVal === "TRUE" || effVal === "FALSE") {
             const bVal = (effVal === true || effVal === "TRUE") ? 1 : 0;
-            sheetData += `<c r="${ref}"${sAttr} t="b"><f>${fExpr}</f><v>${bVal}</v></c>`;
+            sheetData += `<c r="${ref}"${sAttr}${cmAttr} t="b"><f>${fExpr}</f><v>${bVal}</v></c>`;
           } else if (/^#(DIV\/0!|N\/A|NAME\?|NULL!|NUM!|REF!|VALUE!|CALC!)$/.test(String(effVal || ""))) {
             const safeErr = effVal === "#CALC!" ? "#VALUE!" : effVal;
-            sheetData += `<c r="${ref}"${sAttr} t="e"><f>${fExpr}</f><v>${ooxmlEscape(safeErr)}</v></c>`;
+            sheetData += `<c r="${ref}"${sAttr}${cmAttr} t="e"><f>${fExpr}</f><v>${ooxmlEscape(safeErr)}</v></c>`;
           } else if (effVal !== undefined && effVal !== null && String(effVal) !== "") {
-            sheetData += `<c r="${ref}"${sAttr} t="str"><f>${fExpr}</f><v>${ooxmlEscape(String(effVal))}</v></c>`;
+            sheetData += `<c r="${ref}"${sAttr}${cmAttr} t="str"><f>${fExpr}</f><v>${ooxmlEscape(String(effVal))}</v></c>`;
           } else {
-            sheetData += `<c r="${ref}"${sAttr}><f>${fExpr}</f></c>`;
+            sheetData += `<c r="${ref}"${sAttr}${cmAttr}><f>${fExpr}</f></c>`;
           }
         } else if (Array.isArray(cell.richRuns) && cell.richRuns.length > 0 && cell.richRuns.map(rr => rr.text || "").join("") === raw) {
-          sheetData += `<c r="${ref}"${sAttr} t="inlineStr"><is>${buildExcelRichRunsXml(cell.richRuns)}</is></c>`;
+          const sId = getXfId(cell, raw.includes("\n"));
+          const sAttr = sId > 0 ? ` s="${sId}"` : "";
+          const ssIdx = internRichSharedString(buildExcelRichRunsXml(cell.richRuns));
+          sheetData += `<c r="${ref}"${sAttr} t="s"><v>${ssIdx}</v></c>`;
         } else if (!cell.isIdShield && typeof val === "number" && Number.isFinite(val)) {
+          const sId = getXfId(cell, false);
+          const sAttr = sId > 0 ? ` s="${sId}"` : "";
           sheetData += `<c r="${ref}"${sAttr}><v>${val}</v></c>`;
+        } else if (
+          !hasExplicitVal &&
+          !cell.isIdShield &&
+          !raw.startsWith("'") &&
+          /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(raw.trim()) &&
+          raw.replace(/[^0-9]/g, "").length <= 15 &&
+          Number.isFinite(Number(raw.trim()))
+        ) {
+          const sId = getXfId(cell, false);
+          const sAttr = sId > 0 ? ` s="${sId}"` : "";
+          sheetData += `<c r="${ref}"${sAttr}><v>${Number(raw.trim())}</v></c>`;
         } else if (typeof val === "boolean") {
+          const sId = getXfId(cell, false);
+          const sAttr = sId > 0 ? ` s="${sId}"` : "";
           sheetData += `<c r="${ref}"${sAttr} t="b"><v>${val ? 1 : 0}</v></c>`;
         } else if (raw === "" && (cell.value === "" || cell.value == null)) {
+          const sId = getXfId(cell, false);
+          const sAttr = sId > 0 ? ` s="${sId}"` : "";
           sheetData += `<c r="${ref}"${sAttr}/>`;
         } else {
           const cleanText = raw.startsWith("'") ? raw.slice(1) : String(val);
-          sheetData += `<c r="${ref}"${sAttr} t="inlineStr"><is><t xml:space="preserve">${ooxmlEscape(cleanText)}</t></is></c>`;
+          const sId = getXfId(cell, cleanText.includes("\n"));
+          const sAttr = sId > 0 ? ` s="${sId}"` : "";
+          const ssIdx = internPlainSharedString(cleanText);
+          sheetData += `<c r="${ref}"${sAttr} t="s"><v>${ssIdx}</v></c>`;
         }
       }
       sheetData += `</row>`;
@@ -17813,14 +18202,41 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn, opts = {}) {
 
     let dataValXml = "";
     if (Array.isArray(sheet.validations) && sheet.validations.length > 0) {
-      const dvTags = sheet.validations.filter(v => v && v.sqref).map(v => {
+      const validDvs = [];
+      for (const v of sheet.validations) {
+        if (!v || !v.sqref) continue;
         const t = v.type || "list";
-        const f1 = v.formula1 || (t === "list" && Array.isArray(v.options) ? `"${v.options.join(",")}"` : "");
+        let f1 = v.formula1 || "";
+        if (!f1 && t === "list" && Array.isArray(v.options)) {
+          // Enforce Excel's strict 255-char hard limit on inline dropdown lists to prevent repair dialogs!
+          const kept = [];
+          let len = 0;
+          for (const rawOpt of v.options) {
+            const opt = String(rawOpt ?? "").replace(/[",]/g, " ").trim();
+            if (!opt) continue;
+            const addLen = (kept.length > 0 ? 1 : 0) + opt.length;
+            if (len + addLen > 253) break;
+            kept.push(opt);
+            len += addLen;
+          }
+          if (kept.length > 0) f1 = `"${kept.join(",")}"`;
+        } else if (t === "list" && f1.startsWith('"') && f1.endsWith('"') && f1.length > 255) {
+          const inner = f1.slice(1, -1).split(",");
+          const kept = [];
+          let len = 0;
+          for (const opt of inner) {
+            const addLen = (kept.length > 0 ? 1 : 0) + opt.length;
+            if (len + addLen > 253) break;
+            kept.push(opt);
+            len += addLen;
+          }
+          f1 = kept.length > 0 ? `"${kept.join(",")}"` : "";
+        }
         const opAttr = v.operator ? ` operator="${ooxmlEscape(v.operator)}"` : "";
         const f2Xml = v.formula2 ? `<formula2>${ooxmlEscape(v.formula2)}</formula2>` : "";
-        return `<dataValidation type="${ooxmlEscape(t)}"${opAttr} allowBlank="${v.allowBlank === false ? "0" : "1"}" showInputMessage="1" showErrorMessage="1" sqref="${ooxmlEscape(v.sqref)}">${f1 ? `<formula1>${ooxmlEscape(f1)}</formula1>` : ""}${f2Xml}</dataValidation>`;
-      }).join("");
-      if (dvTags) dataValXml = `<dataValidations count="${sheet.validations.filter(v => v && v.sqref).length}">${dvTags}</dataValidations>`;
+        validDvs.push(`<dataValidation type="${ooxmlEscape(t)}"${opAttr} allowBlank="${v.allowBlank === false ? "0" : "1"}" showInputMessage="1" showErrorMessage="1" sqref="${ooxmlEscape(v.sqref)}">${f1 ? `<formula1>${ooxmlEscape(f1)}</formula1>` : ""}${f2Xml}</dataValidation>`);
+      }
+      if (validDvs.length > 0) dataValXml = `<dataValidations count="${validDvs.length}">${validDvs.join("")}</dataValidations>`;
     }
 
     let hyperlinksXml = "";
@@ -17838,7 +18254,7 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn, opts = {}) {
       const drawAnchors = [];
       const drawRels = [];
       let drawRelSeq = 1;
-      let drawObjId = 1;
+      let drawObjId = 2;
 
       for (const dr of sheet.drawings) {
         if (!dr) continue;
@@ -17855,7 +18271,7 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn, opts = {}) {
           mediaExts.add(parsedImg.ext);
           files.push({ name: `xl/media/${mName}`, data: parsedImg.bytes });
           drawRels.push(`<Relationship Id="${dRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${mName}"/>`);
-          drawAnchors.push(`<xdr:oneCellAnchor><xdr:from><xdr:col>${fc}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${fr}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="${cx}" cy="${cy}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${objId}" name="${ooxmlEscape(mName)}"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="${dRId}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`);
+          drawAnchors.push(`<xdr:oneCellAnchor><xdr:from><xdr:col>${fc}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${fr}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="${cx}" cy="${cy}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${objId}" name="${ooxmlEscape(mName)}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="${dRId}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`);
         } else if (dr.kind === "chart" && ((Array.isArray(dr.values) && dr.values.length > 0) || (Array.isArray(dr.series) && dr.series.length > 0))) {
           const cIdx = chartSeq++;
           const dRId = `rId${drawRelSeq++}`;
@@ -17917,12 +18333,13 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn, opts = {}) {
     if (sheetSparklines.length > 0) {
       const grouped = new Map();
       for (const sp of sheetSparklines) {
-        if (!grouped.has(sp.type)) grouped.set(sp.type, []);
-        grouped.get(sp.type).push(sp);
+        const gKey = `${sp.type}|${sp.color}`;
+        if (!grouped.has(gKey)) grouped.set(gKey, { type: sp.type, color: sp.color, list: [] });
+        grouped.get(gKey).list.push(sp);
       }
-      const grpXml = Array.from(grouped.entries()).map(([spType, list]) => {
+      const grpXml = Array.from(grouped.values()).map(({ type: spType, color: spColor, list }) => {
         const spItems = list.map(it => `<x14:sparkline><xm:f>${ooxmlEscape(it.f)}</xm:f><xm:sqref>${ooxmlEscape(it.sqref)}</xm:sqref></x14:sparkline>`).join("");
-        return `<x14:sparklineGroup type="${spType}" displayEmptyCellsAs="gap"><x14:colorSeries rgb="FF2563EB"/><x14:colorNegative rgb="FFDC2626"/><x14:colorAxis rgb="FF000000"/><x14:colorMarkers rgb="FF2563EB"/><x14:colorFirst rgb="FF16A34A"/><x14:colorLast rgb="FF16A34A"/><x14:colorHigh rgb="FF16A34A"/><x14:colorLow rgb="FFDC2626"/><x14:sparklines>${spItems}</x14:sparklines></x14:sparklineGroup>`;
+        return `<x14:sparklineGroup type="${spType}" displayEmptyCellsAs="gap"><x14:colorSeries rgb="FF${spColor}"/><x14:colorNegative rgb="FFDC2626"/><x14:colorAxis rgb="FF000000"/><x14:colorMarkers rgb="FF${spColor}"/><x14:colorFirst rgb="FF16A34A"/><x14:colorLast rgb="FF16A34A"/><x14:colorHigh rgb="FF16A34A"/><x14:colorLow rgb="FFDC2626"/><x14:sparklines>${spItems}</x14:sparklines></x14:sparklineGroup>`;
       }).join("");
       extLstXml = `<extLst><ext uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:sparklineGroups xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">${grpXml}</x14:sparklineGroups></ext></extLst>`;
     }
@@ -17935,11 +18352,13 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn, opts = {}) {
       });
     }
 
+    const defRowHtPt = sheet.defaultRowHeightPx > 0 ? Math.max(10, Math.min(200, sheet.defaultRowHeightPx / 1.28)).toFixed(1) : "15";
+    const defColWAttr = sheet.defaultColWidthPx > 0 ? ` defaultColWidth="${Math.max(4, Math.min(60, (sheet.defaultColWidthPx - 10) / 8.0)).toFixed(2)}"` : "";
     const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   ${sheetPrXml}<dimension ref="${dimRef}"/>
   ${viewsXml}
-  <sheetFormatPr defaultRowHeight="15"/>
+  <sheetFormatPr${defColWAttr} defaultRowHeight="${defRowHtPt}"/>
   ${colsXml}<sheetData>${sheetData}</sheetData>${protectionXml}${autoFilterXml}${mergesXml}${condFmtXml}${dataValXml}${hyperlinksXml}
   <pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>
   ${drawingTagXml}${legacyDrawingXml}${extLstXml}
@@ -17963,11 +18382,44 @@ function buildStyledXlsxFiles(sheets, colIndexToLetterFn, opts = {}) {
   <cellXfs count="${xfs.length}">${xfs.join("")}</cellXfs>
   <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
   ${dxfsXml}
+  <tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/>
 </styleSheet>`;
   files.push({ name: "xl/styles.xml", data: stylesXml });
 
-  const stylesRelId = `rId${safeSheets.length + 1}`;
+  let wbRelSeq = safeSheets.length + 1;
+  const stylesRelId = `rId${wbRelSeq++}`;
   workbookRels += `<Relationship Id="${stylesRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`;
+
+  const themeRelId = `rId${wbRelSeq++}`;
+  workbookRels += `<Relationship Id="${themeRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>`;
+  extraOverrides += `<Override PartName="/xl/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>`;
+  files.push({ name: "xl/theme/theme1.xml", data: buildOfficeThemeXml("Office Theme", "Calibri", "DengXian") });
+
+  if (sharedStrings.length > 0) {
+    const ssRelId = `rId${wbRelSeq++}`;
+    workbookRels += `<Relationship Id="${ssRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>`;
+    extraOverrides += `<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>`;
+    files.push({
+      name: "xl/sharedStrings.xml",
+      data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${sharedStringTotalCount}" uniqueCount="${sharedStrings.length}">${sharedStrings.join("")}</sst>`
+    });
+  }
+
+  if (hasDynamicArrays) {
+    const metaRelId = `rId${wbRelSeq++}`;
+    workbookRels += `<Relationship Id="${metaRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sheetMetadata" Target="metadata.xml"/>`;
+    extraOverrides += `<Override PartName="/xl/metadata.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/>`;
+    files.push({
+      name: "xl/metadata.xml",
+      data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xda="http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray">
+  <metadataTypes count="1"><metadataType name="XLDAPR" minSupportedVersion="120000" copy="1" pasteAll="1" pasteValues="1" merge="1" splitFirst="1" rowColShift="1" clearFormats="1" clearComments="1" assign="1" coerce="1" cellMeta="1"/></metadataTypes>
+  <futureMetadata name="XLDAPR" count="1"><bk><extLst><ext uri="{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}"><xda:dynamicArrayProperties fDynamic="1" fCollapsed="0"/></ext></extLst></bk></futureMetadata>
+  <cellMetadata count="1"><bk><rc t="1" v="0"/></bk></cellMetadata>
+</metadata>`
+    });
+  }
 
   // Workbook <definedNames>
   let definedNamesXml = "";
@@ -19286,7 +19738,9 @@ function buildNativeChartXml(el) {
     const serHex = ser.color ? hexColorOnly(ser.color, seriesPalette[sIdx % seriesPalette.length]) : seriesPalette[sIdx % seriesPalette.length];
     const serSpPr = isPie
       ? Array.from({ length: n }, (_, i) => `<c:dPt><c:idx val="${i}"/><c:spPr><a:solidFill><a:srgbClr val="${seriesPalette[i % seriesPalette.length]}"/></a:solidFill></c:spPr></c:dPt>`).join("")
-      : `<c:spPr><a:solidFill><a:srgbClr val="${serHex}"/></a:solidFill></c:spPr>`;
+      : (el.chartType === "line"
+        ? `<c:spPr><a:ln w="28575"><a:solidFill><a:srgbClr val="${serHex}"/></a:solidFill></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="5"/></c:marker>`
+        : `<c:spPr><a:solidFill><a:srgbClr val="${serHex}"/></a:solidFill></c:spPr>`);
     const sName = ooxmlEscape(ser.name || `${el.chartTitle || "系列"} ${sIdx + 1}`);
     return `<c:ser><c:idx val="${sIdx}"/><c:order val="${sIdx}"/><c:tx><c:v>${sName}</c:v></c:tx>${serSpPr}<c:cat><c:strLit><c:ptCount val="${n}"/>${catPts}</c:strLit></c:cat><c:val><c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="${n}"/>${valPts}</c:numLit></c:val></c:ser>`;
   }).join("");
@@ -19304,9 +19758,11 @@ function buildNativeChartXml(el) {
 
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <c:lang val="zh-CN"/>
   <c:roundedCorners val="0"/>
   <c:chart>
     <c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="zh-CN" sz="1400" b="1"/><a:t>${title}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>
+    <c:autoTitleDeleted val="0"/>
     <c:plotArea><c:layout/>${plotXml}</c:plotArea>
     <c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>
     <c:plotVisOnly val="1"/>
@@ -19392,8 +19848,7 @@ function tryBuildParasFromRichHtml(el, defAlgn, defSz, defColHex, defBold, defFo
       const rFillXml = rColParsed ? `<a:solidFill>${buildPptSrgbClrXml(rColParsed)}</a:solidFill>` : `<a:solidFill><a:srgbClr val="${defColHex}"/></a:solidFill>`;
       const rFont = resolveOfficeFontPair(rCss["font-family"] || defFontFamily || "Microsoft YaHei", "Calibri", "Microsoft YaHei");
       const rAttrs = `${rBold ? ' b="1"' : ""}${rItalic ? ' i="1"' : ""}${rUnder ? ' u="sng"' : ""}${rStrike ? ' strike="sngStrike"' : ""}`;
-      const spaceAttr = /^\s|\s$/.test(rawTxt) ? ' xml:space="preserve"' : "";
-      runsXml.push(`<a:r><a:rPr lang="zh-CN" sz="${rSz}"${rAttrs} dirty="0">${rFillXml}<a:latin typeface="${ooxmlEscape(rFont.ascii)}"/><a:ea typeface="${ooxmlEscape(rFont.eastAsia)}"/></a:rPr><a:t${spaceAttr}>${ooxmlEscape(rawTxt)}</a:t></a:r>`);
+      runsXml.push(`<a:r><a:rPr lang="zh-CN" sz="${rSz}"${rAttrs} dirty="0">${rFillXml}<a:latin typeface="${ooxmlEscape(rFont.ascii)}"/><a:ea typeface="${ooxmlEscape(rFont.eastAsia)}"/></a:rPr><a:t>${ooxmlEscape(rawTxt)}</a:t></a:r>`);
     }
     if (runsXml.length === 0) {
       paras.push(`<a:p>${pPrXml}<a:endParaRPr lang="zh-CN" sz="${defSz}"/></a:p>`);
@@ -19420,8 +19875,7 @@ function buildPptParagraphXml({ text, align = "l", fontSize = 14, color = "#1817
   const lines = String(text ?? "").split("\n");
   return lines.map(line => {
     if (!line) return `<a:p>${pPrXml}<a:endParaRPr lang="zh-CN" sz="${sz}"/></a:p>`;
-    const spaceAttr = /^\s|\s$/.test(line) ? ' xml:space="preserve"' : "";
-    return `<a:p>${pPrXml}<a:r><a:rPr lang="zh-CN" sz="${sz}"${rAttrs} dirty="0">${colFill}<a:latin typeface="${ooxmlEscape(fPair.ascii)}"/><a:ea typeface="${ooxmlEscape(fPair.eastAsia)}"/></a:rPr><a:t${spaceAttr}>${ooxmlEscape(line)}</a:t></a:r></a:p>`;
+    return `<a:p>${pPrXml}<a:r><a:rPr lang="zh-CN" sz="${sz}"${rAttrs} dirty="0">${colFill}<a:latin typeface="${ooxmlEscape(fPair.ascii)}"/><a:ea typeface="${ooxmlEscape(fPair.eastAsia)}"/></a:rPr><a:t>${ooxmlEscape(line)}</a:t></a:r></a:p>`;
   }).join("");
 }
 
@@ -19712,7 +20166,8 @@ function buildRichPptxFiles(slides, opts = {}) {
       const y = Math.round(yPx * EMU);
       const w = Math.max(EMU, Math.round(wPx * EMU));
       const h = Math.max(EMU, Math.round(hPx * EMU));
-      const rotDeg = Number(el.rotation ?? el.rotate ?? 0) || 0;
+      const rotDegRaw = Number(el.rotation ?? el.rotate ?? 0) || 0;
+      const rotDeg = ((rotDegRaw % 360) + 360) % 360;
       const rotAttr = rotDeg ? ` rot="${Math.round(rotDeg * 60000)}"` : "";
       const flipAttrs = `${el.flipH ? ' flipH="1"' : ""}${el.flipV ? ' flipV="1"' : ""}`;
 
@@ -19823,6 +20278,9 @@ function buildRichPptxFiles(slides, opts = {}) {
                 bg: item.bg || (ri === 0 ? "#EFF6FF" : "#FFFFFF"),
                 color: item.color || "#181715",
                 bold: !!item.bold,
+                italic: !!item.italic,
+                underline: !!item.underline,
+                fontFamily: item.fontFamily || "",
                 align: item.align || "left"
               }
               : { text: String(item ?? ""), colspan: 1, rowspan: 1, bg: ri === 0 ? "#EFF6FF" : "#FFFFFF", color: "#181715", bold: ri === 0, align: "left" })
@@ -19885,12 +20343,16 @@ function buildRichPptxFiles(slides, opts = {}) {
               const spanAttrs = `${slot.cs > 1 ? ` gridSpan="${slot.cs}"` : ""}${slot.rs > 1 ? ` rowSpan="${slot.rs}"` : ""}`;
               const fillXmlCell = buildPptGradientFillXml(cell.bg) || buildPptSolidFillXml(cell.primaryBg || cell.bg, "");
               const txtCol = buildPptSolidFillXml(cell.color, "");
-              const boldCell = cell.bold ? ' b="1"' : "";
+              const cellRAttrs = `${cell.bold ? ' b="1"' : ""}${cell.italic ? ' i="1"' : ""}${cell.underline ? ' u="sng"' : ""}`;
+              const cellFontPair = cell.fontFamily ? resolveOfficeFontPair(cell.fontFamily, "Calibri", "Microsoft YaHei") : null;
+              const cellFontXml = cellFontPair
+                ? `<a:latin typeface="${ooxmlEscape(cellFontPair.ascii)}"/><a:ea typeface="${ooxmlEscape(cellFontPair.eastAsia)}"/>`
+                : "";
               const cAlgn = algnMap[cell.align] || "l";
               const cSz = Math.max(800, Math.min(4800, Math.round((Number(cell.fontSize) || 13) * 100)));
               const cellLines = String(cell.text ?? "").split("\n");
               const pXml = cellLines.map(cl => cl
-                ? `<a:p><a:pPr algn="${cAlgn}"/><a:r><a:rPr lang="zh-CN" sz="${cSz}"${boldCell}>${txtCol}</a:rPr><a:t>${ooxmlEscape(cl)}</a:t></a:r></a:p>`
+                ? `<a:p><a:pPr algn="${cAlgn}"/><a:r><a:rPr lang="zh-CN" sz="${cSz}"${cellRAttrs}>${txtCol}${cellFontXml}</a:rPr><a:t>${ooxmlEscape(cl)}</a:t></a:r></a:p>`
                 : `<a:p><a:pPr algn="${cAlgn}"/><a:endParaRPr lang="zh-CN" sz="${cSz}"/></a:p>`
               ).join("");
               const cVAnchor = cell.vAlign === "top" ? "t" : (cell.vAlign === "bottom" ? "b" : "ctr");
@@ -19946,8 +20408,7 @@ function buildRichPptxFiles(slides, opts = {}) {
           : `<a:pPr algn="${algn}"/>`;
         parasXml = lines.map(line => {
           if (!line) return `<a:p>${pPrXml}<a:endParaRPr lang="zh-CN" sz="${sz}"/></a:p>`;
-          const spaceAttr = /^\s|\s$/.test(line) ? ' xml:space="preserve"' : "";
-          return `<a:p>${pPrXml}<a:r><a:rPr lang="zh-CN" sz="${sz}"${rAttrs} dirty="0">${colFillXml}<a:latin typeface="${ooxmlEscape(elFontPair.ascii)}"/><a:ea typeface="${ooxmlEscape(elFontPair.eastAsia)}"/></a:rPr><a:t${spaceAttr}>${ooxmlEscape(line)}</a:t></a:r></a:p>`;
+          return `<a:p>${pPrXml}<a:r><a:rPr lang="zh-CN" sz="${sz}"${rAttrs} dirty="0">${colFillXml}<a:latin typeface="${ooxmlEscape(elFontPair.ascii)}"/><a:ea typeface="${ooxmlEscape(elFontPair.eastAsia)}"/></a:rPr><a:t>${ooxmlEscape(line)}</a:t></a:r></a:p>`;
         }).join("");
       }
 
@@ -19977,15 +20438,16 @@ function buildRichPptxFiles(slides, opts = {}) {
       }
     }
 
-    // Optional speaker notes (<p:notes>)
+    // Optional speaker notes (<p:notes>) — linked to both slide AND notesMaster1.xml (strict MS PowerPoint / WPS requirement!)
     const notesStr = String(slide.notes || "").trim();
     if (notesStr) {
       const nNum = notesCounter++;
       const nRId = `rId${relSeq++}`;
       slideRels += `<Relationship Id="${nRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide${nNum}.xml"/>`;
       extraOverrides += `<Override PartName="/ppt/notesSlides/notesSlide${nNum}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"/>`;
-      const noteParas = notesStr.split("\n").map(l =>
-        `<a:p><a:r><a:rPr lang="zh-CN"/><a:t>${ooxmlEscape(l)}</a:t></a:r></a:p>`
+      const noteParas = notesStr.split("\n").map(l => l
+        ? `<a:p><a:r><a:rPr lang="zh-CN" sz="1200"/><a:t>${ooxmlEscape(l)}</a:t></a:r></a:p>`
+        : `<a:p><a:endParaRPr lang="zh-CN" sz="1200"/></a:p>`
       ).join("");
       files.push({
         name: `ppt/notesSlides/notesSlide${nNum}.xml`,
@@ -19994,14 +20456,15 @@ function buildRichPptxFiles(slides, opts = {}) {
   <p:cSld><p:spTree>
     <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
     <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
-    <p:sp><p:nvSpPr><p:cNvPr id="2" name="Notes Placeholder"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>${noteParas}</p:txBody></p:sp>
+    <p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide Image Placeholder 1"/><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp>
+    <p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes Placeholder 2"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>${noteParas}</p:txBody></p:sp>
   </p:spTree></p:cSld>
   <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
 </p:notes>`
       });
       files.push({
         name: `ppt/notesSlides/_rels/notesSlide${nNum}.xml.rels`,
-        data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide${num}.xml"/></Relationships>`
+        data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="../notesMasters/notesMaster1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide${num}.xml"/></Relationships>`
       });
     }
 
@@ -20022,6 +20485,35 @@ function buildRichPptxFiles(slides, opts = {}) {
       data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${slideRels}</Relationships>`
     });
   });
+
+  // Emit authentic notesMaster1.xml whenever speaker notes exist (prevents MS PowerPoint / WPS "Repair" dialog!)
+  let notesMasterIdLstXml = "";
+  if (notesCounter > 1) {
+    notesMasterIdLstXml = `<p:notesMasterIdLst><p:notesMasterId r:id="rIdNotesMaster1"/></p:notesMasterIdLst>`;
+    presRels += `<Relationship Id="rIdNotesMaster1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="notesMasters/notesMaster1.xml"/>`;
+    extraOverrides += `<Override PartName="/ppt/notesMasters/notesMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml"/>`;
+    files.push({
+      name: "ppt/notesMasters/notesMaster1.xml",
+      data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:notesMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld>
+    <p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>
+    <p:spTree>
+      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+      <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
+      <p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide Image Placeholder 1"/><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="685800" y="1143000"/><a:ext cx="5486400" cy="3086100"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:sp>
+      <p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes Placeholder 2"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="685800" y="4572000"/><a:ext cx="5486400" cy="3657600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr wrap="square"/><a:lstStyle/><a:p><a:endParaRPr lang="zh-CN" sz="1200"/></a:p></p:txBody></p:sp>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
+  <p:notesStyle><a:lvl1pPr algn="l"><a:defRPr sz="1200" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/></a:defRPr></a:lvl1pPr></p:notesStyle>
+</p:notesMaster>`
+    });
+    files.push({
+      name: "ppt/notesMasters/_rels/notesMaster1.xml.rels",
+      data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/></Relationships>`
+    });
+  }
 
   const mediaDefaults = Array.from(mediaExts).map(ext => {
     const mime = ext === "jpg" ? "image/jpeg" : (ext === "svg" ? "image/svg+xml" : `image/${ext}`);
@@ -20075,9 +20567,14 @@ function buildRichPptxFiles(slides, opts = {}) {
     data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
   <p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rIdMaster1"/></p:sldMasterIdLst>
+  ${notesMasterIdLstXml}
   <p:sldIdLst>${sldIdLst}</p:sldIdLst>
   <p:sldSz cx="${sldCx}" cy="${sldCy}"${sldSzType}/>
   <p:notesSz cx="6858000" cy="9144000"/>
+  <p:defaultTextStyle>
+    <a:defPPr><a:defRPr lang="zh-CN"/></a:defPPr>
+    <a:lvl1pPr algn="l"><a:defRPr sz="1800" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/></a:defRPr></a:lvl1pPr>
+  </p:defaultTextStyle>
 </p:presentation>`
   });
   files.push({
@@ -20098,35 +20595,7 @@ function buildRichPptxFiles(slides, opts = {}) {
   });
   files.push({
     name: "ppt/theme/theme1.xml",
-    data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="AirOffice Theme">
-  <a:themeElements>
-    <a:clrScheme name="AirOffice">
-      <a:dk1><a:srgbClr val="181715"/></a:dk1>
-      <a:lt1><a:srgbClr val="FFFFFF"/></a:lt1>
-      <a:dk2><a:srgbClr val="334155"/></a:dk2>
-      <a:lt2><a:srgbClr val="F8FAFC"/></a:lt2>
-      <a:accent1><a:srgbClr val="2563EB"/></a:accent1>
-      <a:accent2><a:srgbClr val="0F766E"/></a:accent2>
-      <a:accent3><a:srgbClr val="D97706"/></a:accent3>
-      <a:accent4><a:srgbClr val="DC2626"/></a:accent4>
-      <a:accent5><a:srgbClr val="7C3AED"/></a:accent5>
-      <a:accent6><a:srgbClr val="059669"/></a:accent6>
-      <a:hlink><a:srgbClr val="2563EB"/></a:hlink>
-      <a:folHlink><a:srgbClr val="7C3AED"/></a:folHlink>
-    </a:clrScheme>
-    <a:fontScheme name="Office">
-      <a:majorFont><a:latin typeface="Calibri"/><a:ea typeface="DengXian"/><a:cs typeface=""/><a:font script="Hans" typeface="等线"/><a:font script="Hant" typeface="新細明體"/></a:majorFont>
-      <a:minorFont><a:latin typeface="Calibri"/><a:ea typeface="DengXian"/><a:cs typeface=""/><a:font script="Hans" typeface="等线"/><a:font script="Hant" typeface="新細明體"/></a:minorFont>
-    </a:fontScheme>
-    <a:fmtScheme name="AirOffice">
-      <a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>
-      <a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="19050"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="28575"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>
-      <a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>
-      <a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst>
-    </a:fmtScheme>
-  </a:themeElements>
-</a:theme>`
+    data: buildOfficeThemeXml("AirOffice Theme", "Calibri", "DengXian")
   });
   files.push({
     name: "ppt/slideMasters/slideMaster1.xml",
@@ -20141,7 +20610,11 @@ function buildRichPptxFiles(slides, opts = {}) {
   </p:cSld>
   <p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
   <p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>
-  <p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles>
+  <p:txStyles>
+    <p:titleStyle><a:lvl1pPr algn="l"><a:defRPr sz="3600" b="1" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mj-lt"/><a:ea typeface="+mj-ea"/></a:defRPr></a:lvl1pPr></p:titleStyle>
+    <p:bodyStyle><a:lvl1pPr algn="l"><a:defRPr sz="1800" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/></a:defRPr></a:lvl1pPr></p:bodyStyle>
+    <p:otherStyle><a:lvl1pPr algn="l"><a:defRPr sz="1600" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/></a:defRPr></a:lvl1pPr></p:otherStyle>
+  </p:txStyles>
 </p:sldMaster>`
   });
   files.push({
@@ -20201,13 +20674,26 @@ function crc32(bytes) {
 }
 function buildZip(files) {
   // files: Array<{ name: string, data: string | Uint8Array }>
+  // Normalize separators, strip leading '/', and deduplicate by name (last entry wins)
+  // so MS Office / WPS / LibreOffice never flag duplicate or absolute archive paths.
+  const dedupMap = new Map();
+  const orderedNames = [];
+  for (const file of (files || [])) {
+    if (!file || !file.name) continue;
+    const normName = String(file.name).replace(/\\/g, "/").replace(/^\/+/, "");
+    if (!normName) continue;
+    if (!dedupMap.has(normName)) orderedNames.push(normName);
+    dedupMap.set(normName, { name: normName, data: file.data });
+  }
+  const cleanFiles = orderedNames.map(n => dedupMap.get(n));
+
   const localParts = [];
   const centralParts = [];
   let offset = 0;
 
-  for (const file of files) {
+  for (const file of cleanFiles) {
     const nameBytes = encoder.encode(file.name);
-    const dataBytes = typeof file.data === "string" ? encoder.encode(file.data) : file.data;
+    const dataBytes = typeof file.data === "string" ? encoder.encode(file.data) : (file.data || new Uint8Array(0));
     const crc = crc32(dataBytes);
     const size = dataBytes.length;
 
@@ -20261,8 +20747,8 @@ function buildZip(files) {
   ev.setUint32(0, 0x06054b50, true);
   ev.setUint16(4, 0, true);
   ev.setUint16(6, 0, true);
-  ev.setUint16(8, files.length, true);
-  ev.setUint16(10, files.length, true);
+  ev.setUint16(8, cleanFiles.length, true);
+  ev.setUint16(10, cleanFiles.length, true);
   ev.setUint32(12, centralSize, true);
   ev.setUint32(16, offset, true);
   ev.setUint16(20, 0, true);
@@ -21522,7 +22008,8 @@ function buildPdfBinary(pages, metadataTitle = "AirOffice PDF Document", opts = 
   };
   const endObj = () => pushStr(`\nendobj\n`);
 
-  pushStr("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+  pushStr("%PDF-1.4\n");
+  pushBytes(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
 
   // Fixed Objects:
   // 1: Catalog, 2: Pages, 3: Helvetica (ASCII /F1), 4: Atelier lossless payload,
@@ -21602,11 +22089,16 @@ function buildPdfBinary(pages, metadataTitle = "AirOffice PDF Document", opts = 
   endObj();
 
   const meta = opts.meta || {};
+  const nowPdfDate = (() => {
+    const d = new Date();
+    const p2 = n => String(n).padStart(2, "0");
+    return `D:${d.getUTCFullYear()}${p2(d.getUTCMonth() + 1)}${p2(d.getUTCDate())}${p2(d.getUTCHours())}${p2(d.getUTCMinutes())}${p2(d.getUTCSeconds())}Z`;
+  })();
   const infoParts = [`/Title <${pdfStrToUtf16BeHex(metadataTitle, true)}>`];
   if (meta.author) infoParts.push(`/Author <${pdfStrToUtf16BeHex(meta.author, true)}>`);
   if (meta.subject) infoParts.push(`/Subject <${pdfStrToUtf16BeHex(meta.subject, true)}>`);
   if (meta.keywords) infoParts.push(`/Keywords <${pdfStrToUtf16BeHex(meta.keywords, true)}>`);
-  infoParts.push(`/Producer (AirOffice)`, `/Creator (AirOffice)`);
+  infoParts.push(`/CreationDate (${nowPdfDate})`, `/ModDate (${nowPdfDate})`, `/Producer (AirOffice)`, `/Creator (AirOffice)`);
   startObj(5);
   pushStr(`<< ${infoParts.join(" ")} >>`);
   endObj();
@@ -23194,36 +23686,104 @@ function exportRtfFromText(paragraphsOrBlocks) {
     return colorList.length;
   };
 
-  // Pre-scan runs for colors if structured rich blocks were supplied
+  // Pre-scan runs and table cell backgrounds for colors if structured rich blocks were supplied
   for (const item of items) {
-    if (item && typeof item === "object" && Array.isArray(item.runs)) {
-      for (const r of item.runs) {
-        if (r?.color) registerHexColor(r.color);
+    if (item && typeof item === "object") {
+      if (Array.isArray(item.runs)) {
+        for (const r of item.runs) {
+          if (r?.color) registerHexColor(r.color);
+        }
+      }
+      if (item.richTable?.rows) {
+        for (const row of item.richTable.rows) {
+          for (const c of (row.cells || [])) {
+            if (c?.bg) registerHexColor(c.bg);
+            if (c?.color) registerHexColor(c.color);
+          }
+        }
       }
     }
   }
 
+  let olIdx = 0;
   const lines = items.map(item => {
     if (typeof item === "string" || !item || typeof item !== "object") {
-      return `\\pard\\sa120\\sl276\\slmult1\\f0\\fs22 ${escapeRtfUnicodeStr(item)}\\par`;
+      olIdx = 0;
+      return `\\pard\\plain\\sa120\\sl276\\slmult1\\f0\\fs22\\cf1 ${escapeRtfUnicodeStr(item)}\\par`;
+    }
+    if (item.type === "image") return "";
+    if (item.type === "pagebreak") {
+      olIdx = 0;
+      return `\\page`;
+    }
+    if (item.type === "hr") {
+      olIdx = 0;
+      return `\\pard\\plain\\brdrb\\brdrs\\brdrw10\\brsp20\\sa120\\par`;
+    }
+    if (item.type === "footnotes" && Array.isArray(item.items) && item.items.length > 0) {
+      olIdx = 0;
+      return item.items.map((fn, fi) =>
+        `\\pard\\plain\\sa80\\f0\\fs18\\cf1 [${fi + 1}] ${escapeRtfUnicodeStr(fn.text || "")}\\par`
+      ).join("\n");
     }
     if ((item.type === "table" || item.type === "rich-table") && (item.rows || item.richTable?.rows)) {
+      olIdx = 0;
       const tRows = item.richTable?.rows
-        ? item.richTable.rows.map(r => (r.cells || []).map(c => c.text ?? ""))
-        : item.rows;
-      return (tRows || []).map(row => {
-        const colW = Math.max(1400, Math.floor(9000 / Math.max(1, row.length)));
-        const cellx = row.map((_, ci) => `\\clbrdrt\\brdrs\\brdrw10\\clbrdrl\\brdrs\\brdrw10\\clbrdrb\\brdrs\\brdrw10\\clbrdrr\\brdrs\\brdrw10\\cellx${(ci + 1) * colW}`).join("");
-        const cells = row.map(val => `\\pard\\intbl\\f0\\fs21 ${escapeRtfUnicodeStr(val)}\\cell`).join("");
-        return `\\trowd\\trgaph108${cellx}${cells}\\row`;
+        ? item.richTable.rows.map(r => ({
+            isHeader: !!r.isHeader,
+            cells: (r.cells || []).map(c => ({
+              text: c.text ?? "",
+              bg: c.bg || "",
+              bold: !!(r.isHeader || c.bold),
+              italic: !!c.italic,
+              color: c.color || "",
+              align: c.align || "",
+              colspan: Math.max(1, parseInt(c.colspan || 1, 10) || 1)
+            }))
+          }))
+        : (item.rows || []).map((row, ri) => ({
+            isHeader: ri === 0,
+            cells: (row || []).map(val => ({ text: val ?? "", bg: ri === 0 ? "#F3F4F6" : "", bold: ri === 0, italic: false, color: "", align: "", colspan: 1 }))
+          }));
+      const maxCols = Math.max(1, ...tRows.map(r => r.cells.reduce((acc, c) => acc + c.colspan, 0)));
+      const unitW = Math.max(900, Math.floor(9000 / maxCols));
+      const alignMapTbl = { center: "\\qc", right: "\\qr", justify: "\\qj", left: "\\ql" };
+      return tRows.map(row => {
+        let curRight = 0;
+        const cellx = row.cells.map(c => {
+          curRight += unitW * c.colspan;
+          const bgIdx = c.bg ? registerHexColor(c.bg) : 0;
+          const shd = bgIdx > 0 ? `\\clcbpat${bgIdx}` : "";
+          return `\\clbrdrt\\brdrs\\brdrw10\\clbrdrl\\brdrs\\brdrw10\\clbrdrb\\brdrs\\brdrw10\\clbrdrr\\brdrs\\brdrw10${shd}\\cellx${curRight}`;
+        }).join("");
+        const cells = row.cells.map(c => {
+          const al = alignMapTbl[c.align] || "";
+          const bCmd = c.bold ? "\\b" : "";
+          const iCmd = c.italic ? "\\i" : "";
+          const cfIdx = c.color ? registerHexColor(c.color) : 1;
+          return `\\pard\\plain\\intbl${al}\\f0\\fs21{\\f0\\fs21${bCmd}${iCmd}\\cf${cfIdx} ${escapeRtfUnicodeStr(c.text)}}\\cell`;
+        }).join("");
+        return `\\trowd\\trgaph108${row.isHeader ? "\\trhdr" : ""}${cellx}${cells}\\row`;
       }).join("\n");
     }
     const alignMap = { center: "\\qc", right: "\\qr", justify: "\\qj", left: "\\ql" };
     const alignCmd = alignMap[item.align] || "";
     const defFs = item.type === "h1" ? 36 : (item.type === "h2" ? 28 : (item.type === "h3" ? 24 : 22));
     const defBold = /^h[1-4]$/.test(item.type || "");
+    const pbPrefix = item.pageBreakBefore ? "\\pagebb" : "";
+    let listPrefix = "";
+    if (item.type === "ul" || (item.type === "li" && item.listKind !== "ol")) {
+      olIdx = 0;
+      listPrefix = "• ";
+    } else if (item.type === "ol" || (item.type === "li" && item.listKind === "ol")) {
+      olIdx += 1;
+      listPrefix = `${olIdx}. `;
+    } else {
+      olIdx = 0;
+    }
     if (Array.isArray(item.runs) && item.runs.length > 0) {
       const runStr = item.runs.map(r => {
+        if (r.footnoteId) return `{\\f0\\fs16\\super\\cf1 [${escapeRtfUnicodeStr(r.footnoteId)}]}`;
         const cmds = ["\\f0"];
         const fs = r.fontSizePt ? Math.round(r.fontSizePt * 2) : defFs;
         cmds.push(`\\fs${fs}`);
@@ -23231,16 +23791,16 @@ function exportRtfFromText(paragraphsOrBlocks) {
         if (r.italic) cmds.push("\\i");
         if (r.underline) cmds.push("\\ul");
         if (r.strike) cmds.push("\\strike");
-        const ci = r.color ? registerHexColor(r.color) : 0;
-        if (ci > 0) cmds.push(`\\cf${ci}`);
+        const ci = r.color ? registerHexColor(r.color) : 1;
+        cmds.push(`\\cf${ci}`);
         return `{${cmds.join("")} ${escapeRtfUnicodeStr(r.text || "")}}`;
       }).join("");
-      return `\\pard${alignCmd}\\sa120\\sl276\\slmult1 ${runStr}\\par`;
+      const pre = listPrefix ? `{\\f0\\fs${defFs}\\cf1 ${escapeRtfUnicodeStr(listPrefix)}}` : "";
+      return `\\pard\\plain${pbPrefix}${alignCmd}\\sa120\\sl276\\slmult1 ${pre}${runStr}\\par`;
     }
-    const bOpen = defBold ? "\\b " : "";
-    const bClose = defBold ? "\\b0" : "";
-    return `\\pard${alignCmd}\\sa120\\sl276\\slmult1\\f0\\fs${defFs} ${bOpen}${escapeRtfUnicodeStr(item.text || "")}${bClose}\\par`;
-  });
+    const bCmd = defBold ? "\\b" : "";
+    return `\\pard\\plain${pbPrefix}${alignCmd}\\sa120\\sl276\\slmult1{\\f0\\fs${defFs}${bCmd}\\cf1 ${escapeRtfUnicodeStr(listPrefix + (item.text || ""))}}\\par`;
+  }).filter(Boolean);
 
   const colorTblEntries = colorList.map(hex => {
     const r = parseInt(hex.slice(1, 3), 16);
@@ -23249,7 +23809,7 @@ function exportRtfFromText(paragraphsOrBlocks) {
     return `\\red${r}\\green${g}\\blue${b};`;
   }).join("");
 
-  return `{\\rtf1\\ansi\\ansicpg936\\deff0\\nouicompat{\\fonttbl{\\f0\\fnil\\fcharset134 Microsoft YaHei;}{\\f1\\fnil\\fcharset0 Calibri;}}{\\colortbl ;${colorTblEntries}}\\viewkind4\\uc1\n${lines.join("\n")}\n}`;
+  return `{\\rtf1\\ansi\\ansicpg936\\deff0\\nouicompat{\\fonttbl{\\f0\\fnil\\fcharset134 Microsoft YaHei;}{\\f1\\fnil\\fcharset0 Calibri;}{\\f2\\fnil\\fcharset134 DengXian;}{\\f3\\fnil\\fcharset134 SimSun;}}{\\colortbl ;${colorTblEntries}}\\viewkind4\\uc1\n${lines.join("\n")}\n}`;
 }
 async function importOdtBuffer(buffer) {
   const zip = await readZip(buffer, { lazy: true });
@@ -26570,6 +27130,7 @@ const WordStudio = {
     fluidLayout: false,
     indent2em: false,
     coverSkipPageNum: false,
+    includePageNumberField: true,
     autoNumbered: false,
     lockedFont: "DengXian",
     watermark: "",
@@ -29853,6 +30414,10 @@ const WordStudio = {
           <input type="text" id="whf-fl" class="dialog-input" value="${escapeXml(this.state.footerLeft || "")}" placeholder="如：保密等级：公开 · 版权所有" />
         </div>
         <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:6px;cursor:pointer;">
+          <input type="checkbox" id="whf-page-num" ${this.state.includePageNumberField !== false ? "checked" : ""} />
+          <span>页脚自动附带动态页码域（PAGE / NUMPAGES）</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:6px;cursor:pointer;">
           <input type="checkbox" id="whf-skip-cover" ${this.state.coverSkipPageNum ? "checked" : ""} />
           <span>首页不同（封面页不显示页眉与页码，对应 Word &lt;w:titlePg/&gt;）</span>
         </label>
@@ -29863,7 +30428,9 @@ const WordStudio = {
         this.state.headerLeft = (body.querySelector("#whf-hl")?.value || "").trim();
         this.state.headerRight = (body.querySelector("#whf-hr")?.value || "").trim();
         this.state.footerLeft = (body.querySelector("#whf-fl")?.value || "").trim();
+        this.state.includePageNumberField = !!body.querySelector("#whf-page-num")?.checked;
         this.state.coverSkipPageNum = !!body.querySelector("#whf-skip-cover")?.checked;
+        this.editor?.querySelectorAll(".docx-running-header, .docx-running-footer")?.forEach(n => n.remove());
         const hl = document.getElementById("word-header-left");
         const hr = document.getElementById("word-header-right");
         const fl = document.getElementById("word-footer-left");
@@ -30384,6 +30951,7 @@ const WordStudio = {
     this._lastStructuredSig = "";
     this.state.title = payload.title || "未命名文档";
     this.state.coverSkipPageNum = !!payload.coverSkipPageNum;
+    this.state.includePageNumberField = payload.includePageNumberField !== false;
     this.state.indent2em = !!payload.indent2em;
     this.state.autoNumbered = false;
     this.state.trackChanges = false;
@@ -30466,8 +31034,10 @@ const WordStudio = {
     const hlDom = (document.getElementById("word-header-left")?.textContent || "").trim();
     const hrDom = (document.getElementById("word-header-right")?.textContent || "").trim();
     const flDom = (document.getElementById("word-footer-left")?.textContent || "").trim();
-    const headerText = (hdrEl?.textContent || [hlDom || this.state.headerLeft, hrDom || this.state.headerRight].filter(Boolean).join("  ·  ") || "").trim();
-    const footerText = (ftrEl?.textContent || flDom || this.state.footerLeft || "").trim();
+    const stateHeader = [hlDom || this.state.headerLeft, hrDom || this.state.headerRight].filter(Boolean).join("  ·  ").trim();
+    const headerText = (stateHeader || hdrEl?.textContent || "").trim();
+    const stateFooter = (flDom || this.state.footerLeft || "").trim();
+    const footerText = (stateFooter || ftrEl?.textContent || "").trim();
     return {
       title: titleOverride || this.state.title || "未命名文档",
       defaultFont: this.state.lockedFont || "DengXian",
@@ -30481,7 +31051,7 @@ const WordStudio = {
       comments: Array.isArray(this.state.comments) ? this.state.comments : [],
       headerText,
       footerText,
-      includePageNumberField: true,
+      includePageNumberField: this.state.includePageNumberField !== false,
       coverSkipPageNum: !!this.state.coverSkipPageNum
     };
   },
@@ -30533,13 +31103,15 @@ const WordStudio = {
       const txt = this._largeDocState?.fullText ?? (this.state.mode === "wysiwyg" ? (this.editor.innerText || "") : this.mdTextarea.value);
       return saveFileSmart(`${title}.txt`, txt, "text/plain;charset=utf-8", opts);
     }
-    const bytes = exportDocxFromBlocks(this.extractBlocksForExport(), this.getDocxExportOptions(title));
+    const blocks = await normalizeOoxmlImagesInBlocks(this.extractBlocksForExport());
+    const bytes = exportDocxFromBlocks(blocks, this.getDocxExportOptions(title));
     return saveFileSmart(`${title}.docx`, bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", opts);
   },
 
-  exportDocx() {
+  async exportDocx() {
     this.clearFindHighlights();
-    const bytes = exportDocxFromBlocks(this.extractBlocksForExport(), this.getDocxExportOptions(this.state.title));
+    const blocks = await normalizeOoxmlImagesInBlocks(this.extractBlocksForExport());
+    const bytes = exportDocxFromBlocks(blocks, this.getDocxExportOptions(this.state.title));
     triggerDownload(`${this.state.title}.docx`, bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     showToast(`已导出标准 Word 文档 (${this.state.title}.docx)`);
   },
@@ -30617,6 +31189,7 @@ const WordStudio = {
     this.state.autoNumbered = false;
     this.state.indent2em = false;
     this.state.coverSkipPageNum = false;
+    this.state.includePageNumberField = false;
     this.state.trackChanges = false;
     this.state.focusParagraph = false;
     this.state.headerLeft = "";
@@ -30690,6 +31263,7 @@ const WordStudio = {
         this.state.coverSkipPageNum = true;
         document.getElementById("word-btn-cover-skip")?.classList.add("active");
       }
+      this.state.includePageNumberField = !!docxRes.hasPageNumberField;
       if (docxRes.headerText) {
         this.state.headerLeft = docxRes.headerText;
         if (hlEl) hlEl.textContent = docxRes.headerText;
@@ -39597,16 +40171,18 @@ const ExcelStudio = {
       const pdfBytes = buildPdfBinary(buildRasterizedTextPages([{ title, textLines: lines }], { landscape: true }), title);
       return saveFileSmart(`${title}.pdf`, pdfBytes, "application/pdf", opts);
     }
-    const bytes = exportXlsx(this._prepareWorkbookForXlsxExport());
+    const wb = await normalizeOoxmlImagesInSheets(this._prepareWorkbookForXlsxExport());
+    const bytes = exportXlsx(wb);
     return saveFileSmart(`${title}.xlsx`, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", opts);
   },
 
-  exportAsXlsx() {
+  async exportAsXlsx() {
     if (this.isBigSheet()) {
       showToast("超大表格请使用「导出 .csv」流式直存磁盘，避免浏览器内存溢出", "i");
       return;
     }
-    const bytes = exportXlsx(this._prepareWorkbookForXlsxExport());
+    const wb = await normalizeOoxmlImagesInSheets(this._prepareWorkbookForXlsxExport());
+    const bytes = exportXlsx(wb);
     triggerDownload(`${this.state.title}.xlsx`, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     showToast(`已导出标准 Excel 工作簿 (${this.state.title}.xlsx)`);
   },
@@ -44562,7 +45138,8 @@ const PptStudio = {
     });
   },
 
-  exportAsPptx() {
+  async exportAsPptx() {
+    await normalizeOoxmlImagesInSlides(this.state.slides);
     triggerDownload(`${this.state.title}.pptx`, this._buildPptxBytes(), "application/vnd.openxmlformats-officedocument.presentationml.presentation");
     showToast(`已导出标准演示文稿 (${this.state.title}.pptx)`);
   },
@@ -44652,6 +45229,7 @@ const PptStudio = {
       const pages = this.buildPdfSlidePages();
       return saveFileSmart(`${title}.pdf`, buildPdfBinary(buildRasterizedTextPages(pages, { landscape: true }), title), "application/pdf", opts);
     }
+    await normalizeOoxmlImagesInSlides(this.state.slides);
     return saveFileSmart(`${title}.pptx`, this._buildPptxBytes(), "application/vnd.openxmlformats-officedocument.presentationml.presentation", opts);
   },
 
@@ -46644,7 +47222,7 @@ console.log(greeting);
 
 const DEFAULT_JSON_STARTER = `{
   "service": "AirOffice-Gateway",
-  "version": "1.13.2",
+  "version": "1.13.3",
   "offline": true,
   "features": [
     { "id": 1, "name": "JSONPath 实时查询", "category": "query", "latencyMs": 0.4 },
@@ -50058,9 +50636,9 @@ const AirOfficeApp = {
   async fetchStandaloneUpdateStatus() {
     const rawText = (document.getElementById("btn-cloud-update")?.dataset?.localVersion
       || document.getElementById("btn-cloud-update")?.textContent
-      || "1.13.2");
+      || "1.13.3");
     const verMatch = rawText.match(/(\d+\.\d+\.\d+)/);
-    const localVer = verMatch ? verMatch[1] : "1.13.2";
+    const localVer = verMatch ? verMatch[1] : "1.13.3";
     const mirrors = [
       "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json",
       "https://zhifuxue.github.io/airoffice/manifest.json",
@@ -50181,7 +50759,7 @@ const AirOfficeApp = {
         btn.style.color = "var(--status-ok)";
         btn.style.fontWeight = "600";
       } else {
-        btn.textContent = `v${st.localVersion || "1.13.2"}`;
+        btn.textContent = `v${st.localVersion || "1.13.3"}`;
         btn.style.background = "";
         btn.style.borderColor = "";
         btn.style.color = "";
@@ -50192,7 +50770,7 @@ const AirOfficeApp = {
     const brandVer = document.getElementById("brand-menu-ver");
     const brandUpdItem = document.getElementById("btn-brand-update");
     const brandUpdPill = document.getElementById("brand-update-pill");
-    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.13.2"}`;
+    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.13.3"}`;
     if (brandBtn) brandBtn.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdItem) brandUpdItem.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
     if (brandUpdPill) {
@@ -50251,7 +50829,7 @@ const AirOfficeApp = {
       });
     }
 
-    const localVer = st?.localVersion || "1.13.2";
+    const localVer = st?.localVersion || "1.13.3";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;

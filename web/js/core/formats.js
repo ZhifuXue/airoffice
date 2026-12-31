@@ -713,36 +713,104 @@ export function exportRtfFromText(paragraphsOrBlocks) {
     return colorList.length;
   };
 
-  // Pre-scan runs for colors if structured rich blocks were supplied
+  // Pre-scan runs and table cell backgrounds for colors if structured rich blocks were supplied
   for (const item of items) {
-    if (item && typeof item === "object" && Array.isArray(item.runs)) {
-      for (const r of item.runs) {
-        if (r?.color) registerHexColor(r.color);
+    if (item && typeof item === "object") {
+      if (Array.isArray(item.runs)) {
+        for (const r of item.runs) {
+          if (r?.color) registerHexColor(r.color);
+        }
+      }
+      if (item.richTable?.rows) {
+        for (const row of item.richTable.rows) {
+          for (const c of (row.cells || [])) {
+            if (c?.bg) registerHexColor(c.bg);
+            if (c?.color) registerHexColor(c.color);
+          }
+        }
       }
     }
   }
 
+  let olIdx = 0;
   const lines = items.map(item => {
     if (typeof item === "string" || !item || typeof item !== "object") {
-      return `\\pard\\sa120\\sl276\\slmult1\\f0\\fs22 ${escapeRtfUnicodeStr(item)}\\par`;
+      olIdx = 0;
+      return `\\pard\\plain\\sa120\\sl276\\slmult1\\f0\\fs22\\cf1 ${escapeRtfUnicodeStr(item)}\\par`;
+    }
+    if (item.type === "image") return "";
+    if (item.type === "pagebreak") {
+      olIdx = 0;
+      return `\\page`;
+    }
+    if (item.type === "hr") {
+      olIdx = 0;
+      return `\\pard\\plain\\brdrb\\brdrs\\brdrw10\\brsp20\\sa120\\par`;
+    }
+    if (item.type === "footnotes" && Array.isArray(item.items) && item.items.length > 0) {
+      olIdx = 0;
+      return item.items.map((fn, fi) =>
+        `\\pard\\plain\\sa80\\f0\\fs18\\cf1 [${fi + 1}] ${escapeRtfUnicodeStr(fn.text || "")}\\par`
+      ).join("\n");
     }
     if ((item.type === "table" || item.type === "rich-table") && (item.rows || item.richTable?.rows)) {
+      olIdx = 0;
       const tRows = item.richTable?.rows
-        ? item.richTable.rows.map(r => (r.cells || []).map(c => c.text ?? ""))
-        : item.rows;
-      return (tRows || []).map(row => {
-        const colW = Math.max(1400, Math.floor(9000 / Math.max(1, row.length)));
-        const cellx = row.map((_, ci) => `\\clbrdrt\\brdrs\\brdrw10\\clbrdrl\\brdrs\\brdrw10\\clbrdrb\\brdrs\\brdrw10\\clbrdrr\\brdrs\\brdrw10\\cellx${(ci + 1) * colW}`).join("");
-        const cells = row.map(val => `\\pard\\intbl\\f0\\fs21 ${escapeRtfUnicodeStr(val)}\\cell`).join("");
-        return `\\trowd\\trgaph108${cellx}${cells}\\row`;
+        ? item.richTable.rows.map(r => ({
+            isHeader: !!r.isHeader,
+            cells: (r.cells || []).map(c => ({
+              text: c.text ?? "",
+              bg: c.bg || "",
+              bold: !!(r.isHeader || c.bold),
+              italic: !!c.italic,
+              color: c.color || "",
+              align: c.align || "",
+              colspan: Math.max(1, parseInt(c.colspan || 1, 10) || 1)
+            }))
+          }))
+        : (item.rows || []).map((row, ri) => ({
+            isHeader: ri === 0,
+            cells: (row || []).map(val => ({ text: val ?? "", bg: ri === 0 ? "#F3F4F6" : "", bold: ri === 0, italic: false, color: "", align: "", colspan: 1 }))
+          }));
+      const maxCols = Math.max(1, ...tRows.map(r => r.cells.reduce((acc, c) => acc + c.colspan, 0)));
+      const unitW = Math.max(900, Math.floor(9000 / maxCols));
+      const alignMapTbl = { center: "\\qc", right: "\\qr", justify: "\\qj", left: "\\ql" };
+      return tRows.map(row => {
+        let curRight = 0;
+        const cellx = row.cells.map(c => {
+          curRight += unitW * c.colspan;
+          const bgIdx = c.bg ? registerHexColor(c.bg) : 0;
+          const shd = bgIdx > 0 ? `\\clcbpat${bgIdx}` : "";
+          return `\\clbrdrt\\brdrs\\brdrw10\\clbrdrl\\brdrs\\brdrw10\\clbrdrb\\brdrs\\brdrw10\\clbrdrr\\brdrs\\brdrw10${shd}\\cellx${curRight}`;
+        }).join("");
+        const cells = row.cells.map(c => {
+          const al = alignMapTbl[c.align] || "";
+          const bCmd = c.bold ? "\\b" : "";
+          const iCmd = c.italic ? "\\i" : "";
+          const cfIdx = c.color ? registerHexColor(c.color) : 1;
+          return `\\pard\\plain\\intbl${al}\\f0\\fs21{\\f0\\fs21${bCmd}${iCmd}\\cf${cfIdx} ${escapeRtfUnicodeStr(c.text)}}\\cell`;
+        }).join("");
+        return `\\trowd\\trgaph108${row.isHeader ? "\\trhdr" : ""}${cellx}${cells}\\row`;
       }).join("\n");
     }
     const alignMap = { center: "\\qc", right: "\\qr", justify: "\\qj", left: "\\ql" };
     const alignCmd = alignMap[item.align] || "";
     const defFs = item.type === "h1" ? 36 : (item.type === "h2" ? 28 : (item.type === "h3" ? 24 : 22));
     const defBold = /^h[1-4]$/.test(item.type || "");
+    const pbPrefix = item.pageBreakBefore ? "\\pagebb" : "";
+    let listPrefix = "";
+    if (item.type === "ul" || (item.type === "li" && item.listKind !== "ol")) {
+      olIdx = 0;
+      listPrefix = "• ";
+    } else if (item.type === "ol" || (item.type === "li" && item.listKind === "ol")) {
+      olIdx += 1;
+      listPrefix = `${olIdx}. `;
+    } else {
+      olIdx = 0;
+    }
     if (Array.isArray(item.runs) && item.runs.length > 0) {
       const runStr = item.runs.map(r => {
+        if (r.footnoteId) return `{\\f0\\fs16\\super\\cf1 [${escapeRtfUnicodeStr(r.footnoteId)}]}`;
         const cmds = ["\\f0"];
         const fs = r.fontSizePt ? Math.round(r.fontSizePt * 2) : defFs;
         cmds.push(`\\fs${fs}`);
@@ -750,16 +818,16 @@ export function exportRtfFromText(paragraphsOrBlocks) {
         if (r.italic) cmds.push("\\i");
         if (r.underline) cmds.push("\\ul");
         if (r.strike) cmds.push("\\strike");
-        const ci = r.color ? registerHexColor(r.color) : 0;
-        if (ci > 0) cmds.push(`\\cf${ci}`);
+        const ci = r.color ? registerHexColor(r.color) : 1;
+        cmds.push(`\\cf${ci}`);
         return `{${cmds.join("")} ${escapeRtfUnicodeStr(r.text || "")}}`;
       }).join("");
-      return `\\pard${alignCmd}\\sa120\\sl276\\slmult1 ${runStr}\\par`;
+      const pre = listPrefix ? `{\\f0\\fs${defFs}\\cf1 ${escapeRtfUnicodeStr(listPrefix)}}` : "";
+      return `\\pard\\plain${pbPrefix}${alignCmd}\\sa120\\sl276\\slmult1 ${pre}${runStr}\\par`;
     }
-    const bOpen = defBold ? "\\b " : "";
-    const bClose = defBold ? "\\b0" : "";
-    return `\\pard${alignCmd}\\sa120\\sl276\\slmult1\\f0\\fs${defFs} ${bOpen}${escapeRtfUnicodeStr(item.text || "")}${bClose}\\par`;
-  });
+    const bCmd = defBold ? "\\b" : "";
+    return `\\pard\\plain${pbPrefix}${alignCmd}\\sa120\\sl276\\slmult1{\\f0\\fs${defFs}${bCmd}\\cf1 ${escapeRtfUnicodeStr(listPrefix + (item.text || ""))}}\\par`;
+  }).filter(Boolean);
 
   const colorTblEntries = colorList.map(hex => {
     const r = parseInt(hex.slice(1, 3), 16);
@@ -768,7 +836,7 @@ export function exportRtfFromText(paragraphsOrBlocks) {
     return `\\red${r}\\green${g}\\blue${b};`;
   }).join("");
 
-  return `{\\rtf1\\ansi\\ansicpg936\\deff0\\nouicompat{\\fonttbl{\\f0\\fnil\\fcharset134 Microsoft YaHei;}{\\f1\\fnil\\fcharset0 Calibri;}}{\\colortbl ;${colorTblEntries}}\\viewkind4\\uc1\n${lines.join("\n")}\n}`;
+  return `{\\rtf1\\ansi\\ansicpg936\\deff0\\nouicompat{\\fonttbl{\\f0\\fnil\\fcharset134 Microsoft YaHei;}{\\f1\\fnil\\fcharset0 Calibri;}{\\f2\\fnil\\fcharset134 DengXian;}{\\f3\\fnil\\fcharset134 SimSun;}}{\\colortbl ;${colorTblEntries}}\\viewkind4\\uc1\n${lines.join("\n")}\n}`;
 }
 
 export async function importOdtBuffer(buffer) {

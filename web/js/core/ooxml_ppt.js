@@ -26,7 +26,8 @@ import {
   resolveDrawingStroke,
   resolveOfficeFontCss,
   resolveOfficeFontPair,
-  DEFAULT_OFFICE_THEME_COLORS
+  DEFAULT_OFFICE_THEME_COLORS,
+  buildOfficeThemeXml
 } from "./ooxml_common.js";
 import { parseOoxmlChartXml } from "./ooxml_excel.js";
 
@@ -1241,7 +1242,9 @@ function buildNativeChartXml(el) {
     const serHex = ser.color ? hexColorOnly(ser.color, seriesPalette[sIdx % seriesPalette.length]) : seriesPalette[sIdx % seriesPalette.length];
     const serSpPr = isPie
       ? Array.from({ length: n }, (_, i) => `<c:dPt><c:idx val="${i}"/><c:spPr><a:solidFill><a:srgbClr val="${seriesPalette[i % seriesPalette.length]}"/></a:solidFill></c:spPr></c:dPt>`).join("")
-      : `<c:spPr><a:solidFill><a:srgbClr val="${serHex}"/></a:solidFill></c:spPr>`;
+      : (el.chartType === "line"
+        ? `<c:spPr><a:ln w="28575"><a:solidFill><a:srgbClr val="${serHex}"/></a:solidFill></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="5"/></c:marker>`
+        : `<c:spPr><a:solidFill><a:srgbClr val="${serHex}"/></a:solidFill></c:spPr>`);
     const sName = ooxmlEscape(ser.name || `${el.chartTitle || "系列"} ${sIdx + 1}`);
     return `<c:ser><c:idx val="${sIdx}"/><c:order val="${sIdx}"/><c:tx><c:v>${sName}</c:v></c:tx>${serSpPr}<c:cat><c:strLit><c:ptCount val="${n}"/>${catPts}</c:strLit></c:cat><c:val><c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="${n}"/>${valPts}</c:numLit></c:val></c:ser>`;
   }).join("");
@@ -1259,9 +1262,11 @@ function buildNativeChartXml(el) {
 
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <c:lang val="zh-CN"/>
   <c:roundedCorners val="0"/>
   <c:chart>
     <c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="zh-CN" sz="1400" b="1"/><a:t>${title}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>
+    <c:autoTitleDeleted val="0"/>
     <c:plotArea><c:layout/>${plotXml}</c:plotArea>
     <c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>
     <c:plotVisOnly val="1"/>
@@ -1347,8 +1352,7 @@ function tryBuildParasFromRichHtml(el, defAlgn, defSz, defColHex, defBold, defFo
       const rFillXml = rColParsed ? `<a:solidFill>${buildPptSrgbClrXml(rColParsed)}</a:solidFill>` : `<a:solidFill><a:srgbClr val="${defColHex}"/></a:solidFill>`;
       const rFont = resolveOfficeFontPair(rCss["font-family"] || defFontFamily || "Microsoft YaHei", "Calibri", "Microsoft YaHei");
       const rAttrs = `${rBold ? ' b="1"' : ""}${rItalic ? ' i="1"' : ""}${rUnder ? ' u="sng"' : ""}${rStrike ? ' strike="sngStrike"' : ""}`;
-      const spaceAttr = /^\s|\s$/.test(rawTxt) ? ' xml:space="preserve"' : "";
-      runsXml.push(`<a:r><a:rPr lang="zh-CN" sz="${rSz}"${rAttrs} dirty="0">${rFillXml}<a:latin typeface="${ooxmlEscape(rFont.ascii)}"/><a:ea typeface="${ooxmlEscape(rFont.eastAsia)}"/></a:rPr><a:t${spaceAttr}>${ooxmlEscape(rawTxt)}</a:t></a:r>`);
+      runsXml.push(`<a:r><a:rPr lang="zh-CN" sz="${rSz}"${rAttrs} dirty="0">${rFillXml}<a:latin typeface="${ooxmlEscape(rFont.ascii)}"/><a:ea typeface="${ooxmlEscape(rFont.eastAsia)}"/></a:rPr><a:t>${ooxmlEscape(rawTxt)}</a:t></a:r>`);
     }
     if (runsXml.length === 0) {
       paras.push(`<a:p>${pPrXml}<a:endParaRPr lang="zh-CN" sz="${defSz}"/></a:p>`);
@@ -1375,8 +1379,7 @@ function buildPptParagraphXml({ text, align = "l", fontSize = 14, color = "#1817
   const lines = String(text ?? "").split("\n");
   return lines.map(line => {
     if (!line) return `<a:p>${pPrXml}<a:endParaRPr lang="zh-CN" sz="${sz}"/></a:p>`;
-    const spaceAttr = /^\s|\s$/.test(line) ? ' xml:space="preserve"' : "";
-    return `<a:p>${pPrXml}<a:r><a:rPr lang="zh-CN" sz="${sz}"${rAttrs} dirty="0">${colFill}<a:latin typeface="${ooxmlEscape(fPair.ascii)}"/><a:ea typeface="${ooxmlEscape(fPair.eastAsia)}"/></a:rPr><a:t${spaceAttr}>${ooxmlEscape(line)}</a:t></a:r></a:p>`;
+    return `<a:p>${pPrXml}<a:r><a:rPr lang="zh-CN" sz="${sz}"${rAttrs} dirty="0">${colFill}<a:latin typeface="${ooxmlEscape(fPair.ascii)}"/><a:ea typeface="${ooxmlEscape(fPair.eastAsia)}"/></a:rPr><a:t>${ooxmlEscape(line)}</a:t></a:r></a:p>`;
   }).join("");
 }
 
@@ -1668,7 +1671,8 @@ export function buildRichPptxFiles(slides, opts = {}) {
       const y = Math.round(yPx * EMU);
       const w = Math.max(EMU, Math.round(wPx * EMU));
       const h = Math.max(EMU, Math.round(hPx * EMU));
-      const rotDeg = Number(el.rotation ?? el.rotate ?? 0) || 0;
+      const rotDegRaw = Number(el.rotation ?? el.rotate ?? 0) || 0;
+      const rotDeg = ((rotDegRaw % 360) + 360) % 360;
       const rotAttr = rotDeg ? ` rot="${Math.round(rotDeg * 60000)}"` : "";
       const flipAttrs = `${el.flipH ? ' flipH="1"' : ""}${el.flipV ? ' flipV="1"' : ""}`;
 
@@ -1779,6 +1783,9 @@ export function buildRichPptxFiles(slides, opts = {}) {
                 bg: item.bg || (ri === 0 ? "#EFF6FF" : "#FFFFFF"),
                 color: item.color || "#181715",
                 bold: !!item.bold,
+                italic: !!item.italic,
+                underline: !!item.underline,
+                fontFamily: item.fontFamily || "",
                 align: item.align || "left"
               }
               : { text: String(item ?? ""), colspan: 1, rowspan: 1, bg: ri === 0 ? "#EFF6FF" : "#FFFFFF", color: "#181715", bold: ri === 0, align: "left" })
@@ -1841,12 +1848,16 @@ export function buildRichPptxFiles(slides, opts = {}) {
               const spanAttrs = `${slot.cs > 1 ? ` gridSpan="${slot.cs}"` : ""}${slot.rs > 1 ? ` rowSpan="${slot.rs}"` : ""}`;
               const fillXmlCell = buildPptGradientFillXml(cell.bg) || buildPptSolidFillXml(cell.primaryBg || cell.bg, "");
               const txtCol = buildPptSolidFillXml(cell.color, "");
-              const boldCell = cell.bold ? ' b="1"' : "";
+              const cellRAttrs = `${cell.bold ? ' b="1"' : ""}${cell.italic ? ' i="1"' : ""}${cell.underline ? ' u="sng"' : ""}`;
+              const cellFontPair = cell.fontFamily ? resolveOfficeFontPair(cell.fontFamily, "Calibri", "Microsoft YaHei") : null;
+              const cellFontXml = cellFontPair
+                ? `<a:latin typeface="${ooxmlEscape(cellFontPair.ascii)}"/><a:ea typeface="${ooxmlEscape(cellFontPair.eastAsia)}"/>`
+                : "";
               const cAlgn = algnMap[cell.align] || "l";
               const cSz = Math.max(800, Math.min(4800, Math.round((Number(cell.fontSize) || 13) * 100)));
               const cellLines = String(cell.text ?? "").split("\n");
               const pXml = cellLines.map(cl => cl
-                ? `<a:p><a:pPr algn="${cAlgn}"/><a:r><a:rPr lang="zh-CN" sz="${cSz}"${boldCell}>${txtCol}</a:rPr><a:t>${ooxmlEscape(cl)}</a:t></a:r></a:p>`
+                ? `<a:p><a:pPr algn="${cAlgn}"/><a:r><a:rPr lang="zh-CN" sz="${cSz}"${cellRAttrs}>${txtCol}${cellFontXml}</a:rPr><a:t>${ooxmlEscape(cl)}</a:t></a:r></a:p>`
                 : `<a:p><a:pPr algn="${cAlgn}"/><a:endParaRPr lang="zh-CN" sz="${cSz}"/></a:p>`
               ).join("");
               const cVAnchor = cell.vAlign === "top" ? "t" : (cell.vAlign === "bottom" ? "b" : "ctr");
@@ -1902,8 +1913,7 @@ export function buildRichPptxFiles(slides, opts = {}) {
           : `<a:pPr algn="${algn}"/>`;
         parasXml = lines.map(line => {
           if (!line) return `<a:p>${pPrXml}<a:endParaRPr lang="zh-CN" sz="${sz}"/></a:p>`;
-          const spaceAttr = /^\s|\s$/.test(line) ? ' xml:space="preserve"' : "";
-          return `<a:p>${pPrXml}<a:r><a:rPr lang="zh-CN" sz="${sz}"${rAttrs} dirty="0">${colFillXml}<a:latin typeface="${ooxmlEscape(elFontPair.ascii)}"/><a:ea typeface="${ooxmlEscape(elFontPair.eastAsia)}"/></a:rPr><a:t${spaceAttr}>${ooxmlEscape(line)}</a:t></a:r></a:p>`;
+          return `<a:p>${pPrXml}<a:r><a:rPr lang="zh-CN" sz="${sz}"${rAttrs} dirty="0">${colFillXml}<a:latin typeface="${ooxmlEscape(elFontPair.ascii)}"/><a:ea typeface="${ooxmlEscape(elFontPair.eastAsia)}"/></a:rPr><a:t>${ooxmlEscape(line)}</a:t></a:r></a:p>`;
         }).join("");
       }
 
@@ -1933,15 +1943,16 @@ export function buildRichPptxFiles(slides, opts = {}) {
       }
     }
 
-    // Optional speaker notes (<p:notes>)
+    // Optional speaker notes (<p:notes>) — linked to both slide AND notesMaster1.xml (strict MS PowerPoint / WPS requirement!)
     const notesStr = String(slide.notes || "").trim();
     if (notesStr) {
       const nNum = notesCounter++;
       const nRId = `rId${relSeq++}`;
       slideRels += `<Relationship Id="${nRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide${nNum}.xml"/>`;
       extraOverrides += `<Override PartName="/ppt/notesSlides/notesSlide${nNum}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"/>`;
-      const noteParas = notesStr.split("\n").map(l =>
-        `<a:p><a:r><a:rPr lang="zh-CN"/><a:t>${ooxmlEscape(l)}</a:t></a:r></a:p>`
+      const noteParas = notesStr.split("\n").map(l => l
+        ? `<a:p><a:r><a:rPr lang="zh-CN" sz="1200"/><a:t>${ooxmlEscape(l)}</a:t></a:r></a:p>`
+        : `<a:p><a:endParaRPr lang="zh-CN" sz="1200"/></a:p>`
       ).join("");
       files.push({
         name: `ppt/notesSlides/notesSlide${nNum}.xml`,
@@ -1950,14 +1961,15 @@ export function buildRichPptxFiles(slides, opts = {}) {
   <p:cSld><p:spTree>
     <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
     <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
-    <p:sp><p:nvSpPr><p:cNvPr id="2" name="Notes Placeholder"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>${noteParas}</p:txBody></p:sp>
+    <p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide Image Placeholder 1"/><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp>
+    <p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes Placeholder 2"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>${noteParas}</p:txBody></p:sp>
   </p:spTree></p:cSld>
   <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
 </p:notes>`
       });
       files.push({
         name: `ppt/notesSlides/_rels/notesSlide${nNum}.xml.rels`,
-        data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide${num}.xml"/></Relationships>`
+        data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="../notesMasters/notesMaster1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide${num}.xml"/></Relationships>`
       });
     }
 
@@ -1978,6 +1990,35 @@ export function buildRichPptxFiles(slides, opts = {}) {
       data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${slideRels}</Relationships>`
     });
   });
+
+  // Emit authentic notesMaster1.xml whenever speaker notes exist (prevents MS PowerPoint / WPS "Repair" dialog!)
+  let notesMasterIdLstXml = "";
+  if (notesCounter > 1) {
+    notesMasterIdLstXml = `<p:notesMasterIdLst><p:notesMasterId r:id="rIdNotesMaster1"/></p:notesMasterIdLst>`;
+    presRels += `<Relationship Id="rIdNotesMaster1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="notesMasters/notesMaster1.xml"/>`;
+    extraOverrides += `<Override PartName="/ppt/notesMasters/notesMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml"/>`;
+    files.push({
+      name: "ppt/notesMasters/notesMaster1.xml",
+      data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:notesMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld>
+    <p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>
+    <p:spTree>
+      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+      <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
+      <p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide Image Placeholder 1"/><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="685800" y="1143000"/><a:ext cx="5486400" cy="3086100"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:sp>
+      <p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes Placeholder 2"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="685800" y="4572000"/><a:ext cx="5486400" cy="3657600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr wrap="square"/><a:lstStyle/><a:p><a:endParaRPr lang="zh-CN" sz="1200"/></a:p></p:txBody></p:sp>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
+  <p:notesStyle><a:lvl1pPr algn="l"><a:defRPr sz="1200" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/></a:defRPr></a:lvl1pPr></p:notesStyle>
+</p:notesMaster>`
+    });
+    files.push({
+      name: "ppt/notesMasters/_rels/notesMaster1.xml.rels",
+      data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/></Relationships>`
+    });
+  }
 
   const mediaDefaults = Array.from(mediaExts).map(ext => {
     const mime = ext === "jpg" ? "image/jpeg" : (ext === "svg" ? "image/svg+xml" : `image/${ext}`);
@@ -2031,9 +2072,14 @@ export function buildRichPptxFiles(slides, opts = {}) {
     data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
   <p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rIdMaster1"/></p:sldMasterIdLst>
+  ${notesMasterIdLstXml}
   <p:sldIdLst>${sldIdLst}</p:sldIdLst>
   <p:sldSz cx="${sldCx}" cy="${sldCy}"${sldSzType}/>
   <p:notesSz cx="6858000" cy="9144000"/>
+  <p:defaultTextStyle>
+    <a:defPPr><a:defRPr lang="zh-CN"/></a:defPPr>
+    <a:lvl1pPr algn="l"><a:defRPr sz="1800" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/></a:defRPr></a:lvl1pPr>
+  </p:defaultTextStyle>
 </p:presentation>`
   });
   files.push({
@@ -2054,35 +2100,7 @@ export function buildRichPptxFiles(slides, opts = {}) {
   });
   files.push({
     name: "ppt/theme/theme1.xml",
-    data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="AirOffice Theme">
-  <a:themeElements>
-    <a:clrScheme name="AirOffice">
-      <a:dk1><a:srgbClr val="181715"/></a:dk1>
-      <a:lt1><a:srgbClr val="FFFFFF"/></a:lt1>
-      <a:dk2><a:srgbClr val="334155"/></a:dk2>
-      <a:lt2><a:srgbClr val="F8FAFC"/></a:lt2>
-      <a:accent1><a:srgbClr val="2563EB"/></a:accent1>
-      <a:accent2><a:srgbClr val="0F766E"/></a:accent2>
-      <a:accent3><a:srgbClr val="D97706"/></a:accent3>
-      <a:accent4><a:srgbClr val="DC2626"/></a:accent4>
-      <a:accent5><a:srgbClr val="7C3AED"/></a:accent5>
-      <a:accent6><a:srgbClr val="059669"/></a:accent6>
-      <a:hlink><a:srgbClr val="2563EB"/></a:hlink>
-      <a:folHlink><a:srgbClr val="7C3AED"/></a:folHlink>
-    </a:clrScheme>
-    <a:fontScheme name="Office">
-      <a:majorFont><a:latin typeface="Calibri"/><a:ea typeface="DengXian"/><a:cs typeface=""/><a:font script="Hans" typeface="等线"/><a:font script="Hant" typeface="新細明體"/></a:majorFont>
-      <a:minorFont><a:latin typeface="Calibri"/><a:ea typeface="DengXian"/><a:cs typeface=""/><a:font script="Hans" typeface="等线"/><a:font script="Hant" typeface="新細明體"/></a:minorFont>
-    </a:fontScheme>
-    <a:fmtScheme name="AirOffice">
-      <a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>
-      <a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="19050"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="28575"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>
-      <a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>
-      <a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst>
-    </a:fmtScheme>
-  </a:themeElements>
-</a:theme>`
+    data: buildOfficeThemeXml("AirOffice Theme", "Calibri", "DengXian")
   });
   files.push({
     name: "ppt/slideMasters/slideMaster1.xml",
@@ -2097,7 +2115,11 @@ export function buildRichPptxFiles(slides, opts = {}) {
   </p:cSld>
   <p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
   <p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>
-  <p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles>
+  <p:txStyles>
+    <p:titleStyle><a:lvl1pPr algn="l"><a:defRPr sz="3600" b="1" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mj-lt"/><a:ea typeface="+mj-ea"/></a:defRPr></a:lvl1pPr></p:titleStyle>
+    <p:bodyStyle><a:lvl1pPr algn="l"><a:defRPr sz="1800" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/></a:defRPr></a:lvl1pPr></p:bodyStyle>
+    <p:otherStyle><a:lvl1pPr algn="l"><a:defRPr sz="1600" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/></a:defRPr></a:lvl1pPr></p:otherStyle>
+  </p:txStyles>
 </p:sldMaster>`
   });
   files.push({

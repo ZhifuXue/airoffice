@@ -31,7 +31,8 @@ import {
   buildOfficeFontOptionsHtml,
   buildOfficeFontSizeOptionsHtml,
   ensureFontOptionInSelect,
-  extractPrimaryFontName
+  extractPrimaryFontName,
+  normalizeOoxmlImagesInSheets
 } from "../core/ooxml_common.js";
 import { parseXlsxStylesXml } from "../core/ooxml_excel.js";
 import { computeExcelSelectionSummary } from "../core/office_power_tools.js";
@@ -6810,16 +6811,18 @@ export const ExcelStudio = {
       const pdfBytes = buildPdfBinary(buildRasterizedTextPages([{ title, textLines: lines }], { landscape: true }), title);
       return saveFileSmart(`${title}.pdf`, pdfBytes, "application/pdf", opts);
     }
-    const bytes = exportXlsx(this._prepareWorkbookForXlsxExport());
+    const wb = await normalizeOoxmlImagesInSheets(this._prepareWorkbookForXlsxExport());
+    const bytes = exportXlsx(wb);
     return saveFileSmart(`${title}.xlsx`, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", opts);
   },
 
-  exportAsXlsx() {
+  async exportAsXlsx() {
     if (this.isBigSheet()) {
       showToast("超大表格请使用「导出 .csv」流式直存磁盘，避免浏览器内存溢出", "i");
       return;
     }
-    const bytes = exportXlsx(this._prepareWorkbookForXlsxExport());
+    const wb = await normalizeOoxmlImagesInSheets(this._prepareWorkbookForXlsxExport());
+    const bytes = exportXlsx(wb);
     triggerDownload(`${this.state.title}.xlsx`, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     showToast(`已导出标准 Excel 工作簿 (${this.state.title}.xlsx)`);
   },
