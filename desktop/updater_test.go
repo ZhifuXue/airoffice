@@ -393,3 +393,122 @@ func TestWorkspaceStatePersistenceAndSilentQuitUpdater(t *testing.T) {
 	}
 }
 
+func TestSilentBackgroundPullMirrorFallbackAndStaleInvalidation(t *testing.T) {
+	payloadV1 := []byte("AIROFFICE-SILENT-PKG-V1-PAYLOAD")
+	sumV1 := sha256.Sum256(payloadV1)
+	sumHexV1 := hex.EncodeToString(sumV1[:])
+
+	payloadV2 := []byte("AIROFFICE-SILENT-PKG-V2-NEWER-BUILD-PAYLOAD")
+	sumV2 := sha256.Sum256(payloadV2)
+	sumHexV2 := hex.EncodeToString(sumV2[:])
+
+	var serveV2 atomic.Bool
+	var primaryHits atomic.Int32
+	var mirrorHits atomic.Int32
+
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := RecommendedPackageKey(runtime.GOOS, runtime.GOARCH)
+		switch r.URL.Path {
+		case "/manifest.json":
+			if !serveV2.Load() {
+				mf := ReleaseManifest{
+					App:            "AirOffice",
+					Version:        "9.10.0",
+					BuildTimestamp: 9999999000,
+					Notes:          "v9.10.0 silent pre-download test",
+					Packages: map[string]PackageAsset{
+						key: {
+							Name:              "AirOffice-9.10.0-pkg.bin",
+							URL:               srv.URL + "/primary-down",
+							PortalDownloadURL: srv.URL + "/mirror-v1",
+							SizeBytes:         int64(len(payloadV1)),
+							SHA256:            sumHexV1,
+						},
+					},
+				}
+				_ = json.NewEncoder(w).Encode(mf)
+			} else {
+				// Newer build timestamp with SAME filename & DIFFERENT SHA-256
+				mf := ReleaseManifest{
+					App:            "AirOffice",
+					Version:        "9.10.0",
+					BuildTimestamp: 9999999500,
+					Notes:          "v9.10.0 rebuilt",
+					Packages: map[string]PackageAsset{
+						key: {
+							Name:              "AirOffice-9.10.0-pkg.bin",
+							URL:               srv.URL + "/mirror-v2",
+							PortalDownloadURL: srv.URL + "/mirror-v2",
+							SizeBytes:         int64(len(payloadV2)),
+							SHA256:            sumHexV2,
+						},
+					},
+				}
+				_ = json.NewEncoder(w).Encode(mf)
+			}
+		case "/primary-down":
+			primaryHits.Add(1)
+			http.Error(w, "mirror busy", http.StatusServiceUnavailable)
+		case "/mirror-v1":
+			mirrorHits.Add(1)
+			_, _ = w.Write(payloadV1)
+		case "/mirror-v2":
+			mirrorHits.Add(1)
+			_, _ = w.Write(payloadV2)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	mgr := NewUpdateManager(t.TempDir(), nil)
+	mgr.localVer = "1.13.3"
+	mgr.localTS = 1000
+
+	// 1. Check finds v9.10.0 -> PreDownloadInBackground falls back from 503 primary to healthy mirror
+	st, err := mgr.CheckNow(srv.URL + "/manifest.json")
+	if err != nil || !st.HasUpdate {
+		t.Fatalf("CheckNow v1 failed: st=%+v err=%v", st, err)
+	}
+	mgr.PreDownloadInBackground()
+
+	st = mgr.Status()
+	if st.DownloadState != "ready" || !st.VerifiedSHA256 || st.DownloadedVersion != "9.10.0" || st.DownloadedSHA256 != sumHexV1 || st.ReadyAt == "" {
+		t.Fatalf("expected silent background download ready with v1 metadata, got %+v", st)
+	}
+	if primaryHits.Load() < 1 || mirrorHits.Load() != 1 {
+		t.Fatalf("expected primary fallback (primary=%d mirror=%d)", primaryHits.Load(), mirrorHits.Load())
+	}
+
+	// 2. When a newer build with a DIFFERENT SHA-256 arrives (even same filename), CheckNow MUST invalidate stale ready state!
+	serveV2.Store(true)
+	st2, err := mgr.CheckNow(srv.URL + "/manifest.json")
+	if err != nil {
+		t.Fatalf("CheckNow v2 failed: %v", err)
+	}
+	if st2.DownloadState != "idle" || st2.VerifiedSHA256 || st2.DownloadedSHA256 != "" {
+		t.Fatalf("expected stale ready state invalidated on SHA change, got %+v", st2)
+	}
+
+	// 3. Re-running PreDownloadInBackground fetches & verifies the brand-new V2 payload
+	mgr.PreDownloadInBackground()
+	st3 := mgr.Status()
+	if st3.DownloadState != "ready" || !st3.VerifiedSHA256 || st3.DownloadedSHA256 != sumHexV2 {
+		t.Fatalf("expected v2 ready after silent pull, got %+v", st3)
+	}
+	if st3.UpdateCacheBytes != int64(len(payloadV2)) {
+		t.Fatalf("expected zero disk stacking (only v2=%d bytes), got %d", len(payloadV2), st3.UpdateCacheBytes)
+	}
+
+	// 4. Verify buildDownloadCandidateURLs synthesizes direct raw.githubusercontent.com mirror
+	cands := buildDownloadCandidateURLs(PackageAsset{
+		URL:               "https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.13.4-AppleSilicon-arm64.zip",
+		PortalDownloadURL: "https://evergreen-8b.vercel.app/airoffice/download/mac-arm64",
+	})
+	if len(cands) != 3 || !strings.Contains(cands[1], "raw.githubusercontent.com") {
+		t.Fatalf("expected 3 mirror candidates with raw.githubusercontent.com fallback, got %v", cands)
+	}
+}
+
+

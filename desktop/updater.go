@@ -20,9 +20,9 @@ import (
 )
 
 // Compile-time injectable build identity:
-// -ldflags "-X main.AppVersion=1.13.3 -X main.BuildTimestampStr=... -X main.BuildCommit=..."
+// -ldflags "-X main.AppVersion=1.13.4 -X main.BuildTimestampStr=... -X main.BuildCommit=..."
 var (
-	AppVersion        = "1.13.3"
+	AppVersion        = "1.13.4"
 	BuildTimestampStr = "0"
 	BuildCommit       = ""
 	DefaultPortalURL  = "https://zhifuxue.github.io/airoffice/"
@@ -75,6 +75,9 @@ type UpdateStatus struct {
 	// Download & seamless apply state
 	DownloadState     string `json:"downloadState"` // "idle" | "downloading" | "ready" | "applying" | "error"
 	DownloadKey       string `json:"downloadKey,omitempty"`
+	DownloadedVersion string `json:"downloadedVersion,omitempty"`
+	DownloadedSHA256  string `json:"downloadedSha256,omitempty"`
+	ReadyAt           string `json:"readyAt,omitempty"`
 	DownloadedBytes   int64  `json:"downloadedBytes"`
 	TotalBytes        int64  `json:"totalBytes"`
 	ProgressPct       int    `json:"progressPct"`
@@ -118,6 +121,7 @@ type UpdateManager struct {
 	bgDownloading atomic.Bool
 	applyOnQuit   atomic.Bool
 	userDeclined  atomic.Bool
+	applying      atomic.Bool
 }
 
 func NewUpdateManager(dataDir string, onExitApp func()) *UpdateManager {
@@ -165,7 +169,7 @@ func NewUpdateManager(dataDir string, onExitApp func()) *UpdateManager {
 func resolveLocalBuildIdentity() (string, int64, string) {
 	ver := strings.TrimSpace(AppVersion)
 	if ver == "" {
-		ver = "1.13.3"
+		ver = "1.13.4"
 	}
 	ts, _ := strconv.ParseInt(strings.TrimSpace(BuildTimestampStr), 10, 64)
 	commit := strings.TrimSpace(BuildCommit)
@@ -304,6 +308,10 @@ func (m *UpdateManager) CleanupStaleArtifacts() (int, int64) {
 	if m.status.DownloadState == "ready" && remaining == 0 {
 		m.status.DownloadState = "idle"
 		m.status.DownloadedPath = ""
+		m.status.DownloadedVersion = ""
+		m.status.DownloadedSHA256 = ""
+		m.status.ReadyAt = ""
+		m.status.VerifiedSHA256 = false
 		m.status.ProgressPct = 0
 	}
 	m.mu.Unlock()
@@ -383,22 +391,34 @@ func (m *UpdateManager) ShouldApplyOnQuit() bool {
 }
 
 // PreDownloadInBackground silently downloads and SHA-256 verifies a detected update
-// so the user can upgrade instantaneously without waiting (or silently on quit).
+// with multi-mirror fallback and gentle backoff retries so the UI only prompts the user
+// to restart AFTER the installer is completely ready and verified on disk.
 func (m *UpdateManager) PreDownloadInBackground() {
 	if !m.bgDownloading.CompareAndSwap(false, true) {
 		return
 	}
 	defer m.bgDownloading.Store(false)
 
-	m.mu.RLock()
-	need := m.status.HasUpdate && m.status.DownloadState != "ready" && m.status.DownloadState != "downloading" && m.status.LatestManifest != nil
-	m.mu.RUnlock()
-	if !need {
-		return
-	}
-	if _, err := m.DownloadPackage(""); err == nil {
-		if !m.userDeclined.Load() && m.CanApplyWithoutElevation() {
-			m.applyOnQuit.Store(true)
+	retryWaits := []time.Duration{4 * time.Second, 12 * time.Second}
+	for attempt := 0; attempt <= len(retryWaits); attempt++ {
+		m.mu.RLock()
+		need := m.status.HasUpdate && m.status.DownloadState != "ready" && m.status.DownloadState != "downloading" && m.status.DownloadState != "applying" && m.status.LatestManifest != nil
+		m.mu.RUnlock()
+		if !need {
+			return
+		}
+		if _, err := m.DownloadPackage(""); err == nil {
+			if !m.userDeclined.Load() && m.CanApplyWithoutElevation() {
+				m.applyOnQuit.Store(true)
+			}
+			return
+		}
+		if attempt < len(retryWaits) {
+			select {
+			case <-time.After(retryWaits[attempt]):
+			case <-m.stopCh:
+				return
+			}
 		}
 	}
 }
@@ -409,13 +429,7 @@ func (m *UpdateManager) StartHourlyAutoCheck(interval time.Duration) {
 	}
 	runCheckAndPreStage := func() {
 		if st, err := m.CheckNow(""); err == nil && st.HasUpdate && st.DownloadState != "ready" {
-			go func() {
-				select {
-				case <-time.After(2 * time.Second):
-					m.PreDownloadInBackground()
-				case <-m.stopCh:
-				}
-			}()
+			go m.PreDownloadInBackground()
 		}
 	}
 	go func() {
@@ -514,6 +528,29 @@ func (m *UpdateManager) CheckNow(overrideURL string) (UpdateStatus, error) {
 	hasUpd, reason := CompareBuilds(m.localVer, m.localTS, best.Version, best.BuildTimestamp)
 	m.status.HasUpdate = hasUpd
 	m.status.Reason = reason
+	// If a brand-new build/SHA arrived while an older package was staged as "ready", invalidate it so the newer one downloads!
+	if m.status.DownloadState == "ready" {
+		if !hasUpd {
+			m.status.DownloadState = "idle"
+			m.status.VerifiedSHA256 = false
+			m.status.DownloadedPath = ""
+			m.status.DownloadedVersion = ""
+			m.status.DownloadedSHA256 = ""
+			m.status.ReadyAt = ""
+			m.status.ProgressPct = 0
+		} else if asset, ok := best.Packages[m.status.RecommendedKey]; ok {
+			latestSHA := strings.ToLower(strings.TrimSpace(asset.SHA256))
+			if latestSHA != "" && m.status.DownloadedSHA256 != "" && latestSHA != m.status.DownloadedSHA256 {
+				m.status.DownloadState = "idle"
+				m.status.VerifiedSHA256 = false
+				m.status.DownloadedPath = ""
+				m.status.DownloadedVersion = ""
+				m.status.DownloadedSHA256 = ""
+				m.status.ReadyAt = ""
+				m.status.ProgressPct = 0
+			}
+		}
+	}
 	return m.status, nil
 }
 
@@ -555,6 +592,98 @@ func shortHashPrefix(s string) string {
 	return s[:12]
 }
 
+func buildDownloadCandidateURLs(asset PackageAsset) []string {
+	seen := make(map[string]bool)
+	out := make([]string, 0, 3)
+	add := func(u string) {
+		u = strings.TrimSpace(u)
+		if u == "" || seen[u] {
+			return
+		}
+		seen[u] = true
+		out = append(out, u)
+	}
+	primary := strings.TrimSpace(asset.URL)
+	add(primary)
+	// Direct raw.githubusercontent.com fallback skips github.com redirect hop if primary throttles
+	const ghPrefix = "https://github.com/ZhifuXue/airoffice/raw/main/"
+	if strings.HasPrefix(primary, ghPrefix) {
+		add("https://raw.githubusercontent.com/ZhifuXue/airoffice/main/" + strings.TrimPrefix(primary, ghPrefix))
+	}
+	add(asset.PortalDownloadURL)
+	return out
+}
+
+func (m *UpdateManager) downloadFromURL(rawURL string, partPath string, fallbackTotal int64) (string, error) {
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "AirOffice-Updater/"+AppVersion)
+
+	resp, err := m.dlClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("安装包下载失败 (HTTP %d)", resp.StatusCode)
+	}
+
+	out, err := os.Create(partPath)
+	if err != nil {
+		return "", err
+	}
+
+	total := resp.ContentLength
+	if total <= 0 {
+		total = fallbackTotal
+	}
+
+	hasher := sha256.New()
+	buf := make([]byte, 128*1024)
+	var written int64
+	for {
+		n, rerr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := out.Write(buf[:n]); werr != nil {
+				_ = out.Close()
+				_ = os.Remove(partPath)
+				return "", werr
+			}
+			_, _ = hasher.Write(buf[:n])
+			written += int64(n)
+			m.mu.Lock()
+			m.status.DownloadedBytes = written
+			if total > 0 {
+				m.status.TotalBytes = total
+				pct := int((written * 100) / total)
+				if pct > 99 {
+					pct = 99
+				}
+				if pct < 1 {
+					pct = 1
+				}
+				m.status.ProgressPct = pct
+			}
+			m.mu.Unlock()
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			_ = out.Close()
+			_ = os.Remove(partPath)
+			return "", rerr
+		}
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(partPath)
+		return "", err
+	}
+	return hex.EncodeToString(hasher.Sum(nil)), nil
+}
+
 func (m *UpdateManager) DownloadPackage(pkgKey string) (UpdateStatus, error) {
 	m.dlMu.Lock()
 	defer m.dlMu.Unlock()
@@ -566,6 +695,7 @@ func (m *UpdateManager) DownloadPackage(pkgKey string) (UpdateStatus, error) {
 	}
 	alreadyReady := m.status.DownloadState == "ready" && m.status.VerifiedSHA256 && m.status.DownloadKey == pkgKey && m.status.DownloadedPath != ""
 	existingPath := m.status.DownloadedPath
+	existingSHA := m.status.DownloadedSHA256
 	m.mu.RUnlock()
 
 	if manifest == nil {
@@ -598,7 +728,7 @@ func (m *UpdateManager) DownloadPackage(pkgKey string) (UpdateStatus, error) {
 	destPath := filepath.Join(m.updatesDir, safeName)
 
 	// Fast path: reuse already background-downloaded & SHA-256 verified package in 0ms!
-	if alreadyReady && existingPath == destPath {
+	if alreadyReady && existingPath == destPath && existingSHA == expectedSHA {
 		if st, err := os.Stat(destPath); err == nil && !st.IsDir() && (asset.SizeBytes <= 0 || st.Size() == asset.SizeBytes) {
 			return m.Status(), nil
 		}
@@ -618,89 +748,39 @@ func (m *UpdateManager) DownloadPackage(pkgKey string) (UpdateStatus, error) {
 	m.status.DownloadError = ""
 	m.status.VerifiedSHA256 = false
 	m.status.DownloadedPath = ""
+	m.status.DownloadedVersion = ""
+	m.status.DownloadedSHA256 = ""
+	m.status.ReadyAt = ""
 	m.mu.Unlock()
 
-	req, err := http.NewRequest(http.MethodGet, asset.URL, nil)
-	if err != nil {
-		m.failDownload(err)
-		return m.Status(), err
-	}
-	req.Header.Set("User-Agent", "AirOffice-Updater/"+AppVersion)
+	candidates := buildDownloadCandidateURLs(asset)
+	var actual string
+	var lastErr error
+	for _, dlURL := range candidates {
+		_ = os.Remove(partPath)
+		m.mu.Lock()
+		m.status.DownloadedBytes = 0
+		m.status.ProgressPct = 1
+		m.mu.Unlock()
 
-	resp, err := m.dlClient.Do(req)
-	if err != nil {
-		m.failDownload(err)
-		return m.Status(), err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		dlErr := fmt.Errorf("安装包下载失败 (HTTP %d)", resp.StatusCode)
-		m.failDownload(dlErr)
-		return m.Status(), dlErr
-	}
-
-	out, err := os.Create(partPath)
-	if err != nil {
-		m.failDownload(err)
-		return m.Status(), err
-	}
-
-	total := resp.ContentLength
-	if total <= 0 {
-		total = asset.SizeBytes
-	}
-
-	hasher := sha256.New()
-	buf := make([]byte, 128*1024)
-	var written int64
-	for {
-		n, rerr := resp.Body.Read(buf)
-		if n > 0 {
-			if _, werr := out.Write(buf[:n]); werr != nil {
-				_ = out.Close()
-				_ = os.Remove(partPath)
-				m.failDownload(werr)
-				return m.Status(), werr
-			}
-			_, _ = hasher.Write(buf[:n])
-			written += int64(n)
-			m.mu.Lock()
-			m.status.DownloadedBytes = written
-			if total > 0 {
-				m.status.TotalBytes = total
-				pct := int((written * 100) / total)
-				if pct > 99 {
-					pct = 99
-				}
-				if pct < 1 {
-					pct = 1
-				}
-				m.status.ProgressPct = pct
-			}
-			m.mu.Unlock()
+		sum, err := m.downloadFromURL(dlURL, partPath, asset.SizeBytes)
+		if err != nil {
+			lastErr = err
+			continue
 		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			_ = out.Close()
+		if sum != expectedSHA {
 			_ = os.Remove(partPath)
-			m.failDownload(rerr)
-			return m.Status(), rerr
+			lastErr = fmt.Errorf("SHA-256 完整性校验未通过（已自动删除损坏包）: expected %s, got %s", shortHashPrefix(expectedSHA), shortHashPrefix(sum))
+			continue
 		}
+		actual = sum
+		lastErr = nil
+		break
 	}
-	if err := out.Close(); err != nil {
+	if lastErr != nil {
 		_ = os.Remove(partPath)
-		m.failDownload(err)
-		return m.Status(), err
-	}
-
-	actual := hex.EncodeToString(hasher.Sum(nil))
-	if actual != expectedSHA {
-		_ = os.Remove(partPath)
-		shaErr := fmt.Errorf("SHA-256 完整性校验未通过（已自动删除损坏包）: expected %s, got %s", shortHashPrefix(expectedSHA), shortHashPrefix(actual))
-		m.failDownload(shaErr)
-		return m.Status(), shaErr
+		m.failDownload(lastErr)
+		return m.Status(), lastErr
 	}
 
 	_ = os.Remove(destPath)
@@ -714,6 +794,9 @@ func (m *UpdateManager) DownloadPackage(pkgKey string) (UpdateStatus, error) {
 	m.status.DownloadState = "ready"
 	m.status.ProgressPct = 100
 	m.status.DownloadedPath = destPath
+	m.status.DownloadedVersion = manifest.Version
+	m.status.DownloadedSHA256 = actual
+	m.status.ReadyAt = time.Now().UTC().Format(time.RFC3339)
 	m.status.VerifiedSHA256 = true
 	m.status.UpdateCacheBytes = dirSizeBytes(m.updatesDir)
 	m.mu.Unlock()
@@ -748,14 +831,32 @@ func (m *UpdateManager) ApplySilentlyOnQuit(dryRun bool) (*ApplyResult, error) {
 }
 
 func (m *UpdateManager) applyInternal(dryRun bool, relaunch bool) (*ApplyResult, error) {
+	if !dryRun && !m.applying.CompareAndSwap(false, true) {
+		return nil, errors.New("更新正在执行中，请稍候")
+	}
+
 	m.mu.RLock()
 	dlPath := m.status.DownloadedPath
+	prevState := m.status.DownloadState
 	m.mu.RUnlock()
 
+	restoreOnFail := func() {
+		if !dryRun {
+			m.applying.Store(false)
+		}
+		m.mu.Lock()
+		if m.status.DownloadState == "applying" {
+			m.status.DownloadState = prevState
+		}
+		m.mu.Unlock()
+	}
+
 	if dlPath == "" {
+		restoreOnFail()
 		return nil, errors.New("未找到已下载并校验的更新包")
 	}
 	if st, err := os.Stat(dlPath); err != nil || st.IsDir() {
+		restoreOnFail()
 		return nil, fmt.Errorf("更新安装包不存在: %s", dlPath)
 	}
 
@@ -763,14 +864,28 @@ func (m *UpdateManager) applyInternal(dryRun bool, relaunch bool) (*ApplyResult,
 	m.status.DownloadState = "applying"
 	m.mu.Unlock()
 
+	var (
+		res *ApplyResult
+		err error
+	)
 	switch runtime.GOOS {
 	case "windows":
-		return m.applyWindowsWithRelaunch(dlPath, dryRun, relaunch)
+		res, err = m.applyWindowsWithRelaunch(dlPath, dryRun, relaunch)
 	case "darwin":
-		return m.applyDarwinWithRelaunch(dlPath, dryRun, relaunch)
+		res, err = m.applyDarwinWithRelaunch(dlPath, dryRun, relaunch)
 	default:
-		return m.applyLinuxWithRelaunch(dlPath, dryRun, relaunch)
+		res, err = m.applyLinuxWithRelaunch(dlPath, dryRun, relaunch)
 	}
+	if err != nil {
+		restoreOnFail()
+		return nil, err
+	}
+	if dryRun {
+		m.mu.Lock()
+		m.status.DownloadState = prevState
+		m.mu.Unlock()
+	}
+	return res, nil
 }
 
 func (m *UpdateManager) applyWindows(dlPath string, dryRun bool) (*ApplyResult, error) {

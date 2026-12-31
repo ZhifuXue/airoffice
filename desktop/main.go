@@ -506,6 +506,22 @@ func main() {
 		_ = json.NewEncoder(w).Encode(st)
 	})
 
+	mux.HandleFunc("/api/update/predownload", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		st := updMgr.Status()
+		if st.LatestManifest == nil {
+			st, _ = updMgr.CheckNow("")
+		}
+		if st.HasUpdate && st.DownloadState != "ready" && st.DownloadState != "downloading" {
+			go updMgr.PreDownloadInBackground()
+		}
+		_ = json.NewEncoder(w).Encode(updMgr.Status())
+	})
+
 	mux.HandleFunc("/api/update/defer-on-quit", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method != http.MethodPost {

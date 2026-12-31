@@ -9,7 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASES_DIR = os.path.join(ROOT, "releases")
-VERSION = "1.13.3"
+VERSION = "1.13.4"
 
 PACKAGE_SPECS = [
     ("win-x64-setup", f"AirOffice-Setup-{VERSION}-Windows-x64.exe", "15ITzkTKHTnMf7TIm7iubtntlj0knIAR7", "win-setup"),
@@ -88,7 +88,7 @@ def main() -> None:
         "githubUrl": "https://github.com/ZhifuXue/airoffice",
         "driveFolderUrl": "https://drive.google.com/drive/folders/1ItGrlF8UL3BMoISY5zOjrxJaKIXGGG5t",
         "github": gh_snap if gh_snap else {"stars": 0, "forks": 0},
-        "notes": "v1.13.3 全面深度加固 WPS Office / Microsoft Office (2016–365) / LibreOffice / Apple iWork 保存兼容与零报错无损往返：1) Word (.docx)：补齐 word/theme/theme1.xml、word/webSettings.xml 与完整内置样式表（DefaultParagraphFont/TableNormal/NoList/Hyperlink/FootnoteReference），修复图片 wp:docPr 与 pic:cNvPr 重复 ID、空段双行距、孤儿批注与无页脚导入时误注入页码的问题，双向无损保留页眉/页脚/{PAGE}/{NUMPAGES}、keepNext/keepLines/pageBreakBefore、固定表格列宽与行高；2) Excel (.xlsx)：全量切换原生去重 xl/sharedStrings.xml（t=\"s\"）并补齐 xl/theme/theme1.xml 与动态数组 xl/metadata.xml（XLDAPR + cm=\"1\"，消除 Excel/WPS 插入 @ 符号），彻底修复原生柱状图/折线图/饼图缺色隐形与标题缺失、3 参数 =SPARKLINE(range,\"type\",\"#color\") 变 #NAME?、45+ 现代函数 _xlfn. 前缀、255 字符下拉数据验证溢出弹窗、图片缺失 <a:xfrm> 与 18 位身份证文本锁定；3) PowerPoint (.pptx)：补齐 ppt/notesMasters/notesMaster1.xml 与 notesMasterIdLst（彻底消除含备注 PPT 在 PowerPoint/WPS 的修复弹窗），清除全部非法 <a:t xml:space> 属性，修复折线图描边/标记与负角度旋转归一化；4) 全套件保存前自动将 WebP/SVG 插图无损转码 PNG（杜绝旧版 Office/WPS 红叉），同时修复 RTF 表格跨格颜色泄漏与合并列宽、PDF 二进制头与时间戳，并通过 LibreOffice 24.2 + python-docx/openpyxl/python-pptx 真实引擎双向往返与逐页视觉验收。",
+        "notes": "v1.13.4 真静默升级体验：先后台静默拉取并校验完安装包，就绪后再弹窗提示一键重启：1) 桌面端启动与定时检测发现新版本后全程静默零打扰，自动通过多源镜像容灾（GitHub Raw / raw.githubusercontent.com / 镜像入口）与静默退避重试在后台下载安装包并完成 64 位 SHA-256 完整性校验；2) 拉取未完成前绝不弹出更新框打断办公，待安装包完全就绪并验签通过后，才主动弹窗提示「新版本已就绪，重启即可升级」，点击「立即重启升级」秒级复现已校验包完成原子替换，无需再等待下载，100% 保留全部页签、打开记录与草稿并自动清理旧包与临时安装包；3) 若选择「稍后（退出时自动升级）」，关闭软件时自动静默完成无感替换；若期间发布更新构建（不同 SHA-256），自动作废旧缓存重新静默拉取；4) 手动点击「检查更新」时若正在后台拉取，弹窗实时流式显示进度，关窗后切回静默守护并在就绪瞬间自动提示重启。",
         "packages": packages,
     }
 

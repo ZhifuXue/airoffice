@@ -8507,7 +8507,7 @@ body.excel-resizing-row * {
         <div class="tb-menu brand-menu-pop" style="min-width:238px;">
           <div class="brand-menu-head">
             <div class="brand-menu-title">AirOffice 轻氧办公</div>
-            <span class="brand-menu-ver" id="brand-menu-ver">v1.13.3</span>
+            <span class="brand-menu-ver" id="brand-menu-ver">v1.13.4</span>
           </div>
           <button type="button" class="tool-chip brand-update-item" id="btn-brand-update">
             <span>检查版本更新…</span>
@@ -9868,7 +9868,7 @@ body.excel-resizing-row * {
           <button type="button" class="status-zoom-val" id="btn-zoom-reset" title="重置缩放">100%</button>
           <button type="button" class="status-zoom-btn" id="btn-zoom-in" title="放大">+</button>
         </div>
-        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.13.3</button>
+        <button type="button" id="btn-cloud-update" class="status-ver-btn" title="版本信息与更新">v1.13.4</button>
       </div>
     </footer>
   </div>
@@ -47222,7 +47222,7 @@ console.log(greeting);
 
 const DEFAULT_JSON_STARTER = `{
   "service": "AirOffice-Gateway",
-  "version": "1.13.3",
+  "version": "1.13.4",
   "offline": true,
   "features": [
     { "id": 1, "name": "JSONPath 实时查询", "category": "query", "latencyMs": 0.4 },
@@ -50636,9 +50636,9 @@ const AirOfficeApp = {
   async fetchStandaloneUpdateStatus() {
     const rawText = (document.getElementById("btn-cloud-update")?.dataset?.localVersion
       || document.getElementById("btn-cloud-update")?.textContent
-      || "1.13.3");
+      || "1.13.4");
     const verMatch = rawText.match(/(\d+\.\d+\.\d+)/);
-    const localVer = verMatch ? verMatch[1] : "1.13.3";
+    const localVer = verMatch ? verMatch[1] : "1.13.4";
     const mirrors = [
       "https://raw.githubusercontent.com/ZhifuXue/airoffice/main/release-manifest.json",
       "https://zhifuxue.github.io/airoffice/manifest.json",
@@ -50706,9 +50706,92 @@ const AirOfficeApp = {
     if (this._desktopUpdInit) return;
     this._desktopUpdInit = true;
     let lastActiveCheckMs = Date.now();
-    // Multi-stage polling handles both fast (~1.5s) and slow/China networks (~15–25s) reliably!
-    const retryDelays = [1800, 3800, 6800, 11000, 17000, 26000];
-    let stage = 0;
+    // Multi-stage startup check delays for fast (~1.5s) and slow networks (~25s)
+    const startupRetryDelays = [1500, 3200, 5800, 9500, 15000, 24000];
+    let startupStage = 0;
+    let bgWatchTimer = null;
+    let bgErrorRetries = 0;
+    let bgPolls = 0;
+
+    const clearBgWatch = () => {
+      if (bgWatchTimer) {
+        clearTimeout(bgWatchTimer);
+        bgWatchTimer = null;
+      }
+    };
+
+    const scheduleBgWatch = (delayMs, action = "status") => {
+      clearBgWatch();
+      bgWatchTimer = setTimeout(() => {
+        bgWatchTimer = null;
+        if (action === "predownload") {
+          fetch("/api/update/predownload", { method: "POST" })
+            .then(r => (r.ok ? r.json() : null))
+            .then(st => {
+              if (st) processStatus(st);
+              else scheduleBgWatch(2500, "status");
+            })
+            .catch(() => scheduleBgWatch(5000, "status"));
+          return;
+        }
+        pollStatus(action === "check");
+      }, delayMs);
+    };
+
+    const processStatus = (st) => {
+      if (!st) return;
+      const isReady = Boolean(st.hasUpdate && st.latestManifest && st.downloadState === "ready" && st.verifiedSha256);
+
+      if (isReady) {
+        clearBgWatch();
+        bgErrorRetries = 0;
+        bgPolls = 0;
+        // Only pop up the restart prompt AFTER the installer is silently downloaded & SHA-256 verified!
+        this.handleUpdateStatus(st, { proactive: true });
+        return;
+      }
+
+      // Never pop up a modal while checking or downloading silently in background
+      this.handleUpdateStatus(st, { proactive: false });
+
+      if (st.hasUpdate && st.latestManifest) {
+        const key = this.getUpdateIdentityKey(st);
+        let skipped = false;
+        try { skipped = Boolean(key && localStorage.getItem(SKIPPED_UPDATE_KEY) === key); } catch (_) {}
+        if (skipped) {
+          clearBgWatch();
+          return;
+        }
+        if (st.downloadState === "downloading" || st.downloadState === "applying") {
+          if (bgPolls < 240) {
+            bgPolls++;
+            scheduleBgWatch(1500, "status");
+          }
+          return;
+        }
+        if (st.downloadState === "idle") {
+          if (bgPolls < 240) {
+            bgPolls++;
+            scheduleBgWatch(600, "predownload");
+          }
+          return;
+        }
+        if (st.downloadState === "error") {
+          if (bgErrorRetries < 2) {
+            const backoffMs = bgErrorRetries === 0 ? 20000 : 60000;
+            bgErrorRetries++;
+            scheduleBgWatch(backoffMs, "predownload");
+          }
+          return;
+        }
+      }
+
+      if ((!st.lastCheckedAt || st.checkError) && startupStage < startupRetryDelays.length) {
+        const nextWait = startupRetryDelays[startupStage++];
+        const shouldForce = Boolean(st.checkError) || startupStage === 4;
+        scheduleBgWatch(nextWait, shouldForce ? "check" : "status");
+      }
+    };
 
     const pollStatus = async (forceRemoteCheck = false) => {
       try {
@@ -50716,19 +50799,21 @@ const AirOfficeApp = {
         const r = await fetch(endpoint, forceRemoteCheck ? { method: "POST" } : undefined);
         if (!r.ok) return;
         const st = await r.json();
-        this.handleUpdateStatus(st, { proactive: true });
-        if (st?.hasUpdate) return;
-        if ((!st?.lastCheckedAt || st?.checkError) && stage < retryDelays.length) {
-          const nextWait = retryDelays[stage++];
-          const shouldForce = Boolean(st?.checkError) || stage === 4;
-          setTimeout(() => pollStatus(shouldForce), nextWait);
-        }
+        processStatus(st);
       } catch (_) {}
     };
 
-    setTimeout(() => pollStatus(false), retryDelays[stage++]);
+    this._watchSilentUpdateReady = () => {
+      bgErrorRetries = 0;
+      bgPolls = 0;
+      scheduleBgWatch(1200, "status");
+    };
+
+    setTimeout(() => pollStatus(false), startupRetryDelays[startupStage++]);
     setInterval(() => {
       lastActiveCheckMs = Date.now();
+      bgErrorRetries = 0;
+      bgPolls = 0;
       pollStatus(true);
     }, 30 * 60 * 1000);
 
@@ -50736,6 +50821,8 @@ const AirOfficeApp = {
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && Date.now() - lastActiveCheckMs > 15 * 60 * 1000) {
         lastActiveCheckMs = Date.now();
+        bgErrorRetries = 0;
+        bgPolls = 0;
         pollStatus(true);
       }
     });
@@ -50750,16 +50837,41 @@ const AirOfficeApp = {
   handleUpdateStatus(st, { proactive = true } = {}) {
     if (!st) return;
     this._lastUpdateStatus = st;
+    const isDesktop = !!window.__airNativeDesktop;
+    const hasUpdate = !!(st.hasUpdate && st.latestManifest);
+    const isReady = hasUpdate && st.downloadState === "ready" && !!st.verifiedSha256;
+    const isDownloading = hasUpdate && st.downloadState === "downloading";
+    const pct = Math.max(0, Math.min(100, Number(st.progressPct || 0)));
+    const localVer = st.localVersion || "1.13.4";
+    const remoteVer = st.latestManifest?.version || localVer;
+
     const btn = document.getElementById("btn-cloud-update");
     if (btn) {
-      if (st.hasUpdate && st.latestManifest) {
-        btn.textContent = `✦ 有新版本 v${st.latestManifest.version}`;
+      if (isReady) {
+        btn.textContent = `✦ 重启升级 v${remoteVer}`;
+        btn.title = `新版本 v${remoteVer} 已在后台静默下载并校验完成，点击立即重启升级`;
         btn.style.background = "hsla(154, 52%, 34%, 0.14)";
         btn.style.borderColor = "hsla(154, 52%, 34%, 0.42)";
         btn.style.color = "var(--status-ok)";
         btn.style.fontWeight = "600";
+      } else if (hasUpdate && !isDesktop) {
+        btn.textContent = `✦ 有新版本 v${remoteVer}`;
+        btn.title = `发现新版本 v${remoteVer}`;
+        btn.style.background = "hsla(154, 52%, 34%, 0.14)";
+        btn.style.borderColor = "hsla(154, 52%, 34%, 0.42)";
+        btn.style.color = "var(--status-ok)";
+        btn.style.fontWeight = "600";
+      } else if (isDownloading) {
+        // Stay completely quiet & unobtrusive in status bar while silently downloading in background
+        btn.textContent = `v${localVer}`;
+        btn.title = `后台正在静默拉取新版本 v${remoteVer} (${pct}%)，拉取完成后将提示您重启`;
+        btn.style.background = "";
+        btn.style.borderColor = "";
+        btn.style.color = "";
+        btn.style.fontWeight = "";
       } else {
-        btn.textContent = `v${st.localVersion || "1.13.3"}`;
+        btn.textContent = `v${localVer}`;
+        btn.title = hasUpdate ? `新版本 v${remoteVer} 后台准备中，点击查看详情` : "版本信息与更新";
         btn.style.background = "";
         btn.style.borderColor = "";
         btn.style.color = "";
@@ -50770,14 +50882,26 @@ const AirOfficeApp = {
     const brandVer = document.getElementById("brand-menu-ver");
     const brandUpdItem = document.getElementById("btn-brand-update");
     const brandUpdPill = document.getElementById("brand-update-pill");
-    if (brandVer) brandVer.textContent = `v${st.localVersion || "1.13.3"}`;
-    if (brandBtn) brandBtn.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
-    if (brandUpdItem) brandUpdItem.classList.toggle("has-update", !!(st.hasUpdate && st.latestManifest));
+    if (brandVer) brandVer.textContent = `v${localVer}`;
+    const showReadyHighlight = isDesktop ? isReady : hasUpdate;
+    if (brandBtn) brandBtn.classList.toggle("has-update", showReadyHighlight);
+    if (brandUpdItem) brandUpdItem.classList.toggle("has-update", showReadyHighlight);
     if (brandUpdPill) {
-      brandUpdPill.textContent = (st.hasUpdate && st.latestManifest) ? `✦ v${st.latestManifest.version}` : "已最新";
+      if (isReady) {
+        brandUpdPill.textContent = `✦ 重启升级 v${remoteVer}`;
+      } else if (isDownloading) {
+        brandUpdPill.textContent = `后台拉取 ${pct}%`;
+      } else if (hasUpdate) {
+        brandUpdPill.textContent = isDesktop ? `准备中 v${remoteVer}` : `✦ v${remoteVer}`;
+      } else {
+        brandUpdPill.textContent = "已最新";
+      }
     }
 
-    if (!proactive || !st.hasUpdate || !st.latestManifest) return;
+    if (!proactive || !hasUpdate) return;
+    // Strict desktop silent-upgrade gate: NEVER pop up before background download + SHA-256 verification finishes!
+    if (isDesktop && !isReady) return;
+
     const key = this.getUpdateIdentityKey(st);
     if (!key) return;
     if (this._promptedUpdateKey === key) return;
@@ -50804,11 +50928,12 @@ const AirOfficeApp = {
       this.handleUpdateStatus(st, { proactive: false });
     }
 
-    // Trigger live background refresh without blocking modal opening
+    // Trigger live background refresh without blocking modal opening (also triggers silent predownload if needed)
     if (!autoTriggered && !_skipBgRefresh) {
       const prevKey = this.getUpdateIdentityKey(st);
       const prevHas = Boolean(st?.hasUpdate);
-      const prevReady = st?.downloadState === "ready";
+      const prevReady = st?.downloadState === "ready" && !!st?.verifiedSha256;
+      const prevState = st?.downloadState || "idle";
       const prevQuit = Boolean(st?.applyOnQuit);
       const refreshTask = window.__airNativeDesktop
         ? fetch("/api/update/check", { method: "POST" }).then(r => (r.ok ? r.json() : null)).catch(() => null)
@@ -50819,9 +50944,11 @@ const AirOfficeApp = {
         this.handleUpdateStatus(fresh, { proactive: false });
         const modal = document.getElementById("universal-modal");
         const isUpdateModalOpen = modal?.classList.contains("open") && modal?.querySelector(".modal-update, .upd-hero");
+        const freshReady = fresh.downloadState === "ready" && !!fresh.verifiedSha256;
         const changed = Boolean(fresh.hasUpdate) !== prevHas
           || this.getUpdateIdentityKey(fresh) !== prevKey
-          || (fresh.downloadState === "ready") !== prevReady
+          || freshReady !== prevReady
+          || (fresh.downloadState || "idle") !== prevState
           || Boolean(fresh.applyOnQuit) !== prevQuit;
         if (isUpdateModalOpen && changed) {
           this.openCloudUpdateModal({ autoTriggered: false, prefetchedStatus: fresh, _skipBgRefresh: true });
@@ -50829,7 +50956,7 @@ const AirOfficeApp = {
       });
     }
 
-    const localVer = st?.localVersion || "1.13.3";
+    const localVer = st?.localVersion || "1.13.4";
     const mf = st?.latestManifest || null;
     const remoteVer = mf?.version || localVer;
     const hasUpdate = !!st?.hasUpdate && !!mf;
@@ -50837,10 +50964,12 @@ const AirOfficeApp = {
     const recKey = st?.recommendedKey || "";
     const pkg = (recKey && mf?.packages?.[recKey]) ? mf.packages[recKey] : null;
     const sizeText = pkg?.sizeBytes ? formatBytesHuman(pkg.sizeBytes) : "";
-    const isReady = st?.downloadState === "ready";
+    const isDesktop = !!window.__airNativeDesktop;
+    const isReady = hasUpdate && st?.downloadState === "ready" && !!st?.verifiedSha256;
+    const isDownloading = hasUpdate && st?.downloadState === "downloading";
+    const initPct = Math.max(0, Math.min(100, Number(st?.progressPct || (isReady ? 100 : 0))));
     const applyOnQuit = !!st?.applyOnQuit;
     const canSilentSwap = st?.canSilentSwap !== false;
-    const isDesktop = !!window.__airNativeDesktop;
 
     const rawNotes = String(mf?.notes || "").trim();
     const notesLines = rawNotes
@@ -50848,18 +50977,24 @@ const AirOfficeApp = {
       : ["包含性能优化、功能增强与稳定性修复。"];
     const notesHtml = notesLines.map(line => `<div style="margin:2px 0;">• ${escapeXml(line.replace(/^[•\-*]\s*/, ""))}</div>`).join("");
 
-    const updSubtitle = isReady && applyOnQuit
-      ? "新版已后台预下载就绪 · 退出时自动无感替换，完整保留所有打开记录与当前页签"
-      : isReady
-        ? "新版已后台预下载就绪 · 立即重启秒级升级，完整保留所有打开记录与当前页签"
-        : "无感升级 · 完整保留所有打开记录、页签与草稿，旧包自动清理零残留";
+    const updHeading = isReady
+      ? "新版本已在后台下载完成，重启即可生效"
+      : isDownloading
+        ? `正在后台静默拉取新版本 v${remoteVer}`
+        : "发现新版本可用";
+
+    const updSubtitle = isReady
+      ? "已完成 SHA-256 完整性校验 · 秒级重启切换，100% 保留所有打开记录、页签与草稿，旧包自动清理"
+      : isDownloading
+        ? "安装包正在后台静默下载校验，完成后自动提示您一键重启（您也可以继续正常办公）"
+        : "后台静默下载并校验安装包，100% 保留所有打开记录与页签，旧包自动清理零残留";
 
     const heroHtml = hasUpdate
       ? `
         <div class="upd-hero has-update">
           <div>
-            <div style="font-size:13.5px;font-weight:600;color:var(--ink-primary);">${isReady ? "新版本已就绪" : "发现新版本可用"}</div>
-            <div style="font-size:11.5px;color:var(--ink-tertiary);margin-top:2px;">${updSubtitle}</div>
+            <div id="upd-hero-title" style="font-size:13.5px;font-weight:600;color:var(--ink-primary);">${escapeXml(updHeading)}</div>
+            <div id="upd-hero-sub" style="font-size:11.5px;color:var(--ink-tertiary);margin-top:2px;">${escapeXml(updSubtitle)}</div>
           </div>
           <div class="upd-ver-flow">
             <span class="upd-ver-pill">v${escapeXml(localVer)}</span>
@@ -50871,7 +51006,7 @@ const AirOfficeApp = {
           <div style="font-size:11px;font-weight:600;color:var(--ink-tertiary);margin-bottom:5px;letter-spacing:0.02em;">更新内容</div>
           ${notesHtml}
         </div>
-        ${sizeText ? `<div class="upd-meta-row"><span>适配安装包：${escapeXml(pkg?.name || recKey)}</span><span>${escapeXml(sizeText)} · ${isReady ? "已完成校验" : "SHA-256 校验"}</span></div>` : ""}
+        ${sizeText ? `<div class="upd-meta-row"><span>适配安装包：${escapeXml(pkg?.name || recKey)}</span><span id="upd-meta-status">${escapeXml(sizeText)} · ${isReady ? "✓ 已后台拉取并校验通过" : (isDownloading ? `后台拉取中 ${initPct}%` : "SHA-256 校验")}</span></div>` : ""}
       `
       : `
         <div class="upd-hero">
@@ -50883,33 +51018,62 @@ const AirOfficeApp = {
         </div>
       `;
 
+    let liveModalPoll = null;
+    let applyingNow = false;
+    let readyNow = isReady;
+    const stopLiveModalPoll = () => {
+      if (liveModalPoll) {
+        clearInterval(liveModalPoll);
+        liveModalPoll = null;
+      }
+    };
+
+    const modalTitle = hasUpdate
+      ? (isReady ? `新版本 v${remoteVer} 已就绪，重启即可升级` : `AirOffice v${remoteVer} 更新`)
+      : "版本更新";
+
+    const primaryBtnLabel = isReady
+      ? `立即重启升级至 v${escapeXml(remoteVer)}`
+      : isDownloading
+        ? `拉取完成后立即重启 (${initPct}%)`
+        : `立即下载并重启升级`;
+
     openModal({
-      title: hasUpdate ? `AirOffice v${remoteVer} 更新提示` : "版本更新",
+      title: modalTitle,
       modalClass: "modal-update",
       hideFooter: true,
+      onClose: () => {
+        stopLiveModalPoll();
+        if (isDesktop && hasUpdate && !readyNow && !applyingNow) {
+          this._watchSilentUpdateReady?.();
+        }
+      },
       bodyHtml: `
         <div style="display:flex;flex-direction:column;gap:12px;">
           ${heroHtml}
-          <div class="upd-prog-wrap" id="upd-prog-wrap">
-            <div class="upd-prog-track"><div class="upd-prog-fill" id="upd-prog-fill"></div></div>
+          <div class="upd-prog-wrap${isDownloading ? " visible" : ""}" id="upd-prog-wrap">
+            <div class="upd-prog-track"><div class="upd-prog-fill" id="upd-prog-fill" style="width:${initPct}%"></div></div>
             <div class="upd-meta-row">
-              <span id="upd-progress-row">正在保存当前记录并准备更新...</span>
-              <span id="upd-progress-pct">0%</span>
+              <span id="upd-progress-row">${isDownloading ? "正在后台静默拉取安装包并校验 SHA-256..." : "正在保存当前记录并准备重启升级..."}</span>
+              <span id="upd-progress-pct">${initPct}%</span>
             </div>
           </div>
           <div class="upd-actions-row">
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               ${isDesktop && hasUpdate
-                ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">${isReady ? `立即重启升级至 v${escapeXml(remoteVer)}` : `立即升级至 v${escapeXml(remoteVer)}`}</button>`
+                ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">${primaryBtnLabel}</button>`
                 : isDesktop
-                  ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">重新检查并更新</button>`
+                  ? `<button type="button" class="btn btn-primary btn-sm" id="btn-run-seamless-upd">重新检查更新</button>`
                   : `<a class="btn btn-primary btn-sm" href="https://zhifuxue.github.io/airoffice/" target="_blank" rel="noopener" style="text-decoration:none;">前往下载新版 ↗</a>`
               }
               ${isDesktop && hasUpdate && canSilentSwap
-                ? `<button type="button" class="btn btn-sm" id="btn-upd-on-quit">${applyOnQuit ? "✓ 退出时自动升级" : "退出时自动升级"}</button>`
+                ? `<button type="button" class="btn btn-sm" id="btn-upd-on-quit">${isReady && applyOnQuit ? "稍后（退出时自动升级）" : "退出时自动升级"}</button>`
                 : ""
               }
-              <button type="button" class="btn btn-sm" id="btn-upd-later">${hasUpdate ? "稍后提醒" : "关闭"}</button>
+              ${!(isDesktop && hasUpdate && canSilentSwap && isReady)
+                ? `<button type="button" class="btn btn-sm" id="btn-upd-later">${hasUpdate ? "稍后重启" : "关闭"}</button>`
+                : ""
+              }
             </div>
             <div style="display:flex;gap:6px;align-items:center;">
               ${hasUpdate ? `<button type="button" class="btn btn-sm btn-ghost" id="btn-upd-skip" style="font-size:11.5px;color:var(--ink-tertiary);">忽略此版本</button>` : ""}
@@ -50919,6 +51083,58 @@ const AirOfficeApp = {
         </div>
       `,
       onMount: (body, close) => {
+
+        // If user manually opened the modal while background download is still running, stream live progress smoothly!
+        if (isDesktop && hasUpdate && !isReady) {
+          if (st?.downloadState === "idle") {
+            fetch("/api/update/predownload", { method: "POST" }).catch(() => {});
+          }
+          liveModalPoll = setInterval(async () => {
+            if (applyingNow) return;
+            try {
+              const sr = await fetch("/api/update/status");
+              if (!sr.ok) return;
+              const s = await sr.json();
+              this.handleUpdateStatus(s, { proactive: false });
+              const p = Math.max(0, Math.min(100, Number(s?.progressPct || 0)));
+              const progWrap = body.querySelector("#upd-prog-wrap");
+              const progFill = body.querySelector("#upd-prog-fill");
+              const progPct = body.querySelector("#upd-progress-pct");
+              const progText = body.querySelector("#upd-progress-row");
+              const runBtn = body.querySelector("#btn-run-seamless-upd");
+              const metaSt = body.querySelector("#upd-meta-status");
+              const heroT = body.querySelector("#upd-hero-title");
+              const heroSub = body.querySelector("#upd-hero-sub");
+              const modalTitleEl = document.getElementById("universal-modal-title");
+
+              if (s?.downloadState === "downloading") {
+                progWrap?.classList.add("visible");
+                if (progFill) progFill.style.width = `${p}%`;
+                if (progPct) progPct.textContent = `${p}%`;
+                if (progText) progText.textContent = "正在后台静默拉取安装包并校验 SHA-256...";
+                if (metaSt && sizeText) metaSt.textContent = `${sizeText} · 后台拉取中 ${p}%`;
+                if (runBtn && !runBtn.disabled) runBtn.textContent = `拉取完成后立即重启 (${p}%)`;
+              } else if (s?.downloadState === "ready" && !!s?.verifiedSha256) {
+                readyNow = true;
+                stopLiveModalPoll();
+                if (progFill) progFill.style.width = "100%";
+                if (progPct) progPct.textContent = "100%";
+                if (progText) progText.textContent = "✓ 安装包已在后台下载并校验通过，随时可一键重启升级";
+                if (metaSt && sizeText) metaSt.textContent = `${sizeText} · ✓ 已后台拉取并校验通过`;
+                if (heroT) heroT.textContent = "新版本已在后台下载完成，重启即可生效";
+                if (heroSub) heroSub.textContent = "已完成 SHA-256 完整性校验 · 秒级重启切换，100% 保留所有打开记录、页签与草稿，旧包自动清理";
+                if (modalTitleEl) modalTitleEl.textContent = `新版本 v${remoteVer} 已就绪，重启即可升级`;
+                if (runBtn && !runBtn.disabled) runBtn.textContent = `立即重启升级至 v${remoteVer}`;
+              } else if (s?.downloadState === "error") {
+                stopLiveModalPoll();
+                progWrap?.classList.add("visible");
+                if (progText) progText.textContent = `后台拉取暂未成功：${s.downloadError || "网络异常，可点击重试"}`;
+                if (runBtn && !runBtn.disabled) runBtn.textContent = `重试拉取并升级`;
+              }
+            } catch (_) {}
+          }, 400);
+        }
+
         body.querySelector("#btn-upd-later")?.addEventListener("click", () => close());
         body.querySelector("#btn-upd-on-quit")?.addEventListener("click", async () => {
           try {
@@ -50956,14 +51172,47 @@ const AirOfficeApp = {
         });
         body.querySelector("#btn-run-seamless-upd")?.addEventListener("click", async (ev) => {
           const runBtn = ev.currentTarget;
+          if (!hasUpdate) {
+            runBtn.disabled = true;
+            runBtn.textContent = "检查中...";
+            try {
+              const r = await fetch("/api/update/check", { method: "POST" });
+              const fresh = r.ok ? await r.json() : null;
+              if (fresh) {
+                this._lastUpdateStatus = fresh;
+                this.handleUpdateStatus(fresh, { proactive: false });
+                if (fresh.hasUpdate) {
+                  this.openCloudUpdateModal({ autoTriggered: false, prefetchedStatus: fresh, _skipBgRefresh: true });
+                  return;
+                }
+                showToast("当前已是最新版本");
+              }
+            } catch (_) {
+              showToast("无法连接更新源，请检查网络", "!");
+            }
+            runBtn.disabled = false;
+            runBtn.textContent = "重新检查更新";
+            return;
+          }
+
+          applyingNow = true;
+          stopLiveModalPoll();
           runBtn.disabled = true;
-          runBtn.textContent = isReady ? "正在无感重启..." : "下载校验中...";
+          runBtn.textContent = readyNow ? "正在无感重启..." : "等待下载校验完成...";
           const progWrap = body.querySelector("#upd-prog-wrap");
           const progText = body.querySelector("#upd-progress-row");
           const progPct = body.querySelector("#upd-progress-pct");
           const progFill = body.querySelector("#upd-prog-fill");
           progWrap?.classList.add("visible");
-          if (progText) progText.textContent = "正在安全持久化所有打开记录与页签...";
+          if (progText) {
+            progText.textContent = readyNow
+              ? "正在安全持久化所有打开记录与页签，准备秒级重启..."
+              : "正在保存当前记录并等待后台安装包校验完成...";
+          }
+          if (readyNow) {
+            if (progFill) progFill.style.width = "100%";
+            if (progPct) progPct.textContent = "100%";
+          }
 
           // Always flush current workspace state & opened records to ~/.airoffice/workspace_state.json BEFORE swapping!
           await this.flushWorkspaceState({ pendingUpdateTo: remoteVer });
@@ -50976,7 +51225,7 @@ const AirOfficeApp = {
               if (progFill) progFill.style.width = `${pct}%`;
               if (progPct) progPct.textContent = `${pct}%`;
               if (progText) {
-                progText.textContent = pct >= 100 ? "SHA-256 校验通过，正在无感替换并保留记录..." : "正在下载安装包并校验签名...";
+                progText.textContent = pct >= 100 ? "SHA-256 校验通过，正在无感替换并自动重启..." : "正在拉取安装包并校验签名...";
               }
             } catch (_) {}
           }, 320);
@@ -50992,6 +51241,7 @@ const AirOfficeApp = {
               showToast(res.message || "更新已启动，重启后自动恢复所有记录");
               setTimeout(() => close(), 1200);
             } else {
+              applyingNow = false;
               runBtn.disabled = false;
               runBtn.textContent = "重试升级";
               if (progText) progText.textContent = `更新失败：${res?.error || "网络异常"}`;
@@ -50999,6 +51249,7 @@ const AirOfficeApp = {
             }
           } catch (_) {
             clearInterval(poll);
+            applyingNow = false;
             runBtn.disabled = false;
             runBtn.textContent = "重试升级";
             showToast("无法连接本地更新服务", "!");

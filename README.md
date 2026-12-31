@@ -1,6 +1,6 @@
-# AirOffice · 轻氧办公（本地离线桌面版 v1.13.3）
+# AirOffice · 轻氧办公（本地离线桌面版 v1.13.4）
 
-> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **2.9 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **3.4 MB**（M 芯片专版）/ **6.8 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口并**自动接管全部 26 类办公与文档格式的默认打开应用**，保存的 `.docx` / `.xlsx` / `.pptx` / `.pdf` / `.rtf` / `.csv` 经真实第三方引擎验收 **100% 完美兼容 WPS Office、Microsoft Office (2016–365)、LibreOffice 与 Apple iWork（零修复弹窗、零隐形图表、零公式报错、零格式错位）**，**内置 6 大独立左侧边栏工作台（文字 Word / 独立 MD / 独立 JSON / 表格 Excel / 演示 PPT / PDF）**，深度复刻 **Microsoft Word / Excel / Typora / Obsidian / Notion / JSON Crack / DevTools / Airtable / Keynote / Figma Slides / Gamma / PDF Expert / Adobe Acrobat / UPDF** 全套高频专业能力，同时坚持 **极简清爽的单行工具栏（≤ 48px）与下拉收纳哲学**，叠加 **8 色彩色可折叠页签分组 / 悬停预览卡 / 双文档分屏对照 / 左侧垂直页签栏 / MRU ⌘E 切换**、**Excel 125+ 函数 + 行列结构公式自动偏移 + 命名区域 + 迷你图 + 单变量求解 + 看板视图**、**Word 65+ Office/GB/T 9704 公文字体 + 红线比对 + 邮件合并 + OLE2/OOXML 深度无损往返** 与 **退出无感升级（100% 保留所有打开记录与草稿）**。
+> **给办公一口纯净氧气 · 100% 本地离线独立桌面软件（非网页在线版）** — Windows 原生安装包 `.exe` 仅 **3.2 MB**，macOS 原生免置灰 `.zip` / Apple UDIF `.dmg` 仅 **3.6 MB**（M 芯片专版）/ **7.3 MB**（Apple Silicon + Intel 双架构通用版）。双击安装即打开独立原生桌面窗口并**自动接管全部 26 类办公与文档格式的默认打开应用**，保存的 `.docx` / `.xlsx` / `.pptx` / `.pdf` / `.rtf` / `.csv` 经真实第三方引擎验收 **100% 完美兼容 WPS Office、Microsoft Office (2016–365)、LibreOffice 与 Apple iWork（零修复弹窗、零隐形图表、零公式报错、零格式错位）**，**支持真静默升级（先后台多源拉取并校验完安装包，就绪后再弹窗一键秒级重启，100% 保留所有打开记录与草稿且旧包零残留）**，**内置 6 大独立左侧边栏工作台（文字 Word / 独立 MD / 独立 JSON / 表格 Excel / 演示 PPT / PDF）**，同时坚持 **极简清爽的单行工具栏（≤ 48px）与下拉收纳哲学**。
 
 - **🌐 官方下载主页（含实时下载量/用户数统计 & macOS「已损坏」1 秒解禁命令一键复制）**：[https://zhifuxue.github.io/airoffice/](https://zhifuxue.github.io/airoffice/)
 - **🐙 GitHub 开源仓库主页（源码 / Releases / Issues）**：[https://github.com/ZhifuXue/airoffice](https://github.com/ZhifuXue/airoffice)
@@ -12,10 +12,15 @@
 
 | 操作系统 | 安装包文件（点击一键下载） | 体积 | 原生桌面架构与特性 |
 | :--- | :--- | :--- | :--- |
-| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.13.3-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.13.3-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.13.3-macOS-AppleSilicon-arm64.dmg) | **~3.4 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（WPS/MS Office 零弹窗完美兼容 + 自动接管默认打开） |
-| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.13.3-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.13.3-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.13.3-Windows-x64.exe) | **~2.9 MB** | 原生 Win32 独立桌面窗口（免 UAC 注册默认打开 + WebView2 + 6 大边栏 + 退出自动无感升级） |
-| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.13.3-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.13.3-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.13.3-macOS-Universal.dmg) | **~3.5 MB / ~6.8 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
-| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.13.3-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.13.3-Linux-amd64.deb) | **~2.8 MB** | 标准 `.deb` 桌面安装包（含 `postinst` 自动接管 `xdg-mime` 默认关联与桌面启动器） |
+| **macOS Apple Silicon 专版 (M1~M4)** | [**AirOffice-Mac-1.13.4-AppleSilicon-arm64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.13.4-AppleSilicon-arm64.zip) / [`.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.13.4-macOS-AppleSilicon-arm64.dmg) | **~3.6 MB** | Apple M 芯片免置灰直装包 + Apple UDIF `.dmg`（后台静默拉包就绪再弹窗重启 + WPS/MS Office 完美兼容） |
+| **Windows 10 / 11 (x64)** | [**AirOffice-Setup-1.13.4-Windows-x64.exe**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Setup-1.13.4-Windows-x64.exe) / [绿色便携 `.exe`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Portable-1.13.4-Windows-x64.exe) | **~3.2 MB** | 原生 Win32 独立桌面窗口（免 UAC 注册默认打开 + WebView2 + 后台静默拉包就绪提示重启） |
+| **macOS Intel & 全机型通用** | [**AirOffice-Mac-1.13.4-Intel-x64.zip**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Mac-1.13.4-Intel-x64.zip) / [通用 `.dmg`](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-Installer-1.13.4-macOS-Universal.dmg) | **~3.8 MB / ~7.3 MB** | Intel 专版及 `0xCAFEBABE` Apple Silicon + Intel 双架构 Universal 通用镜像 |
+| **Ubuntu / Debian Linux (x64)** | [**AirOffice-1.13.4-Linux-amd64.deb**](https://github.com/ZhifuXue/airoffice/raw/main/releases/AirOffice-1.13.4-Linux-amd64.deb) | **~3.0 MB** | 标准 `.deb` 桌面安装包（含 `postinst` 自动接管 `xdg-mime` 默认关联与桌面启动器） |
+
+### ✨ v1.13.4 真静默升级：后台拉取校验完成，再弹窗提示一键重启
+- **下载过程全程静默零打扰**：桌面端检测到新版本后不再立刻弹窗打断写作，而是第一时间在后台静默下载适配当前系统的安装包，并支持多源镜像自动容灾（`github.com/raw` → `raw.githubusercontent.com` → 镜像下载入口）与静默退避重试，同时严格执行 64 位 SHA-256 签名完整性校验。
+- **安装包就绪后主动弹窗提示重启**：待安装包在本地完全拉取并校验通过后，弹窗才正式出现（`新版本 vX.Y.Z 已就绪，重启即可升级`）；点击「立即重启升级」直接 0ms 复用已校验安装包执行原子替换并重启，无需等待下载，100% 保留全部打开记录、多页签与草稿，自动删除旧版本与下载安装包零磁盘残留。
+- **双模式无感切换 & 缓存防陈旧**：支持点击「稍后（退出时自动升级）」在关闭软件时静默完成替换；若等待期间云端发布了更新构建（不同 SHA-256），后台自动作废旧缓存重新拉取；手动点击「检查更新」时若正在后台拉取，弹窗实时展示拉取进度，关闭后自动切回后台守护并在就绪瞬间提示重启。
 
 ### ✨ v1.13.3 WPS Office / Microsoft Office / LibreOffice 零报错全格式保存兼容加固
 - **Word (`.docx`) 严格 ECMA-376 互操作升级**：完整生成 `word/theme/theme1.xml`（等线/Calibri 中英文字体方案）、`word/webSettings.xml` 与完备默认样式表（`DefaultParagraphFont` / `TableNormal` / `NoList` / `Hyperlink` / `FootnoteReference` / `FootnoteText`）；彻底修复图片 `<wp:docPr>` 与 `<pic:cNvPr>` 共用重复 ID、空段落被导出为双倍行距 `<w:br/>`、纯表格文档带批注触发孤儿批注警告的问题；双向无损保留页眉/页脚/`{PAGE}`/`{NUMPAGES}`（外部无页脚文档编辑后保存绝不擅自注入页脚）、`<w:keepNext/>` / `<w:keepLines/>` / `<w:pageBreakBefore/>`、固定表格列宽 `<w:tblLayout w:type="fixed"/>` 与行高 `<w:trHeight>`。
